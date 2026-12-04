@@ -64,6 +64,19 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		}
 		writeJSON(w, a.describe(m))
 	})
+	mux.HandleFunc("GET /api/artifacts/{id}/thumb", func(w http.ResponseWriter, r *http.Request) {
+		// v is required: an unversioned URL would be cached as immutable and go stale on the next publish.
+		v, _ := strconv.Atoi(r.URL.Query().Get("v"))
+		p, err := a.store.Thumb(r.PathValue("id"), v)
+		if err != nil {
+			w.Header().Set("Cache-Control", "no-store") // e.g. ffmpeg installed later
+			httpErr(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Content-Type", "image/jpeg")
+		http.ServeFile(w, r, p)
+	})
 	mux.HandleFunc("POST /api/artifacts", a.upload)
 	mux.HandleFunc("DELETE /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.store.Delete(r.PathValue("id")); err != nil {

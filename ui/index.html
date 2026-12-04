@@ -186,7 +186,14 @@ function lead(a) {
 function makeLead(a) {
   const img = a.files.find(f => kind(f) === "画像");
   if (img) return el("div", { className: "lead" }, el("img", { src: fileURL(a.id, a.version, img), alt: "", loading: "lazy" }));
-  if (kind(a.entry) === "動画") return el("div", { className: "lead" }, el("video", { src: fileURL(a.id, a.version, a.entry) + "#t=0.1", muted: true, playsInline: true, preload: "metadata" }));
+  if (kind(a.entry) === "動画") {
+    // Server-rendered still (cached forever per version). Without ffmpeg on the server it 404s; fall back to the video's first frame.
+    const box = el("div", { className: "lead" });
+    const img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}`, alt: "", loading: "lazy" });
+    img.onerror = () => img.replaceWith(el("video", { src: fileURL(a.id, a.version, a.entry) + "#t=0.1", muted: true, playsInline: true, preload: "metadata" }));
+    box.append(img);
+    return box;
+  }
   return capsule(kind(a.entry));
 }
 

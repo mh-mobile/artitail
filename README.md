@@ -39,6 +39,8 @@ curl -F title="Demo" -F tags="video,projectX" -F "file=@demo.mp4" -F "file=@post
 # -F id=<id> publishes a new version; -F "file=@x.png;filename=assets/x.png" keeps directories
 ```
 
+Video thumbnails are rendered once per version with `ffmpeg` if it is on `PATH` (optional; without it the list shows the video's first frame in the browser).
+
 ## Storage
 
 `data/<id>/meta.json` plus `data/<id>/v<N>/<files>`. Each publish creates a new version; old versions stay at their URLs. The viewer has a version menu (`#<id>/v<N>` links to one), and `get_artifact` takes `version` to read an earlier one.
