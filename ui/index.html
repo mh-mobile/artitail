@@ -25,6 +25,8 @@ body.open #viewer { display:flex; }
 }
 header { display:flex; gap:8px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); }
 header h1 { font-size:17px; margin:0; flex:1; }
+#reload { color:var(--accent); background:none; border:0; font-size:20px; padding:2px 6px; cursor:pointer; }
+#reload.spin { opacity:.4; }
 #q { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--fg); font:inherit; }
 .search { padding:10px 16px; border-bottom:1px solid var(--line); }
 ul { list-style:none; margin:0; padding:0; overflow-y:auto; flex:1; }
@@ -44,7 +46,7 @@ li a[aria-current] { background:var(--sel); }
 </head>
 <body>
 <section id="list">
-  <header><h1>ArtiTail</h1></header>
+  <header><h1>ArtiTail</h1><button id="reload" aria-label="更新">↻</button></header>
   <div class="search"><input id="q" type="search" placeholder="検索（タイトル・説明・タグ）" aria-label="検索"></div>
   <ul id="items"></ul>
 </section>
@@ -55,7 +57,7 @@ li a[aria-current] { background:var(--sel); }
 <script>
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-let filesURL = "", items = [];
+let filesURL = "", items = [], shown = "";
 
 async function load() {
   const q = $("#q").value.trim();
@@ -82,7 +84,10 @@ function show() {
   document.body.classList.toggle("open", !!id);
   render();
   const a = items.find(x => x.id === id);
-  if (!a) { $("#vt").textContent = ""; $("#full").removeAttribute("href"); $("#body").replaceChildren(el("p", { className: "empty", textContent: id ? "見つかりません" : "左の一覧から選んでください" })); return; }
+  if (!a) { shown = ""; $("#vt").textContent = ""; $("#full").removeAttribute("href"); $("#body").replaceChildren(el("p", { className: "empty", textContent: id ? "見つかりません" : "左の一覧から選んでください" })); return; }
+  // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
+  if (shown === a.id + "/" + a.version) return;
+  shown = a.id + "/" + a.version;
   const url = `${filesURL}/${a.id}/v${a.version}/${a.entry.split("/").map(encodeURIComponent).join("/")}`;
   $("#vt").textContent = a.title;
   $("#full").href = url;
@@ -101,6 +106,9 @@ function show() {
 let t;
 $("#q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 200); });
 $("#back").addEventListener("click", () => { location.hash = ""; });
+$("#reload").addEventListener("click", async () => { $("#reload").classList.add("spin"); try { await load(); } finally { $("#reload").classList.remove("spin"); } });
+// Standalone PWAs have no reload button; refresh whenever the app comes back to the foreground.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
 addEventListener("hashchange", show);
 load();
 </script>
