@@ -30,13 +30,17 @@ header h1 { font-size:17px; margin:0; flex:1; }
 #q { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--fg); font:inherit; }
 .search { padding:10px 16px; border-bottom:1px solid var(--line); }
 ul { list-style:none; margin:0; padding:0; overflow-y:auto; flex:1; }
-li a { display:block; padding:10px 16px; border-bottom:1px solid var(--line); color:inherit; text-decoration:none; }
+li a { display:flex; gap:12px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); color:inherit; text-decoration:none; }
 li a[aria-current] { background:var(--sel); }
+.thumb { flex:none; width:64px; height:48px; border-radius:6px; overflow:hidden; background:var(--line); display:grid; place-items:center; color:var(--muted); font-size:11px; }
+.thumb video, .thumb img { width:100%; height:100%; object-fit:cover; pointer-events:none; }
+.info { min-width:0; flex:1; }
 .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .m { color:var(--muted); font-size:13px; }
 .tag { display:inline-block; padding:0 6px; margin-right:4px; border-radius:4px; background:var(--line); font-size:12px; }
 #vh { display:flex; gap:10px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); }
 #vh .t { flex:1; }
+#del { color:#d9534f !important; }
 #vh a, #vh button { color:var(--accent); background:none; border:0; font:inherit; padding:4px; cursor:pointer; text-decoration:none; white-space:nowrap; }
 #body { flex:1; min-height:0; display:flex; }
 #body iframe { flex:1; border:0; width:100%; height:100%; background:#fff; }
@@ -51,7 +55,7 @@ li a[aria-current] { background:var(--sel); }
   <ul id="items"></ul>
 </section>
 <section id="viewer" aria-live="polite">
-  <div id="vh"><button id="back" aria-label="一覧に戻る">‹ 一覧</button><div class="t" id="vt"></div><a id="full" target="_blank" rel="noopener">全画面で開く</a></div>
+  <div id="vh"><button id="back" aria-label="一覧に戻る">‹ 一覧</button><div class="t" id="vt"></div><a id="full" target="_blank" rel="noopener">全画面で開く</a><button id="del" hidden>削除</button></div>
   <div id="body"><p class="empty">左の一覧から選んでください</p></div>
 </section>
 <script>
@@ -67,14 +71,32 @@ async function load() {
   render(); show();
 }
 
+const fileURL = (a, f) => `${filesURL}/${a.id}/v${a.version}/${f.split("/").map(encodeURIComponent).join("/")}`;
+
+// Thumbnail: an image file in the artifact (e.g. a poster), else the video's first frame, else the kind.
+// ponytail: client-side thumbnails, no server rendering; add generated thumbnails (ffmpeg/headless) if HTML previews matter.
+function thumb(a) {
+  const img = a.files.find(f => kind(f) === "画像");
+  if (img) return el("img", { src: fileURL(a, img), alt: "", loading: "lazy" });
+  if (kind(a.entry) === "動画") return el("video", { src: fileURL(a, a.entry) + "#t=0.1", muted: true, playsInline: true, preload: "metadata" });
+  return kind(a.entry);
+}
+
+// Rebuilt only on load (not on selection) so video thumbnails aren't refetched.
 function render() {
-  const cur = location.hash.slice(1);
   $("#items").replaceChildren(...items.map(a => el("li", {},
-    el("a", { href: "#" + a.id, ...(a.id === cur ? { ariaCurrent: "true" } : {}) },
-      el("div", { className: "t", textContent: a.title }),
-      el("div", { className: "m" }, ...(a.tags || []).map(t => el("span", { className: "tag", textContent: t })),
-        `${kind(a.entry)} · v${a.version} · ${new Date(a.updated).toLocaleString()}`)))));
+    el("a", { href: "#" + a.id },
+      el("div", { className: "thumb" }, thumb(a)),
+      el("div", { className: "info" },
+        el("div", { className: "t", textContent: a.title }),
+        el("div", { className: "m" }, ...(a.tags || []).map(t => el("span", { className: "tag", textContent: t })),
+          `${kind(a.entry)} · v${a.version} · ${new Date(a.updated).toLocaleString()}`))))));
   if (!items.length) $("#items").append(el("li", { className: "empty", textContent: "まだ成果物がありません" }));
+}
+
+function mark() {
+  const cur = "#" + location.hash.slice(1);
+  for (const a of document.querySelectorAll("#items a")) a.getAttribute("href") === cur ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current");
 }
 
 const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.pdf$/i.test(f) ? "PDF" : /\.(png|jpe?g|gif|webp|svg)$/i.test(f) ? "画像" : "ファイル";
@@ -82,13 +104,14 @@ const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f
 function show() {
   const id = location.hash.slice(1);
   document.body.classList.toggle("open", !!id);
-  render();
+  mark();
   const a = items.find(x => x.id === id);
+  $("#del").hidden = $("#full").hidden = !a;
   if (!a) { shown = ""; $("#vt").textContent = ""; $("#full").removeAttribute("href"); $("#body").replaceChildren(el("p", { className: "empty", textContent: id ? "見つかりません" : "左の一覧から選んでください" })); return; }
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
   if (shown === a.id + "/" + a.version) return;
   shown = a.id + "/" + a.version;
-  const url = `${filesURL}/${a.id}/v${a.version}/${a.entry.split("/").map(encodeURIComponent).join("/")}`;
+  const url = fileURL(a, a.entry);
   $("#vt").textContent = a.title;
   $("#full").href = url;
   let v;
@@ -111,6 +134,14 @@ $("#reload").addEventListener("click", async () => { $("#reload").classList.add(
 // Standalone PWAs have no reload button; refresh whenever the app comes back to the foreground.
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
 addEventListener("hashchange", show);
+$("#del").addEventListener("click", async () => {
+  const a = items.find(x => x.id === location.hash.slice(1));
+  if (!a || !confirm(`「${a.title}」を削除しますか？全バージョンが消え、元に戻せません。`)) return;
+  const r = await fetch("/api/artifacts/" + a.id, { method: "DELETE" });
+  if (!r.ok) return alert("削除できませんでした: " + await r.text());
+  location.hash = "";
+  load();
+});
 load();
 </script>
 </body>

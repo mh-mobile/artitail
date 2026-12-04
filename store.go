@@ -211,6 +211,16 @@ func (s *Store) get(id string) (*Meta, error) {
 	return &m, json.Unmarshal(b, &m)
 }
 
+// Delete removes an artifact and all its versions.
+func (s *Store) Delete(id string) error {
+	if _, err := s.get(id); err != nil { // also validates id, so RemoveAll can't escape the data dir
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return os.RemoveAll(filepath.Join(s.dir, id))
+}
+
 func (s *Store) Get(id string) (*Meta, error) { return s.get(id) }
 
 // List returns artifacts newest first, filtered by a substring query and/or tag.

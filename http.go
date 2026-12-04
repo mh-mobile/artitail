@@ -61,6 +61,13 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		writeJSON(w, a.describe(m))
 	})
 	mux.HandleFunc("POST /api/artifacts", a.upload)
+	mux.HandleFunc("DELETE /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if err := a.store.Delete(r.PathValue("id")); err != nil {
+			httpErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	if mcpHandler != nil {
 		mux.Handle("/mcp", mcpHandler)
 	}

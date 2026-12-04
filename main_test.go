@@ -82,6 +82,28 @@ func TestPublishServeAndVersion(t *testing.T) {
 	if rec = post(app, body, ct); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"version":2`) {
 		t.Fatalf("v2: %d %s", rec.Code, rec.Body)
 	}
+
+	// Delete removes it; cross-origin delete is refused.
+	del := func(origin string) int {
+		r := httptest.NewRequest("DELETE", "/api/artifacts/"+m.ID, nil)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, r)
+		return rec.Code
+	}
+	if c := del("http://files"); c != 403 {
+		t.Fatalf("cross-origin delete: %d", c)
+	}
+	if c := del("http://app"); c != 204 {
+		t.Fatalf("delete: %d", c)
+	}
+	rr = httptest.NewRecorder()
+	files.ServeHTTP(rr, httptest.NewRequest("GET", "/"+m.ID+"/v1/index.html", nil))
+	if rr.Code != 404 || del("") != 404 {
+		t.Fatalf("still there after delete: %d", rr.Code)
+	}
 }
 
 func TestPickEntry(t *testing.T) {
