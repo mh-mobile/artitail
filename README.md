@@ -7,6 +7,8 @@ Agents publish over MCP (Streamable HTTP) or plain HTTP and get back a viewer UR
 - `https://artitail-files.<tailnet>.ts.net`: artifact files on a separate origin. HTML runs sandboxed (iframe without `allow-same-origin` and a CSP `sandbox` header), so it can't reach the app. Range requests work, so video seeks on iOS.
 
 Access control is the tailnet: anyone who can reach the nodes can read and publish. Restrict it with tailnet ACLs if needed.
+Each version records who published it (`created_by`, from Tailscale WhoIs; clients can't set it).
+The UI page runs under a strict CSP (its one inline script pinned by hash, no framing), and both hosts answer only to their own host name.
 
 ## Run
 

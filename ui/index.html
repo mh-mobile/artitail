@@ -65,6 +65,11 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 
 /* Rows */
 ul { list-style:none; margin:0; padding:0 0 12px; overflow-y:auto; flex:1; -webkit-overflow-scrolling:touch; }
+#tagchip { margin:0 12px 6px; display:flex; align-items:center; gap:2px; width:fit-content; padding:2px 4px 2px 10px; border-radius:999px;
+  font-size:12px; font-weight:600; color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); }
+#tagchip button { color:inherit; font-size:14px; width:28px; height:28px; border-radius:999px; }
+.pill.tag { cursor:pointer; }
+.pill.tag:hover { color:var(--fg); }
 #offline { margin:4px 12px 6px; padding:10px 12px; border-radius:10px; font-size:12.5px; line-height:1.5;
   background:color-mix(in srgb, var(--danger) 12%, transparent); color:var(--fg); }
 #offline button { color:var(--danger); font-weight:600; padding:0 0 0 6px; }
@@ -121,6 +126,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 <section id="list" aria-label="成果物一覧">
   <div class="lh"><h1>ArtiTail</h1><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button></div>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" placeholder="検索" aria-label="検索（タイトル・説明・タグ）"></div>
+  <div id="tagchip" hidden><span id="tagname"></span><button id="tagclear" aria-label="タグの絞り込みを解除">×</button></div>
   <div id="offline" hidden role="status">サーバに接続できません。Tailscale の接続を確認してください。<button id="retry">再試行</button></div>
   <ul id="items"></ul>
 </section>
@@ -179,12 +185,21 @@ function group(iso) {
 
 let filesURL = "", items = [], shown = "";
 
-let loadSeq = 0;
+let loadSeq = 0, tagFilter = "";
+function setTag(t) {
+  tagFilter = t;
+  $("#tagchip").hidden = !t;
+  $("#tagname").textContent = "#" + t;
+  load();
+}
 async function load() {
   const q = $("#q").value.trim();
   const seq = ++loadSeq;
   try {
-    const r = await fetch("/api/artifacts" + (q ? "?q=" + encodeURIComponent(q) : ""));
+    const p = new URLSearchParams();
+    if (q) p.set("q", q);
+    if (tagFilter) p.set("tag", tagFilter);
+    const r = await fetch("/api/artifacts?" + p);
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer search/refresh started; its result wins
@@ -234,12 +249,14 @@ function render() {
       lead(a),
       el("div", { className: "info" },
         el("div", { className: "t", textContent: a.title }),
-        el("div", { className: "m" }, ...(a.tags || []).map(t => el("span", { className: "pill", textContent: t })),
+        el("div", { className: "m" }, ...(a.tags || []).map(t => el("span", { className: "pill tag", textContent: t, title: `#${t} で絞り込み`,
+          // The pill sits inside the row's link: stop both the bubbling and the navigation.
+          onclick: e => { e.preventDefault(); e.stopPropagation(); setTag(t); } })),
           el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
       el("span", { className: "when", textContent: ago(a.updated) }))));
   }
   if (!items.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
-    el("div", { textContent: $("#q").value.trim() ? "見つかりません" : "エージェントに publish_artifact を頼むと、ここに並びます" })));
+    el("div", { textContent: $("#q").value.trim() ? "見つかりません" : tagFilter ? "このタグの成果物はありません" : "エージェントに publish_artifact を頼むと、ここに並びます" })));
   $("#items").replaceChildren(...rows);
 }
 
@@ -275,7 +292,7 @@ function show() {
     return;
   }
   $("#vt").textContent = a.title;
-  $("#vsub").textContent = [kind(ver.entry), `v${ver.version}`, ago(ver.created), ...(a.tags || [])].join(" · ");
+  $("#vsub").textContent = [kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, ...(a.tags || [])].filter(Boolean).join(" · ");
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
   if (shown === a.id + "/" + ver.version) return;
   shown = a.id + "/" + ver.version;
@@ -295,6 +312,7 @@ function show() {
 }
 
 $("#retry").addEventListener("click", load);
+$("#tagclear").addEventListener("click", () => setTag(""));
 let t;
 $("#q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 200); });
 $("#back").addEventListener("click", () => { location.hash = ""; });

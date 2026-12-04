@@ -54,10 +54,17 @@ func main() {
 		filesLn = must(net.Listen("tcp", "localhost:8081"))
 	} else {
 		// Two tailnet nodes = two origins, so artifact HTML can't touch the app.
-		var appURL, filesURL string
-		appLn, appURL = listenTailnet(*hostname, *stateDir)
-		filesLn, filesURL = listenTailnet(*hostname+"-files", *stateDir)
-		app.appURL, app.filesURL = appURL, filesURL
+		var appNode *tsnet.Server
+		appLn, app.appURL, appNode = listenTailnet(*hostname, *stateDir)
+		filesLn, app.filesURL, _ = listenTailnet(*hostname+"-files", *stateDir)
+		lc := must(appNode.LocalClient())
+		app.who = func(r *http.Request) string {
+			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
+			if err != nil || w.Node == nil || w.UserProfile == nil {
+				return "unknown" // never fail an upload over attribution
+			}
+			return w.UserProfile.LoginName + " / " + w.Node.ComputedName
+		}
 	}
 
 	log.Printf("app:   %s  (MCP: %s/mcp)", app.appURL, app.appURL)
@@ -69,7 +76,7 @@ func main() {
 // listenTailnet joins the tailnet as its own node and listens on :443 with a
 // Tailscale-issued certificate (requires MagicDNS + HTTPS enabled for the tailnet).
 // First run prints a login URL unless TS_AUTHKEY is set.
-func listenTailnet(name, stateDir string) (net.Listener, string) {
+func listenTailnet(name, stateDir string) (net.Listener, string, *tsnet.Server) {
 	s := &tsnet.Server{Hostname: name, Dir: filepath.Join(stateDir, name)}
 	if _, err := s.Up(context.Background()); err != nil {
 		log.Fatalf("%s: %v", name, err)
@@ -78,7 +85,7 @@ func listenTailnet(name, stateDir string) (net.Listener, string) {
 	if len(doms) == 0 {
 		log.Fatalf("%s: no cert domain; enable MagicDNS and HTTPS certificates in the tailnet admin console", name)
 	}
-	return must(s.ListenTLS("tcp", ":443")), "https://" + doms[0]
+	return must(s.ListenTLS("tcp", ":443")), "https://" + doms[0], s
 }
 
 func must[T any](v T, err error) T {

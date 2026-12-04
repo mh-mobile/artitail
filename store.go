@@ -34,13 +34,15 @@ type Meta struct {
 	Created     time.Time     `json:"created"`
 	Updated     time.Time     `json:"updated"`
 	Versions    []VersionInfo `json:"versions"`
+	CreatedBy   string        `json:"created_by,omitempty"` // of the latest version; set by the server, never by clients
 }
 
 type VersionInfo struct {
-	Version int       `json:"version"`
-	Entry   string    `json:"entry"`
-	Files   []string  `json:"files"`
-	Created time.Time `json:"created"`
+	Version   int       `json:"version"`
+	Entry     string    `json:"entry"`
+	Files     []string  `json:"files"`
+	Created   time.Time `json:"created"`
+	CreatedBy string    `json:"created_by,omitempty"` // tailnet user / device that published it
 }
 
 // At returns version n (0 = latest).
@@ -164,7 +166,8 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	m.Version++
 	m.Files = files
 	m.Updated = now
-	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now})
+	m.CreatedBy = in.CreatedBy
+	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy})
 
 	vdir := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version))
 	if err := os.MkdirAll(filepath.Dir(vdir), 0o755); err != nil {

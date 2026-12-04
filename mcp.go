@@ -73,8 +73,11 @@ HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage
 Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool; upload with HTTP instead:
   curl -F title="..." -F description="..." -F tags="a,b" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
 (add -F id=<id> for a new version; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.appURL),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
-		meta := &Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Entry: in.Entry}
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
+		meta := &Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Entry: in.Entry, CreatedBy: "unknown"}
+		if req.Extra != nil && req.Extra.Header != nil {
+			meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request
+		}
 		m, err := a.store.Publish(meta, func(put func(string, io.Reader) error) error {
 			for _, f := range in.Files {
 				var r io.Reader = strings.NewReader(f.Content)
