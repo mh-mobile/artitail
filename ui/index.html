@@ -65,9 +65,9 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 
 /* Rows */
 ul { list-style:none; margin:0; padding:0 0 12px; overflow-y:auto; flex:1; -webkit-overflow-scrolling:touch; }
-#tagchip { margin:0 12px 6px; display:flex; align-items:center; gap:2px; width:fit-content; padding:2px 4px 2px 10px; border-radius:999px;
-  font-size:12px; font-weight:600; color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); }
-#tagchip button { color:inherit; font-size:14px; width:28px; height:28px; border-radius:999px; }
+#tagchip { margin:0 12px 6px; display:flex; align-items:center; gap:8px; width:fit-content; min-height:32px; padding:0 12px; border-radius:999px;
+  font-size:12px; font-weight:600; color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); cursor:pointer; }
+#tagchip b { font-size:15px; font-weight:500; }
 .pill.tag { cursor:pointer; }
 .pill.tag:hover { color:var(--fg); }
 #offline { margin:4px 12px 6px; padding:10px 12px; border-radius:10px; font-size:12.5px; line-height:1.5;
@@ -126,7 +126,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 <section id="list" aria-label="成果物一覧">
   <div class="lh"><h1>ArtiTail</h1><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button></div>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" placeholder="検索" aria-label="検索（タイトル・説明・タグ）"></div>
-  <div id="tagchip" hidden><span id="tagname"></span><button id="tagclear" aria-label="タグの絞り込みを解除">×</button></div>
+  <button id="tagchip" hidden aria-label="タグの絞り込みを解除"><span id="tagname"></span><b aria-hidden="true">×</b></button>
   <div id="offline" hidden role="status">サーバに接続できません。Tailscale の接続を確認してください。<button id="retry">再試行</button></div>
   <ul id="items"></ul>
 </section>
@@ -191,7 +191,7 @@ let loadSeq = 0, tagFilter = "";
 function setTag(t) {
   tagFilter = t;
   $("#tagchip").hidden = !t;
-  $("#tagname").textContent = "#" + t;
+  $("#tagname").textContent = "#" + t + " で絞り込み中";
   load();
 }
 async function load() {
@@ -315,7 +315,8 @@ function show() {
 }
 
 $("#retry").addEventListener("click", load);
-$("#tagclear").addEventListener("click", () => setTag(""));
+$("#tagchip").addEventListener("click", () => setTag(""));
+addEventListener("keydown", e => { if (e.key === "Escape" && tagFilter) setTag(""); });
 let t;
 $("#q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 200); });
 $("#back").addEventListener("click", () => { location.hash = ""; });
