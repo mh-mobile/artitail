@@ -79,7 +79,8 @@ func validID(id string) bool {
 		return false
 	}
 	_, err := hex.DecodeString(id)
-	return err == nil
+	// Lowercase only: on a case-insensitive disk "ABC…" would alias "abc…" under a second name.
+	return err == nil && id == strings.ToLower(id)
 }
 
 // cleanPath validates an artifact-relative file path (slash separated).

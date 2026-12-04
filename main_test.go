@@ -434,3 +434,14 @@ func TestTmpCleanedOnStart(t *testing.T) {
 		t.Error("stale upload dir survived restart")
 	}
 }
+
+// Uppercase ids must not alias the real (lowercase) artifact on case-insensitive disks.
+func TestIDCaseAlias(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, nil, map[string]string{"x.html": "x"})
+	var out struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	if _, err := a.store.Get(strings.ToUpper(out.Artifact.ID)); err == nil {
+		t.Error("uppercase id resolved to an artifact")
+	}
+}
