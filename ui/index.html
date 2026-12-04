@@ -65,9 +65,12 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 
 /* Rows */
 ul { list-style:none; margin:0; padding:0 0 12px; overflow-y:auto; flex:1; -webkit-overflow-scrolling:touch; }
-#tagchip { margin:0 12px 6px; display:flex; align-items:center; gap:8px; width:fit-content; min-height:32px; padding:0 12px; border-radius:999px;
-  font-size:12px; font-weight:600; color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); cursor:pointer; }
-#tagchip b { font-size:15px; font-weight:500; }
+/* Tag bar: every tag in the list, tap to toggle (several = must have all). */
+#tags { display:flex; gap:6px; padding:0 12px 8px; overflow-x:auto; scrollbar-width:none; flex-shrink:0; }
+#tags::-webkit-scrollbar { display:none; }
+#tags button { flex-shrink:0; height:30px; padding:0 12px; border-radius:999px; background:var(--fill); color:var(--muted); font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap; }
+#tags button[aria-pressed="true"] { color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, transparent); }
+#tags button.clear { color:var(--fg); }
 .pill.tag { cursor:pointer; }
 .pill.tag:hover { color:var(--fg); }
 #offline { margin:4px 12px 6px; padding:10px 12px; border-radius:10px; font-size:12.5px; line-height:1.5;
@@ -126,7 +129,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 <section id="list" aria-label="成果物一覧">
   <div class="lh"><h1>ArtiTail</h1><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button></div>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" placeholder="検索" aria-label="検索（タイトル・説明・タグ）"></div>
-  <button id="tagchip" hidden aria-label="タグの絞り込みを解除"><span id="tagname"></span><b aria-hidden="true">×</b></button>
+  <div id="tags" role="group" aria-label="タグで絞り込み" hidden></div>
   <div id="offline" hidden role="status">サーバに接続できません。Tailscale の接続を確認してください。<button id="retry">再試行</button></div>
   <ul id="items"></ul>
 </section>
@@ -187,12 +190,32 @@ let filesURL = "", items = [], shown = "";
 // The artifact being viewed. Kept apart from items, which a search or tag filter may exclude it from.
 let cur = null;
 
-let loadSeq = 0, tagFilter = "";
-function setTag(t) {
-  tagFilter = t;
-  $("#tagchip").hidden = !t;
-  $("#tagname").textContent = "#" + t + " で絞り込み中";
-  load();
+// all: the search result; items: all narrowed to artifacts having every picked tag.
+let loadSeq = 0, all = [];
+const picked = new Set();
+function toggleTag(t) {
+  picked.has(t) ? picked.delete(t) : picked.add(t);
+  apply();
+}
+function clearTags() { picked.clear(); apply(); }
+function apply() {
+  items = all.filter(a => [...picked].every(t => (a.tags || []).includes(t)));
+  renderTags(); render(); show();
+}
+function renderTags() {
+  const n = new Map();
+  for (const a of all) for (const t of a.tags || []) n.set(t, (n.get(t) || 0) + 1);
+  for (const t of picked) if (!n.has(t)) n.set(t, 0); // keep a picked tag visible even if the search hides it
+  const tags = [...n.keys()].sort((x, y) => n.get(y) - n.get(x) || x.localeCompare(y, "ja"));
+  const bar = $("#tags");
+  bar.hidden = !tags.length;
+  bar.replaceChildren(
+    ...(picked.size ? [el("button", { className: "clear", textContent: "すべて", onclick: clearTags })] : []),
+    ...tags.map(t => {
+      const b = el("button", { textContent: "#" + t, onclick: () => toggleTag(t) });
+      b.setAttribute("aria-pressed", String(picked.has(t)));
+      return b;
+    }));
 }
 async function load() {
   const q = $("#q").value.trim();
@@ -200,12 +223,11 @@ async function load() {
   try {
     const p = new URLSearchParams();
     if (q) p.set("q", q);
-    if (tagFilter) p.set("tag", tagFilter);
     const r = await fetch("/api/artifacts?" + p);
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer search/refresh started; its result wins
-    filesURL = j.files_url; items = j.artifacts;
+    filesURL = j.files_url; all = j.artifacts;
     $("#offline").hidden = true;
   } catch {
     if (seq !== loadSeq) return;
@@ -213,7 +235,7 @@ async function load() {
     $("#offline").hidden = false;
     return;
   }
-  render(); show();
+  apply();
 }
 
 const fileURL = (id, version, f) => `${filesURL}/${id}/v${version}/${f.split("/").map(encodeURIComponent).join("/")}`;
@@ -253,12 +275,12 @@ function render() {
         el("div", { className: "t", textContent: a.title }),
         el("div", { className: "m" }, ...(a.tags || []).map(t => el("span", { className: "pill tag", textContent: t, title: `#${t} で絞り込み`,
           // The pill sits inside the row's link: stop both the bubbling and the navigation.
-          onclick: e => { e.preventDefault(); e.stopPropagation(); setTag(t); } })),
+          onclick: e => { e.preventDefault(); e.stopPropagation(); toggleTag(t); } })),
           el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
       el("span", { className: "when", textContent: ago(a.updated) }))));
   }
   if (!items.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
-    el("div", { textContent: $("#q").value.trim() ? "見つかりません" : tagFilter ? "このタグの成果物はありません" : "エージェントに publish_artifact を頼むと、ここに並びます" })));
+    el("div", { textContent: $("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません" : "エージェントに publish_artifact を頼むと、ここに並びます" })));
   $("#items").replaceChildren(...rows);
 }
 
@@ -315,8 +337,7 @@ function show() {
 }
 
 $("#retry").addEventListener("click", load);
-$("#tagchip").addEventListener("click", () => setTag(""));
-addEventListener("keydown", e => { if (e.key === "Escape" && tagFilter) setTag(""); });
+addEventListener("keydown", e => { if (e.key === "Escape" && picked.size) clearTags(); });
 let t;
 $("#q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 200); });
 $("#back").addEventListener("click", () => { location.hash = ""; });
