@@ -281,6 +281,34 @@ func (s *Store) Delete(id string) error {
 	return os.RemoveAll(filepath.Join(s.dir, id))
 }
 
+// Edit changes an artifact's title, description and tags; nil keeps one. Files and versions stay, and so does
+// Updated (the list's order is by new versions, not by edits).
+func (s *Store) Edit(id string, title, description *string, tags *[]string) (*Meta, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.get(id)
+	if err != nil {
+		return nil, err
+	}
+	if title != nil {
+		if m.Title = strings.TrimSpace(*title); m.Title == "" {
+			return nil, errors.New("title can't be empty")
+		}
+	}
+	if description != nil {
+		m.Description = strings.TrimSpace(*description)
+	}
+	if tags != nil {
+		m.Tags = nil
+		for _, t := range *tags {
+			if t = strings.TrimSpace(t); t != "" && !slices.Contains(m.Tags, t) {
+				m.Tags = append(m.Tags, t)
+			}
+		}
+	}
+	return m, writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), m)
+}
+
 // inArtifact runs f under the store lock if the artifact still exists, so
 // writes into its directory can't race Delete's RemoveAll.
 func (s *Store) inArtifact(id string, f func()) {

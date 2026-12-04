@@ -138,6 +138,23 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		http.ServeFile(w, r, p)
 	})
 	mux.HandleFunc("POST /api/artifacts", a.upload)
+	// JSON {title?, description?, tags?}: an absent field is kept. A cross-site page can't send this
+	// (PATCH with JSON needs CORS), and csrfGuard refuses other origins anyway.
+	mux.HandleFunc("PATCH /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var in EditIn
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+		dec.DisallowUnknownFields() // a typo like "tag" would otherwise change nothing, silently
+		if err := dec.Decode(&in); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		m, err := a.store.Edit(r.PathValue("id"), in.Title, in.Description, in.Tags)
+		if err != nil {
+			httpErr(w, err)
+			return
+		}
+		writeJSON(w, a.describe(m))
+	})
 	mux.HandleFunc("DELETE /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.store.Delete(r.PathValue("id")); err != nil {
 			httpErr(w, err)

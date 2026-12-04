@@ -132,19 +132,19 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 /* Manual upload */
 #drop { position:fixed; inset:0; z-index:10; display:grid; place-items:center; background:color-mix(in srgb, var(--bg) 70%, transparent);
   border:2px dashed var(--accent); border-radius:var(--r-card); font-size:16px; font-weight:600; }
-#up { width:min(420px, calc(100vw - 32px)); border:0; border-radius:var(--r-card); padding:20px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
-#up::backdrop { background:rgba(0,0,0,.35); }
-#up h2 { margin:0 0 6px; font-size:16px; }
-#up .files { margin:0 0 12px; color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
-#up label { display:block; margin:10px 0 0; font-size:12.5px; color:var(--muted); }
-#up input[type=text] { display:block; width:100%; margin-top:4px; font:inherit; font-size:16px; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; }
-#up .mode label { display:flex; gap:6px; align-items:center; color:var(--fg); font-size:13.5px; }
-#up progress { width:100%; margin-top:12px; }
-#up .err { color:var(--danger); font-size:12.5px; margin:10px 0 0; overflow-wrap:anywhere; }
-#up .row { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
-#up .row button { padding:8px 16px; border-radius:8px; background:var(--fill); }
-#up .row #up-go { background:var(--accent); color:#fff; font-weight:600; }
-#up .row #up-go:disabled { opacity:.5; cursor:default; }
+.dlg { width:min(420px, calc(100vw - 32px)); border:0; border-radius:var(--r-card); padding:20px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
+.dlg::backdrop { background:rgba(0,0,0,.35); }
+.dlg h2 { margin:0 0 6px; font-size:16px; }
+.dlg .files { margin:0 0 12px; color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
+.dlg label { display:block; margin:10px 0 0; font-size:12.5px; color:var(--muted); }
+.dlg input[type=text] { display:block; width:100%; margin-top:4px; font:inherit; font-size:16px; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; }
+.dlg .mode label { display:flex; gap:6px; align-items:center; color:var(--fg); font-size:13.5px; }
+.dlg progress { width:100%; margin-top:12px; }
+.dlg .err { color:var(--danger); font-size:12.5px; margin:10px 0 0; overflow-wrap:anywhere; }
+.dlg .row { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+.dlg .row button { padding:8px 16px; border-radius:8px; background:var(--fill); }
+.dlg .row .go { background:var(--accent); color:#fff; font-weight:600; }
+.dlg .row .go:disabled { opacity:.5; cursor:default; }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 </head>
@@ -164,12 +164,13 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
     <div class="titles"><div class="t" id="vt"></div><div id="vsub"></div></div>
     <select id="ver" hidden aria-label="版"></select>
     <a id="full" class="iconbtn" target="_blank" rel="noopener" aria-label="全画面で開く" title="全画面で開く"></a>
+    <button id="edit" class="iconbtn" hidden aria-label="編集" title="タイトル・タグ・説明を編集"></button>
     <button id="del" class="iconbtn" hidden aria-label="削除" title="削除"></button>
   </div>
   <div id="body"></div>
 </section>
 <div id="drop" hidden>ドロップして登録</div>
-<dialog id="up" aria-labelledby="up-h">
+<dialog id="up" class="dlg" aria-labelledby="up-h">
   <h2 id="up-h">登録</h2>
   <p class="files" id="up-files"></p>
   <div class="mode" id="up-mode">
@@ -182,7 +183,15 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   </div>
   <progress id="up-bar" max="1" hidden></progress>
   <p class="err" id="up-err" role="alert"></p>
-  <div class="row"><button id="up-no" type="button">やめる</button><button id="up-go" type="button">登録</button></div>
+  <div class="row"><button id="up-no" type="button">やめる</button><button id="up-go" class="go" type="button">登録</button></div>
+</dialog>
+<dialog id="ed" class="dlg" aria-labelledby="ed-h">
+  <h2 id="ed-h">編集</h2>
+  <label>タイトル<input type="text" id="ed-title" enterkeyhint="done"></label>
+  <label>タグ（カンマ区切り）<input type="text" id="ed-tags" enterkeyhint="done" autocapitalize="off"></label>
+  <label>説明<input type="text" id="ed-desc" enterkeyhint="done"></label>
+  <p class="err" id="ed-err" role="alert"></p>
+  <div class="row"><button id="ed-no" type="button">やめる</button><button id="ed-go" class="go" type="button">保存</button></div>
 </dialog>
 <script>
 const $ = s => document.querySelector(s);
@@ -204,9 +213,10 @@ const ICONS = {
   side: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/></svg>`,
   search: `<svg ${P}><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
   add: `<svg ${P}><path d="M12 5v14M5 12h14"/></svg>`,
+  edit: `<svg ${P}><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`,
 };
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
-for (const [sel, name] of [["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#del", "trash"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
+for (const [sel, name] of [["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#edit", "edit"], ["#del", "trash"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
 $("[data-icon=search]").innerHTML = ICONS.search;
 
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
@@ -353,7 +363,7 @@ function show() {
   const a = cur = all.find(x => x.id === id) || (cur && cur.id === id ? cur : null);
   if (id && !a) fetchOne(id);
   const ver = a && a.versions.find(x => x.version === (want || a.version));
-  $("#del").hidden = $("#full").hidden = !ver;
+  $("#del").hidden = $("#edit").hidden = $("#full").hidden = !ver;
   // Rebuilt on every show so a version published while viewing an old one appears.
   $("#ver").hidden = !a || a.versions.length < 2;
   if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
@@ -385,7 +395,7 @@ function show() {
 }
 
 $("#retry").addEventListener("click", load);
-addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("#up").open) clearTags(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]")) clearTags(); });
 $("#q").addEventListener("input", apply);
 // Enter takes the top tag suggestion.
 $("#q").addEventListener("keydown", e => { if (e.key === "Enter" && sugs.length) { e.preventDefault(); pickTag(sugs[0][0]); } });
@@ -407,7 +417,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 addEventListener("hashchange", show);
 // ↑/↓ or j/k move through the list (not while typing).
 addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $("#up").open || /^(INPUT|SELECT|TEXTAREA|VIDEO)$/.test(document.activeElement?.tagName)) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || $("dialog[open]") || /^(INPUT|SELECT|TEXTAREA|VIDEO)$/.test(document.activeElement?.tagName)) return;
   const d = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
   if (!d || !items.length) return;
   e.preventDefault();
@@ -439,6 +449,8 @@ $("#del").addEventListener("click", async () => {
 // Manual upload: "+" (on iPhone: files, photos) or a drop anywhere (Mac; folders too). The server checks names and paths.
 // The target of a new version is fixed when the dialog opens (keys can't change it meanwhile).
 let upFiles = [], upTarget = null, xhr = null;
+// Enter that isn't the IME confirming a conversion (Safari sends that one after compositionend, as keyCode 229)
+const enter = e => e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
 // The server refuses any path part starting with "." (.git/, .DS_Store): leave those out rather than fail
 const visible = x => !x.name.split("/").some(s => s.startsWith("."));
 // Same names (photos are often all image.jpg) would fail the upload: number them, case-insensitively like the server
@@ -514,7 +526,7 @@ function send() {
 }
 $("#up-go").addEventListener("click", send);
 $("#up-no").addEventListener("click", () => $("#up").close());
-for (const i of ["#up-title", "#up-tags"]) $(i).addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(); } });
+for (const i of ["#up-title", "#up-tags"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); send(); } });
 // Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
 $("#up").addEventListener("close", () => { xhr?.abort(); xhr = null; upFiles = []; });
 $("#add").addEventListener("click", () => $("#pick").click());
@@ -535,10 +547,41 @@ addEventListener("drop", async e => {
   e.preventDefault(); // else the browser opens the file in place of the app
   drags = 0;
   $("#drop").hidden = true;
-  if ($("#up").open) return;
+  if ($("dialog[open]")) return;
   const { list, title } = await dropped(e.dataTransfer);
   ask(list, title);
 });
+
+// Edit title, tags and description: no new version. The artifact is fixed when the dialog opens.
+let edId = null;
+$("#edit").addEventListener("click", () => {
+  if (!cur) return;
+  edId = cur.id;
+  $("#ed-title").value = cur.title;
+  $("#ed-tags").value = (cur.tags || []).join(", ");
+  $("#ed-desc").value = cur.description || "";
+  $("#ed-err").textContent = "";
+  $("#ed-go").disabled = false;
+  $("#ed").showModal();
+});
+async function save() {
+  if ($("#ed-go").disabled || !edId) return;
+  $("#ed-go").disabled = true;
+  const body = { title: $("#ed-title").value, description: $("#ed-desc").value, tags: $("#ed-tags").value.split(/[,、]/) };
+  const r = await fetch("/api/artifacts/" + edId, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  if (!r?.ok) {
+    $("#ed-err").textContent = r ? `保存できませんでした：${(await r.text()).trim() || r.status}` : "送れませんでした。Tailscale の接続を確認してください。";
+    $("#ed-go").disabled = false;
+    return;
+  }
+  cur = (await r.json()).artifact; // also when it was fetched alone (not in the list)
+  $("#ed").close();
+  load(); // shows the new title and tags without reloading the viewer
+}
+$("#ed-go").addEventListener("click", save);
+$("#ed-no").addEventListener("click", () => $("#ed").close());
+for (const i of ["#ed-title", "#ed-tags", "#ed-desc"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
+$("#ed").addEventListener("close", () => { edId = null; });
 load();
 </script>
 </body>

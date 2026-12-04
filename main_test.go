@@ -327,6 +327,11 @@ func TestCreatedByNotForgeable(t *testing.T) {
 	if v1.CreatedBy != "node-alice" || v2.CreatedBy != "node-bob" || m.CreatedBy != v2.CreatedBy {
 		t.Fatalf("created_by: v1=%q v2=%q latest=%q", v1.CreatedBy, v2.CreatedBy, m.CreatedBy)
 	}
+	// update_artifact: tags replaced, title kept, no new version
+	rpc(sid, "a", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"update_artifact","arguments":{"id":"`+id+`","tags":["p","q"]}}}`)
+	if m, _ := a.store.Get(id); m.Title != "x" || strings.Join(m.Tags, ",") != "p,q" || m.Version != 2 {
+		t.Fatalf("update_artifact: %+v", m)
+	}
 
 	// Multipart uploads can't set it either.
 	body, ct := multipartBody(t, map[string]string{"created_by": "attacker"}, map[string]string{"index.html": "x"})
@@ -533,5 +538,53 @@ func TestMermaid(t *testing.T) {
 	}
 	if rr := get("/_/nope.js"); rr.Code != 404 {
 		t.Errorf("unknown asset: %d", rr.Code)
+	}
+}
+
+func TestEdit(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, map[string]string{"title": "Old", "description": "d", "tags": "a, b"}, map[string]string{"index.html": "x"})
+	var got struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &got)
+	id, before := got.Artifact.ID, got.Artifact
+	patch := func(id, body string, hdr ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("PATCH", "/api/artifacts/"+id, strings.NewReader(body))
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, r)
+		return rec
+	}
+	// Tags replaced (trimmed, empties and repeats dropped); absent fields kept
+	if rec := patch(id, `{"title":" New ","tags":[" x ","","y","x"]}`); rec.Code != 200 {
+		t.Fatalf("patch: %d %s", rec.Code, rec.Body)
+	}
+	m, _ := a.store.Get(id)
+	if m.Title != "New" || m.Description != "d" || strings.Join(m.Tags, ",") != "x,y" || m.Version != 1 || !m.Updated.Equal(before.Updated) {
+		t.Fatalf("after edit: %+v", m)
+	}
+	// Empty clears description and tags; an empty title is refused and changes nothing
+	patch(id, `{"description":"","tags":[]}`)
+	if m, _ = a.store.Get(id); m.Description != "" || len(m.Tags) != 0 || m.Title != "New" {
+		t.Fatalf("clear: %+v", m)
+	}
+	if rec := patch(id, `{"title":"  ","tags":["z"]}`); rec.Code != 400 {
+		t.Fatalf("empty title: %d", rec.Code)
+	}
+	if m, _ = a.store.Get(id); len(m.Tags) != 0 {
+		t.Fatalf("a refused edit changed tags: %v", m.Tags)
+	}
+	if rec := patch("0123456789ab", `{"title":"x"}`); rec.Code != 404 {
+		t.Fatalf("unknown id: %d", rec.Code)
+	}
+	if rec := patch(id, `{"title":"x"}`, "Origin", "https://evil.example"); rec.Code != 403 {
+		t.Fatalf("cross-origin: %d", rec.Code)
+	}
+	if rec := patch(id, `{"tag":["x"]}`); rec.Code != 400 {
+		t.Fatalf("unknown field: %d", rec.Code)
+	}
+	if rec := patch(id, `not json`); rec.Code != 400 {
+		t.Fatalf("bad body: %d", rec.Code)
 	}
 }

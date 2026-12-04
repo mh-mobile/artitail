@@ -36,6 +36,13 @@ type PublishOut struct {
 	EntryURL string `json:"entry_url"`
 }
 
+type EditIn struct {
+	ID          string    `json:"id" jsonschema:"artifact id (from list_artifacts)"`
+	Title       *string   `json:"title,omitempty" jsonschema:"new title; omit to keep"`
+	Description *string   `json:"description,omitempty" jsonschema:"new description; omit to keep, empty to clear"`
+	Tags        *[]string `json:"tags,omitempty" jsonschema:"the full new tag list (replaces the old one); omit to keep, empty to clear"`
+}
+
 type ListIn struct {
 	Query string `json:"query,omitempty" jsonschema:"case-insensitive substring of title, description or tags"`
 	Tag   string `json:"tag,omitempty" jsonschema:"exact tag filter"`
@@ -95,6 +102,19 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 			}
 			return nil
 		})
+		if err != nil {
+			return nil, PublishOut{}, err
+		}
+		return nil, PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "update_artifact",
+		// Overwrites the title, description or tags (no history of them); files and versions are untouched.
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)},
+		Description: "Change an artifact's title, description or tags without publishing a new version. Fields left out are kept; tags replaces the whole list.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in EditIn) (*mcp.CallToolResult, PublishOut, error) {
+		m, err := a.store.Edit(in.ID, in.Title, in.Description, in.Tags)
 		if err != nil {
 			return nil, PublishOut{}, err
 		}
