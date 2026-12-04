@@ -176,7 +176,14 @@ const fileURL = (id, version, f) => `${filesURL}/${id}/v${version}/${f.split("/"
 
 // Leading visual: an image file in the artifact (e.g. a poster), else the video's first frame, else a kind capsule.
 // ponytail: client-side thumbnails, no server rendering; add generated thumbnails (ffmpeg/headless) if HTML previews matter.
+// Reuse leading visuals across refreshes: recreating a <video> thumbnail makes iOS reload it and sometimes paint nothing.
+const leads = new Map();
 function lead(a) {
+  const key = a.id + "/" + a.version;
+  if (!leads.has(key)) leads.set(key, makeLead(a));
+  return leads.get(key);
+}
+function makeLead(a) {
   const img = a.files.find(f => kind(f) === "画像");
   if (img) return el("div", { className: "lead" }, el("img", { src: fileURL(a.id, a.version, img), alt: "", loading: "lazy" }));
   if (kind(a.entry) === "動画") return el("div", { className: "lead" }, el("video", { src: fileURL(a.id, a.version, a.entry) + "#t=0.1", muted: true, playsInline: true, preload: "metadata" }));
