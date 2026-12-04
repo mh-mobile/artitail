@@ -19,16 +19,38 @@ import (
 )
 
 // Meta is one artifact. Files live in <data>/<id>/v<Version>/.
+// Entry/Files/Version describe the latest version; Versions lists all of them.
 type Meta struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description,omitempty"`
-	Tags        []string  `json:"tags,omitempty"`
-	Entry       string    `json:"entry"`
-	Version     int       `json:"version"`
-	Files       []string  `json:"files"`
-	Created     time.Time `json:"created"`
-	Updated     time.Time `json:"updated"`
+	ID          string        `json:"id"`
+	Title       string        `json:"title"`
+	Description string        `json:"description,omitempty"`
+	Tags        []string      `json:"tags,omitempty"`
+	Entry       string        `json:"entry"`
+	Version     int           `json:"version"`
+	Files       []string      `json:"files"`
+	Created     time.Time     `json:"created"`
+	Updated     time.Time     `json:"updated"`
+	Versions    []VersionInfo `json:"versions"`
+}
+
+type VersionInfo struct {
+	Version int       `json:"version"`
+	Entry   string    `json:"entry"`
+	Files   []string  `json:"files"`
+	Created time.Time `json:"created"`
+}
+
+// At returns version n (0 = latest).
+func (m *Meta) At(n int) (VersionInfo, bool) {
+	if n <= 0 {
+		n = m.Version
+	}
+	for _, v := range m.Versions {
+		if v.Version == n {
+			return v, true
+		}
+	}
+	return VersionInfo{}, false
 }
 
 // ponytail: meta.json per artifact + directory scan, no DB. Fine for thousands; add SQLite when listing gets slow.
@@ -139,6 +161,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	m.Version++
 	m.Files = files
 	m.Updated = now
+	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now})
 
 	vdir := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version))
 	if err := os.MkdirAll(filepath.Dir(vdir), 0o755); err != nil {
@@ -208,7 +231,13 @@ func (s *Store) get(id string) (*Meta, error) {
 		return nil, err
 	}
 	var m Meta
-	return &m, json.Unmarshal(b, &m)
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	if len(m.Versions) == 0 { // written before version history existed (all were v1)
+		m.Versions = []VersionInfo{{Version: m.Version, Entry: m.Entry, Files: m.Files, Created: m.Updated}}
+	}
+	return &m, nil
 }
 
 // Delete removes an artifact and all its versions.

@@ -41,6 +41,7 @@ li a[aria-current] { background:var(--sel); }
 #vh { display:flex; gap:10px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); }
 #vh .t { flex:1; }
 #del { color:#d9534f !important; }
+#ver { font:inherit; color:var(--fg); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:2px 4px; }
 #vh a, #vh button { color:var(--accent); background:none; border:0; font:inherit; padding:4px; cursor:pointer; text-decoration:none; white-space:nowrap; }
 #body { flex:1; min-height:0; display:flex; }
 #body iframe { flex:1; border:0; width:100%; height:100%; background:#fff; }
@@ -55,7 +56,7 @@ li a[aria-current] { background:var(--sel); }
   <ul id="items"></ul>
 </section>
 <section id="viewer" aria-live="polite">
-  <div id="vh"><button id="back" aria-label="一覧に戻る">‹ 一覧</button><div class="t" id="vt"></div><a id="full" target="_blank" rel="noopener">全画面で開く</a><button id="del" hidden>削除</button></div>
+  <div id="vh"><button id="back" aria-label="一覧に戻る">‹ 一覧</button><div class="t" id="vt"></div><select id="ver" hidden aria-label="版"></select><a id="full" target="_blank" rel="noopener">全画面で開く</a><button id="del" hidden>削除</button></div>
   <div id="body"><p class="empty">左の一覧から選んでください</p></div>
 </section>
 <script>
@@ -94,35 +95,46 @@ function render() {
   if (!items.length) $("#items").append(el("li", { className: "empty", textContent: "まだ成果物がありません" }));
 }
 
+// URL hash: #<id> (latest, follows new versions) or #<id>/v<N>.
+function parseHash() {
+  const [id, v] = location.hash.slice(1).split("/");
+  return { id, v: v && /^v\d+$/.test(v) ? +v.slice(1) : 0 };
+}
+
 function mark() {
-  const cur = "#" + location.hash.slice(1);
+  const cur = "#" + parseHash().id;
   for (const a of document.querySelectorAll("#items a")) a.getAttribute("href") === cur ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current");
 }
 
 const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.pdf$/i.test(f) ? "PDF" : /\.(png|jpe?g|gif|webp|svg)$/i.test(f) ? "画像" : "ファイル";
 
 function show() {
-  const id = location.hash.slice(1);
+  const { id, v: want } = parseHash();
   document.body.classList.toggle("open", !!id);
   mark();
   const a = items.find(x => x.id === id);
-  $("#del").hidden = $("#full").hidden = !a;
-  if (!a) { shown = ""; $("#vt").textContent = ""; $("#full").removeAttribute("href"); $("#body").replaceChildren(el("p", { className: "empty", textContent: id ? "見つかりません" : "左の一覧から選んでください" })); return; }
+  const ver = a && a.versions.find(x => x.version === (want || a.version));
+  $("#del").hidden = $("#full").hidden = !ver;
+  // Rebuilt on every show so a version published while viewing an old one appears.
+  $("#ver").hidden = !a || a.versions.length < 2;
+  if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
+    el("option", { value: x.version, selected: x === ver, textContent: `v${x.version}${x.version === a.version ? "（最新）" : ""} · ${new Date(x.created).toLocaleDateString()}` })));
+  if (!ver) { shown = ""; $("#vt").textContent = ""; $("#full").removeAttribute("href"); $("#body").replaceChildren(el("p", { className: "empty", textContent: id ? "見つかりません" : "左の一覧から選んでください" })); return; }
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
-  if (shown === a.id + "/" + a.version) return;
-  shown = a.id + "/" + a.version;
-  const url = fileURL(a, a.entry);
+  if (shown === a.id + "/" + ver.version) return;
+  shown = a.id + "/" + ver.version;
+  const url = `${filesURL}/${a.id}/v${ver.version}/${ver.entry.split("/").map(encodeURIComponent).join("/")}`;
   $("#vt").textContent = a.title;
   $("#full").href = url;
   let v;
-  switch (kind(a.entry)) {
+  switch (kind(ver.entry)) {
     case "HTML": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-modals allow-downloads"); break;
     // #t=0.1 makes iOS paint the first frame instead of a black box before play.
     case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
     case "画像": v = el("img", { src: url, alt: a.title }); break;
     // iOS Safari may render only the first PDF page in an iframe; "全画面で開く" is the fallback.
     case "PDF": v = el("iframe", { src: url, title: a.title }); break;
-    default: v = el("p", { className: "empty" }, el("a", { href: url, textContent: a.entry, target: "_blank" }));
+    default: v = el("p", { className: "empty" }, el("a", { href: url, textContent: ver.entry, target: "_blank" }));
   }
   $("#body").replaceChildren(v);
 }
@@ -134,8 +146,12 @@ $("#reload").addEventListener("click", async () => { $("#reload").classList.add(
 // Standalone PWAs have no reload button; refresh whenever the app comes back to the foreground.
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
 addEventListener("hashchange", show);
+$("#ver").addEventListener("change", e => {
+  const a = items.find(x => x.id === parseHash().id);
+  location.hash = a.id + (+e.target.value === a.version ? "" : "/v" + e.target.value);
+});
 $("#del").addEventListener("click", async () => {
-  const a = items.find(x => x.id === location.hash.slice(1));
+  const a = items.find(x => x.id === parseHash().id);
   if (!a || !confirm(`「${a.title}」を削除しますか？全バージョンが消え、元に戻せません。`)) return;
   const r = await fetch("/api/artifacts/" + a.id, { method: "DELETE" });
   if (!r.ok) return alert("削除できませんでした: " + await r.text());

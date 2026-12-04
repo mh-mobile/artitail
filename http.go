@@ -27,8 +27,10 @@ type App struct {
 }
 
 // FileURL is where a version's file is served on the files origin.
-func (a *App) FileURL(m *Meta, name string) string {
-	return fmt.Sprintf("%s/%s/v%d/%s", a.filesURL, m.ID, m.Version, name)
+func (a *App) FileURL(m *Meta, name string) string { return a.VersionFileURL(m.ID, m.Version, name) }
+
+func (a *App) VersionFileURL(id string, version int, name string) string {
+	return fmt.Sprintf("%s/%s/v%d/%s", a.filesURL, id, version, name)
 }
 
 func (a *App) ViewURL(m *Meta) string { return a.appURL + "/#" + m.ID }
@@ -166,8 +168,10 @@ func (a *App) FilesHandler() http.Handler {
 		}
 		if name == "" {
 			if m, err := a.store.Get(id); err == nil {
-				http.Redirect(w, r, "/"+id+"/"+ver+"/"+m.Entry, http.StatusFound)
-				return
+				if v, ok := m.At(n); ok {
+					http.Redirect(w, r, "/"+id+"/"+ver+"/"+v.Entry, http.StatusFound)
+					return
+				}
 			}
 		}
 		f, err := a.store.Open(id, n, name)

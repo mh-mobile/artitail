@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -77,10 +79,21 @@ func TestPublishServeAndVersion(t *testing.T) {
 		t.Fatalf("html must be sandboxed: %v", rr.Header())
 	}
 
-	// New version replaces the file set.
-	body, ct = multipartBody(t, map[string]string{"id": m.ID}, map[string]string{"index.html": "v2"})
-	if rec = post(app, body, ct); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"version":2`) {
+	// New version replaces the file set; history keeps each version's own entry.
+	body, ct = multipartBody(t, map[string]string{"id": m.ID}, map[string]string{"clip.mp4": "v2"})
+	if rec = post(app, body, ct); rec.Code != 200 {
 		t.Fatalf("v2: %d %s", rec.Code, rec.Body)
+	}
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	v1, ok1 := out.Artifact.At(1)
+	v2, ok2 := out.Artifact.At(0)
+	if out.Artifact.Version != 2 || !ok1 || !ok2 || v1.Entry != "index.html" || len(v1.Files) != 2 || v2.Entry != "clip.mp4" || v2.Version != 2 {
+		t.Fatalf("history: %+v", out.Artifact.Versions)
+	}
+	rr = httptest.NewRecorder()
+	files.ServeHTTP(rr, httptest.NewRequest("GET", "/"+m.ID+"/v1", nil))
+	if loc := rr.Header().Get("Location"); loc != "/"+m.ID+"/v1/index.html" {
+		t.Fatalf("v1 redirect: %q", loc)
 	}
 
 	// Delete removes it; cross-origin delete is refused.
@@ -103,6 +116,20 @@ func TestPublishServeAndVersion(t *testing.T) {
 	files.ServeHTTP(rr, httptest.NewRequest("GET", "/"+m.ID+"/v1/index.html", nil))
 	if rr.Code != 404 || del("") != 404 {
 		t.Fatalf("still there after delete: %d", rr.Code)
+	}
+}
+
+func TestLegacyMetaBackfill(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	id := "0123456789ab"
+	os.MkdirAll(filepath.Join(a.store.dir, id), 0o755)
+	os.WriteFile(filepath.Join(a.store.dir, id, "meta.json"), []byte(`{"id":"`+id+`","title":"old","entry":"index.html","version":1,"files":["index.html"]}`), 0o644)
+	m, err := a.store.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := m.At(0); !ok || v.Entry != "index.html" || len(m.Versions) != 1 {
+		t.Fatalf("backfill: %+v", m.Versions)
 	}
 }
 

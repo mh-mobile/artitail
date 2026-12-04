@@ -46,14 +46,16 @@ type ListOut struct {
 }
 
 type GetIn struct {
-	ID   string `json:"id"`
-	Path string `json:"path,omitempty" jsonschema:"file to return as text; defaults to the entry file"`
+	ID      string `json:"id"`
+	Version int    `json:"version,omitempty" jsonschema:"version number to read (see artifact.versions); defaults to the latest"`
+	Path    string `json:"path,omitempty" jsonschema:"file to return as text; defaults to that version's entry file"`
 }
 
 type GetOut struct {
 	Artifact *Meta  `json:"artifact"`
 	ViewURL  string `json:"view_url"`
-	FilesURL string `json:"files_url" jsonschema:"base URL of the latest version; append a file path"`
+	Version  int    `json:"version"`
+	FilesURL string `json:"files_url" jsonschema:"base URL of this version; append a file path"`
 	Path     string `json:"path"`
 	Text     string `json:"text,omitempty" jsonschema:"content of path when it is UTF-8 text under 1 MB"`
 }
@@ -103,17 +105,21 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_artifact",
-		Description: "Get an artifact's metadata and the text of one file (the entry by default), e.g. to revise it and publish a new version.",
+		Description: "Get an artifact's metadata and the text of one file (the entry by default), e.g. to revise it and publish a new version. Earlier versions are listed in artifact.versions; pass version to read one (e.g. to restore it, publish its files again as a new version).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in GetIn) (*mcp.CallToolResult, GetOut, error) {
 		m, err := a.store.Get(in.ID)
 		if err != nil {
 			return nil, GetOut{}, err
 		}
-		out := GetOut{Artifact: m, ViewURL: a.ViewURL(m), FilesURL: a.FileURL(m, ""), Path: in.Path}
-		if out.Path == "" {
-			out.Path = m.Entry
+		v, ok := m.At(in.Version)
+		if !ok {
+			return nil, GetOut{}, fmt.Errorf("version %d not found (latest is %d)", in.Version, m.Version)
 		}
-		f, err := a.store.Open(m.ID, 0, out.Path)
+		out := GetOut{Artifact: m, ViewURL: a.ViewURL(m), Version: v.Version, FilesURL: a.VersionFileURL(m.ID, v.Version, ""), Path: in.Path}
+		if out.Path == "" {
+			out.Path = v.Entry
+		}
+		f, err := a.store.Open(m.ID, v.Version, out.Path)
 		if err != nil {
 			return nil, GetOut{}, err
 		}
