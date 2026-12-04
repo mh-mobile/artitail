@@ -285,7 +285,7 @@ func TestUICSPMatchesScript(t *testing.T) {
 // Identity comes from the server (WhoIs), per request, and can't be forged by clients.
 func TestCreatedByNotForgeable(t *testing.T) {
 	a, _, _ := newTestApp(t)
-	a.who = func(r *http.Request) string { return "user-" + r.Header.Get("X-Test-User") + " / node" }
+	a.who = func(r *http.Request) string { return "node-" + r.Header.Get("X-Test-User") }
 	srv := httptest.NewServer(nil)
 	defer srv.Close()
 	a.appURL = srv.URL
@@ -324,7 +324,7 @@ func TestCreatedByNotForgeable(t *testing.T) {
 	}
 	v1, _ := m.At(1)
 	v2, _ := m.At(2)
-	if v1.CreatedBy != "user-alice / node" || v2.CreatedBy != "user-bob / node" || m.CreatedBy != v2.CreatedBy {
+	if v1.CreatedBy != "node-alice" || v2.CreatedBy != "node-bob" || m.CreatedBy != v2.CreatedBy {
 		t.Fatalf("created_by: v1=%q v2=%q latest=%q", v1.CreatedBy, v2.CreatedBy, m.CreatedBy)
 	}
 
@@ -338,7 +338,7 @@ func TestCreatedByNotForgeable(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := io.ReadAll(res.Body)
-	if !strings.Contains(string(b), `"created_by":"user-carol / node"`) {
+	if !strings.Contains(string(b), `"created_by":"node-carol"`) {
 		t.Fatalf("upload created_by: %s", b)
 	}
 }

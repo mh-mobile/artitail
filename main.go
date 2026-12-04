@@ -61,10 +61,11 @@ func main() {
 		lc := must(appNode.LocalClient())
 		app.who = func(r *http.Request) string {
 			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
-			if err != nil || w.Node == nil || w.UserProfile == nil {
+			if err != nil || w.Node == nil {
 				return "unknown" // never fail an upload over attribution
 			}
-			return w.UserProfile.LoginName + " / " + w.Node.ComputedName
+			// Device only: the login is often an email address, and responses reach agents' model providers.
+			return w.Node.ComputedName
 		}
 	}
 

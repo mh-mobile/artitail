@@ -42,7 +42,7 @@ type VersionInfo struct {
 	Entry     string    `json:"entry"`
 	Files     []string  `json:"files"`
 	Created   time.Time `json:"created"`
-	CreatedBy string    `json:"created_by,omitempty"` // tailnet user / device that published it
+	CreatedBy string    `json:"created_by,omitempty"` // tailnet device that published it
 }
 
 // At returns version n (0 = latest).
