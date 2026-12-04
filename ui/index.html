@@ -52,6 +52,7 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 /* List header + search */
 .lh { display:flex; align-items:center; padding:10px 6px 4px 16px; }
 .lh h1 { flex:1; margin:0; font-size:15px; font-weight:700; letter-spacing:-.01em; }
+.lh h1 small { font-size:11px; font-weight:500; color:var(--muted); }
 .iconbtn { width:44px; height:44px; border-radius:10px; display:grid; place-items:center; color:var(--muted); transition:background .15s var(--ease), color .15s var(--ease); }
 .iconbtn:hover { background:var(--hover); color:var(--fg); }
 #reload.spin svg { animation:spin .7s linear infinite; }
@@ -90,8 +91,9 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .cap svg { width:20px; height:20px; }
 .info { min-width:0; }
 .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-/* Wrap rather than clip: every tag stays visible and tappable. */
-.m { color:var(--muted); font-size:12px; display:flex; flex-wrap:wrap; gap:3px 4px; align-items:center; margin-top:2px; }
+/* One line (rows keep one height); wraps only once "+N" has been tapped. */
+.m { color:var(--muted); font-size:12px; display:flex; gap:3px 4px; align-items:center; margin-top:2px; overflow:hidden; }
+.m.open { flex-wrap:wrap; }
 .m > * { white-space:nowrap; }
 .pill.more { color:var(--fg); }
 .pill { padding:0 7px; border-radius:999px; background:var(--fill); font-size:11px; line-height:18px; }
@@ -132,7 +134,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 </head>
 <body>
 <section id="list" aria-label="成果物一覧">
-  <div class="lh"><h1>ArtiTail</h1><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button></div>
+  <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button></div>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" placeholder="検索（#でタグ）" aria-label="検索（タイトル・説明・タグ）"></div>
   <div id="tags" role="group" aria-label="絞り込み中のタグ" hidden></div>
   <div id="offline" hidden role="status">サーバに接続できません。Tailscale の接続を確認してください。<button id="retry">再試行</button></div>
@@ -225,7 +227,7 @@ async function load() {
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
-    filesURL = j.files_url; all = j.artifacts;
+    filesURL = j.files_url; all = j.artifacts; $("#ver-app").textContent = j.version || "";
     $("#offline").hidden = true;
   } catch {
     if (seq !== loadSeq) return;
@@ -266,9 +268,9 @@ function makeLead(a) {
 const stop = f => e => { e.preventDefault(); e.stopPropagation(); f(e); };
 const tagPill = t => el("span", { className: "pill tag", textContent: t, title: `#${t} で絞り込み`, onclick: stop(() => pickTag(t)) });
 function tagPills(tags) {
-  if (tags.length <= 3) return tags.map(tagPill);
+  if (tags.length <= 2) return tags.map(tagPill);
   const more = el("span", { className: "pill tag more", textContent: "+" + (tags.length - 2), title: "残りのタグを表示",
-    onclick: stop(() => more.replaceWith(...tags.slice(2).map(tagPill))) });
+    onclick: stop(() => { more.parentElement.classList.add("open"); more.replaceWith(...tags.slice(2).map(tagPill)); }) });
   return [...tags.slice(0, 2).map(tagPill), more];
 }
 

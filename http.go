@@ -114,7 +114,7 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 			httpErr(w, err)
 			return
 		}
-		writeJSON(w, map[string]any{"files_url": a.filesURL, "artifacts": list})
+		writeJSON(w, map[string]any{"files_url": a.filesURL, "artifacts": list, "version": version})
 	})
 	mux.HandleFunc("GET /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		m, err := a.store.Get(r.PathValue("id"))
