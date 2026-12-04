@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -12,6 +13,13 @@ import (
 
 	"tailscale.com/tsnet"
 )
+
+func init() {
+	// Not in Go's builtin table; without them, hosts lacking a system MIME DB serve octet-stream (nosniff => won't play/render).
+	for ext, typ := range map[string]string{".mov": "video/quicktime", ".m4v": "video/mp4", ".md": "text/markdown; charset=utf-8"} {
+		mime.AddExtensionType(ext, typ)
+	}
+}
 
 func main() {
 	dataDir := flag.String("data", "data", "artifact storage directory")

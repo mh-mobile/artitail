@@ -17,8 +17,8 @@ body { display:flex; height:100dvh; padding:env(safe-area-inset-top) env(safe-ar
 #viewer { display:none; flex:1; flex-direction:column; min-width:0; background:var(--panel); }
 body.open #list { display:none; }
 body.open #viewer { display:flex; }
-@media (min-width:700px) {
-  #list { width:340px; flex:none; border-right:1px solid var(--line); }
+@media (min-width:600px) {
+  #list { width:clamp(260px, 36%, 360px); flex:none; border-right:1px solid var(--line); }
   body.open #list { display:flex; }
   #viewer { display:flex; }
   #back { display:none; }
