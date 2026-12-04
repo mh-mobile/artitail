@@ -489,3 +489,49 @@ func TestMarkdownRender(t *testing.T) {
 		t.Error("?render altered a non-markdown file")
 	}
 }
+
+func TestMermaid(t *testing.T) {
+	_, app, files := newTestApp(t)
+	get := func(p string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", p, nil)
+		req.Host = "example.com:8081"
+		files.ServeHTTP(rr, req)
+		return rr
+	}
+	body, ct := multipartBody(t, nil, map[string]string{
+		"d.md":     "# D\n\n```mermaid\ngraph TD; A-->B\n```\n",
+		"plain.md": "# P\n\n```go\nx := 1\n```\n\n`<code class=\"language-mermaid\">`\n",
+	})
+	var out struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	id := out.Artifact.ID
+
+	rr := get("/" + id + "/v1/d.md?render")
+	csp := rr.Header().Get("Content-Security-Policy")
+	if strings.Count(rr.Body.String(), "<script defer src=\"http://example.com:8081/_/") != 2 ||
+		!strings.Contains(csp, "allow-scripts") || !strings.Contains(csp, "script-src http://example.com:8081/_/;") {
+		t.Errorf("diagram page: %s\n%s", csp, rr.Body)
+	}
+	// No diagram (even if the text mentions the class): no scripts at all.
+	rr = get("/" + id + "/v1/plain.md?render")
+	if csp := rr.Header().Get("Content-Security-Policy"); strings.Contains(csp, "allow-scripts") || strings.Contains(csp, "script-src") || strings.Contains(rr.Body.String(), "<script") {
+		t.Errorf("plain page got scripts: %s", csp)
+	}
+	// Rendered pages depend on the server version, so they must not be cached forever.
+	if cc := rr.Header().Get("Cache-Control"); strings.Contains(cc, "immutable") {
+		t.Errorf("rendered page cached as %q", cc)
+	}
+
+	rr = get("/_/" + mermaidJS)
+	if rr.Code != 200 || rr.Header().Get("Content-Encoding") != "gzip" || !strings.HasPrefix(rr.Header().Get("Content-Type"), "text/javascript") ||
+		!strings.Contains(rr.Header().Get("Cache-Control"), "immutable") || rr.Body.Len() < 1<<20 {
+		t.Errorf("mermaid asset: %d %v len=%d", rr.Code, rr.Header(), rr.Body.Len())
+	}
+	if rr := get("/_/mermaid-init.js"); rr.Code != 200 || strings.Contains(rr.Header().Get("Cache-Control"), "immutable") {
+		t.Errorf("init asset: %d %v", rr.Code, rr.Header())
+	}
+	if rr := get("/_/nope.js"); rr.Code != 404 {
+		t.Errorf("unknown asset: %d", rr.Code)
+	}
+}

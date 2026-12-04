@@ -238,6 +238,10 @@ func csrfGuard(appURL string, h http.Handler) http.Handler {
 func (a *App) FilesHandler() http.Handler {
 	return hostGuard(a.filesURL, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		if strings.HasPrefix(r.URL.Path, "/_/") { // our own assets; artifact ids are hex, never "_"
+			serveAsset(w, r)
+			return
+		}
 		id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		ver, name, _ := strings.Cut(rest, "/")
 		n := 0 // latest
@@ -264,7 +268,7 @@ func (a *App) FilesHandler() http.Handler {
 		defer f.Close()
 		st, _ := f.Stat()
 		if _, ok := r.URL.Query()["render"]; ok && isMarkdown(name) && st.Size() <= mdMax {
-			a.serveMarkdown(w, f, path.Base(name), n > 0)
+			a.serveMarkdown(w, f, path.Base(name))
 			return
 		}
 		// Artifacts run in an opaque origin (sandbox without allow-same-origin),
@@ -292,11 +296,12 @@ func (a *App) FilesHandler() http.Handler {
 }
 
 // serveMarkdown sends a .md file as a script-free HTML page.
-func (a *App) serveMarkdown(w http.ResponseWriter, f io.Reader, title string, immutable bool) {
+func (a *App) serveMarkdown(w http.ResponseWriter, f io.Reader, title string) {
 	src, err := io.ReadAll(f)
 	var out []byte
+	var diagram bool
 	if err == nil {
-		out, err = renderMarkdown(src, title)
+		out, diagram, err = renderMarkdown(src, title, a.filesURL+"/_/")
 	}
 	if err != nil {
 		http.Error(w, "render failed", http.StatusInternalServerError)
@@ -304,12 +309,34 @@ func (a *App) serveMarkdown(w http.ResponseWriter, f io.Reader, title string, im
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// No scripts at all. Images: the files origin named explicitly ('self' may not match from a sandboxed, opaque origin).
-	w.Header().Set("Content-Security-Policy", "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src "+a.filesURL+" data: https:")
-	if immutable {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	// No scripts, except our own mermaid files when the page has a diagram.
+	// Origins named explicitly ('self' may not match from a sandboxed, opaque origin).
+	sandbox, scripts := "sandbox allow-popups allow-popups-to-escape-sandbox", ""
+	if diagram {
+		sandbox, scripts = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox", "; script-src "+a.filesURL+"/_/"
 	}
+	w.Header().Set("Content-Security-Policy", sandbox+"; default-src 'none'"+scripts+"; style-src 'unsafe-inline'; img-src "+a.filesURL+" data: https:")
+	// Not immutable: the output also depends on this server's renderer, which changes between releases.
+	w.Header().Set("Cache-Control", "no-cache")
 	w.Write(out)
+}
+
+// serveAsset serves the mermaid scripts used by rendered Markdown.
+func serveAsset(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	switch strings.TrimPrefix(r.URL.Path, "/_/") {
+	case mermaidJS:
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Content-Encoding", "gzip") // every browser accepts gzip; ~1.5MB instead of 5.5MB
+		w.Write(mermaidGz)
+	case "mermaid-init.js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Write(mermaidInit)
+	default:
+		http.NotFound(w, r)
+	}
 }
 
 // escapePath escapes each segment of a slash-separated file path for use in a URL.

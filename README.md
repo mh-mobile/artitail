@@ -59,3 +59,7 @@ brew services start artitail   # runs at login; log: $(brew --prefix)/var/log/ar
 ```
 
 The first start prints two login URLs to the log (one per node).
+
+## Third-party
+
+`ui/vendor/mermaid-12.3.0.min.js.gz` is [Mermaid](https://github.com/mermaid-js/mermaid) 12.3.0 (MIT, see `ui/vendor/mermaid-LICENSE`; bundled libraries' notices are kept inside the file). It is loaded only by rendered Markdown pages that contain a ```` ```mermaid ```` block.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	_ "embed"
 	"html"
 	"net/url"
 	"path"
@@ -58,16 +59,34 @@ func (linkFix) Transform(doc *ast.Document, _ text.Reader, _ parser.Context) {
 	})
 }
 
-func renderMarkdown(src []byte, title string) ([]byte, error) {
+// Mermaid runs client-side from these two files on the files origin (/_/), only on pages that have a diagram.
+const mermaidJS = "mermaid-12.3.0.min.js" // versioned name: served immutable; bump both together
+
+//go:embed ui/vendor/mermaid-12.3.0.min.js.gz
+var mermaidGz []byte
+
+//go:embed ui/mermaid-init.js
+var mermaidInit []byte
+
+// renderMarkdown returns the page and whether it loads the mermaid scripts.
+// assets is the files-origin URL prefix for them, ending in "/_/".
+func renderMarkdown(src []byte, title, assets string) ([]byte, bool, error) {
 	var b bytes.Buffer
 	b.WriteString(`<!doctype html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
 <title>` + html.EscapeString(title) + `</title><style>` + mdCSS + `</style></head><body><main>`)
 	if err := md.Convert(src, &b); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	b.WriteString("</main></body></html>")
-	return b.Bytes(), nil
+	b.WriteString("</main>")
+	// Can't be forged: raw HTML is dropped and text is escaped, so only a ```mermaid fence yields this.
+	diagram := bytes.Contains(b.Bytes(), []byte(`<code class="language-mermaid">`))
+	if diagram {
+		// defer: run after parsing; mermaid.run() during "loading" finds nothing to draw.
+		b.WriteString(`<script defer src="` + assets + mermaidJS + `"></script><script defer src="` + assets + `mermaid-init.js"></script>`)
+	}
+	b.WriteString("</body></html>")
+	return b.Bytes(), diagram, nil
 }
 
 const mdCSS = `
@@ -87,6 +106,7 @@ blockquote { margin:1em 0; padding:.2em 1em; color:var(--muted); border-left:3px
 table { display:block; overflow-x:auto; border-collapse:collapse; margin:1em 0; }
 th, td { border:1px solid var(--line); padding:6px 12px; text-align:left; } th { background:var(--fill); }
 hr { border:0; border-top:1px solid var(--line); margin:2em 0; }
+.mermaid { margin:1.2em 0; overflow-x:auto; text-align:center; }
 li > input[type=checkbox] { margin:0 .4em 0 -1.3em; }
 ul:has(> li > input[type=checkbox]) { list-style:none; }
 `
