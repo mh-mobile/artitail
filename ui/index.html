@@ -90,8 +90,9 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .cap svg { width:20px; height:20px; }
 .info { min-width:0; }
 .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.m { color:var(--muted); font-size:12px; display:flex; gap:4px; align-items:center; overflow:hidden; white-space:nowrap; margin-top:1px;
-  -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image:linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+/* Wrap rather than clip: every tag stays visible and tappable. */
+.m { color:var(--muted); font-size:12px; display:flex; flex-wrap:wrap; gap:3px 4px; align-items:center; margin-top:2px; }
+.m > * { white-space:nowrap; }
 .pill { padding:0 7px; border-radius:999px; background:var(--fill); font-size:11px; line-height:18px; }
 .when { align-self:start; margin-top:2px; color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .empty { margin:auto; color:var(--muted); padding:32px 24px; text-align:center; display:grid; gap:12px; justify-items:center; }
