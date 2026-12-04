@@ -21,7 +21,7 @@ First run:
 2. Start the binary. It prints two login URLs (one per node). Open both, or set `TS_AUTHKEY` to a reusable auth key.
    Node state is kept in `~/Library/Application Support/artitail` (`-state` to change). It contains private keys, so don't commit it.
 
-Flags: `-data` (storage dir, default `./data`), `-hostname`, `-state`, `-dev`.
+Flags: `-data` (default `~/Library/Application Support/artitail/data`), `-state` (default `~/Library/Application Support/artitail`), `-hostname`, `-dev`, `-version`.
 
 ## Connect an agent
 
@@ -46,3 +46,12 @@ curl -F title="Demo" -F tags="video,projectX" -F "file=@demo.mp4" -F "file=@post
 ## Not yet
 
 Thumbnails, delete, comments, public links, per-user identity (tsnet WhoIs), native iOS app.
+
+## Install with Homebrew
+
+```sh
+brew install mh-mobile/tap/artitail
+brew services start artitail   # runs at login; log: $(brew --prefix)/var/log/artitail.log
+```
+
+The first start prints two login URLs to the log (one per node).

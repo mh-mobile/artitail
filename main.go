@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"mime"
 	"net"
@@ -14,6 +15,8 @@ import (
 	"tailscale.com/tsnet"
 )
 
+var version = "dev" // set by -ldflags "-X main.version=..."
+
 func init() {
 	// Not in Go's builtin table; without them, hosts lacking a system MIME DB serve octet-stream (nosniff => won't play/render).
 	for ext, typ := range map[string]string{".mov": "video/quicktime", ".m4v": "video/mp4", ".md": "text/markdown; charset=utf-8"} {
@@ -22,11 +25,21 @@ func init() {
 }
 
 func main() {
-	dataDir := flag.String("data", "data", "artifact storage directory")
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		log.Fatal(err)
+	}
+	base := filepath.Join(cfg, "artitail") // ~/Library/Application Support/artitail on macOS
+	dataDir := flag.String("data", filepath.Join(base, "data"), "artifact storage directory")
 	hostname := flag.String("hostname", "artitail", "tailnet hostname; files are served from <hostname>-files")
-	stateDir := flag.String("state", "", "tsnet state directory (holds node keys; default: <user config dir>/artitail)")
+	stateDir := flag.String("state", base, "tsnet state directory (holds node private keys)")
 	dev := flag.Bool("dev", false, "serve on localhost:8080 (app) and localhost:8081 (files) instead of the tailnet")
+	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("artitail", version)
+		return
+	}
 
 	store, err := NewStore(*dataDir)
 	if err != nil {
@@ -40,13 +53,6 @@ func main() {
 		appLn = must(net.Listen("tcp", "localhost:8080"))
 		filesLn = must(net.Listen("tcp", "localhost:8081"))
 	} else {
-		if *stateDir == "" {
-			d, err := os.UserConfigDir()
-			if err != nil {
-				log.Fatal(err)
-			}
-			*stateDir = filepath.Join(d, "artitail")
-		}
 		// Two tailnet nodes = two origins, so artifact HTML can't touch the app.
 		var appURL, filesURL string
 		appLn, appURL = listenTailnet(*hostname, *stateDir)
