@@ -188,6 +188,58 @@ func TestVideoThumb(t *testing.T) {
 	}
 }
 
+func TestReviewRegressions(t *testing.T) {
+	a, app, files := newTestApp(t)
+	pub := func(fields map[string]string, fs map[string]string) Meta {
+		body, ct := multipartBody(t, fields, fs)
+		rec := post(app, body, ct)
+		if rec.Code != 200 {
+			t.Fatalf("publish: %d %s", rec.Code, rec.Body)
+		}
+		var out struct{ Artifact Meta }
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		return out.Artifact
+	}
+	m := pub(nil, map[string]string{"index.html": "x", "a.xml": "<x/>", "b.xhtml": "<x/>", "my file#1.html": "y"})
+
+	// Orphan v2 (crash between rename and meta write) must not block the next publish.
+	os.MkdirAll(filepath.Join(a.store.dir, m.ID, "v2"), 0o755)
+	os.WriteFile(filepath.Join(a.store.dir, m.ID, "v2", "junk"), []byte("x"), 0o644)
+	if m2 := pub(map[string]string{"id": m.ID}, map[string]string{"index.html": "v2"}); m2.Version != 2 || len(m2.Files) != 1 {
+		t.Fatalf("publish over orphan: %+v", m2)
+	}
+
+	// XML-family documents can script too: they must be sandboxed. PDFs must not (breaks the viewer).
+	for _, f := range []string{"a.xml", "b.xhtml"} {
+		rr := httptest.NewRecorder()
+		files.ServeHTTP(rr, httptest.NewRequest("GET", "/"+m.ID+"/v1/"+f, nil))
+		if !strings.HasPrefix(rr.Header().Get("Content-Security-Policy"), "sandbox") {
+			t.Errorf("%s not sandboxed: %v", f, rr.Header())
+		}
+	}
+
+	// Names with URL-special characters are escaped.
+	if got := a.VersionFileURL(m.ID, 1, "my file#1.html"); !strings.HasSuffix(got, "/v1/my%20file%231.html") {
+		t.Errorf("unescaped URL: %s", got)
+	}
+}
+
+func TestThumbFailureRemembered(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	a, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, nil, map[string]string{"broken.mp4": "not a video"})
+	var out struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	if _, err := a.store.Thumb(out.Artifact.ID, 1); err == nil {
+		t.Fatal("thumb of a broken video succeeded")
+	}
+	if _, err := os.Stat(filepath.Join(a.store.dir, out.Artifact.ID, "thumb-v1.failed")); err != nil {
+		t.Fatal("failure not remembered; every GET would rerun ffmpeg")
+	}
+}
+
 func TestUINotCached(t *testing.T) {
 	_, app, _ := newTestApp(t)
 	rr := httptest.NewRecorder()

@@ -170,6 +170,10 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if err := os.MkdirAll(filepath.Dir(vdir), 0o755); err != nil {
 		return nil, err
 	}
+	// A crash between this rename and the meta write leaves an orphan v<N> that meta doesn't know; clear it.
+	if err := os.RemoveAll(vdir); err != nil {
+		return nil, err
+	}
 	if err := os.Rename(tmp, vdir); err != nil {
 		return nil, err
 	}
@@ -217,7 +221,19 @@ func writeJSONAtomic(name string, v any) error {
 		return err
 	}
 	tmp := name + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil { // a power loss must not leave a truncated meta.json (artifact would vanish)
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmp, name)
@@ -308,6 +324,8 @@ func (s *Store) Open(id string, version int, name string) (*os.File, error) {
 // generating it with ffmpeg on first use. Versions never change after publish,
 // so the file is valid forever. errNotFound if v is missing, the entry isn't a
 // video, or ffmpeg is unavailable.
+var thumbSem = make(chan struct{}, 1)
+
 func (s *Store) Thumb(id string, v int) (string, error) {
 	m, err := s.get(id)
 	if err != nil {
@@ -327,11 +345,21 @@ func (s *Store) Thumb(id string, v int) (string, error) {
 	if _, err := os.Stat(out); err == nil {
 		return out, nil
 	}
+	failed := strings.TrimSuffix(out, ".jpg") + ".failed"
+	if _, err := os.Stat(failed); err == nil { // don't rerun ffmpeg on every GET for a video it can't decode
+		return "", errNotFound
+	}
+	thumbSem <- struct{}{} // GETs can trigger this (even from artifact pages), so run one ffmpeg at a time
+	defer func() { <-thumbSem }()
+	if _, err := os.Stat(out); err == nil { // made while we waited
+		return out, nil
+	}
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		return "", errNotFound
 	}
-	tmp, err := os.CreateTemp(filepath.Join(s.dir, id), "thumb-*.jpg") // .jpg: ffmpeg picks the output format by extension
+	// In .tmp, not the artifact dir, so a concurrent Delete's RemoveAll can't trip over it.
+	tmp, err := os.CreateTemp(filepath.Join(s.dir, ".tmp"), "thumb-*.jpg") // .jpg: ffmpeg picks the output format by extension
 	if err != nil {
 		return "", err
 	}
@@ -345,6 +373,7 @@ func (s *Store) Thumb(id string, v int) (string, error) {
 		"-vf", "scale=176:176:force_original_aspect_ratio=increase,crop=176:176", "-q:v", "4", "-y", tmp.Name())
 	if b, err := cmd.CombinedOutput(); err != nil {
 		log.Printf("thumb %s v%d: %v: %s", id, v, err, b)
+		os.WriteFile(failed, nil, 0o644)
 		return "", errNotFound
 	}
 	return out, os.Rename(tmp.Name(), out)

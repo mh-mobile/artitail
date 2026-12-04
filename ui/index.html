@@ -8,6 +8,8 @@
 <meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ArtiTail">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="icon" href="/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <title>ArtiTail</title>
 <style>
@@ -30,6 +32,7 @@
   }
 }
 * { box-sizing:border-box; }
+[hidden] { display:none !important; }
 html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
   font:14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Hiragino Sans", system-ui, sans-serif;
   -webkit-font-smoothing:antialiased; letter-spacing:-.005em; }
@@ -62,6 +65,9 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 
 /* Rows */
 ul { list-style:none; margin:0; padding:0 0 12px; overflow-y:auto; flex:1; -webkit-overflow-scrolling:touch; }
+#offline { margin:4px 12px 6px; padding:10px 12px; border-radius:10px; font-size:12.5px; line-height:1.5;
+  background:color-mix(in srgb, var(--danger) 12%, transparent); color:var(--fg); }
+#offline button { color:var(--danger); font-weight:600; padding:0 0 0 6px; }
 li.group { padding:14px 18px 4px; font-size:11.5px; font-weight:600; color:var(--muted); letter-spacing:.02em; }
 li a { display:grid; grid-template-columns:44px 1fr auto; gap:12px; align-items:center; margin:2px 8px; padding:8px 10px; border-radius:var(--r-row); color:inherit; text-decoration:none;
   transition:background .15s var(--ease), box-shadow .15s var(--ease); -webkit-tap-highlight-color:transparent; }
@@ -73,7 +79,8 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .cap svg { width:20px; height:20px; }
 .info { min-width:0; }
 .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.m { color:var(--muted); font-size:12px; display:flex; gap:4px; align-items:center; overflow:hidden; white-space:nowrap; margin-top:1px; }
+.m { color:var(--muted); font-size:12px; display:flex; gap:4px; align-items:center; overflow:hidden; white-space:nowrap; margin-top:1px;
+  -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image:linear-gradient(to right, #000 calc(100% - 24px), transparent); }
 .pill { padding:0 7px; border-radius:999px; background:var(--fill); font-size:11px; line-height:18px; }
 .when { align-self:start; margin-top:2px; color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .empty { margin:auto; color:var(--muted); padding:32px 24px; text-align:center; display:grid; gap:12px; justify-items:center; }
@@ -114,6 +121,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 <section id="list" aria-label="成果物一覧">
   <div class="lh"><h1>ArtiTail</h1><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button></div>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" placeholder="検索" aria-label="検索（タイトル・説明・タグ）"></div>
+  <div id="offline" hidden role="status">サーバに接続できません。Tailscale の接続を確認してください。<button id="retry">再試行</button></div>
   <ul id="items"></ul>
 </section>
 <section id="viewer" aria-live="polite">
@@ -171,11 +179,23 @@ function group(iso) {
 
 let filesURL = "", items = [], shown = "";
 
+let loadSeq = 0;
 async function load() {
   const q = $("#q").value.trim();
-  const r = await fetch("/api/artifacts" + (q ? "?q=" + encodeURIComponent(q) : ""));
-  const j = await r.json();
-  filesURL = j.files_url; items = j.artifacts;
+  const seq = ++loadSeq;
+  try {
+    const r = await fetch("/api/artifacts" + (q ? "?q=" + encodeURIComponent(q) : ""));
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    if (seq !== loadSeq) return; // a newer search/refresh started; its result wins
+    filesURL = j.files_url; items = j.artifacts;
+    $("#offline").hidden = true;
+  } catch {
+    if (seq !== loadSeq) return;
+    // Keep showing what we had; the usual cause is Tailscale being off on this device.
+    $("#offline").hidden = false;
+    return;
+  }
   render(); show();
 }
 
@@ -274,6 +294,7 @@ function show() {
   $("#body").replaceChildren(v);
 }
 
+$("#retry").addEventListener("click", load);
 let t;
 $("#q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 200); });
 $("#back").addEventListener("click", () => { location.hash = ""; });
@@ -292,6 +313,17 @@ $("#reload").addEventListener("click", async () => { $("#reload").classList.add(
 // Standalone PWAs have no reload button; refresh whenever the app comes back to the foreground.
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
 addEventListener("hashchange", show);
+// ↑/↓ or j/k move through the list (not while typing).
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA|VIDEO)$/.test(document.activeElement?.tagName)) return;
+  const d = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+  if (!d || !items.length) return;
+  e.preventDefault();
+  const i = items.findIndex(x => x.id === parseHash().id);
+  const next = items[Math.min(items.length - 1, Math.max(0, i < 0 ? 0 : i + d))];
+  location.hash = next.id;
+  document.querySelector(`#items a[href="#${next.id}"]`)?.scrollIntoView({ block: "nearest" });
+});
 $("#ver").addEventListener("change", e => {
   const a = items.find(x => x.id === parseHash().id);
   location.hash = a.id + (+e.target.value === a.version ? "" : "/v" + e.target.value);

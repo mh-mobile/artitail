@@ -1,7 +1,7 @@
 package main
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +9,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -20,6 +21,9 @@ var indexHTML []byte
 //go:embed ui/manifest.webmanifest
 var manifest []byte
 
+//go:embed ui/icon-180.png ui/icon-192.png ui/icon-512.png
+var icons embed.FS
+
 type App struct {
 	store    *Store
 	appURL   string // e.g. https://artitail.example.ts.net
@@ -30,7 +34,7 @@ type App struct {
 func (a *App) FileURL(m *Meta, name string) string { return a.VersionFileURL(m.ID, m.Version, name) }
 
 func (a *App) VersionFileURL(id string, version int, name string) string {
-	return fmt.Sprintf("%s/%s/v%d/%s", a.filesURL, id, version, name)
+	return fmt.Sprintf("%s/%s/v%d/%s", a.filesURL, id, version, escapePath(name))
 }
 
 func (a *App) ViewURL(m *Meta) string { return a.appURL + "/#" + m.ID }
@@ -48,6 +52,14 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Write(manifest)
 	})
+	for _, n := range []string{"icon-180.png", "icon-192.png", "icon-512.png"} {
+		b, _ := icons.ReadFile("ui/" + n)
+		mux.HandleFunc("GET /"+n, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			w.Write(b)
+		})
+	}
 	mux.HandleFunc("GET /api/artifacts", func(w http.ResponseWriter, r *http.Request) {
 		list, err := a.store.List(r.URL.Query().Get("q"), r.URL.Query().Get("tag"))
 		if err != nil {
@@ -184,7 +196,7 @@ func (a *App) FilesHandler() http.Handler {
 		if name == "" {
 			if m, err := a.store.Get(id); err == nil {
 				if v, ok := m.At(n); ok {
-					http.Redirect(w, r, "/"+id+"/"+ver+"/"+v.Entry, http.StatusFound)
+					http.Redirect(w, r, "/"+id+"/"+ver+"/"+escapePath(v.Entry), http.StatusFound)
 					return
 				}
 			}
@@ -207,8 +219,10 @@ func (a *App) FilesHandler() http.Handler {
 		}
 		w.Header().Set("Content-Type", ct)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if strings.HasPrefix(ct, "text/html") || strings.HasPrefix(ct, "image/svg") {
-			// Keep the full-screen top-level view sandboxed too. Not on PDF/video: breaks native viewers.
+		// Sandbox every document by default (html, xhtml, xml, svg... can all run script when opened
+		// top-level). Exempt only types whose native viewers break under it and that can't script.
+		if !(ct == "application/pdf" || strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "audio/") ||
+			strings.HasPrefix(ct, "image/") && !strings.HasPrefix(ct, "image/svg")) {
 			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads")
 		}
 		if n > 0 {
@@ -216,6 +230,15 @@ func (a *App) FilesHandler() http.Handler {
 		}
 		http.ServeContent(w, r, name, st.ModTime(), f) // handles Range (needed for AVPlayer seeking)
 	})
+}
+
+// escapePath escapes each segment of a slash-separated file path for use in a URL.
+func escapePath(p string) string {
+	seg := strings.Split(p, "/")
+	for i, s := range seg {
+		seg[i] = url.PathEscape(s)
+	}
+	return strings.Join(seg, "/")
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
