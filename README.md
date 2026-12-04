@@ -33,6 +33,8 @@ claude mcp add --transport http artitail https://artitail.<tailnet>.ts.net/mcp
 
 Tools: `publish_artifact` (new artifact, or a new version when `id` is given), `list_artifacts`, `get_artifact` (returns the entry file text for revisions).
 
+By hand: the + button in the list (files or photos on iPhone), or drop files or a folder onto the window.
+
 Large files go over HTTP instead of MCP:
 
 ```sh
@@ -49,7 +51,7 @@ Video thumbnails are rendered once per version with `ffmpeg` if it is on `PATH` 
 
 ## Not yet
 
-HTML thumbnails, comments, public links, per-user identity (tsnet WhoIs), native iOS app.
+HTML thumbnails, comments, public links, native iOS app.
 
 ## Install with Homebrew
 

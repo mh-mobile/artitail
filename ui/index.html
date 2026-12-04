@@ -129,12 +129,29 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   #side { display:none; }
   body.collapsed #list { width:100%; margin:0; opacity:1; pointer-events:auto; } /* collapsing only applies to two panes */
 }
+/* Manual upload */
+#drop { position:fixed; inset:0; z-index:10; display:grid; place-items:center; background:color-mix(in srgb, var(--bg) 70%, transparent);
+  border:2px dashed var(--accent); border-radius:var(--r-card); font-size:16px; font-weight:600; }
+#up { width:min(420px, calc(100vw - 32px)); border:0; border-radius:var(--r-card); padding:20px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
+#up::backdrop { background:rgba(0,0,0,.35); }
+#up h2 { margin:0 0 6px; font-size:16px; }
+#up .files { margin:0 0 12px; color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
+#up label { display:block; margin:10px 0 0; font-size:12.5px; color:var(--muted); }
+#up input[type=text] { display:block; width:100%; margin-top:4px; font:inherit; font-size:16px; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; }
+#up .mode label { display:flex; gap:6px; align-items:center; color:var(--fg); font-size:13.5px; }
+#up progress { width:100%; margin-top:12px; }
+#up .err { color:var(--danger); font-size:12.5px; margin:10px 0 0; overflow-wrap:anywhere; }
+#up .row { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+#up .row button { padding:8px 16px; border-radius:8px; background:var(--fill); }
+#up .row #up-go { background:var(--accent); color:#fff; font-weight:600; }
+#up .row #up-go:disabled { opacity:.5; cursor:default; }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 </head>
 <body>
 <section id="list" aria-label="成果物一覧">
-  <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button></div>
+  <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="add" class="iconbtn" aria-label="アップロード" title="アップロード（ファイルやフォルダのドロップでも）"></button><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button></div>
+  <input id="pick" type="file" multiple hidden>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" placeholder="検索（#でタグ）" aria-label="検索（タイトル・説明・タグ）"></div>
   <div id="tags" role="group" aria-label="絞り込み中のタグ" hidden></div>
   <div id="offline" hidden role="status">サーバに接続できません。Tailscale の接続を確認してください。<button id="retry">再試行</button></div>
@@ -151,6 +168,22 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   </div>
   <div id="body"></div>
 </section>
+<div id="drop" hidden>ドロップして登録</div>
+<dialog id="up" aria-labelledby="up-h">
+  <h2 id="up-h">登録</h2>
+  <p class="files" id="up-files"></p>
+  <div class="mode" id="up-mode">
+    <label><input type="radio" name="up-mode" id="up-new" checked> 新しい成果物</label>
+    <label><input type="radio" name="up-mode" id="up-old"> <span id="up-old-t"></span></label>
+  </div>
+  <div id="up-meta">
+    <label>タイトル<input type="text" id="up-title" enterkeyhint="send"></label>
+    <label>タグ（カンマ区切り）<input type="text" id="up-tags" enterkeyhint="send" autocapitalize="off"></label>
+  </div>
+  <progress id="up-bar" max="1" hidden></progress>
+  <p class="err" id="up-err" role="alert"></p>
+  <div class="row"><button id="up-no" type="button">やめる</button><button id="up-go" type="button">登録</button></div>
+</dialog>
 <script>
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -170,9 +203,10 @@ const ICONS = {
   back: `<svg ${P}><path d="M15 5l-7 7 7 7"/></svg>`,
   side: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/></svg>`,
   search: `<svg ${P}><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
+  add: `<svg ${P}><path d="M12 5v14M5 12h14"/></svg>`,
 };
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
-for (const [sel, name] of [["#reload", "reload"], ["#full", "open"], ["#del", "trash"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
+for (const [sel, name] of [["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#del", "trash"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
 $("[data-icon=search]").innerHTML = ICONS.search;
 
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
@@ -351,7 +385,7 @@ function show() {
 }
 
 $("#retry").addEventListener("click", load);
-addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value) clearTags(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("#up").open) clearTags(); });
 $("#q").addEventListener("input", apply);
 // Enter takes the top tag suggestion.
 $("#q").addEventListener("keydown", e => { if (e.key === "Enter" && sugs.length) { e.preventDefault(); pickTag(sugs[0][0]); } });
@@ -373,7 +407,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 addEventListener("hashchange", show);
 // ↑/↓ or j/k move through the list (not while typing).
 addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA|VIDEO)$/.test(document.activeElement?.tagName)) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || $("#up").open || /^(INPUT|SELECT|TEXTAREA|VIDEO)$/.test(document.activeElement?.tagName)) return;
   const d = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
   if (!d || !items.length) return;
   e.preventDefault();
@@ -400,6 +434,110 @@ $("#del").addEventListener("click", async () => {
   if (!r.ok) return alert("削除できませんでした: " + await r.text());
   location.hash = "";
   load();
+});
+
+// Manual upload: "+" (on iPhone: files, photos) or a drop anywhere (Mac; folders too). The server checks names and paths.
+// The target of a new version is fixed when the dialog opens (keys can't change it meanwhile).
+let upFiles = [], upTarget = null, xhr = null;
+// The server refuses any path part starting with "." (.git/, .DS_Store): leave those out rather than fail
+const visible = x => !x.name.split("/").some(s => s.startsWith("."));
+// Same names (photos are often all image.jpg) would fail the upload: number them, case-insensitively like the server
+function unique(list) {
+  const seen = new Set();
+  return list.map(({ file, name }) => {
+    let n = name;
+    for (let i = 2; seen.has(n.toLowerCase()); i++) n = name.replace(/(\.[^./]*)?$/, m => `-${i}${m}`);
+    seen.add(n.toLowerCase());
+    return { file, name: n };
+  });
+}
+const fileOf = e => new Promise((ok, ng) => e.file(ok, ng));
+async function walk(entry, dir, out) {
+  if (entry.isFile) return out.push({ file: await fileOf(entry), name: dir + entry.name });
+  const r = entry.createReader();
+  // readEntries gives at most 100 at a time (Chrome): read until it gives none
+  for (let batch; (batch = await new Promise((ok, ng) => r.readEntries(ok, ng))).length;)
+    for (const e of batch) await walk(e, dir + entry.name + "/", out);
+}
+async function dropped(dt) {
+  // Entries must be taken now: the DataTransfer is emptied after the first await
+  const entries = [...dt.items].filter(i => i.kind === "file").map(i => i.webkitGetAsEntry?.());
+  const plain = [...dt.files].map(f => ({ file: f, name: f.name }));
+  if (!entries.length || entries.some(e => !e)) return { list: plain, title: "" };
+  const out = [];
+  for (const e of entries) await walk(e, "", out);
+  // One folder: its contents are the artifact (its index.html at the top, so it is the entry)
+  const one = entries.length === 1 && entries[0].isDirectory ? entries[0].name : "";
+  return { list: one ? out.map(x => ({ file: x.file, name: x.name.slice(one.length + 1) })) : out, title: one };
+}
+function ask(list, title) {
+  list = unique(list.filter(visible));
+  if (!list.length) return;
+  upFiles = list;
+  upTarget = cur && parseHash().id === cur.id ? { id: cur.id, title: cur.title } : null;
+  $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
+  $("#up-tags").value = "";
+  $("#up-files").textContent = list.length === 1 ? list[0].name : `${list.length} 個のファイル：${list.slice(0, 3).map(x => x.name).join("、")}${list.length > 3 ? " ほか" : ""}`;
+  $("#up-mode").hidden = !upTarget;
+  if (upTarget) $("#up-old-t").textContent = `「${upTarget.title}」の新しい版（ファイルは全部入れ替わる）`;
+  $("#up-new").checked = true;
+  $("#up-meta").hidden = false;
+  $("#up-err").textContent = "";
+  $("#up-bar").hidden = true;
+  $("#up-go").disabled = false;
+  $("#up").showModal();
+}
+// A new version keeps its title and tags (the server keeps them when these are empty)
+for (const r of ["#up-new", "#up-old"]) $(r).addEventListener("change", () => { $("#up-meta").hidden = $("#up-old").checked; });
+function send() {
+  if (xhr || !upFiles.length) return;
+  const fd = new FormData();
+  if (upTarget && $("#up-old").checked) fd.append("id", upTarget.id);
+  else { fd.append("title", $("#up-title").value.trim()); fd.append("tags", $("#up-tags").value); }
+  for (const { file, name } of upFiles) fd.append("file", file, name);
+  // XHR, not fetch: only it reports upload progress (iPhone videos are large)
+  const x = xhr = new XMLHttpRequest();
+  x.open("POST", "/api/artifacts");
+  x.upload.onprogress = e => { if (e.lengthComputable) { $("#up-bar").hidden = false; $("#up-bar").value = e.loaded / e.total; } };
+  const failed = why => { xhr = null; $("#up-err").textContent = why; $("#up-go").disabled = false; $("#up-bar").hidden = true; };
+  x.onload = () => {
+    if (x.status < 200 || x.status >= 300) return failed(`登録できませんでした：${x.responseText.trim() || x.status}`);
+    xhr = null;
+    $("#up").close();
+    const id = JSON.parse(x.responseText).artifact.id;
+    load().then(() => { location.hash = id; });
+  };
+  x.onerror = () => failed("送れませんでした。Tailscale の接続を確認してください。");
+  $("#up-go").disabled = true;
+  $("#up-err").textContent = "";
+  x.send(fd);
+}
+$("#up-go").addEventListener("click", send);
+$("#up-no").addEventListener("click", () => $("#up").close());
+for (const i of ["#up-title", "#up-tags"]) $(i).addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(); } });
+// Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
+$("#up").addEventListener("close", () => { xhr?.abort(); xhr = null; upFiles = []; });
+$("#add").addEventListener("click", () => $("#pick").click());
+$("#pick").addEventListener("change", () => {
+  const list = [...$("#pick").files].map(f => ({ file: f, name: f.name }));
+  $("#pick").value = ""; // the same file can be picked again
+  ask(list, "");
+});
+// The overlay shows only for files, and counts enters/leaves so moving over children doesn't make it flicker.
+// ponytail: a drag that first enters over the viewer's iframe isn't seen (the iframe gets it); entering over the list works
+let drags = 0;
+const hasFiles = e => e.dataTransfer?.types.includes("Files");
+addEventListener("dragenter", e => { if (!hasFiles(e)) return; e.preventDefault(); if (drags++ === 0) $("#drop").hidden = false; });
+addEventListener("dragleave", e => { if (hasFiles(e) && --drags <= 0) { drags = 0; $("#drop").hidden = true; } });
+addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener("drop", async e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); // else the browser opens the file in place of the app
+  drags = 0;
+  $("#drop").hidden = true;
+  if ($("#up").open) return;
+  const { list, title } = await dropped(e.dataTransfer);
+  ask(list, title);
 });
 load();
 </script>
