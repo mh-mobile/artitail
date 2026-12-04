@@ -144,6 +144,8 @@ func TestPickEntry(t *testing.T) {
 		"clip.mp4":    {"a/poster.jpg", "clip.mp4", "notes.txt"},
 		"deck.pdf":    {"deck.pdf", "src/deck.key"},
 		"docs/r.html": {"assets/a.png", "docs/r.html"},
+		"README.md":   {"shot.png", "README.md"},
+		"demo.mp4":    {"README.md", "demo.mp4"},
 	} {
 		if got := pickEntry("", files); got != want {
 			t.Errorf("pickEntry(%v) = %q, want %q", files, got, want)
@@ -443,5 +445,47 @@ func TestIDCaseAlias(t *testing.T) {
 	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
 	if _, err := a.store.Get(strings.ToUpper(out.Artifact.ID)); err == nil {
 		t.Error("uppercase id resolved to an artifact")
+	}
+}
+
+func TestMarkdownRender(t *testing.T) {
+	_, app, files := newTestApp(t)
+	src := "# Title\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- [x] done\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n" +
+		"[bad](javascript:alert(1)) [ext](https://example.org/) [sib](other.md#s) ![i](pic.png)\n"
+	body, ct := multipartBody(t, nil, map[string]string{"notes.md": src, "x.html": "<script>1</script>"})
+	var out struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	id := out.Artifact.ID
+	get := func(p string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", p, nil)
+		req.Host = "example.com:8081"
+		files.ServeHTTP(rr, req)
+		return rr
+	}
+
+	rr := get("/" + id + "/v1/notes.md?render")
+	h, csp := rr.Body.String(), rr.Header().Get("Content-Security-Policy")
+	for _, want := range []string{"<h1>Title</h1>", "<table>", `type="checkbox"`, `href="https://example.org/" target="_blank"`, `href="other.md?render#s"`, `src="pic.png"`, `name="viewport"`} {
+		if !strings.Contains(h, want) {
+			t.Errorf("rendered page lacks %s", want)
+		}
+	}
+	for _, bad := range []string{"<script", "onerror", "javascript:"} {
+		if strings.Contains(h, bad) {
+			t.Errorf("rendered page contains %s", bad)
+		}
+	}
+	if !strings.HasPrefix(rr.Header().Get("Content-Type"), "text/html") || !strings.HasPrefix(csp, "sandbox ") ||
+		strings.Contains(csp, "allow-scripts") || !strings.Contains(csp, "default-src 'none'") || !strings.Contains(csp, "img-src http://example.com:8081 ") {
+		t.Errorf("headers: %s / %s", rr.Header().Get("Content-Type"), csp)
+	}
+
+	// Without ?render, or on other types, nothing changes.
+	if rr := get("/" + id + "/v1/notes.md"); !strings.HasPrefix(rr.Header().Get("Content-Type"), "text/markdown") || !strings.Contains(rr.Body.String(), "<script>") {
+		t.Errorf("raw .md changed: %s", rr.Header().Get("Content-Type"))
+	}
+	if rr := get("/" + id + "/v1/x.html?render"); rr.Body.String() != "<script>1</script>" || !strings.Contains(rr.Header().Get("Content-Security-Policy"), "allow-scripts") {
+		t.Error("?render altered a non-markdown file")
 	}
 }

@@ -1,6 +1,6 @@
 # ArtiTail
 
-Store what agents make (HTML pages, videos, PDFs, slides) and browse it on your tailnet, from desktop or iPhone.
+Store what agents make (HTML pages, videos, PDFs, slides, Markdown) and browse it on your tailnet, from desktop or iPhone.
 Agents publish over MCP (Streamable HTTP) or plain HTTP and get back a viewer URL.
 
 - `https://artitail.<tailnet>.ts.net`: UI (two panes on wide or unfolded screens), JSON API, and MCP at `/mcp`.

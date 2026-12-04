@@ -162,6 +162,7 @@ const ICONS = {
   video: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>`,
   pdf: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`,
   image: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 9"/></svg>`,
+  doc: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M8.5 17v-5l2 2.5 2-2.5v5M16 12v5m-1.5-1.5L16 17l1.5-1.5"/></svg>`,
   file: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>`,
   reload: `<svg ${P}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>`,
   open: `<svg ${P}><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>`,
@@ -174,8 +175,8 @@ const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = 
 for (const [sel, name] of [["#reload", "reload"], ["#full", "open"], ["#del", "trash"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
 $("[data-icon=search]").innerHTML = ICONS.search;
 
-const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
-const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.pdf$/i.test(f) ? "PDF" : /\.(png|jpe?g|gif|webp|svg)$/i.test(f) ? "画像" : "ファイル";
+const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
+const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.pdf$/i.test(f) ? "PDF" : /\.(md|markdown)$/i.test(f) ? "Markdown" : /\.(png|jpe?g|gif|webp|svg)$/i.test(f) ? "画像" : "ファイル";
 const capsule = k => { const c = el("div", { className: "lead cap" }, icon(KINDS[k][0])); c.style.setProperty("--k", KINDS[k][1]); return c; };
 
 const rtf = new Intl.RelativeTimeFormat("ja", { numeric: "auto" });
@@ -333,11 +334,12 @@ function show() {
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
   if (shown === a.id + "/" + ver.version) return;
   shown = a.id + "/" + ver.version;
-  const url = fileURL(a.id, ver.version, ver.entry);
+  // Markdown is viewed through the server's script-free rendering.
+  const url = fileURL(a.id, ver.version, ver.entry) + (kind(ver.entry) === "Markdown" ? "?render" : "");
   $("#full").href = url;
   let v;
   switch (kind(ver.entry)) {
-    case "HTML": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-modals allow-downloads"); break;
+    case "HTML": case "Markdown": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-modals allow-downloads"); break;
     // #t=0.1 makes iOS paint the first frame instead of a black box before play.
     case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
     case "画像": v = el("img", { src: url, alt: a.title }); break;

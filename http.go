@@ -263,6 +263,10 @@ func (a *App) FilesHandler() http.Handler {
 		}
 		defer f.Close()
 		st, _ := f.Stat()
+		if _, ok := r.URL.Query()["render"]; ok && isMarkdown(name) && st.Size() <= mdMax {
+			a.serveMarkdown(w, f, path.Base(name), n > 0)
+			return
+		}
 		// Artifacts run in an opaque origin (sandbox without allow-same-origin),
 		// so module scripts and fetch() of sibling files need CORS. IDs are
 		// unguessable and listing lives on the app origin, so * is acceptable.
@@ -285,6 +289,27 @@ func (a *App) FilesHandler() http.Handler {
 		}
 		http.ServeContent(w, r, name, st.ModTime(), f) // handles Range (needed for AVPlayer seeking)
 	}))
+}
+
+// serveMarkdown sends a .md file as a script-free HTML page.
+func (a *App) serveMarkdown(w http.ResponseWriter, f io.Reader, title string, immutable bool) {
+	src, err := io.ReadAll(f)
+	var out []byte
+	if err == nil {
+		out, err = renderMarkdown(src, title)
+	}
+	if err != nil {
+		http.Error(w, "render failed", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// No scripts at all. Images: the files origin named explicitly ('self' may not match from a sandboxed, opaque origin).
+	w.Header().Set("Content-Security-Policy", "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src "+a.filesURL+" data: https:")
+	if immutable {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
+	w.Write(out)
 }
 
 // escapePath escapes each segment of a slash-separated file path for use in a URL.

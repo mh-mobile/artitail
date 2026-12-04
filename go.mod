@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/modelcontextprotocol/go-sdk v1.9.0
+	github.com/yuin/goldmark v1.8.7
 	tailscale.com v1.106.3
 )
 

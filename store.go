@@ -211,7 +211,7 @@ func pickEntry(want string, files []string) string {
 		if f == "index.html" {
 			return 0
 		}
-		for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".pdf", ".png .jpg .jpeg .gif .webp .svg"} {
+		for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg"} {
 			if strings.Contains(exts+" ", strings.ToLower(path.Ext(f))+" ") && path.Ext(f) != "" {
 				return 1 + i
 			}

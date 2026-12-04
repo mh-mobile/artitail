@@ -20,7 +20,7 @@ var version = "dev" // set by -ldflags "-X main.version=..."
 
 func init() {
 	// Not in Go's builtin table; without them, hosts lacking a system MIME DB serve octet-stream (nosniff => won't play/render).
-	for ext, typ := range map[string]string{".mov": "video/quicktime", ".m4v": "video/mp4", ".md": "text/markdown; charset=utf-8"} {
+	for ext, typ := range map[string]string{".mov": "video/quicktime", ".m4v": "video/mp4", ".md": "text/markdown; charset=utf-8", ".markdown": "text/markdown; charset=utf-8"} {
 		mime.AddExtensionType(ext, typ)
 	}
 }
