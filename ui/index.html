@@ -3,65 +3,165 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#e9e8ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ArtiTail">
 <link rel="manifest" href="/manifest.webmanifest">
 <title>ArtiTail</title>
 <style>
-:root { --bg:#f6f6f4; --panel:#fff; --fg:#1b1c1e; --muted:#6b6e74; --line:#e2e2de; --accent:#2f6fde; --sel:#e9effb; }
-@media (prefers-color-scheme: dark) { :root { --bg:#111214; --panel:#191a1d; --fg:#e8e8e6; --muted:#9a9ca2; --line:#2a2b30; --accent:#7aa7ff; --sel:#1f2738; } }
-* { box-sizing:border-box; }
-html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:15px/1.45 -apple-system, system-ui, sans-serif; }
-body { display:flex; height:100dvh; padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
-#list { width:100%; display:flex; flex-direction:column; min-width:0; }
-#viewer { display:none; flex:1; flex-direction:column; min-width:0; background:var(--panel); }
-body.open #list { display:none; }
-body.open #viewer { display:flex; }
-@media (min-width:600px) {
-  #list { width:clamp(260px, 36%, 360px); flex:none; border-right:1px solid var(--line); }
-  body.open #list { display:flex; }
-  #viewer { display:flex; }
-  #back { display:none; }
+:root {
+  --bg:#e9e8ee; --side:#f4f3f7; --card:#fff; --stage:#f1f1f4;
+  --fg:#1d1d1f; --muted:#86868b; --line:rgba(0,0,0,.08); --fill:rgba(0,0,0,.05); --hover:rgba(0,0,0,.035);
+  --sel:#fff; --sel-shadow:0 1px 2px rgba(0,0,0,.06), 0 6px 16px rgba(30,20,60,.08);
+  --card-shadow:0 1px 2px rgba(0,0,0,.05), 0 12px 32px rgba(40,30,80,.08);
+  --accent:#ff6b3d; --link:#5b5bd6; --danger:#e5484d;
+  --r-card:14px; --r-row:12px; --gap:8px;
+  --ease:cubic-bezier(.2,.8,.2,1);
 }
-header { display:flex; gap:8px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); }
-header h1 { font-size:17px; margin:0; flex:1; }
-#reload { color:var(--accent); background:none; border:0; font-size:20px; padding:2px 6px; cursor:pointer; }
-#reload.spin { opacity:.4; }
-#q { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--fg); font:inherit; }
-.search { padding:10px 16px; border-bottom:1px solid var(--line); }
-ul { list-style:none; margin:0; padding:0; overflow-y:auto; flex:1; }
-li a { display:flex; gap:12px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); color:inherit; text-decoration:none; }
-li a[aria-current] { background:var(--sel); }
-.thumb { flex:none; width:64px; height:48px; border-radius:6px; overflow:hidden; background:var(--line); display:grid; place-items:center; color:var(--muted); font-size:11px; }
-.thumb video, .thumb img { width:100%; height:100%; object-fit:cover; pointer-events:none; }
-.info { min-width:0; flex:1; }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#0b0b0d; --side:#151517; --card:#1b1b1e; --stage:#111113;
+    --fg:#ececee; --muted:#8e8e93; --line:rgba(255,255,255,.07); --fill:rgba(255,255,255,.07); --hover:rgba(255,255,255,.04);
+    --sel:#2a2a2e; --sel-shadow:inset 0 0 0 1px rgba(255,255,255,.06), 0 6px 18px rgba(0,0,0,.35);
+    --card-shadow:inset 0 0 0 1px rgba(255,255,255,.05), 0 12px 40px rgba(0,0,0,.5);
+    --link:#9d9dff;
+  }
+}
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+  font:14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Hiragino Sans", system-ui, sans-serif;
+  -webkit-font-smoothing:antialiased; letter-spacing:-.005em; }
+body { display:flex; gap:var(--gap); height:100dvh;
+  padding:calc(var(--gap) + env(safe-area-inset-top)) calc(var(--gap) + env(safe-area-inset-right)) calc(var(--gap) + env(safe-area-inset-bottom)) calc(var(--gap) + env(safe-area-inset-left)); }
+button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+.ic { display:inline-grid; place-items:center; }
+.ic svg { width:18px; height:18px; }
+
+/* Panes: floating cards */
+#list, #viewer { border-radius:var(--r-card); box-shadow:var(--card-shadow); display:flex; flex-direction:column; min-width:0; overflow:hidden; }
+#list { width:clamp(270px, 36%, 380px); flex:none; background:var(--side); }
+#viewer { flex:1; background:var(--card); isolation:isolate; /* WebKit: keep iframe/video clipped to the rounded corners */ }
+
+/* List header + search */
+.lh { display:flex; align-items:center; padding:10px 6px 4px 16px; }
+.lh h1 { flex:1; margin:0; font-size:15px; font-weight:700; letter-spacing:-.01em; }
+.iconbtn { width:44px; height:44px; border-radius:10px; display:grid; place-items:center; color:var(--muted); transition:background .15s var(--ease), color .15s var(--ease); }
+.iconbtn:hover { background:var(--hover); color:var(--fg); }
+#reload.spin svg { animation:spin .7s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.search { position:relative; margin:4px 12px 6px; }
+.search .ic { position:absolute; left:10px; top:0; height:100%; color:var(--muted); pointer-events:none; }
+.search .ic svg { width:15px; height:15px; }
+#q { width:100%; height:36px; padding:0 12px 0 32px; border:0; border-radius:10px; background:var(--fill); color:var(--fg); font:inherit; outline:none; transition:box-shadow .15s var(--ease); }
+#q:focus { box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+#q::placeholder { color:var(--muted); }
+
+/* Rows */
+ul { list-style:none; margin:0; padding:0 0 12px; overflow-y:auto; flex:1; -webkit-overflow-scrolling:touch; }
+li.group { padding:14px 18px 4px; font-size:11.5px; font-weight:600; color:var(--muted); letter-spacing:.02em; }
+li a { display:grid; grid-template-columns:44px 1fr auto; gap:12px; align-items:center; margin:2px 8px; padding:8px 10px; border-radius:var(--r-row); color:inherit; text-decoration:none;
+  transition:background .15s var(--ease), box-shadow .15s var(--ease); -webkit-tap-highlight-color:transparent; }
+li a:hover { background:var(--hover); }
+li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
+.lead { width:44px; height:44px; border-radius:11px; overflow:hidden; display:grid; place-items:center; background:var(--fill); box-shadow:inset 0 0 0 1px var(--line); }
+.lead img, .lead video { width:100%; height:100%; object-fit:cover; pointer-events:none; display:block; }
+.cap { color:#fff; background:linear-gradient(160deg, color-mix(in srgb, var(--k) 85%, #fff), var(--k)); box-shadow:inset 0 1px 0 rgba(255,255,255,.35), inset 0 0 0 1px rgba(0,0,0,.08), 0 2px 6px color-mix(in srgb, var(--k) 35%, transparent); }
+.cap svg { width:20px; height:20px; }
+.info { min-width:0; }
 .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.m { color:var(--muted); font-size:13px; }
-.tag { display:inline-block; padding:0 6px; margin-right:4px; border-radius:4px; background:var(--line); font-size:12px; }
-#vh { display:flex; gap:10px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); }
-#vh .t { flex:1; }
-#del { color:#d9534f !important; }
-#ver { font:inherit; color:var(--fg); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:2px 4px; }
-#vh a, #vh button { color:var(--accent); background:none; border:0; font:inherit; padding:4px; cursor:pointer; text-decoration:none; white-space:nowrap; }
-#body { flex:1; min-height:0; display:flex; }
+.m { color:var(--muted); font-size:12px; display:flex; gap:4px; align-items:center; overflow:hidden; white-space:nowrap; margin-top:1px; }
+.pill { padding:0 7px; border-radius:999px; background:var(--fill); font-size:11px; line-height:18px; }
+.when { align-self:start; margin-top:2px; color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.empty { margin:auto; color:var(--muted); padding:32px 24px; text-align:center; display:grid; gap:12px; justify-items:center; }
+.empty .lead { width:52px; height:52px; border-radius:14px; }
+
+/* Viewer */
+#vh { display:flex; align-items:center; gap:4px; min-height:56px; padding:6px 6px 6px 16px; border-bottom:1px solid var(--line); background:var(--card); }
+#vh .titles { flex:1; min-width:0; }
+#vh .t { font-size:15px; }
+#vsub { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#ver { appearance:none; -webkit-appearance:none; font:inherit; font-size:12.5px; color:var(--fg); background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 9px center;
+  border:0; border-radius:8px; height:30px; padding:0 26px 0 10px; margin-right:4px; cursor:pointer; }
+#del:hover { color:var(--danger); }
+#body { flex:1; min-height:0; display:flex; background:var(--stage); }
+#body > * { animation:fade .18s var(--ease); }
+@keyframes fade { from { opacity:0; transform:translateY(4px); } }
 #body iframe { flex:1; border:0; width:100%; height:100%; background:#fff; }
-#body video, #body img { max-width:100%; max-height:100%; margin:auto; }
-.empty { margin:auto; color:var(--muted); padding:24px; text-align:center; }
+#body video { width:100%; height:100%; background:#000; }
+#body img { max-width:100%; max-height:100%; margin:auto; object-fit:contain; }
+#back { display:none; margin-left:-10px; }
+
+/* Folded / phone: one full-bleed pane at a time */
+@media (max-width:599px) {
+  body { padding:0; gap:0; padding-top:env(safe-area-inset-top); }
+  #list, #viewer { border-radius:0; box-shadow:none; width:100%; }
+  #viewer { display:none; }
+  body.open #list { display:none; }
+  body.open #viewer { display:flex; }
+  #back { display:grid; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 </head>
 <body>
-<section id="list">
-  <header><h1>ArtiTail</h1><button id="reload" aria-label="更新">↻</button></header>
-  <div class="search"><input id="q" type="search" placeholder="検索（タイトル・説明・タグ）" aria-label="検索"></div>
+<section id="list" aria-label="成果物一覧">
+  <div class="lh"><h1>ArtiTail</h1><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button></div>
+  <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" placeholder="検索" aria-label="検索（タイトル・説明・タグ）"></div>
   <ul id="items"></ul>
 </section>
 <section id="viewer" aria-live="polite">
-  <div id="vh"><button id="back" aria-label="一覧に戻る">‹ 一覧</button><div class="t" id="vt"></div><select id="ver" hidden aria-label="版"></select><a id="full" target="_blank" rel="noopener">全画面で開く</a><button id="del" hidden>削除</button></div>
-  <div id="body"><p class="empty">左の一覧から選んでください</p></div>
+  <div id="vh">
+    <button id="back" class="iconbtn" aria-label="一覧に戻る"></button>
+    <div class="titles"><div class="t" id="vt"></div><div id="vsub"></div></div>
+    <select id="ver" hidden aria-label="版"></select>
+    <a id="full" class="iconbtn" target="_blank" rel="noopener" aria-label="全画面で開く" title="全画面で開く"></a>
+    <button id="del" class="iconbtn" hidden aria-label="削除" title="削除"></button>
+  </div>
+  <div id="body"></div>
 </section>
 <script>
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+// Static SVG strings only. Never interpolate artifact data into innerHTML (this is the privileged origin).
+const P = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"';
+const ICONS = {
+  html: `<svg ${P}><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>`,
+  video: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>`,
+  pdf: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`,
+  image: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 9"/></svg>`,
+  file: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>`,
+  reload: `<svg ${P}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>`,
+  open: `<svg ${P}><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>`,
+  trash: `<svg ${P}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>`,
+  back: `<svg ${P}><path d="M15 5l-7 7 7 7"/></svg>`,
+  search: `<svg ${P}><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
+};
+const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
+for (const [sel, name] of [["#reload", "reload"], ["#full", "open"], ["#del", "trash"], ["#back", "back"]]) $(sel).append(icon(name));
+$("[data-icon=search]").innerHTML = ICONS.search;
+
+const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
+const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.pdf$/i.test(f) ? "PDF" : /\.(png|jpe?g|gif|webp|svg)$/i.test(f) ? "画像" : "ファイル";
+const capsule = k => { const c = el("div", { className: "lead cap" }, icon(KINDS[k][0])); c.style.setProperty("--k", KINDS[k][1]); return c; };
+
+const rtf = new Intl.RelativeTimeFormat("ja", { numeric: "auto" });
+function ago(iso) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return "たった今";
+  if (s < 3600) return rtf.format(-Math.floor(s / 60), "minute");
+  if (s < 86400) return rtf.format(-Math.floor(s / 3600), "hour");
+  if (s < 7 * 86400) return rtf.format(-Math.floor(s / 86400), "day");
+  return new Date(iso).toLocaleDateString("ja", { month: "short", day: "numeric" });
+}
+function group(iso) {
+  const day = d => new Date(d).setHours(0, 0, 0, 0);
+  const n = Math.round((day(Date.now()) - day(iso)) / 86400000);
+  return n <= 0 ? "今日" : n === 1 ? "昨日" : n < 7 ? "7日以内" : "それ以前";
+}
+
 let filesURL = "", items = [], shown = "";
 
 async function load() {
@@ -72,27 +172,34 @@ async function load() {
   render(); show();
 }
 
-const fileURL = (a, f) => `${filesURL}/${a.id}/v${a.version}/${f.split("/").map(encodeURIComponent).join("/")}`;
+const fileURL = (id, version, f) => `${filesURL}/${id}/v${version}/${f.split("/").map(encodeURIComponent).join("/")}`;
 
-// Thumbnail: an image file in the artifact (e.g. a poster), else the video's first frame, else the kind.
+// Leading visual: an image file in the artifact (e.g. a poster), else the video's first frame, else a kind capsule.
 // ponytail: client-side thumbnails, no server rendering; add generated thumbnails (ffmpeg/headless) if HTML previews matter.
-function thumb(a) {
+function lead(a) {
   const img = a.files.find(f => kind(f) === "画像");
-  if (img) return el("img", { src: fileURL(a, img), alt: "", loading: "lazy" });
-  if (kind(a.entry) === "動画") return el("video", { src: fileURL(a, a.entry) + "#t=0.1", muted: true, playsInline: true, preload: "metadata" });
-  return kind(a.entry);
+  if (img) return el("div", { className: "lead" }, el("img", { src: fileURL(a.id, a.version, img), alt: "", loading: "lazy" }));
+  if (kind(a.entry) === "動画") return el("div", { className: "lead" }, el("video", { src: fileURL(a.id, a.version, a.entry) + "#t=0.1", muted: true, playsInline: true, preload: "metadata" }));
+  return capsule(kind(a.entry));
 }
 
 // Rebuilt only on load (not on selection) so video thumbnails aren't refetched.
 function render() {
-  $("#items").replaceChildren(...items.map(a => el("li", {},
-    el("a", { href: "#" + a.id },
-      el("div", { className: "thumb" }, thumb(a)),
+  const rows = [];
+  let g = "";
+  for (const a of items) { // server sorts newest first, so groups come out in order
+    if (group(a.updated) !== g) rows.push(el("li", { className: "group", textContent: g = group(a.updated) }));
+    rows.push(el("li", {}, el("a", { href: "#" + a.id },
+      lead(a),
       el("div", { className: "info" },
         el("div", { className: "t", textContent: a.title }),
-        el("div", { className: "m" }, ...(a.tags || []).map(t => el("span", { className: "tag", textContent: t })),
-          `${kind(a.entry)} · v${a.version} · ${new Date(a.updated).toLocaleString()}`))))));
-  if (!items.length) $("#items").append(el("li", { className: "empty", textContent: "まだ成果物がありません" }));
+        el("div", { className: "m" }, ...(a.tags || []).map(t => el("span", { className: "pill", textContent: t })),
+          el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
+      el("span", { className: "when", textContent: ago(a.updated) }))));
+  }
+  if (!items.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
+    el("div", { textContent: $("#q").value.trim() ? "見つかりません" : "エージェントに publish_artifact を頼むと、ここに並びます" })));
+  $("#items").replaceChildren(...rows);
 }
 
 // URL hash: #<id> (latest, follows new versions) or #<id>/v<N>.
@@ -106,7 +213,9 @@ function mark() {
   for (const a of document.querySelectorAll("#items a")) a.getAttribute("href") === cur ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current");
 }
 
-const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.pdf$/i.test(f) ? "PDF" : /\.(png|jpe?g|gif|webp|svg)$/i.test(f) ? "画像" : "ファイル";
+function emptyViewer(text) {
+  $("#body").replaceChildren(el("div", { className: "empty" }, capsule("ファイル"), el("div", { textContent: text })));
+}
 
 function show() {
   const { id, v: want } = parseHash();
@@ -118,13 +227,18 @@ function show() {
   // Rebuilt on every show so a version published while viewing an old one appears.
   $("#ver").hidden = !a || a.versions.length < 2;
   if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
-    el("option", { value: x.version, selected: x === ver, textContent: `v${x.version}${x.version === a.version ? "（最新）" : ""} · ${new Date(x.created).toLocaleDateString()}` })));
-  if (!ver) { shown = ""; $("#vt").textContent = ""; $("#full").removeAttribute("href"); $("#body").replaceChildren(el("p", { className: "empty", textContent: id ? "見つかりません" : "左の一覧から選んでください" })); return; }
+    el("option", { value: x.version, selected: x === ver, textContent: `v${x.version}${x.version === a.version ? "（最新）" : ""} · ${new Date(x.created).toLocaleDateString("ja", { month: "short", day: "numeric" })}` })));
+  if (!ver) {
+    shown = ""; $("#vt").textContent = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href");
+    emptyViewer(id ? "見つかりません" : "左の一覧から選んでください");
+    return;
+  }
+  $("#vt").textContent = a.title;
+  $("#vsub").textContent = [kind(ver.entry), `v${ver.version}`, ago(ver.created), ...(a.tags || [])].join(" · ");
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
   if (shown === a.id + "/" + ver.version) return;
   shown = a.id + "/" + ver.version;
-  const url = `${filesURL}/${a.id}/v${ver.version}/${ver.entry.split("/").map(encodeURIComponent).join("/")}`;
-  $("#vt").textContent = a.title;
+  const url = fileURL(a.id, ver.version, ver.entry);
   $("#full").href = url;
   let v;
   switch (kind(ver.entry)) {
@@ -132,9 +246,9 @@ function show() {
     // #t=0.1 makes iOS paint the first frame instead of a black box before play.
     case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
     case "画像": v = el("img", { src: url, alt: a.title }); break;
-    // iOS Safari may render only the first PDF page in an iframe; "全画面で開く" is the fallback.
+    // iOS Safari may render only the first PDF page in an iframe; the open button is the fallback.
     case "PDF": v = el("iframe", { src: url, title: a.title }); break;
-    default: v = el("p", { className: "empty" }, el("a", { href: url, textContent: ver.entry, target: "_blank" }));
+    default: v = el("div", { className: "empty" }, capsule("ファイル"), el("a", { href: url, textContent: ver.entry, target: "_blank", style: "color:var(--link)" }));
   }
   $("#body").replaceChildren(v);
 }
