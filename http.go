@@ -49,7 +49,8 @@ func (a *App) whoami(r *http.Request) string {
 func (a *App) uiCSP() string {
 	_, rest, _ := strings.Cut(string(indexHTML), "<script>")
 	script, _, _ := strings.Cut(rest, "</script>")
-	sum := sha256.Sum256([]byte(script))
+	// Browsers normalize newlines before hashing, so a CRLF checkout must hash the same.
+	sum := sha256.Sum256([]byte(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(script)))
 	f := a.filesURL
 	return "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'; " +
 		"style-src 'unsafe-inline'; img-src 'self' data: " + f + "; media-src " + f + "; frame-src " + f + "; " +
@@ -126,7 +127,7 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/artifacts/{id}/thumb", func(w http.ResponseWriter, r *http.Request) {
 		// v is required: an unversioned URL would be cached as immutable and go stale on the next publish.
 		v, _ := strconv.Atoi(r.URL.Query().Get("v"))
-		p, err := a.store.Thumb(r.PathValue("id"), v)
+		p, err := a.store.Thumb(r.Context(), r.PathValue("id"), v)
 		if err != nil {
 			w.Header().Set("Cache-Control", "no-store") // e.g. ffmpeg installed later
 			httpErr(w, err)

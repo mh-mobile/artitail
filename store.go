@@ -67,6 +67,7 @@ type Store struct {
 var errNotFound = errors.New("not found")
 
 func NewStore(dir string) (*Store, error) {
+	os.RemoveAll(filepath.Join(dir, ".tmp")) // leftovers from a crash mid-upload or mid-thumbnail
 	if err := os.MkdirAll(filepath.Join(dir, ".tmp"), 0o755); err != nil {
 		return nil, err
 	}
@@ -101,10 +102,17 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	defer os.RemoveAll(tmp)
 
 	var files []string
+	seen := map[string]bool{}
 	put := func(name string, r io.Reader) error {
 		p, err := cleanPath(name)
 		if err != nil {
 			return err
+		}
+		// Case-folded: on a case-insensitive disk (macOS) Index.html and index.html are one file.
+		if k := strings.ToLower(p); seen[k] {
+			return fmt.Errorf("duplicate file name: %s", p)
+		} else {
+			seen[k] = true
 		}
 		dst := filepath.Join(tmp, filepath.FromSlash(p))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
@@ -272,6 +280,16 @@ func (s *Store) Delete(id string) error {
 	return os.RemoveAll(filepath.Join(s.dir, id))
 }
 
+// inArtifact runs f under the store lock if the artifact still exists, so
+// writes into its directory can't race Delete's RemoveAll.
+func (s *Store) inArtifact(id string, f func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := os.Stat(filepath.Join(s.dir, id, "meta.json")); err == nil {
+		f()
+	}
+}
+
 func (s *Store) Get(id string) (*Meta, error) { return s.get(id) }
 
 // List returns artifacts newest first, filtered by a substring query and/or tag.
@@ -329,7 +347,7 @@ func (s *Store) Open(id string, version int, name string) (*os.File, error) {
 // video, or ffmpeg is unavailable.
 var thumbSem = make(chan struct{}, 1)
 
-func (s *Store) Thumb(id string, v int) (string, error) {
+func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	m, err := s.get(id)
 	if err != nil {
 		return "", err
@@ -352,8 +370,12 @@ func (s *Store) Thumb(id string, v int) (string, error) {
 	if _, err := os.Stat(failed); err == nil { // don't rerun ffmpeg on every GET for a video it can't decode
 		return "", errNotFound
 	}
-	thumbSem <- struct{}{} // GETs can trigger this (even from artifact pages), so run one ffmpeg at a time
-	defer func() { <-thumbSem }()
+	select { // GETs can trigger this (even from artifact pages), so run one ffmpeg at a time
+	case thumbSem <- struct{}{}:
+		defer func() { <-thumbSem }()
+	case <-ctx.Done(): // client gave up; don't queue behind other jobs
+		return "", ctx.Err()
+	}
 	if _, err := os.Stat(out); err == nil { // made while we waited
 		return out, nil
 	}
@@ -368,16 +390,20 @@ func (s *Store) Thumb(id string, v int) (string, error) {
 	}
 	tmp.Close()
 	defer os.Remove(tmp.Name())
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	run, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	in := filepath.Join(s.dir, id, fmt.Sprintf("v%d", v), filepath.FromSlash(ver.Entry))
-	cmd := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file",
+	cmd := exec.CommandContext(run, ffmpeg, "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file",
 		"-ss", "0.1", "-f", demux, "-i", in, "-frames:v", "1",
 		"-vf", "scale=176:176:force_original_aspect_ratio=increase,crop=176:176", "-q:v", "4", "-y", tmp.Name())
 	if b, err := cmd.CombinedOutput(); err != nil {
 		log.Printf("thumb %s v%d: %v: %s", id, v, err, b)
-		os.WriteFile(failed, nil, 0o644)
+		if ctx.Err() == nil { // the video's fault (bad file or 20s timeout), not a client that went away
+			s.inArtifact(id, func() { os.WriteFile(failed, nil, 0o644) })
+		}
 		return "", errNotFound
 	}
-	return out, os.Rename(tmp.Name(), out)
+	var rerr error = errNotFound
+	s.inArtifact(id, func() { rerr = os.Rename(tmp.Name(), out) })
+	return out, rerr
 }

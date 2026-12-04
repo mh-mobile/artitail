@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newTestApp(t *testing.T) (*App, http.Handler, http.Handler) {
@@ -234,7 +236,7 @@ func TestThumbFailureRemembered(t *testing.T) {
 	body, ct := multipartBody(t, nil, map[string]string{"broken.mp4": "not a video"})
 	var out struct{ Artifact Meta }
 	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
-	if _, err := a.store.Thumb(out.Artifact.ID, 1); err == nil {
+	if _, err := a.store.Thumb(context.Background(), out.Artifact.ID, 1); err == nil {
 		t.Fatal("thumb of a broken video succeeded")
 	}
 	if _, err := os.Stat(filepath.Join(a.store.dir, out.Artifact.ID, "thumb-v1.failed")); err != nil {
@@ -364,5 +366,71 @@ func TestRejects(t *testing.T) {
 	files.ServeHTTP(rr, httptest.NewRequest("GET", "/.tmp/x", nil))
 	if rr.Code != 404 {
 		t.Errorf("tmp exposed: %d", rr.Code)
+	}
+}
+
+// Round-3 review fixes.
+func TestRound3Regressions(t *testing.T) {
+	a, app, _ := newTestApp(t)
+
+	// Case-only duplicates collide on macOS disks; reject instead of silently overwriting.
+	body, ct := multipartBody(t, nil, map[string]string{"Index.html": "a", "index.html": "b"})
+	if rr := post(app, body, ct); rr.Code == http.StatusOK || rr.Code == http.StatusCreated {
+		t.Errorf("case-duplicate file names accepted: %d %s", rr.Code, rr.Body)
+	}
+
+	// Browsers hash the script after CRLF→LF, so a CRLF checkout must yield the same CSP.
+	lf := a.uiCSP()
+	orig := indexHTML
+	indexHTML = []byte(strings.ReplaceAll(string(orig), "\n", "\r\n"))
+	crlf := a.uiCSP()
+	indexHTML = orig
+	if lf != crlf {
+		t.Error("CSP script hash changes with CRLF line endings")
+	}
+
+	// A thumbnail write must not land in a deleted artifact's directory.
+	body, ct = multipartBody(t, nil, map[string]string{"x.html": "x"})
+	var out struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	id := out.Artifact.ID
+	if err := a.store.Delete(id); err != nil {
+		t.Fatal(err)
+	}
+	ran := false
+	a.store.inArtifact(id, func() { ran = true })
+	if ran {
+		t.Error("wrote into a deleted artifact")
+	}
+
+	// A client that gave up must not wait for the ffmpeg slot.
+	thumbSem <- struct{}{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		body, ct := multipartBody(t, nil, map[string]string{"v.mp4": "x"})
+		var o struct{ Artifact Meta }
+		json.Unmarshal(post(app, body, ct).Body.Bytes(), &o)
+		a.store.Thumb(ctx, o.Artifact.ID, 1)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Error("canceled thumbnail request queued behind the ffmpeg slot")
+	}
+	<-thumbSem
+}
+
+// .tmp leftovers from a crash are cleared at startup.
+func TestTmpCleanedOnStart(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, ".tmp", "up-123"), 0o755)
+	if _, err := NewStore(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".tmp", "up-123")); err == nil {
+		t.Error("stale upload dir survived restart")
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"tailscale.com/tsnet"
 )
@@ -69,8 +70,12 @@ func main() {
 
 	log.Printf("app:   %s  (MCP: %s/mcp)", app.appURL, app.appURL)
 	log.Printf("files: %s", app.filesURL)
-	go func() { log.Fatal(http.Serve(filesLn, app.FilesHandler())) }()
-	log.Fatal(http.Serve(appLn, app.Handler(app.MCPHandler())))
+	// No WriteTimeout: videos stream for as long as they play.
+	serve := func(ln net.Listener, h http.Handler) error {
+		return (&http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).Serve(ln)
+	}
+	go func() { log.Fatal(serve(filesLn, app.FilesHandler())) }()
+	log.Fatal(serve(appLn, app.Handler(app.MCPHandler())))
 }
 
 // listenTailnet joins the tailnet as its own node and listens on :443 with a

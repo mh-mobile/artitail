@@ -184,6 +184,8 @@ function group(iso) {
 }
 
 let filesURL = "", items = [], shown = "";
+// The artifact being viewed. Kept apart from items, which a search or tag filter may exclude it from.
+let cur = null;
 
 let loadSeq = 0, tagFilter = "";
 function setTag(t) {
@@ -279,7 +281,8 @@ function show() {
   const { id, v: want } = parseHash();
   document.body.classList.toggle("open", !!id);
   mark();
-  const a = items.find(x => x.id === id);
+  const a = cur = items.find(x => x.id === id) || (cur && cur.id === id ? cur : null);
+  if (id && !a) fetchOne(id);
   const ver = a && a.versions.find(x => x.version === (want || a.version));
   $("#del").hidden = $("#full").hidden = !ver;
   // Rebuilt on every show so a version published while viewing an old one appears.
@@ -342,12 +345,19 @@ addEventListener("keydown", e => {
   location.hash = next.id;
   document.querySelector(`#items a[href="#${next.id}"]`)?.scrollIntoView({ block: "nearest" });
 });
+async function fetchOne(id) {
+  const r = await fetch("/api/artifacts/" + encodeURIComponent(id)).catch(() => null);
+  if (!r?.ok || parseHash().id !== id) return;
+  cur = (await r.json()).artifact;
+  show();
+}
 $("#ver").addEventListener("change", e => {
-  const a = items.find(x => x.id === parseHash().id);
+  const a = cur;
+  if (!a) return;
   location.hash = a.id + (+e.target.value === a.version ? "" : "/v" + e.target.value);
 });
 $("#del").addEventListener("click", async () => {
-  const a = items.find(x => x.id === parseHash().id);
+  const a = cur;
   if (!a || !confirm(`「${a.title}」を削除しますか？全バージョンが消え、元に戻せません。`)) return;
   const r = await fetch("/api/artifacts/" + a.id, { method: "DELETE" });
   if (!r.ok) return alert("削除できませんでした: " + await r.text());
