@@ -65,6 +65,8 @@ func (a *App) MCPHandler() http.Handler {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "publish_artifact",
+		// Additive: a new artifact or a new version; nothing is overwritten.
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
 Pass id to publish a new version of an existing artifact (find ids with list_artifacts).
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
@@ -97,6 +99,7 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_artifacts",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 		Description: "List stored artifacts, newest first. Use to find earlier work to show or revise.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {
 		list, err := a.store.List(in.Query, in.Tag)
@@ -105,6 +108,7 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_artifact",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 		Description: "Get an artifact's metadata and the text of one file (the entry by default), e.g. to revise it and publish a new version. Earlier versions are listed in artifact.versions; pass version to read one (e.g. to restore it, publish its files again as a new version).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in GetIn) (*mcp.CallToolResult, GetOut, error) {
 		m, err := a.store.Get(in.ID)
