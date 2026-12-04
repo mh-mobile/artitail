@@ -41,7 +41,9 @@ button { font:inherit; color:inherit; background:none; border:0; cursor:pointer;
 
 /* Panes: floating cards */
 #list, #viewer { border-radius:var(--r-card); box-shadow:var(--card-shadow); display:flex; flex-direction:column; min-width:0; overflow:hidden; }
-#list { width:clamp(270px, 36%, 380px); flex:none; background:var(--side); }
+#list { width:clamp(270px, 36%, 380px); flex:none; background:var(--side); transition:width .22s var(--ease), margin .22s var(--ease), opacity .18s var(--ease); }
+body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; box-shadow:none; pointer-events:none; }
+#list > * { min-width:270px; } /* content keeps its width while the card slides shut */
 #viewer { flex:1; background:var(--card); isolation:isolate; /* WebKit: keep iframe/video clipped to the rounded corners */ }
 
 /* List header + search */
@@ -92,6 +94,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 #body video { width:100%; height:100%; background:#000; }
 #body img { max-width:100%; max-height:100%; margin:auto; object-fit:contain; }
 #back { display:none; margin-left:-10px; }
+#side { margin-left:-10px; }
 
 /* Folded / phone: one full-bleed pane at a time */
 @media (max-width:599px) {
@@ -101,6 +104,8 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   body.open #list { display:none; }
   body.open #viewer { display:flex; }
   #back { display:grid; }
+  #side { display:none; }
+  body.collapsed #list { width:100%; margin:0; opacity:1; pointer-events:auto; } /* collapsing only applies to two panes */
 }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
@@ -113,6 +118,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 </section>
 <section id="viewer" aria-live="polite">
   <div id="vh">
+    <button id="side" class="iconbtn" aria-label="サイドバーを隠す" title="サイドバー（⌘\）" aria-controls="list"></button>
     <button id="back" class="iconbtn" aria-label="一覧に戻る"></button>
     <div class="titles"><div class="t" id="vt"></div><div id="vsub"></div></div>
     <select id="ver" hidden aria-label="版"></select>
@@ -137,10 +143,11 @@ const ICONS = {
   open: `<svg ${P}><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>`,
   trash: `<svg ${P}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>`,
   back: `<svg ${P}><path d="M15 5l-7 7 7 7"/></svg>`,
+  side: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/></svg>`,
   search: `<svg ${P}><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
 };
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
-for (const [sel, name] of [["#reload", "reload"], ["#full", "open"], ["#del", "trash"], ["#back", "back"]]) $(sel).append(icon(name));
+for (const [sel, name] of [["#reload", "reload"], ["#full", "open"], ["#del", "trash"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
 $("[data-icon=search]").innerHTML = ICONS.search;
 
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
@@ -270,6 +277,17 @@ function show() {
 let t;
 $("#q").addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 200); });
 $("#back").addEventListener("click", () => { location.hash = ""; });
+
+// Sidebar collapse (two-pane only). Remembered per device; storage may be unavailable, which is fine.
+function setCollapsed(on) {
+  document.body.classList.toggle("collapsed", on);
+  $("#side").setAttribute("aria-label", on ? "サイドバーを表示" : "サイドバーを隠す");
+  $("#side").setAttribute("aria-expanded", String(!on));
+  try { localStorage.setItem("artitail.collapsed", on ? "1" : ""); } catch {}
+}
+try { setCollapsed(localStorage.getItem("artitail.collapsed") === "1"); } catch { setCollapsed(false); }
+$("#side").addEventListener("click", () => setCollapsed(!document.body.classList.contains("collapsed")));
+addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key === "\\") { e.preventDefault(); setCollapsed(!document.body.classList.contains("collapsed")); } });
 $("#reload").addEventListener("click", async () => { $("#reload").classList.add("spin"); try { await load(); } finally { $("#reload").classList.remove("spin"); } });
 // Standalone PWAs have no reload button; refresh whenever the app comes back to the foreground.
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
