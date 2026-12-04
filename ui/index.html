@@ -68,9 +68,12 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 ul { list-style:none; margin:0; padding:0 0 12px; overflow-y:auto; flex:1; -webkit-overflow-scrolling:touch; }
 /* Picked tags (several = must have all); tap one to drop it. Tags are found by typing in the search box, as in Bear. */
 #tags { display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 8px; flex-shrink:0; }
-#tags button { display:flex; align-items:center; gap:6px; height:30px; padding:0 12px; border-radius:999px; font-size:12px; font-weight:600; cursor:pointer;
+#tags button, .tagbox button { display:flex; align-items:center; gap:6px; height:30px; padding:0 12px; border-radius:999px; font-size:12px; font-weight:600; cursor:pointer;
   color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, transparent); }
-#tags b { font-size:14px; font-weight:500; }
+#tags b, .tagbox b { font-size:14px; font-weight:500; }
+.tagbox { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:4px; padding:6px; min-height:44px; background:var(--fill); border-radius:8px; cursor:text; }
+.tagbox input::-webkit-calendar-picker-indicator { display:none !important; }
+.dlg .tagbox input[type=text] { flex:1; min-width:8em; width:auto; display:inline; margin:0; padding:4px; background:none; outline:none; }
 li.sug button { display:flex; align-items:center; gap:10px; width:calc(100% - 16px); margin:1px 8px; padding:8px 12px; border-radius:var(--r-row); color:var(--fg); text-align:left; cursor:pointer; }
 li.sug button:hover, li.sug button:focus-visible { background:var(--fill); }
 li.sug .h { color:var(--accent); font-weight:700; }
@@ -179,16 +182,17 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   </div>
   <div id="up-meta">
     <label>タイトル<input type="text" id="up-title" enterkeyhint="send"></label>
-    <label>タグ（カンマ区切り）<input type="text" id="up-tags" enterkeyhint="send" autocapitalize="off"></label>
+    <label for="up-tags">タグ</label><div class="tagbox"><input type="text" id="up-tags" list="tag-list" placeholder="入力して Enter で追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
   </div>
   <progress id="up-bar" max="1" hidden></progress>
   <p class="err" id="up-err" role="alert"></p>
   <div class="row"><button id="up-no" type="button">やめる</button><button id="up-go" class="go" type="button">登録</button></div>
 </dialog>
+<datalist id="tag-list"></datalist>
 <dialog id="ed" class="dlg" aria-labelledby="ed-h">
   <h2 id="ed-h">編集</h2>
   <label>タイトル<input type="text" id="ed-title" enterkeyhint="done"></label>
-  <label>タグ（カンマ区切り）<input type="text" id="ed-tags" enterkeyhint="done" autocapitalize="off"></label>
+  <label for="ed-tags">タグ</label><div class="tagbox"><input type="text" id="ed-tags" list="tag-list" placeholder="入力して Enter で追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
   <label>説明<input type="text" id="ed-desc" enterkeyhint="done"></label>
   <p class="err" id="ed-err" role="alert"></p>
   <div class="row"><button id="ed-no" type="button">やめる</button><button id="ed-go" class="go" type="button">保存</button></div>
@@ -451,6 +455,36 @@ $("#del").addEventListener("click", async () => {
 let upFiles = [], upTarget = null, xhr = null;
 // Enter that isn't the IME confirming a conversion (Safari sends that one after compositionend, as keyCode 229)
 const enter = e => e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
+// Tags as chips: Enter (or typing , 、) adds what was typed, × or Backspace in the empty field takes one off.
+// Known tags are offered as suggestions (datalist); picking one adds it at once.
+function tagBox(input) {
+  let tags = [];
+  const draw = () => {
+    for (const b of input.parentElement.querySelectorAll("button")) b.remove();
+    input.before(...tags.map(t => {
+      const b = el("button", { type: "button", onclick: () => { tags = tags.filter(x => x !== t); draw(); input.focus(); } }, el("span", { textContent: "#" + t }), el("b", { textContent: "×" }));
+      b.setAttribute("aria-label", `#${t} を外す`);
+      return b;
+    }));
+  };
+  const commit = () => {
+    for (const t of input.value.split(/[,、]/).map(s => s.trim()).filter(Boolean)) if (!tags.includes(t)) tags.push(t);
+    input.value = "";
+    draw();
+  };
+  input.addEventListener("keydown", e => {
+    if (enter(e)) { e.preventDefault(); commit(); }
+    else if (e.key === "Backspace" && !input.value && tags.length) { tags.pop(); draw(); }
+  });
+  // Typed text is insertText; a picked suggestion comes as a replacement (or with no inputType in some browsers)
+  input.addEventListener("input", e => { if (/[,、]/.test(input.value) || e.inputType === "insertReplacementText" || !e.inputType) commit(); });
+  input.parentElement.addEventListener("click", e => { if (e.target === input.parentElement) input.focus(); });
+  return {
+    set(list) { tags = [...list]; input.value = ""; draw(); $("#tag-list").replaceChildren(...[...new Set(all.flatMap(a => a.tags || []))].sort().map(t => el("option", { value: t }))); },
+    get() { commit(); return tags; }, // what is still typed counts too
+  };
+}
+const upTags = tagBox($("#up-tags")), edTags = tagBox($("#ed-tags"));
 // The server refuses any path part starting with "." (.git/, .DS_Store): leave those out rather than fail
 const visible = x => !x.name.split("/").some(s => s.startsWith("."));
 // Same names (photos are often all image.jpg) would fail the upload: number them, case-insensitively like the server
@@ -488,7 +522,7 @@ function ask(list, title) {
   upFiles = list;
   upTarget = cur && parseHash().id === cur.id ? { id: cur.id, title: cur.title } : null;
   $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
-  $("#up-tags").value = "";
+  upTags.set([]);
   $("#up-files").textContent = list.length === 1 ? list[0].name : `${list.length} 個のファイル：${list.slice(0, 3).map(x => x.name).join("、")}${list.length > 3 ? " ほか" : ""}`;
   $("#up-mode").hidden = !upTarget;
   if (upTarget) $("#up-old-t").textContent = `「${upTarget.title}」の新しい版（ファイルは全部入れ替わる）`;
@@ -505,7 +539,7 @@ function send() {
   if (xhr || !upFiles.length) return;
   const fd = new FormData();
   if (upTarget && $("#up-old").checked) fd.append("id", upTarget.id);
-  else { fd.append("title", $("#up-title").value.trim()); fd.append("tags", $("#up-tags").value); }
+  else { fd.append("title", $("#up-title").value.trim()); fd.append("tags", upTags.get().join(",")); }
   for (const { file, name } of upFiles) fd.append("file", file, name);
   // XHR, not fetch: only it reports upload progress (iPhone videos are large)
   const x = xhr = new XMLHttpRequest();
@@ -526,7 +560,7 @@ function send() {
 }
 $("#up-go").addEventListener("click", send);
 $("#up-no").addEventListener("click", () => $("#up").close());
-for (const i of ["#up-title", "#up-tags"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); send(); } });
+for (const i of ["#up-title"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); send(); } });
 // Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
 $("#up").addEventListener("close", () => { xhr?.abort(); xhr = null; upFiles = []; });
 $("#add").addEventListener("click", () => $("#pick").click());
@@ -558,7 +592,7 @@ $("#edit").addEventListener("click", () => {
   if (!cur) return;
   edId = cur.id;
   $("#ed-title").value = cur.title;
-  $("#ed-tags").value = (cur.tags || []).join(", ");
+  edTags.set(cur.tags || []);
   $("#ed-desc").value = cur.description || "";
   $("#ed-err").textContent = "";
   $("#ed-go").disabled = false;
@@ -567,7 +601,7 @@ $("#edit").addEventListener("click", () => {
 async function save() {
   if ($("#ed-go").disabled || !edId) return;
   $("#ed-go").disabled = true;
-  const body = { title: $("#ed-title").value, description: $("#ed-desc").value, tags: $("#ed-tags").value.split(/[,、]/) };
+  const body = { title: $("#ed-title").value, description: $("#ed-desc").value, tags: edTags.get() };
   const r = await fetch("/api/artifacts/" + edId, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   if (!r?.ok) {
     $("#ed-err").textContent = r ? `保存できませんでした：${(await r.text()).trim() || r.status}` : "送れませんでした。Tailscale の接続を確認してください。";
@@ -580,7 +614,7 @@ async function save() {
 }
 $("#ed-go").addEventListener("click", save);
 $("#ed-no").addEventListener("click", () => $("#ed").close());
-for (const i of ["#ed-title", "#ed-tags", "#ed-desc"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
+for (const i of ["#ed-title", "#ed-desc"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
 $("#ed").addEventListener("close", () => { edId = null; });
 load();
 </script>
