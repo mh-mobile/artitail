@@ -146,6 +146,15 @@ func TestPickEntry(t *testing.T) {
 	}
 }
 
+func TestUINotCached(t *testing.T) {
+	_, app, _ := newTestApp(t)
+	rr := httptest.NewRecorder()
+	app.ServeHTTP(rr, httptest.NewRequest("GET", "/", nil))
+	if rr.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("UI must revalidate: %v", rr.Header())
+	}
+}
+
 func TestRejects(t *testing.T) {
 	_, app, files := newTestApp(t)
 	for _, name := range []string{"../evil.html", "/etc/passwd", "a/../../b", ".git/config"} {
