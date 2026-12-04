@@ -312,6 +312,8 @@ function emptyViewer(text) {
   $("#body").replaceChildren(el("div", { className: "empty" }, capsule("ファイル"), el("div", { textContent: text })));
 }
 
+// created_by is "login / device"; show only the device (the login is often an email address).
+const device = by => (by || "").split(" / ").pop();
 function show() {
   const { id, v: want } = parseHash();
   document.body.classList.toggle("open", !!id);
@@ -330,7 +332,7 @@ function show() {
     return;
   }
   $("#vt").textContent = a.title;
-  $("#vsub").textContent = [kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, ...(a.tags || [])].filter(Boolean).join(" · ");
+  $("#vsub").textContent = [kind(ver.entry), `v${ver.version}`, ago(ver.created), device(ver.created_by), ...(a.tags || [])].filter(Boolean).join(" · ");
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
   if (shown === a.id + "/" + ver.version) return;
   shown = a.id + "/" + ver.version;
