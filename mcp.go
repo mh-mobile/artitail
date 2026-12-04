@@ -1,0 +1,131 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type FileIn struct {
+	Path    string `json:"path" jsonschema:"relative path inside the artifact, e.g. index.html or assets/app.js"`
+	Content string `json:"content" jsonschema:"file content: UTF-8 text, or base64 when base64 is true"`
+	Base64  bool   `json:"base64,omitempty" jsonschema:"set for binary files"`
+}
+
+type PublishIn struct {
+	ID          string   `json:"id,omitempty" jsonschema:"existing artifact id to publish a new version of; omit to create a new artifact"`
+	Title       string   `json:"title,omitempty" jsonschema:"short human title (required for new artifacts)"`
+	Description string   `json:"description,omitempty" jsonschema:"one or two sentences: what it is, which project or task produced it"`
+	Tags        []string `json:"tags,omitempty" jsonschema:"tags such as the project name or kind (slides, video, report)"`
+	Entry       string   `json:"entry,omitempty" jsonschema:"file opened by the viewer; defaults to index.html, else the first file"`
+	Files       []FileIn `json:"files" jsonschema:"all files of this version; a new version replaces the previous file set"`
+}
+
+type PublishOut struct {
+	ID       string `json:"id"`
+	Version  int    `json:"version"`
+	ViewURL  string `json:"view_url"`
+	EntryURL string `json:"entry_url"`
+}
+
+type ListIn struct {
+	Query string `json:"query,omitempty" jsonschema:"case-insensitive substring of title, description or tags"`
+	Tag   string `json:"tag,omitempty" jsonschema:"exact tag filter"`
+}
+
+type ListOut struct {
+	Artifacts []*Meta `json:"artifacts"`
+}
+
+type GetIn struct {
+	ID   string `json:"id"`
+	Path string `json:"path,omitempty" jsonschema:"file to return as text; defaults to the entry file"`
+}
+
+type GetOut struct {
+	Artifact *Meta  `json:"artifact"`
+	ViewURL  string `json:"view_url"`
+	FilesURL string `json:"files_url" jsonschema:"base URL of the latest version; append a file path"`
+	Path     string `json:"path"`
+	Text     string `json:"text,omitempty" jsonschema:"content of path when it is UTF-8 text under 1 MB"`
+}
+
+func (a *App) MCPHandler() http.Handler {
+	s := mcp.NewServer(&mcp.Implementation{Name: "artitail", Version: "0.1.0"}, nil)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "publish_artifact",
+		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
+Pass id to publish a new version of an existing artifact (find ids with list_artifacts).
+HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
+Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool; upload with HTTP instead:
+  curl -F title="..." -F description="..." -F tags="a,b" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
+(add -F id=<id> for a new version; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.appURL),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
+		meta := &Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Entry: in.Entry}
+		m, err := a.store.Publish(meta, func(put func(string, io.Reader) error) error {
+			for _, f := range in.Files {
+				var r io.Reader = strings.NewReader(f.Content)
+				if f.Base64 {
+					b, err := base64.StdEncoding.DecodeString(f.Content)
+					if err != nil {
+						return fmt.Errorf("%s: %w", f.Path, err)
+					}
+					r = bytes.NewReader(b)
+				}
+				if err := put(f.Path, r); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, PublishOut{}, err
+		}
+		return nil, PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_artifacts",
+		Description: "List stored artifacts, newest first. Use to find earlier work to show or revise.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {
+		list, err := a.store.List(in.Query, in.Tag)
+		return nil, ListOut{Artifacts: list}, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_artifact",
+		Description: "Get an artifact's metadata and the text of one file (the entry by default), e.g. to revise it and publish a new version.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in GetIn) (*mcp.CallToolResult, GetOut, error) {
+		m, err := a.store.Get(in.ID)
+		if err != nil {
+			return nil, GetOut{}, err
+		}
+		out := GetOut{Artifact: m, ViewURL: a.ViewURL(m), FilesURL: a.FileURL(m, ""), Path: in.Path}
+		if out.Path == "" {
+			out.Path = m.Entry
+		}
+		f, err := a.store.Open(m.ID, 0, out.Path)
+		if err != nil {
+			return nil, GetOut{}, err
+		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, 1<<20+1))
+		if err != nil {
+			return nil, GetOut{}, err
+		}
+		if len(b) <= 1<<20 && utf8.Valid(b) {
+			out.Text = string(b)
+		}
+		return nil, out, nil
+	})
+
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, nil)
+}

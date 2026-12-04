@@ -1,0 +1,5 @@
+/artitail
+/data/
+# tsnet state holds node private keys
+/state/
+*.tmp

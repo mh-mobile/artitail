@@ -1,0 +1,117 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/textproto"
+	"strings"
+	"testing"
+)
+
+func newTestApp(t *testing.T) (*App, http.Handler, http.Handler) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{store: s, appURL: "http://app", filesURL: "http://files"}
+	return a, a.Handler(nil), a.FilesHandler()
+}
+
+func multipartBody(t *testing.T, fields map[string]string, files map[string]string) (*bytes.Buffer, string) {
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	for k, v := range fields {
+		w.WriteField(k, v)
+	}
+	for name, content := range files {
+		h := textproto.MIMEHeader{}
+		h.Set("Content-Disposition", `form-data; name="file"; filename="`+name+`"`)
+		p, _ := w.CreatePart(h)
+		io.WriteString(p, content)
+	}
+	w.Close()
+	return &b, w.FormDataContentType()
+}
+
+func post(h http.Handler, body io.Reader, ct string, hdr ...string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", "/api/artifacts", body)
+	r.Header.Set("Content-Type", ct)
+	for i := 0; i+1 < len(hdr); i += 2 {
+		r.Header.Set(hdr[i], hdr[i+1])
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	return rec
+}
+
+func TestPublishServeAndVersion(t *testing.T) {
+	_, app, files := newTestApp(t)
+	body, ct := multipartBody(t, map[string]string{"title": "Demo", "tags": "a, b"},
+		map[string]string{"index.html": "<h1>hi</h1>", "assets/x.js": "0123456789"})
+	rec := post(app, body, ct)
+	if rec.Code != 200 {
+		t.Fatalf("publish: %d %s", rec.Code, rec.Body)
+	}
+	var out struct{ Artifact Meta }
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	m := out.Artifact
+	if m.Entry != "index.html" || m.Version != 1 || len(m.Tags) != 2 || len(m.Files) != 2 {
+		t.Fatalf("meta: %+v", m)
+	}
+
+	// Nested path kept; HTML gets sandbox CSP; Range works (AVPlayer seeking).
+	r := httptest.NewRequest("GET", "/"+m.ID+"/v1/assets/x.js", nil)
+	r.Header.Set("Range", "bytes=2-4")
+	rr := httptest.NewRecorder()
+	files.ServeHTTP(rr, r)
+	if rr.Code != 206 || rr.Body.String() != "234" {
+		t.Fatalf("range: %d %q", rr.Code, rr.Body)
+	}
+	rr = httptest.NewRecorder()
+	files.ServeHTTP(rr, httptest.NewRequest("GET", "/"+m.ID+"/latest/index.html", nil))
+	if !strings.HasPrefix(rr.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("html must be sandboxed: %v", rr.Header())
+	}
+
+	// New version replaces the file set.
+	body, ct = multipartBody(t, map[string]string{"id": m.ID}, map[string]string{"index.html": "v2"})
+	if rec = post(app, body, ct); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"version":2`) {
+		t.Fatalf("v2: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestPickEntry(t *testing.T) {
+	for want, files := range map[string][]string{
+		"index.html":  {"a.html", "index.html"},
+		"clip.mp4":    {"a/poster.jpg", "clip.mp4", "notes.txt"},
+		"deck.pdf":    {"deck.pdf", "src/deck.key"},
+		"docs/r.html": {"assets/a.png", "docs/r.html"},
+	} {
+		if got := pickEntry("", files); got != want {
+			t.Errorf("pickEntry(%v) = %q, want %q", files, got, want)
+		}
+	}
+}
+
+func TestRejects(t *testing.T) {
+	_, app, files := newTestApp(t)
+	for _, name := range []string{"../evil.html", "/etc/passwd", "a/../../b", ".git/config"} {
+		body, ct := multipartBody(t, nil, map[string]string{name: "x"})
+		if rec := post(app, body, ct); rec.Code == 200 {
+			t.Errorf("path %q accepted", name)
+		}
+	}
+	body, ct := multipartBody(t, nil, map[string]string{"index.html": "x"})
+	if rec := post(app, body, ct, "Origin", "http://files"); rec.Code != 403 {
+		t.Errorf("cross-origin POST: %d", rec.Code)
+	}
+	rr := httptest.NewRecorder()
+	files.ServeHTTP(rr, httptest.NewRequest("GET", "/.tmp/x", nil))
+	if rr.Code != 404 {
+		t.Errorf("tmp exposed: %d", rr.Code)
+	}
+}

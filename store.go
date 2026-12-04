@@ -1,0 +1,263 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Meta is one artifact. Files live in <data>/<id>/v<Version>/.
+type Meta struct {
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description,omitempty"`
+	Tags        []string  `json:"tags,omitempty"`
+	Entry       string    `json:"entry"`
+	Version     int       `json:"version"`
+	Files       []string  `json:"files"`
+	Created     time.Time `json:"created"`
+	Updated     time.Time `json:"updated"`
+}
+
+// ponytail: meta.json per artifact + directory scan, no DB. Fine for thousands; add SQLite when listing gets slow.
+type Store struct {
+	dir string
+	mu  sync.Mutex
+}
+
+var errNotFound = errors.New("not found")
+
+func NewStore(dir string) (*Store, error) {
+	if err := os.MkdirAll(filepath.Join(dir, ".tmp"), 0o755); err != nil {
+		return nil, err
+	}
+	return &Store{dir: dir}, nil
+}
+
+func validID(id string) bool {
+	if len(id) != 12 {
+		return false
+	}
+	_, err := hex.DecodeString(id)
+	return err == nil
+}
+
+// cleanPath validates an artifact-relative file path (slash separated).
+func cleanPath(p string) (string, error) {
+	p = path.Clean(strings.TrimPrefix(strings.ReplaceAll(p, "\\", "/"), "./"))
+	if p == "." || !filepath.IsLocal(filepath.FromSlash(p)) || strings.HasPrefix(p, ".") || strings.Contains(p, "/.") {
+		return "", fmt.Errorf("invalid file path %q", p)
+	}
+	return p, nil
+}
+
+// Publish creates a new artifact (in.ID == "") or a new version of in.ID.
+// add is called with put to stream files in; in is read after add returns so
+// callers may fill metadata while parsing (multipart field order is arbitrary).
+func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) error) error) (*Meta, error) {
+	tmp, err := os.MkdirTemp(filepath.Join(s.dir, ".tmp"), "up-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+
+	var files []string
+	put := func(name string, r io.Reader) error {
+		p, err := cleanPath(name)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(tmp, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		f, err := os.Create(dst)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(f, r); err != nil {
+			f.Close()
+			return err
+		}
+		files = append(files, p)
+		return f.Close()
+	}
+	if err := add(put); err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, errors.New("no files")
+	}
+	sort.Strings(files)
+	id := in.ID
+	if id != "" && !validID(id) {
+		return nil, errNotFound
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := time.Now().UTC()
+	m := &Meta{Created: now}
+	if id != "" {
+		if m, err = s.get(id); err != nil {
+			return nil, err
+		}
+	} else {
+		b := make([]byte, 6)
+		rand.Read(b)
+		m.ID = hex.EncodeToString(b)
+	}
+	if in.Title != "" {
+		m.Title = in.Title
+	}
+	if m.Title == "" {
+		m.Title = files[0]
+	}
+	if in.Description != "" {
+		m.Description = in.Description
+	}
+	if in.Tags != nil {
+		m.Tags = in.Tags
+	}
+	m.Entry = pickEntry(in.Entry, files)
+	if m.Entry == "" {
+		return nil, fmt.Errorf("entry %q is not among uploaded files", in.Entry)
+	}
+	m.Version++
+	m.Files = files
+	m.Updated = now
+
+	vdir := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version))
+	if err := os.MkdirAll(filepath.Dir(vdir), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(tmp, vdir); err != nil {
+		return nil, err
+	}
+	if err := writeJSONAtomic(filepath.Join(s.dir, m.ID, "meta.json"), m); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func pickEntry(want string, files []string) string {
+	if want != "" {
+		if p, err := cleanPath(want); err == nil {
+			for _, f := range files {
+				if f == p {
+					return f
+				}
+			}
+		}
+		return ""
+	}
+	// Prefer what a viewer would open: index.html, then by kind, shallowest path first.
+	rank := func(f string) int {
+		if f == "index.html" {
+			return 0
+		}
+		for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".pdf", ".png .jpg .jpeg .gif .webp .svg"} {
+			if strings.Contains(exts+" ", strings.ToLower(path.Ext(f))+" ") && path.Ext(f) != "" {
+				return 1 + i
+			}
+		}
+		return 9
+	}
+	best := files[0]
+	for _, f := range files[1:] {
+		if r, b := rank(f), rank(best); r < b || r == b && strings.Count(f, "/") < strings.Count(best, "/") {
+			best = f
+		}
+	}
+	return best
+}
+
+func writeJSONAtomic(name string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := name + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, name)
+}
+
+func (s *Store) get(id string) (*Meta, error) {
+	if !validID(id) {
+		return nil, errNotFound
+	}
+	b, err := os.ReadFile(filepath.Join(s.dir, id, "meta.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	var m Meta
+	return &m, json.Unmarshal(b, &m)
+}
+
+func (s *Store) Get(id string) (*Meta, error) { return s.get(id) }
+
+// List returns artifacts newest first, filtered by a substring query and/or tag.
+func (s *Store) List(q, tag string) ([]*Meta, error) {
+	ents, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	q = strings.ToLower(q)
+	out := []*Meta{}
+	for _, e := range ents {
+		m, err := s.get(e.Name())
+		if err != nil {
+			continue
+		}
+		if tag != "" && !slices.Contains(m.Tags, tag) {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(m.Title+"\n"+m.Description+"\n"+strings.Join(m.Tags, " ")), q) {
+			continue
+		}
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
+	return out, nil
+}
+
+// Open opens a file of a version; version 0 means latest.
+func (s *Store) Open(id string, version int, name string) (*os.File, error) {
+	m, err := s.get(id)
+	if err != nil {
+		return nil, err
+	}
+	if version <= 0 {
+		version = m.Version
+	}
+	p, err := cleanPath(name)
+	if err != nil || version > m.Version {
+		return nil, errNotFound
+	}
+	f, err := os.Open(filepath.Join(s.dir, id, fmt.Sprintf("v%d", version), filepath.FromSlash(p)))
+	if err != nil {
+		return nil, errNotFound
+	}
+	if st, err := f.Stat(); err != nil || st.IsDir() {
+		f.Close()
+		return nil, errNotFound
+	}
+	return f, nil
+}

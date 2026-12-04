@@ -1,0 +1,48 @@
+# ArtiTail
+
+Store what agents make (HTML pages, videos, PDFs, slides) and browse it on your tailnet, from desktop or iPhone.
+Agents publish over MCP (Streamable HTTP) or plain HTTP and get back a viewer URL.
+
+- `https://artitail.<tailnet>.ts.net`: UI (two panes on wide or unfolded screens), JSON API, and MCP at `/mcp`.
+- `https://artitail-files.<tailnet>.ts.net`: artifact files on a separate origin. HTML runs sandboxed (iframe without `allow-same-origin` and a CSP `sandbox` header), so it can't reach the app. Range requests work, so video seeks on iOS.
+
+Access control is the tailnet: anyone who can reach the nodes can read and publish. Restrict it with tailnet ACLs if needed.
+
+## Run
+
+```sh
+go build -o artitail .
+./artitail                 # joins the tailnet as artitail and artitail-files
+./artitail -dev            # local test: app on localhost:8080, files on localhost:8081
+```
+
+First run:
+1. In the Tailscale admin console, enable **MagicDNS** and **HTTPS Certificates**.
+2. Start the binary. It prints two login URLs (one per node). Open both, or set `TS_AUTHKEY` to a reusable auth key.
+   Node state is kept in `~/Library/Application Support/artitail` (`-state` to change). It contains private keys, so don't commit it.
+
+Flags: `-data` (storage dir, default `./data`), `-hostname`, `-state`, `-dev`.
+
+## Connect an agent
+
+```sh
+claude mcp add --transport http artitail https://artitail.<tailnet>.ts.net/mcp
+```
+
+Tools: `publish_artifact` (new artifact, or a new version when `id` is given), `list_artifacts`, `get_artifact` (returns the entry file text for revisions).
+
+Large files go over HTTP instead of MCP:
+
+```sh
+curl -F title="Demo" -F tags="video,projectX" -F "file=@demo.mp4" -F "file=@poster.jpg" \
+  https://artitail.<tailnet>.ts.net/api/artifacts
+# -F id=<id> publishes a new version; -F "file=@x.png;filename=assets/x.png" keeps directories
+```
+
+## Storage
+
+`data/<id>/meta.json` plus `data/<id>/v<N>/<files>`. Each publish creates a new version; old versions stay at their URLs.
+
+## Not yet
+
+Thumbnails, delete, comments, public links, per-user identity (tsnet WhoIs), native iOS app.

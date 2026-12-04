@@ -1,0 +1,75 @@
+// ArtiTail stores agent-made artifacts and serves them on your tailnet.
+package main
+
+import (
+	"context"
+	"flag"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+
+	"tailscale.com/tsnet"
+)
+
+func main() {
+	dataDir := flag.String("data", "data", "artifact storage directory")
+	hostname := flag.String("hostname", "artitail", "tailnet hostname; files are served from <hostname>-files")
+	stateDir := flag.String("state", "", "tsnet state directory (holds node keys; default: <user config dir>/artitail)")
+	dev := flag.Bool("dev", false, "serve on localhost:8080 (app) and localhost:8081 (files) instead of the tailnet")
+	flag.Parse()
+
+	store, err := NewStore(*dataDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	app := &App{store: store}
+
+	var appLn, filesLn net.Listener
+	if *dev {
+		app.appURL, app.filesURL = "http://localhost:8080", "http://localhost:8081"
+		appLn = must(net.Listen("tcp", "localhost:8080"))
+		filesLn = must(net.Listen("tcp", "localhost:8081"))
+	} else {
+		if *stateDir == "" {
+			d, err := os.UserConfigDir()
+			if err != nil {
+				log.Fatal(err)
+			}
+			*stateDir = filepath.Join(d, "artitail")
+		}
+		// Two tailnet nodes = two origins, so artifact HTML can't touch the app.
+		var appURL, filesURL string
+		appLn, appURL = listenTailnet(*hostname, *stateDir)
+		filesLn, filesURL = listenTailnet(*hostname+"-files", *stateDir)
+		app.appURL, app.filesURL = appURL, filesURL
+	}
+
+	log.Printf("app:   %s  (MCP: %s/mcp)", app.appURL, app.appURL)
+	log.Printf("files: %s", app.filesURL)
+	go func() { log.Fatal(http.Serve(filesLn, app.FilesHandler())) }()
+	log.Fatal(http.Serve(appLn, app.Handler(app.MCPHandler())))
+}
+
+// listenTailnet joins the tailnet as its own node and listens on :443 with a
+// Tailscale-issued certificate (requires MagicDNS + HTTPS enabled for the tailnet).
+// First run prints a login URL unless TS_AUTHKEY is set.
+func listenTailnet(name, stateDir string) (net.Listener, string) {
+	s := &tsnet.Server{Hostname: name, Dir: filepath.Join(stateDir, name)}
+	if _, err := s.Up(context.Background()); err != nil {
+		log.Fatalf("%s: %v", name, err)
+	}
+	doms := s.CertDomains()
+	if len(doms) == 0 {
+		log.Fatalf("%s: no cert domain; enable MagicDNS and HTTPS certificates in the tailnet admin console", name)
+	}
+	return must(s.ListenTLS("tcp", ":443")), "https://" + doms[0]
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		log.Fatal(err)
+	}
+	return v
+}
