@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"mime/multipart"
@@ -20,7 +22,7 @@ func newTestApp(t *testing.T) (*App, http.Handler, http.Handler) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &App{store: s, appURL: "http://app", filesURL: "http://files"}
+	a := &App{store: s, appURL: "http://example.com", filesURL: "http://example.com:8081"}
 	return a, a.Handler(nil), a.FilesHandler()
 }
 
@@ -107,10 +109,10 @@ func TestPublishServeAndVersion(t *testing.T) {
 		app.ServeHTTP(rec, r)
 		return rec.Code
 	}
-	if c := del("http://files"); c != 403 {
+	if c := del("http://example.com:8081"); c != 403 {
 		t.Fatalf("cross-origin delete: %d", c)
 	}
-	if c := del("http://app"); c != 204 {
+	if c := del("http://example.com"); c != 204 {
 		t.Fatalf("delete: %d", c)
 	}
 	rr = httptest.NewRecorder()
@@ -240,6 +242,103 @@ func TestThumbFailureRemembered(t *testing.T) {
 	}
 }
 
+func TestHostGuard(t *testing.T) {
+	_, app, files := newTestApp(t) // app: example.com, files: example.com:8081
+	for _, c := range []struct {
+		h    http.Handler
+		host string
+		want int
+	}{
+		{app, "example.com", 200}, {app, "EXAMPLE.com:443", 200}, {app, "evil.test", 421},
+		{files, "example.com:8081", 404}, {files, "evil.test", 421},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Host = c.host
+		rr := httptest.NewRecorder()
+		c.h.ServeHTTP(rr, r)
+		if rr.Code != c.want {
+			t.Errorf("host %q: %d, want %d", c.host, rr.Code, c.want)
+		}
+	}
+}
+
+func TestUICSPMatchesScript(t *testing.T) {
+	if n := strings.Count(string(indexHTML), "<script"); n != 1 {
+		t.Fatalf("CSP hashes exactly one inline script; found %d <script> tags", n)
+	}
+	_, app, _ := newTestApp(t)
+	rr := httptest.NewRecorder()
+	app.ServeHTTP(rr, httptest.NewRequest("GET", "/", nil))
+	csp := rr.Header().Get("Content-Security-Policy")
+	_, rest, _ := strings.Cut(string(indexHTML), "<script>")
+	body, _, _ := strings.Cut(rest, "</script>")
+	sum := sha256.Sum256([]byte(body))
+	if !strings.Contains(csp, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'") || !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Fatalf("CSP doesn't pin the UI script: %s", csp)
+	}
+}
+
+// Identity comes from the server (WhoIs), per request, and can't be forged by clients.
+func TestCreatedByNotForgeable(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	a.who = func(r *http.Request) string { return "user-" + r.Header.Get("X-Test-User") + " / node" }
+	srv := httptest.NewServer(nil)
+	defer srv.Close()
+	a.appURL = srv.URL
+	srv.Config.Handler = a.Handler(a.MCPHandler())
+
+	rpc := func(sid, user, body string) (*http.Response, string) {
+		r, _ := http.NewRequest("POST", srv.URL+"/mcp", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		r.Header.Set("X-Test-User", user)
+		r.Header.Set(whoHeader, "attacker") // forged
+		if sid != "" {
+			r.Header.Set("Mcp-Session-Id", sid)
+		}
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		return res, string(b)
+	}
+	res, _ := rpc("", "a", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
+	sid := res.Header.Get("Mcp-Session-Id")
+	rpc(sid, "a", `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	_, out := rpc(sid, "alice", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"publish_artifact","arguments":{"title":"x","files":[{"path":"index.html","content":"1"}]}}}`)
+	i := strings.Index(out, `\"id\":\"`)
+	if i < 0 {
+		t.Fatalf("publish: %s", out)
+	}
+	id := out[i+9 : i+21]
+	rpc(sid, "bob", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"publish_artifact","arguments":{"id":"`+id+`","files":[{"path":"index.html","content":"2"}]}}}`)
+	m, err := a.store.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1, _ := m.At(1)
+	v2, _ := m.At(2)
+	if v1.CreatedBy != "user-alice / node" || v2.CreatedBy != "user-bob / node" || m.CreatedBy != v2.CreatedBy {
+		t.Fatalf("created_by: v1=%q v2=%q latest=%q", v1.CreatedBy, v2.CreatedBy, m.CreatedBy)
+	}
+
+	// Multipart uploads can't set it either.
+	body, ct := multipartBody(t, map[string]string{"created_by": "attacker"}, map[string]string{"index.html": "x"})
+	r, _ := http.NewRequest("POST", srv.URL+"/api/artifacts", body)
+	r.Header.Set("Content-Type", ct)
+	r.Header.Set("X-Test-User", "carol")
+	res, err = http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	if !strings.Contains(string(b), `"created_by":"user-carol / node"`) {
+		t.Fatalf("upload created_by: %s", b)
+	}
+}
+
 func TestUINotCached(t *testing.T) {
 	_, app, _ := newTestApp(t)
 	rr := httptest.NewRecorder()
@@ -258,7 +357,7 @@ func TestRejects(t *testing.T) {
 		}
 	}
 	body, ct := multipartBody(t, nil, map[string]string{"index.html": "x"})
-	if rec := post(app, body, ct, "Origin", "http://files"); rec.Code != 403 {
+	if rec := post(app, body, ct, "Origin", "http://example.com:8081"); rec.Code != 403 {
 		t.Errorf("cross-origin POST: %d", rec.Code)
 	}
 	rr := httptest.NewRecorder()

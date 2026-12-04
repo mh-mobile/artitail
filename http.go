@@ -1,13 +1,16 @@
 package main
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -28,6 +31,47 @@ type App struct {
 	store    *Store
 	appURL   string // e.g. https://artitail.example.ts.net
 	filesURL string // e.g. https://artitail-files.example.ts.net (separate origin)
+	// who names the tailnet user/device behind a request (tsnet WhoIs); nil = "local".
+	who func(*http.Request) string
+}
+
+const whoHeader = "Artitail-Who"
+
+func (a *App) whoami(r *http.Request) string {
+	if a.who == nil {
+		return "local"
+	}
+	return a.who(r)
+}
+
+// uiCSP locks the privileged app page down: only its own inline script (by hash),
+// media/frames from the files origin, no framing of the app by anything.
+func (a *App) uiCSP() string {
+	_, rest, _ := strings.Cut(string(indexHTML), "<script>")
+	script, _, _ := strings.Cut(rest, "</script>")
+	sum := sha256.Sum256([]byte(script))
+	f := a.filesURL
+	return "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'; " +
+		"style-src 'unsafe-inline'; img-src 'self' data: " + f + "; media-src " + f + "; frame-src " + f + "; " +
+		"connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+}
+
+// hostGuard answers only to the expected host name (port and case ignored). Defence in
+// depth against DNS rebinding; production is TLS-only, so it matters mostly for -dev.
+func hostGuard(base string, h http.Handler) http.Handler {
+	u, _ := url.Parse(base)
+	want := u.Hostname()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if hn, _, err := net.SplitHostPort(host); err == nil {
+			host = hn
+		}
+		if !strings.EqualFold(host, want) {
+			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // FileURL is where a version's file is served on the files origin.
@@ -42,8 +86,11 @@ func (a *App) ViewURL(m *Meta) string { return a.appURL + "/#" + m.ID }
 // Handler serves the UI, JSON API and MCP on the app origin.
 func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 	mux := http.NewServeMux()
+	csp := a.uiCSP()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", csp)
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cache-Control", "no-cache") // PWAs otherwise keep serving an old UI after upgrades
 		w.Write(indexHTML)
 	})
@@ -98,9 +145,15 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	if mcpHandler != nil {
-		mux.Handle("/mcp", mcpHandler)
+		// Tool handlers only see request headers, so pass the caller's identity in one.
+		// Drop any client-sent copy first: it must not be forgeable.
+		mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Header.Del(whoHeader)
+			r.Header.Set(whoHeader, a.whoami(r))
+			mcpHandler.ServeHTTP(w, r)
+		}))
 	}
-	return csrfGuard(a.appURL, mux)
+	return hostGuard(a.appURL, csrfGuard(a.appURL, mux))
 }
 
 func (a *App) describe(m *Meta) map[string]any {
@@ -116,7 +169,7 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	var in Meta
+	in := Meta{CreatedBy: a.whoami(r)} // multipart fields can't override this
 	m, err := a.store.Publish(&in, func(put func(string, io.Reader) error) error {
 		for {
 			p, err := mr.NextPart()
@@ -182,7 +235,8 @@ func csrfGuard(appURL string, h http.Handler) http.Handler {
 
 // FilesHandler serves /<id>/v<n>/<path> on the isolated files origin.
 func (a *App) FilesHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return hostGuard(a.filesURL, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		ver, name, _ := strings.Cut(rest, "/")
 		n := 0 // latest
@@ -229,7 +283,7 @@ func (a *App) FilesHandler() http.Handler {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		http.ServeContent(w, r, name, st.ModTime(), f) // handles Range (needed for AVPlayer seeking)
-	})
+	}))
 }
 
 // escapePath escapes each segment of a slash-separated file path for use in a URL.
