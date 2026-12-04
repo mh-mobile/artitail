@@ -69,7 +69,7 @@ func (a *App) MCPHandler() http.Handler {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
 Pass id to publish a new version of an existing artifact (find ids with list_artifacts).
-Markdown (.md) is shown rendered (GitHub-flavored; raw HTML is dropped; relative images work; ```mermaid blocks become diagrams).
+Markdown (.md) is shown rendered (GitHub-flavored; raw HTML is dropped; relative images work; mermaid code fences become diagrams).
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
 Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool; upload with HTTP instead:
   curl -F title="..." -F description="..." -F tags="a,b" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
