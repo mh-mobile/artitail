@@ -94,7 +94,8 @@ function show() {
   let v;
   switch (kind(a.entry)) {
     case "HTML": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-modals allow-downloads"); break;
-    case "動画": v = el("video", { src: url, controls: true, playsInline: true, preload: "metadata" }); break;
+    // #t=0.1 makes iOS paint the first frame instead of a black box before play.
+    case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
     case "画像": v = el("img", { src: url, alt: a.title }); break;
     // iOS Safari may render only the first PDF page in an iframe; "全画面で開く" is the fallback.
     case "PDF": v = el("iframe", { src: url, title: a.title }); break;
