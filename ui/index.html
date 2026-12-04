@@ -318,7 +318,7 @@ function show() {
   const { id, v: want } = parseHash();
   document.body.classList.toggle("open", !!id);
   mark();
-  const a = cur = items.find(x => x.id === id) || (cur && cur.id === id ? cur : null);
+  const a = cur = all.find(x => x.id === id) || (cur && cur.id === id ? cur : null);
   if (id && !a) fetchOne(id);
   const ver = a && a.versions.find(x => x.version === (want || a.version));
   $("#del").hidden = $("#full").hidden = !ver;
