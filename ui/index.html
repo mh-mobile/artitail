@@ -93,6 +93,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 /* Wrap rather than clip: every tag stays visible and tappable. */
 .m { color:var(--muted); font-size:12px; display:flex; flex-wrap:wrap; gap:3px 4px; align-items:center; margin-top:2px; }
 .m > * { white-space:nowrap; }
+.pill.more { color:var(--fg); }
 .pill { padding:0 7px; border-radius:999px; background:var(--fill); font-size:11px; line-height:18px; }
 .when { align-self:start; margin-top:2px; color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .empty { margin:auto; color:var(--muted); padding:32px 24px; text-align:center; display:grid; gap:12px; justify-items:center; }
@@ -260,6 +261,17 @@ function makeLead(a) {
   return capsule(kind(a.entry));
 }
 
+// Row tags: the first two, then "+N" that unfolds the rest in place (rows keep one height).
+// Pills sit inside the row's link: stop both the bubbling and the navigation.
+const stop = f => e => { e.preventDefault(); e.stopPropagation(); f(e); };
+const tagPill = t => el("span", { className: "pill tag", textContent: t, title: `#${t} で絞り込み`, onclick: stop(() => pickTag(t)) });
+function tagPills(tags) {
+  if (tags.length <= 3) return tags.map(tagPill);
+  const more = el("span", { className: "pill tag more", textContent: "+" + (tags.length - 2), title: "残りのタグを表示",
+    onclick: stop(() => more.replaceWith(...tags.slice(2).map(tagPill))) });
+  return [...tags.slice(0, 2).map(tagPill), more];
+}
+
 // Rebuilt only on load (not on selection) so video thumbnails aren't refetched.
 function render() {
   const rows = [];
@@ -273,9 +285,7 @@ function render() {
       lead(a),
       el("div", { className: "info" },
         el("div", { className: "t", textContent: a.title }),
-        el("div", { className: "m" }, ...(a.tags || []).map(t => el("span", { className: "pill tag", textContent: t, title: `#${t} で絞り込み`,
-          // The pill sits inside the row's link: stop both the bubbling and the navigation.
-          onclick: e => { e.preventDefault(); e.stopPropagation(); pickTag(t); } })),
+        el("div", { className: "m" }, ...tagPills(a.tags || []),
           el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
       el("span", { className: "when", textContent: ago(a.updated) }))));
   }
