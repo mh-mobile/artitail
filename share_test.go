@@ -134,6 +134,19 @@ func TestShareLinks(t *testing.T) {
 	if got, ok := s2.Find(o2.Token); !ok || got.Version != 2 || !got.Expires.IsZero() || got.Note != "for Aさん" {
 		t.Fatalf("reloaded: %+v %v", got, ok)
 	}
+	// The note can change; nothing else
+	if rec := do(app, "PATCH", "/api/shares/"+o2.Token, `{"note":" Bさん "}`, page...); rec.Code != 200 || a.mustFind(t, o2.Token).Note != "Bさん" {
+		t.Fatalf("note: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(app, "PATCH", "/api/shares/"+o2.Token, `{"note":"x","version":2}`, page...); rec.Code != 400 {
+		t.Errorf("other field: %d", rec.Code)
+	}
+	if rec := do(app, "PATCH", "/api/shares/"+o2.Token, `{"note":"x"}`, "Origin", "http://evil.example"); rec.Code != 403 {
+		t.Errorf("cross-site note: %d", rec.Code)
+	}
+	if rec := do(app, "PATCH", "/api/shares/nope", `{"note":"x"}`, page...); rec.Code != 404 {
+		t.Errorf("unknown: %d", rec.Code)
+	}
 }
 
 func TestShareRefuses(t *testing.T) {
@@ -335,3 +348,12 @@ type stuckWriter struct {
 }
 
 func (s stuckWriter) Write(p []byte) (int, error) { <-s.block; return len(p), nil }
+
+func (a *App) mustFind(t *testing.T, token string) Share {
+	t.Helper()
+	sh, ok := a.shares.Find(token)
+	if !ok {
+		t.Fatalf("no share %s", token)
+	}
+	return sh
+}

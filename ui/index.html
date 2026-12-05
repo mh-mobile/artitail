@@ -838,6 +838,14 @@ const shareRow = (o, withTitle) => {
     el("div", { className: "b" },
       live ? btn("コピー", e => navigator.clipboard.writeText(o.url).then(() => e.target.textContent = "コピーしました", () => e.target.textContent = "コピーできませんでした")) : "",
       live && navigator.share ? btn("送る", () => navigator.share({ url: o.url }).catch(() => {})) : "",
+      btn("メモ", async () => {
+        const note = prompt("メモ（だれに渡すか など。相手には見えません）", o.note || "");
+        if (note === null) return;
+        const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }).catch(() => null);
+        const why = "メモを保存できませんでした：" + (r ? (await r.text()).trim() : "接続できません");
+        if (!r?.ok) withTitle ? impSay(why) : $("#sh-err").textContent = why;
+        refreshShares();
+      }),
       btn("取り消す", async () => {
         if (!confirm("このリンクを取り消しますか？ もう開けなくなります。")) return;
         const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "DELETE" }).catch(() => null);

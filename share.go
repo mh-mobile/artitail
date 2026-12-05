@@ -112,6 +112,29 @@ func (s *Shares) Forget(id string, v int) {
 	s.list = list
 }
 
+// SetNote changes a link's note.
+func (s *Shares) SetNote(token, note string) (Share, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.list, func(sh Share) bool { return sh.Token == token })
+	if i < 0 {
+		return Share{}, errNotFound
+	}
+	list := slices.Clone(s.list)
+	list[i].Note = note
+	if err := writeJSONAtomic(s.file, list); err != nil {
+		return Share{}, err
+	}
+	s.list = list
+	return list[i], nil
+}
+
+// cleanNote trims a note and keeps it short (it's listed with every link).
+func cleanNote(s string) string {
+	r := []rune(strings.TrimSpace(s))
+	return string(r[:min(len(r), 200)])
+}
+
 func (s *Shares) Remove(token string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -187,8 +210,7 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 			return
 		}
 		now := time.Now()
-		note := []rune(strings.TrimSpace(in.Note))
-		sh := Share{ID: m.ID, Version: v.Version, Created: now, CreatedBy: a.whoami(r), Note: string(note[:min(len(note), 200)])}
+		sh := Share{ID: m.ID, Version: v.Version, Created: now, CreatedBy: a.whoami(r), Note: cleanNote(in.Note)}
 		if in.Days > 0 {
 			sh.Expires = now.AddDate(0, 0, in.Days)
 		}
@@ -208,6 +230,24 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, a.describeShare(sh))
 	}))
+	// JSON {note}: the only thing about a link that can change
+	mux.HandleFunc("PATCH /api/shares/{token}", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Note string `json:"note"`
+		}
+		if !decodeBody(w, r, &in) {
+			return
+		}
+		sh, err := a.shares.SetNote(r.PathValue("token"), cleanNote(in.Note))
+		if errors.Is(err, errNotFound) {
+			httpErr(w, err)
+			return
+		} else if err != nil {
+			serverErr(w, "share", err)
+			return
+		}
+		writeJSON(w, a.describeShare(sh))
+	})
 	mux.HandleFunc("DELETE /api/shares/{token}", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.shares.Remove(r.PathValue("token")); err != nil {
 			httpErr(w, err)
