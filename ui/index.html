@@ -120,10 +120,18 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 #body iframe { flex:1; border:0; width:100%; height:100%; background:#fff; }
 #body video { width:100%; height:100%; background:#000; }
 #body img { max-width:100%; max-height:100%; margin:auto; object-fit:contain; }
-#body .gallery { flex:1; overflow:auto; display:flex; flex-direction:column; gap:8px; padding:8px; container-type:size; }
-/* a little shorter than the stage, so the next photo shows below and invites a scroll */
-#body .gallery a { display:flex; flex:none; }
-#body .gallery img { max-height:80cqh; margin:0 auto; }
+#body .gallery { flex:1; overflow:auto; display:flex; flex-direction:column; gap:8px; padding:8px; }
+#body .gallery img { max-height:none; margin:0 auto; flex:none; cursor:zoom-in; }
+/* Photo viewer: full screen, one photo per swipe (scroll snap: the browser does the swiping) */
+.lb { width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:0; border:0; background:#000; color:#fff; }
+.lb[open] { display:flex; flex-direction:column; }
+.lb::backdrop { background:#000; }
+.lb .bar { display:flex; align-items:center; gap:8px; padding:calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px calc(12px + env(safe-area-inset-left)); font-size:14px; }
+.lb .bar span { flex:1; font-variant-numeric:tabular-nums; }
+.lb .bar a, .lb .bar button { color:#fff; background:rgba(255,255,255,.14); border:0; border-radius:999px; height:36px; min-width:36px; padding:0 14px; display:flex; align-items:center; font-size:14px; text-decoration:none; cursor:pointer; }
+.lb .strip { flex:1; min-height:0; display:flex; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; overscroll-behavior:contain; }
+.lb .strip::-webkit-scrollbar { display:none; }
+.lb .strip img { flex:0 0 100%; width:100%; height:100%; object-fit:contain; scroll-snap-align:center; scroll-snap-stop:always; padding-bottom:env(safe-area-inset-bottom); }
 #back { display:none; margin-left:-10px; }
 #side { margin-left:-10px; }
 
@@ -203,6 +211,10 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <label>説明<input type="text" id="ed-desc" enterkeyhint="done"></label>
   <p class="err" id="ed-err" role="alert"></p>
   <div class="row"><button id="ed-no" type="button">やめる</button><button id="ed-go" class="go" type="button">保存</button></div>
+</dialog>
+<dialog id="lb" class="lb" aria-label="写真">
+  <div class="bar"><span id="lb-n"></span><a id="lb-orig" target="_blank" rel="noopener">元の写真</a><button id="lb-x" type="button" aria-label="閉じる">✕</button></div>
+  <div class="strip" id="lb-s"></div>
 </dialog>
 <dialog id="rm" class="dlg" aria-labelledby="rm-h">
   <h2 id="rm-h">削除</h2>
@@ -414,11 +426,9 @@ function show() {
       // in upload order: image, image-2, … (the server sorts image-2.jpg before image.jpg)
       const stem = f => f.replace(/\.[^./]*$/, "");
       const imgs = ver.files.filter(f => kind(f) === "画像").sort((x, y) => stem(x).localeCompare(stem(y), undefined, { numeric: true }));
-      v = imgs.length < 2 ? el("img", { src: url, alt: a.title }) : el("div", { className: "gallery" }, ...imgs.map(f => {
-        // tap a photo to open it alone, full screen
-        const src = fileURL(a.id, ver.version, f);
-        return el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src, alt: f, loading: "lazy" }));
-      }));
+      v = imgs.length < 2 ? el("img", { src: url, alt: a.title }) : el("div", { className: "gallery" }, ...imgs.map((f, i) =>
+        // tap a photo: the viewer opens on it
+        el("img", { src: fileURL(a.id, ver.version, f), alt: f, loading: "lazy", onclick: () => viewPhotos(i) })));
       break;
     }
     // iOS Safari may render only the first PDF page in an iframe; the open button is the fallback.
@@ -429,13 +439,39 @@ function show() {
 }
 
 $("#retry").addEventListener("click", load);
-// With several photos, "open" opens the one in view (the first whose lower half is still on screen), not always the first
-$("#full").addEventListener("click", () => {
+// Photo viewer for several photos: swipe (or ← →) between them, starting at photo i
+function viewPhotos(i) {
+  const pics = [...document.querySelectorAll("#body .gallery img")];
+  if (!pics.length) return;
+  const s = $("#lb-s");
+  s.replaceChildren(...pics.map(p => el("img", { src: p.src, alt: p.alt, loading: "lazy" })));
+  $("#lb").showModal();
+  s.scrollLeft = i * s.clientWidth;
+  lbShow();
+}
+const lbAt = () => Math.round($("#lb-s").scrollLeft / ($("#lb-s").clientWidth || 1));
+function lbShow() {
+  const imgs = $("#lb-s").children, i = Math.min(lbAt(), imgs.length - 1);
+  $("#lb-n").textContent = `${i + 1} / ${imgs.length}`;
+  $("#lb-orig").href = imgs[i].src;
+}
+$("#lb-s").addEventListener("scroll", lbShow, { passive: true });
+$("#lb-x").addEventListener("click", () => $("#lb").close());
+$("#lb").addEventListener("keydown", e => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
+  const s = $("#lb-s");
+  s.scrollTo({ left: (lbAt() + (e.key === "ArrowRight" ? 1 : -1)) * s.clientWidth, behavior: "smooth" });
+});
+$("#lb").addEventListener("close", () => $("#lb-s").replaceChildren());
+// With several photos, "open" opens the viewer on the photo in view (you can swipe from there), not a new tab
+$("#full").addEventListener("click", e => {
   const g = $("#body .gallery");
   if (!g) return;
+  e.preventDefault();
   const top = g.getBoundingClientRect().top;
-  const a = [...g.querySelectorAll("a")].find(x => { const r = x.getBoundingClientRect(); return (r.top + r.bottom) / 2 > top; });
-  if (a) $("#full").href = a.href;
+  const i = [...g.children].findIndex(x => { const r = x.getBoundingClientRect(); return (r.top + r.bottom) / 2 > top; });
+  viewPhotos(Math.max(i, 0));
 });
 addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]")) clearTags(); });
 $("#q").addEventListener("input", apply);
