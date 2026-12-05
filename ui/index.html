@@ -165,6 +165,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 #drop { position:fixed; inset:0; z-index:10; display:grid; place-items:center; background:color-mix(in srgb, var(--bg) 70%, transparent);
   border:2px dashed var(--accent); border-radius:var(--r-card); font-size:16px; font-weight:600; }
 .dlg { width:min(420px, calc(100vw - 32px)); border:0; border-radius:var(--r-card); padding:20px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
+.dlg:focus { outline:none; }
 .dlg::backdrop { background:rgba(0,0,0,.35); }
 .dlg h2 { margin:0 0 6px; font-size:16px; }
 .dlg .files { margin:0 0 12px; color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
@@ -237,7 +238,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <ul class="shl" id="set-shares"></ul>
   <div class="row"><button id="set-no" type="button">閉じる</button></div>
 </dialog>
-<dialog id="sh" class="dlg" aria-labelledby="sh-h">
+<dialog id="sh" class="dlg" aria-labelledby="sh-h" tabindex="-1" autofocus>
   <h2 id="sh-h">共有</h2>
   <p class="files" id="sh-what"></p>
   <p class="files">リンクを知っている人はだれでも、Tailscale なしで見られます。検索エンジンには載りません。あとで作った版はリンクに出ません。</p>
@@ -904,6 +905,7 @@ $("#share").addEventListener("click", () => {
   $("#sh-note").value = "";
   $("#sh-list").replaceChildren();
   $("#sh").showModal();
+  $("#sh").focus(); // the dialog, not the note field (on iPhone that would open the keyboard)
   refreshShares();
 });
 $("#sh-make").addEventListener("click", async () => {
