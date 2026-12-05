@@ -31,6 +31,7 @@ type Share struct {
 	Created   time.Time `json:"created"`
 	Expires   time.Time `json:"expires,omitzero"` // zero: never
 	CreatedBy string    `json:"created_by"`
+	Note      string    `json:"note,omitempty"` // who it's for; only listed in the app, never shown on the link
 }
 
 func (s Share) Expired() bool { return !s.Expires.IsZero() && time.Now().After(s.Expires) }
@@ -161,11 +162,12 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]any{"shares": out, "status": a.share.Status()})
 	})
-	// JSON {version (0: latest, pinned now), days (0: never, 1, 7, 30)}
+	// JSON {version (0: latest, pinned now), days (0: never, 1, 7, 30), note?}
 	mux.HandleFunc("POST /api/artifacts/{id}/shares", uiOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Version int `json:"version"`
-			Days    int `json:"days"`
+			Version int    `json:"version"`
+			Days    int    `json:"days"`
+			Note    string `json:"note"`
 		}
 		if !decodeBody(w, r, &in) {
 			return
@@ -185,7 +187,8 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 			return
 		}
 		now := time.Now()
-		sh := Share{ID: m.ID, Version: v.Version, Created: now, CreatedBy: a.whoami(r)}
+		note := []rune(strings.TrimSpace(in.Note))
+		sh := Share{ID: m.ID, Version: v.Version, Created: now, CreatedBy: a.whoami(r), Note: string(note[:min(len(note), 200)])}
 		if in.Days > 0 {
 			sh.Expires = now.AddDate(0, 0, in.Days)
 		}

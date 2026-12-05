@@ -242,6 +242,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <p class="files" id="sh-what"></p>
   <p class="files">リンクを知っている人はだれでも、Tailscale なしで見られます。検索エンジンには載りません。あとで作った版はリンクに出ません。</p>
   <p class="err" id="sh-off" hidden><span id="sh-off-t"></span> <button id="sh-set" type="button">設定を開く</button></p>
+  <label>メモ<input type="text" id="sh-note" placeholder="だれに渡すか など（相手には見えません）" maxlength="200" enterkeyhint="done"></label>
   <label>有効期限<select id="sh-days"><option value="1">1 日</option><option value="7" selected>7 日</option><option value="30">30 日</option><option value="0">無期限</option></select></label>
   <div class="row"><button id="sh-make" class="go" type="button">リンクを作る</button></div>
   <ul class="shl" id="sh-list"></ul>
@@ -832,7 +833,7 @@ const shareRow = (o, withTitle) => {
   const live = o.url && !o.gone && !o.expired;
   const btn = (textContent, onclick) => el("button", { type: "button", textContent, onclick });
   return el("li", {},
-    el("div", { textContent: (withTitle ? `${o.title || o.id} ` : "") + `v${o.version} · ${when}` }),
+    el("div", { textContent: (withTitle ? `${o.title || o.id} ` : "") + `v${o.version} · ${when}` + (o.note ? ` · ${o.note}` : "") }),
     live ? el("div", { className: "u", textContent: o.url }) : "",
     el("div", { className: "b" },
       live ? btn("コピー", e => navigator.clipboard.writeText(o.url).then(() => e.target.textContent = "コピーしました", () => e.target.textContent = "コピーできませんでした")) : "",
@@ -892,6 +893,7 @@ $("#share").addEventListener("click", () => {
   shareFor = { id: a.id, v: a.versions.length > 1 ? +$("#ver").value || a.version : a.version };
   $("#sh-what").textContent = `「${a.title}」 v${shareFor.v}`;
   $("#sh-err").textContent = "";
+  $("#sh-note").value = "";
   $("#sh-list").replaceChildren();
   $("#sh").showModal();
   refreshShares();
@@ -901,8 +903,9 @@ $("#sh-make").addEventListener("click", async () => {
   if (b.disabled || !shareFor) return;
   b.disabled = true;
   const r = await fetch(`/api/artifacts/${shareFor.id}/shares`, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ version: shareFor.v, days: +$("#sh-days").value }) }).catch(() => null);
+    body: JSON.stringify({ version: shareFor.v, days: +$("#sh-days").value, note: $("#sh-note").value }) }).catch(() => null);
   b.disabled = false;
+  if (r?.ok) $("#sh-note").value = "";
   $("#sh-err").textContent = r?.ok ? "" : "作れませんでした：" + (r ? (await r.text()).trim() : "接続できません");
   refreshShares();
 });

@@ -45,7 +45,7 @@ To show one version to someone without Tailscale, turn sharing on in the gear (è
 - Links expire after 1, 7 (default) or 30 days, or never. Revoke them in the share dialog or the settings list; a revoked link answers 404, an expired one 410.
 - Links are served by a third node, `https://artitail-share.<tailnet>.ts.net`, through Tailscale Funnel. That node answers only `/s/<token>/â€¦`: no UI, API or MCP.
 - Every response says `noindex` (and `/robots.txt` disallows all), `no-store` and `no-referrer`. Shared HTML runs under the same sandbox CSP as on the files origin.
-- Tokens are 128-bit random and kept in `data/.shares.json`, so a link can be copied again. Backups leave them out. No MCP tool makes links.
+- Tokens are 128-bit random and kept in `data/.shares.json`, so a link can be copied again. A link can have a note (who it is for); only the app shows it. Backups leave them out. No MCP tool makes links.
 - Turning sharing off stops the node; links come back when it's turned on again.
 
 Setup, once:

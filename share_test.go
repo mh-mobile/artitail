@@ -129,9 +129,9 @@ func TestShareLinks(t *testing.T) {
 		t.Fatalf("revoked: %d", rec.Code)
 	}
 	// Kept across restarts
-	o2 := makeShare(t, app, m.ID, `{"version":2,"days":0}`)
+	o2 := makeShare(t, app, m.ID, `{"version":2,"days":0,"note":"  for Aさん "}`)
 	s2, _ := loadShares(a.shares.file)
-	if got, ok := s2.Find(o2.Token); !ok || got.Version != 2 || !got.Expires.IsZero() {
+	if got, ok := s2.Find(o2.Token); !ok || got.Version != 2 || !got.Expires.IsZero() || got.Note != "for Aさん" {
 		t.Fatalf("reloaded: %+v %v", got, ok)
 	}
 }
