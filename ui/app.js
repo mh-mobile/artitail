@@ -635,13 +635,12 @@ let importing = false; // reopening the dialog meanwhile keeps the message and c
 const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
 $("#gear").addEventListener("click", () => { if (!importing) impSay(""); $("#set").showModal(); refreshShares(); aiStatus(); });
 $("#set-no").addEventListener("click", () => $("#set").close());
-$("#set-import").addEventListener("click", () => { if (!importing) $("#imp").click(); });
 $("#imp").addEventListener("change", async () => {
   const f = $("#imp").files[0];
   $("#imp").value = "";
   if (!f || importing) return;
   importing = true;
-  $("#set-import").disabled = true;
+  $("#imp").disabled = true; // the label opens nothing meanwhile
   impSay("読み込んでいます…", true);
   try {
     const r = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/zip" }, body: f }).catch(() => null);
@@ -654,7 +653,7 @@ $("#imp").addEventListener("change", async () => {
     ].filter(Boolean).join("。"), !failed.length);
   } finally {
     importing = false;
-    $("#set-import").disabled = false;
+    $("#imp").disabled = false;
     load(); // what went in before a failure shows too
   }
 });
@@ -854,22 +853,19 @@ $("#pa-go").addEventListener("click", () => {
   $("#pa").close();
   ask([{ file: new File([text], name, { type }), name }], title);
 });
-// The input is tapped itself (a label in the menu), and the menu closes only once files come back: iOS's camera
-// froze when the menu closed and a script clicked a hidden input in the same tap.
-// The input stays outside the menu, which closes first: iOS's picker opened from an input inside the open dialog
-// (the top layer) froze. Its camera froze either way, so photos and videos are taken in the page (カメラで撮る).
-// Each choice in the menu is its file input (a label), tapped directly; the menu closes once files come back.
-// On the iPhone a script's click() on a hidden input opened nothing, and the camera reached from iOS's own menu
-// (写真またはビデオを撮る) froze: カメラで撮る opens the camera straight (capture: no menu).
-for (const i of [$("#pick"), $("#shoot")]) i.addEventListener("change", () => {
+// ファイルを選ぶ is its file input (a label), tapped directly: on the iPhone a script's click() on a hidden input
+// opened nothing. The menu closes once files come back.
+$("#pick").addEventListener("change", () => {
+  const i = $("#pick");
   $("#addm").close();
   const list = [...i.files].map(f => ({ file: f, name: f.name }));
   i.value = ""; // the same file can be picked again
   ask(list, "");
 });
 // ==== Camera: a photo or a video taken in the page ====
-// iOS's own camera, chosen from a file input, never opens in the home-screen app (the page keeps running, the camera
-// screen never shows): so the menu offers this instead. The stream goes to the <video> as an object, not a URL.
+// Not iOS's own camera from a file input (capture, or 写真またはビデオを撮る in its menu): on the iPhone that froze
+// the app itself, in the home-screen app and in Safari, while the page kept running. getUserMedia opened every time.
+// The stream goes to the <video> as an object, not a URL.
 let camStream = null, camRec = null, camFacing = "environment";
 $("#addm-cam").hidden = !navigator.mediaDevices?.getUserMedia;
 const camSay = t => { $("#cam-st").textContent = t; trace("cam", t); };
