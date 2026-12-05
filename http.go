@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"mime"
@@ -16,6 +18,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 //go:embed ui/index.html
@@ -301,6 +304,10 @@ func (a *App) FilesHandler() http.Handler {
 			a.serveMarkdown(w, f, path.Base(name))
 			return
 		}
+		if _, ok := r.URL.Query()["source"]; ok && st.Size() <= mdMax {
+			serveSource(w, f, path.Base(name))
+			return
+		}
 		// Artifacts run in an opaque origin (sandbox without allow-same-origin),
 		// so module scripts and fetch() of sibling files need CORS. IDs are
 		// unguessable and listing lives on the app origin, so * is acceptable.
@@ -349,6 +356,23 @@ func (a *App) serveMarkdown(w http.ResponseWriter, f io.Reader, title string) {
 	// Not immutable: the output also depends on this server's renderer, which changes between releases.
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Write(out)
+}
+
+// serveSource shows a text file's source as a script-free page (the text escaped, never run).
+func serveSource(w http.ResponseWriter, f io.Reader, title string) {
+	src, err := io.ReadAll(f)
+	if err != nil || !utf8.Valid(src) || bytes.IndexByte(src, 0) >= 0 {
+		http.Error(w, "not a text file", http.StatusUnsupportedMediaType)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+	w.Header().Set("Cache-Control", "no-cache") // the page's look changes between releases
+	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>%s</title>
+<style>:root{color-scheme:light dark}body{margin:0;background:#fff;color:#1d1d1f}@media(prefers-color-scheme:dark){body{background:#161618;color:#e8e8ea}}
+pre{margin:0;padding:14px 16px;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}</style>
+<pre>%s</pre>`, html.EscapeString(title), html.EscapeString(string(src)))
 }
 
 // serveAsset serves the mermaid scripts used by rendered Markdown.

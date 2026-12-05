@@ -54,6 +54,8 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 .lh h1 { flex:1; margin:0; font-size:15px; font-weight:700; letter-spacing:-.01em; }
 .lh h1 small { font-size:11px; font-weight:500; color:var(--muted); }
 .iconbtn { width:44px; height:44px; border-radius:10px; display:grid; place-items:center; color:var(--muted); transition:background .15s var(--ease), color .15s var(--ease); }
+.pill { height:30px; padding:0 12px; margin:0 4px; border-radius:999px; font-size:12.5px; font-weight:600; color:var(--muted); background:var(--fill); cursor:pointer; flex:none; }
+.pill[aria-pressed="true"] { color:#fff; background:var(--accent); }
 .iconbtn:hover { background:var(--hover); color:var(--fg); }
 #reload.spin svg { animation:spin .7s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
@@ -197,6 +199,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
     <button id="back" class="iconbtn" aria-label="一覧に戻る"></button>
     <div class="titles"><div class="t" id="vt"></div><div id="vsub"></div></div>
     <select id="ver" hidden aria-label="版"></select>
+    <button id="src" class="pill" type="button" hidden aria-pressed="false" title="中身のテキストを表示">ソース</button>
     <a id="full" class="iconbtn" target="_blank" rel="noopener" aria-label="全画面で開く" title="全画面で開く"></a>
     <button id="edit" class="iconbtn" hidden aria-label="編集" title="タイトル・タグ・説明を編集"></button>
     <button id="del" class="iconbtn" hidden aria-label="削除" title="削除"></button>
@@ -304,7 +307,7 @@ function group(iso) {
   return n <= 0 ? "今日" : n === 1 ? "昨日" : n < 7 ? "7日以内" : "それ以前";
 }
 
-let filesURL = "", items = [], shown = "";
+let filesURL = "", items = [], shown = "", srcFor = "";
 // The artifact being viewed. Kept apart from items, which a search or tag filter may exclude it from.
 let cur = null;
 
@@ -430,6 +433,11 @@ function show() {
   if (id && !a) fetchOne(id);
   const ver = a && a.versions.find(x => x.version === (want || a.version));
   $("#del").hidden = $("#edit").hidden = $("#full").hidden = !ver;
+  // HTML, Markdown and SVG can also be read as text. On until another artifact is opened.
+  const canSrc = ver && (["HTML", "Markdown"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
+  const src = canSrc && srcFor === a.id;
+  $("#src").hidden = !canSrc;
+  $("#src").setAttribute("aria-pressed", String(!!src));
   // Rebuilt on every show so a version published while viewing an old one appears.
   $("#ver").hidden = !a || a.versions.length < 2;
   if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
@@ -443,8 +451,17 @@ function show() {
   const pics = ver.files.filter(f => kind(f) === "画像").length;
   $("#vsub").textContent = [kind(ver.entry) === "画像" && pics > 1 ? `画像 ${pics} 枚` : kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, ...(a.tags || [])].filter(Boolean).join(" · ");
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
-  if (shown === a.id + "/" + ver.version) return;
-  shown = a.id + "/" + ver.version;
+  if (shown === a.id + "/" + ver.version + (src ? "/src" : "")) return;
+  shown = a.id + "/" + ver.version + (src ? "/src" : "");
+  if (src) {
+    // The server's page of the escaped text: no scripts, nothing of the artifact runs
+    const u = fileURL(a.id, ver.version, ver.entry) + "?source";
+    $("#full").href = u;
+    const f = el("iframe", { src: u, title: a.title + "（ソース）" });
+    f.setAttribute("sandbox", "");
+    $("#body").replaceChildren(f);
+    return;
+  }
   // Markdown is viewed through the server's script-free rendering.
   const url = fileURL(a.id, ver.version, ver.entry) + (kind(ver.entry) === "Markdown" ? "?render" : "");
   $("#full").href = url;
@@ -469,6 +486,7 @@ function show() {
 }
 
 $("#retry").addEventListener("click", load);
+$("#src").addEventListener("click", () => { srcFor = srcFor === cur?.id ? "" : cur?.id || ""; show(); });
 // Several photos, one under another. Tap one: the viewer opens on it.
 function gallery(srcs, names) {
   const g = el("div", { className: "gallery" }, ...srcs.map((src, i) =>
