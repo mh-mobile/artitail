@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -586,5 +587,83 @@ func TestEdit(t *testing.T) {
 	}
 	if rec := patch(id, `not json`); rec.Code != 400 {
 		t.Fatalf("bad body: %d", rec.Code)
+	}
+}
+
+func TestDeleteVersion(t *testing.T) {
+	a, app, files := newTestApp(t)
+	var id string
+	publish := func(content string) {
+		f := map[string]string{"title": "T"}
+		if id != "" {
+			f["id"] = id
+		}
+		body, ct := multipartBody(t, f, map[string]string{"index.html": content})
+		var got struct{ Artifact Meta }
+		json.Unmarshal(post(app, body, ct).Body.Bytes(), &got)
+		id = got.Artifact.ID
+	}
+	del := func(path string, hdr ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("DELETE", "/api/artifacts/"+id+path, nil)
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, r)
+		return rec
+	}
+	get := func(v string) int {
+		rec := httptest.NewRecorder()
+		files.ServeHTTP(rec, httptest.NewRequest("GET", "/"+id+"/"+v+"/index.html", nil))
+		return rec.Code
+	}
+	nums := func() string {
+		m, _ := a.store.Get(id)
+		var s []string
+		for _, v := range m.Versions {
+			s = append(s, fmt.Sprint(v.Version))
+		}
+		return fmt.Sprintf("%d:%s", m.Version, strings.Join(s, ","))
+	}
+	publish("one")
+	publish("two")
+	publish("three")
+
+	// A middle one: the others keep their numbers, its files go
+	if rec := del("/versions/2"); rec.Code != 200 {
+		t.Fatalf("delete v2: %d %s", rec.Code, rec.Body)
+	}
+	if nums() != "3:1,3" || get("v2") != 404 || get("v3") != 200 {
+		t.Fatalf("after v2: %s v2=%d v3=%d", nums(), get("v2"), get("v3"))
+	}
+	// Files left behind (a crash between the meta write and the removal) are still not served
+	leftover := filepath.Join(a.store.dir, id, "v2")
+	os.MkdirAll(leftover, 0o755)
+	os.WriteFile(filepath.Join(leftover, "index.html"), []byte("two"), 0o644)
+	if get("v2") != 404 {
+		t.Fatal("a deleted version's leftover files were served")
+	}
+	// The latest: the previous becomes the latest, and its number is never used again (files are cached as immutable)
+	del("/versions/3")
+	if m, _ := a.store.Get(id); nums() != "1:1" || m.Entry != "index.html" || len(m.Files) != 1 {
+		t.Fatalf("after v3: %s", nums())
+	}
+	publish("four")
+	if nums() != "4:1,4" {
+		t.Fatalf("a deleted number was reused: %s", nums())
+	}
+	// Refused: the only version, unknown or bad numbers, another origin
+	del("/versions/4")
+	if rec := del("/versions/1"); rec.Code != 400 || nums() != "1:1" {
+		t.Fatalf("only version: %d %s", rec.Code, nums())
+	}
+	for _, p := range []string{"/versions/9", "/versions/0", "/versions/x", "/versions/-1"} {
+		if rec := del(p); rec.Code != 404 {
+			t.Fatalf("%s: %d", p, rec.Code)
+		}
+	}
+	publish("five")
+	if rec := del("/versions/1", "Origin", "https://evil.example"); rec.Code != 403 || nums() != "5:1,5" {
+		t.Fatalf("cross-origin: %d %s", rec.Code, nums())
 	}
 }

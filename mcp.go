@@ -43,6 +43,11 @@ type EditIn struct {
 	Tags        *[]string `json:"tags,omitempty" jsonschema:"the full new tag list (replaces the old one); omit to keep, empty to clear"`
 }
 
+type DeleteVersionIn struct {
+	ID      string `json:"id" jsonschema:"artifact id"`
+	Version int    `json:"version" jsonschema:"the version number to delete (from artifact.versions)"`
+}
+
 type ListIn struct {
 	Query string `json:"query,omitempty" jsonschema:"case-insensitive substring of title, description or tags"`
 	Tag   string `json:"tag,omitempty" jsonschema:"exact tag filter"`
@@ -115,6 +120,18 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		Description: "Change an artifact's title, description or tags without publishing a new version. Fields left out are kept; tags replaces the whole list.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in EditIn) (*mcp.CallToolResult, PublishOut, error) {
 		m, err := a.store.Edit(in.ID, in.Title, in.Description, in.Tags)
+		if err != nil {
+			return nil, PublishOut{}, err
+		}
+		return nil, PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "delete_version",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)},
+		Description: "Delete one version of an artifact (e.g. a bad publish), keeping the others and their numbers. If it was the latest, the previous version becomes the latest. The only version can't be deleted this way. Can't be undone.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in DeleteVersionIn) (*mcp.CallToolResult, PublishOut, error) {
+		m, err := a.store.DeleteVersion(in.ID, in.Version)
 		if err != nil {
 			return nil, PublishOut{}, err
 		}

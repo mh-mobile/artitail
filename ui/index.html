@@ -147,12 +147,14 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .dlg .files { margin:0 0 12px; color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
 .dlg label { display:block; margin:10px 0 0; font-size:12.5px; color:var(--muted); }
 .dlg input[type=text] { display:block; width:100%; margin-top:4px; font:inherit; font-size:16px; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; }
+.dlg .mode + .files { margin-top:12px; }
 .dlg .mode label { display:flex; gap:6px; align-items:center; color:var(--fg); font-size:13.5px; }
 .dlg progress { width:100%; margin-top:12px; }
 .dlg .err { color:var(--danger); font-size:12.5px; margin:10px 0 0; overflow-wrap:anywhere; }
 .dlg .row { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
 .dlg .row button { padding:8px 16px; border-radius:8px; background:var(--fill); }
 .dlg .row .go { background:var(--accent); color:#fff; font-weight:600; }
+.dlg .row .go.danger { background:var(--danger); }
 .dlg .row .go:disabled { opacity:.5; cursor:default; }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
@@ -201,6 +203,17 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <label>説明<input type="text" id="ed-desc" enterkeyhint="done"></label>
   <p class="err" id="ed-err" role="alert"></p>
   <div class="row"><button id="ed-no" type="button">やめる</button><button id="ed-go" class="go" type="button">保存</button></div>
+</dialog>
+<dialog id="rm" class="dlg" aria-labelledby="rm-h">
+  <h2 id="rm-h">削除</h2>
+  <p class="files" id="rm-what"></p>
+  <div class="mode" id="rm-mode">
+    <label><input type="radio" name="rm" id="rm-one" checked><span id="rm-one-t"></span></label>
+    <label><input type="radio" name="rm" id="rm-all"><span>すべての版（成果物ごと）</span></label>
+  </div>
+  <p class="files">元に戻せません。</p>
+  <p class="err" id="rm-err" role="alert"></p>
+  <div class="row"><button id="rm-no" type="button">やめる</button><button id="rm-go" class="go danger" type="button">削除</button></div>
 </dialog>
 <script>
 const $ = s => document.querySelector(s);
@@ -466,14 +479,40 @@ $("#ver").addEventListener("change", e => {
   if (!a) return;
   location.hash = a.id + (+e.target.value === a.version ? "" : "/v" + e.target.value);
 });
-$("#del").addEventListener("click", async () => {
+// With several versions, deleting the one shown is the default; all of them is the other choice.
+// What to delete is fixed when the dialog opens.
+let rmTarget = null;
+$("#del").addEventListener("click", () => {
   const a = cur;
-  if (!a || !confirm(`「${a.title}」を削除しますか？全バージョンが消え、元に戻せません。`)) return;
-  const r = await fetch("/api/artifacts/" + a.id, { method: "DELETE" });
-  if (!r.ok) return alert("削除できませんでした: " + await r.text());
-  location.hash = "";
+  if (!a) return;
+  const v = a.versions.length > 1 ? +$("#ver").value || a.version : 0;
+  rmTarget = { id: a.id, v };
+  $("#rm-what").textContent = `「${a.title}」`;
+  $("#rm-mode").hidden = !v;
+  $("#rm-one-t").textContent = `この版（v${v}）だけ`;
+  $("#rm-one").checked = true;
+  $("#rm-err").textContent = "";
+  $("#rm-go").disabled = false;
+  $("#rm").showModal();
+});
+$("#rm-go").addEventListener("click", async () => {
+  const t = rmTarget;
+  if (!t || $("#rm-go").disabled) return;
+  const one = t.v && $("#rm-one").checked;
+  $("#rm-go").disabled = true;
+  const r = await fetch(`/api/artifacts/${t.id}${one ? "/versions/" + t.v : ""}`, { method: "DELETE" }).catch(() => null);
+  if (!r?.ok) {
+    $("#rm-err").textContent = "削除できませんでした：" + (r ? (await r.text()).trim() || r.status : "接続できません");
+    $("#rm-go").disabled = false;
+    return;
+  }
+  $("#rm").close();
+  if (one) cur = (await r.json()).artifact;
+  location.hash = one ? t.id : ""; // after one version: the latest that is left
   load();
 });
+$("#rm-no").addEventListener("click", () => $("#rm").close());
+$("#rm").addEventListener("close", () => { rmTarget = null; });
 
 // Manual upload: "+" (on iPhone: files, photos) or a drop anywhere (Mac; folders too). The server checks names and paths.
 // The target of a new version is fixed when the dialog opens (keys can't change it meanwhile).

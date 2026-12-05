@@ -155,6 +155,19 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		}
 		writeJSON(w, a.describe(m))
 	})
+	mux.HandleFunc("DELETE /api/artifacts/{id}/versions/{v}", func(w http.ResponseWriter, r *http.Request) {
+		v, err := strconv.Atoi(r.PathValue("v"))
+		if err != nil || v < 1 {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		m, err := a.store.DeleteVersion(r.PathValue("id"), v)
+		if err != nil {
+			httpErr(w, err)
+			return
+		}
+		writeJSON(w, a.describe(m))
+	})
 	mux.HandleFunc("DELETE /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.store.Delete(r.PathValue("id")); err != nil {
 			httpErr(w, err)

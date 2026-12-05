@@ -35,6 +35,9 @@ type Meta struct {
 	Updated     time.Time     `json:"updated"`
 	Versions    []VersionInfo `json:"versions"`
 	CreatedBy   string        `json:"created_by,omitempty"` // of the latest version; set by the server, never by clients
+	// Highest version number ever used, once the latest was deleted. Numbers are never reused:
+	// files are served as immutable, so a reused v3 URL would show the deleted v3 from caches.
+	LastVersion int `json:"last_version,omitempty"`
 }
 
 type VersionInfo struct {
@@ -172,7 +175,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if m.Entry == "" {
 		return nil, fmt.Errorf("entry %q is not among uploaded files", in.Entry)
 	}
-	m.Version++
+	m.Version = max(m.Version, m.LastVersion) + 1
 	m.Files = files
 	m.Updated = now
 	m.CreatedBy = in.CreatedBy
@@ -281,6 +284,39 @@ func (s *Store) Delete(id string) error {
 	return os.RemoveAll(filepath.Join(s.dir, id))
 }
 
+// DeleteVersion removes one version. The previous one becomes the latest if it was the latest;
+// the others keep their numbers. The only version can't go (delete the artifact).
+func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.get(id)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(m.Versions, func(x VersionInfo) bool { return x.Version == v })
+	if i < 0 {
+		return nil, errNotFound
+	}
+	if len(m.Versions) == 1 {
+		return nil, errors.New("it is the only version: delete the artifact instead")
+	}
+	m.LastVersion = max(m.LastVersion, m.Version)
+	m.Versions = slices.Delete(m.Versions, i, i+1)
+	if v == m.Version {
+		l := m.Versions[len(m.Versions)-1]
+		m.Version, m.Entry, m.Files, m.CreatedBy = l.Version, l.Entry, l.Files, l.CreatedBy
+	}
+	// Meta first: a crash after it leaves only an unlisted directory, never a listed version without files.
+	if err := writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), m); err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(s.dir, id)
+	for _, f := range []string{fmt.Sprintf("thumb-v%d.jpg", v), fmt.Sprintf("thumb-v%d.failed", v)} {
+		os.Remove(filepath.Join(dir, f))
+	}
+	return m, os.RemoveAll(filepath.Join(dir, fmt.Sprintf("v%d", v)))
+}
+
 // Edit changes an artifact's title, description and tags; nil keeps one. Files and versions stay, and so does
 // Updated (the list's order is by new versions, not by edits).
 func (s *Store) Edit(id string, title, description *string, tags *[]string) (*Meta, error) {
@@ -356,7 +392,7 @@ func (s *Store) Open(id string, version int, name string) (*os.File, error) {
 		version = m.Version
 	}
 	p, err := cleanPath(name)
-	if err != nil || version > m.Version {
+	if _, ok := m.At(version); err != nil || !ok {
 		return nil, errNotFound
 	}
 	f, err := os.Open(filepath.Join(s.dir, id, fmt.Sprintf("v%d", version), filepath.FromSlash(p)))
