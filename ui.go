@@ -50,7 +50,8 @@ func (a *App) uiRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", csp)
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Cache-Control", "no-cache") // PWAs otherwise keep serving an old UI after upgrades
+		// no-store: with no-cache, Safari on the iPhone still reopened the old page after an upgrade
+		w.Header().Set("Cache-Control", "no-store")
 		w.Write(indexHTML)
 	})
 	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {

@@ -28,8 +28,8 @@ func TestUINotCached(t *testing.T) {
 	_, app, _ := newTestApp(t)
 	rr := httptest.NewRecorder()
 	app.ServeHTTP(rr, httptest.NewRequest("GET", "/", nil))
-	if rr.Header().Get("Cache-Control") != "no-cache" {
-		t.Fatalf("UI must revalidate: %v", rr.Header())
+	if rr.Header().Get("Cache-Control") != "no-store" { // no-cache let iPhone Safari reopen an old page
+		t.Fatalf("UI must never be kept: %v", rr.Header())
 	}
 }
 
