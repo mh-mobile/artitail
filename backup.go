@@ -216,6 +216,9 @@ func (s *Store) importOne(id string, byName map[string]*zip.File) error {
 	if len(m.Title)+len(m.Description)+len(strings.Join(m.Tags, "")) > 64<<10 {
 		return errors.New("title, description or tags too long")
 	}
+	if p, err := cleanProject(m.Project); err != nil || p != m.Project {
+		return errors.New("bad project name")
+	}
 	if m.Version < 0 || m.Version > importMaxVersion || m.LastVersion < 0 || m.LastVersion > importMaxVersion {
 		return errors.New("bad version number")
 	}

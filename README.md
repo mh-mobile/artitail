@@ -31,9 +31,11 @@ Flags: `-data` (default `~/Library/Application Support/artitail/data`), `-state`
 claude mcp add --transport http artitail https://artitail.<tailnet>.ts.net/mcp
 ```
 
-Tools: `publish_artifact` (new artifact, or a new version when `id` is given), `update_artifact` (title, description, tags; no new version), `delete_version` (one version; the others keep their numbers), `list_artifacts`, `get_artifact` (returns the entry file text for revisions).
+Tools: `publish_artifact` (new artifact, or a new version when `id` is given), `update_artifact` (title, description, tags, project; no new version), `delete_version` (one version; the others keep their numbers), `list_artifacts`, `get_artifact` (returns the entry file text for revisions).
 
-By hand: the + button in the list (files or photos on iPhone, or paste HTML, SVG or Markdown copied from a chat app), or drop files or a folder onto the window. The pencil in the viewer edits the title, tags and description. The trash deletes the version shown, or (if you choose) every version. "ソース" shows the text of an HTML, Markdown or SVG artifact (escaped, nothing runs).
+Projects: an agent files each new artifact under the repository it works in (the main checkout's folder name, the same from every worktree). The list has a project picker (all, each project, no project); it remembers your choice on that device. A new version never moves an artifact; the pencil (or `update_artifact`) does. Names differing only in case are one project.
+
+By hand: the + button in the list (files or photos on iPhone, or paste HTML, SVG or Markdown copied from a chat app), or drop files or a folder onto the window. Added by hand, an artifact goes in the project the list shows (none when it shows all). The pencil in the viewer edits the title, tags, description and project. The trash deletes the version shown, or (if you choose) every version. "ソース" shows the text of an HTML, Markdown or SVG artifact (escaped, nothing runs).
 
 Backup: the gear (設定) exports every artifact and version as a zip, and imports one (adding what isn't there, never overwriting). Or `artitail -export backup.zip` in a terminal, even while the service runs. The zip holds no tailnet keys.
 
@@ -62,7 +64,7 @@ In `-dev`, links are served on `localhost:8082`.
 Large files go over HTTP instead of MCP:
 
 ```sh
-curl -F title="Demo" -F tags="video,projectX" -F "file=@demo.mp4" -F "file=@poster.jpg" \
+curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F "file=@poster.jpg" \
   https://artitail.<tailnet>.ts.net/api/artifacts
 # -F id=<id> publishes a new version; -F "file=@x.png;filename=assets/x.png" keeps directories
 ```

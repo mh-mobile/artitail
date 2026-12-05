@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Meta is one artifact. Files live in <data>/<id>/v<Version>/.
@@ -28,6 +30,7 @@ type Meta struct {
 	Title       string        `json:"title"`
 	Description string        `json:"description,omitempty"`
 	Tags        []string      `json:"tags,omitempty"`
+	Project     string        `json:"project,omitempty"` // where it belongs (a repository name); "": none
 	Entry       string        `json:"entry"`
 	Version     int           `json:"version"`
 	Files       []string      `json:"files"`
@@ -99,6 +102,30 @@ func cleanPath(p string) (string, error) {
 	return p, nil
 }
 
+// cleanProject checks a project name: trimmed, no control characters, at most 64 characters. "" is none.
+func cleanProject(p string) (string, error) {
+	p = strings.TrimSpace(p)
+	if utf8.RuneCountInString(p) > 64 || strings.ContainsFunc(p, unicode.IsControl) {
+		return "", fmt.Errorf("invalid project name %q (at most 64 characters, no control characters)", p)
+	}
+	return p, nil
+}
+
+// projectSpelling returns p as an existing project spells it, ignoring case, so "ArtiTail" joins "artitail"
+// (there is no rename screen to merge them later). Reads metas without the lock, as List does.
+func (s *Store) projectSpelling(p string) string {
+	if p == "" {
+		return ""
+	}
+	ents, _ := os.ReadDir(s.dir)
+	for _, e := range ents {
+		if m, err := s.get(e.Name()); err == nil && m.Project != p && strings.EqualFold(m.Project, p) {
+			return m.Project
+		}
+	}
+	return p
+}
+
 // Publish creates a new artifact (in.ID == "") or a new version of in.ID.
 // add is called with put to stream files in; in is read after add returns so
 // callers may fill metadata while parsing (multipart field order is arbitrary).
@@ -148,6 +175,15 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if id != "" && !validID(id) {
 		return nil, errNotFound
 	}
+	// Only a new artifact takes a project: agents pass theirs on every publish, and a new version from
+	// another repository must not move it (moving is an edit)
+	project, err := cleanProject(in.Project)
+	if err != nil {
+		return nil, err
+	}
+	if id == "" {
+		project = s.projectSpelling(project)
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -162,6 +198,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		b := make([]byte, 6)
 		rand.Read(b)
 		m.ID = hex.EncodeToString(b)
+		m.Project = project
 	}
 	if in.Title != "" {
 		m.Title = in.Title
@@ -329,7 +366,15 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 
 // Edit changes an artifact's title, description and tags; nil keeps one. Files and versions stay, and so does
 // Updated (the list's order is by new versions, not by edits).
-func (s *Store) Edit(id string, title, description *string, tags *[]string) (*Meta, error) {
+func (s *Store) Edit(id string, title, description *string, tags *[]string, project *string) (*Meta, error) {
+	var p string
+	if project != nil {
+		var err error
+		if p, err = cleanProject(*project); err != nil {
+			return nil, err
+		}
+		p = s.projectSpelling(p)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m, err := s.get(id)
@@ -343,6 +388,9 @@ func (s *Store) Edit(id string, title, description *string, tags *[]string) (*Me
 	}
 	if description != nil {
 		m.Description = strings.TrimSpace(*description)
+	}
+	if project != nil {
+		m.Project = p
 	}
 	if tags != nil {
 		m.Tags = nil
@@ -368,7 +416,7 @@ func (s *Store) inArtifact(id string, f func()) {
 func (s *Store) Get(id string) (*Meta, error) { return s.get(id) }
 
 // List returns artifacts newest first, filtered by a substring query and/or tag.
-func (s *Store) List(q, tag string) ([]*Meta, error) {
+func (s *Store) List(q, tag, project string) ([]*Meta, error) {
 	ents, err := os.ReadDir(s.dir)
 	if err != nil {
 		return nil, err
@@ -380,10 +428,10 @@ func (s *Store) List(q, tag string) ([]*Meta, error) {
 		if err != nil {
 			continue
 		}
-		if tag != "" && !slices.Contains(m.Tags, tag) {
+		if tag != "" && !slices.Contains(m.Tags, tag) || project != "" && !strings.EqualFold(m.Project, project) {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(m.Title+"\n"+m.Description+"\n"+strings.Join(m.Tags, " ")+"\n"+m.Entry), q) {
+		if q != "" && !strings.Contains(strings.ToLower(m.Title+"\n"+m.Description+"\n"+strings.Join(m.Tags, " ")+"\n"+m.Entry+"\n"+m.Project), q) {
 			continue
 		}
 		out = append(out, m)

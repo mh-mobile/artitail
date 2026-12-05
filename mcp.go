@@ -24,7 +24,8 @@ type PublishIn struct {
 	ID          string   `json:"id,omitempty" jsonschema:"existing artifact id to publish a new version of; omit to create a new artifact"`
 	Title       string   `json:"title,omitempty" jsonschema:"short human title (required for new artifacts)"`
 	Description string   `json:"description,omitempty" jsonschema:"one or two sentences: what it is, which project or task produced it"`
-	Tags        []string `json:"tags,omitempty" jsonschema:"tags such as the project name or kind (slides, video, report)"`
+	Tags        []string `json:"tags,omitempty" jsonschema:"tags such as the kind (slides, video, report, diagram)"`
+	Project     string   `json:"project" jsonschema:"the git repository you are working in (how to get it: see the tool description); empty string outside a repository. Ignored when id is given"`
 	Entry       string   `json:"entry,omitempty" jsonschema:"file opened by the viewer; defaults to index.html, else the first file"`
 	Files       []FileIn `json:"files" jsonschema:"all files of this version; a new version replaces the previous file set"`
 }
@@ -41,6 +42,7 @@ type EditIn struct {
 	Title       *string   `json:"title,omitempty" jsonschema:"new title; omit to keep"`
 	Description *string   `json:"description,omitempty" jsonschema:"new description; omit to keep, empty to clear"`
 	Tags        *[]string `json:"tags,omitempty" jsonschema:"the full new tag list (replaces the old one); omit to keep, empty to clear"`
+	Project     *string   `json:"project,omitempty" jsonschema:"move it to this project (a repository name); omit to keep, empty for none"`
 }
 
 type DeleteVersionIn struct {
@@ -49,8 +51,9 @@ type DeleteVersionIn struct {
 }
 
 type ListIn struct {
-	Query string `json:"query,omitempty" jsonschema:"case-insensitive substring of title, description, tags or the entry file name (e.g. pdf)"`
-	Tag   string `json:"tag,omitempty" jsonschema:"exact tag filter"`
+	Query   string `json:"query,omitempty" jsonschema:"case-insensitive substring of title, description, tags or the entry file name (e.g. pdf)"`
+	Tag     string `json:"tag,omitempty" jsonschema:"exact tag filter"`
+	Project string `json:"project,omitempty" jsonschema:"only this project (repository name, case-insensitive)"`
 }
 
 type ListOut struct {
@@ -81,13 +84,16 @@ func (a *App) MCPHandler() http.Handler {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
 Pass id to publish a new version of an existing artifact (find ids with list_artifacts).
+project groups artifacts by the repository they came from. Pass the main checkout's directory name, the same in every worktree (NOT a worktree's own directory):
+  basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+Copy it exactly. In a monorepo, the repository, not the package. Empty string when not in a git repository. A new version (id given) never changes the project; move an artifact with update_artifact.
 Markdown (.md) is shown rendered (GitHub-flavored; raw HTML is dropped; relative images work; mermaid code fences become diagrams).
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
 Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool; upload with HTTP instead:
-  curl -F title="..." -F description="..." -F tags="a,b" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
+  curl -F title="..." -F description="..." -F tags="a,b" -F project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
 (add -F id=<id> for a new version; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.appURL),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
-		meta := &Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Entry: in.Entry, CreatedBy: "unknown"}
+		meta := &Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown"}
 		if req.Extra != nil && req.Extra.Header != nil {
 			meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request
 		}
@@ -117,9 +123,9 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		Name: "update_artifact",
 		// Overwrites the title, description or tags (no history of them); files and versions are untouched.
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)},
-		Description: "Change an artifact's title, description or tags without publishing a new version. Fields left out are kept; tags replaces the whole list.",
+		Description: "Change an artifact's title, description, tags or project without publishing a new version. Fields left out are kept; tags replaces the whole list; project moves it (empty: no project).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in EditIn) (*mcp.CallToolResult, PublishOut, error) {
-		m, err := a.store.Edit(in.ID, in.Title, in.Description, in.Tags)
+		m, err := a.store.Edit(in.ID, in.Title, in.Description, in.Tags, in.Project)
 		if err != nil {
 			return nil, PublishOut{}, err
 		}
@@ -143,7 +149,7 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 		Description: "List stored artifacts, newest first. Use to find earlier work to show or revise.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {
-		list, err := a.store.List(in.Query, in.Tag)
+		list, err := a.store.List(in.Query, in.Tag, in.Project)
 		return nil, ListOut{Artifacts: list}, err
 	})
 

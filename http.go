@@ -118,7 +118,7 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		})
 	}
 	mux.HandleFunc("GET /api/artifacts", func(w http.ResponseWriter, r *http.Request) {
-		list, err := a.store.List(r.URL.Query().Get("q"), r.URL.Query().Get("tag"))
+		list, err := a.store.List(r.URL.Query().Get("q"), r.URL.Query().Get("tag"), r.URL.Query().Get("project"))
 		if err != nil {
 			httpErr(w, err)
 			return
@@ -154,7 +154,7 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		if !decodeBody(w, r, &in) {
 			return
 		}
-		m, err := a.store.Edit(r.PathValue("id"), in.Title, in.Description, in.Tags)
+		m, err := a.store.Edit(r.PathValue("id"), in.Title, in.Description, in.Tags, in.Project)
 		if err != nil {
 			httpErr(w, err)
 			return
@@ -291,7 +291,7 @@ func (a *App) describe(m *Meta) map[string]any {
 	return map[string]any{"artifact": m, "view_url": a.ViewURL(m), "entry_url": a.FileURL(m, m.Entry)}
 }
 
-// upload accepts multipart: fields id, title, description, tags (comma separated), entry;
+// upload accepts multipart: fields id, title, description, tags (comma separated), project (new artifacts only), entry;
 // any file part is stored under its filename, which may include directories
 // (curl -F "file=@logo.png;filename=assets/logo.png").
 func (a *App) upload(w http.ResponseWriter, r *http.Request) {
@@ -329,6 +329,8 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				in.Entry = s
 			case "tags":
 				in.Tags = splitTags(s)
+			case "project":
+				in.Project = s
 			}
 		}
 	})

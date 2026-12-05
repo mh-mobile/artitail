@@ -65,6 +65,7 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 #q { width:100%; height:36px; padding:0 12px 0 32px; border:0; border-radius:10px; background:var(--fill); color:var(--fg); font:inherit; outline:none; transition:box-shadow .15s var(--ease); }
 #q:focus { box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
 #q::placeholder { color:var(--muted); }
+#proj { margin:0 12px 8px; height:32px; padding:0 8px; border:0; border-radius:8px; background:var(--fill); color:var(--fg); font:inherit; font-size:13px; flex-shrink:0; }
 
 /* Rows */
 ul { list-style:none; margin:0; padding:0 0 12px; overflow-y:auto; flex:1; -webkit-overflow-scrolling:touch; }
@@ -202,6 +203,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="add" class="iconbtn" aria-label="アップロード" title="アップロード（ファイルやフォルダのドロップでも）"></button><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button><button id="gear" class="iconbtn" aria-label="設定" title="設定"></button></div>
   <input id="pick" type="file" multiple hidden>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="検索（#でタグ）" aria-label="検索（タイトル・説明・タグ）"></div>
+  <select id="proj" aria-label="プロジェクトで絞り込み" hidden></select>
   <div id="tags" role="group" aria-label="絞り込み中のタグ" hidden></div>
   <div id="offline" hidden role="status">サーバに接続できません。Tailscale の接続を確認してください。<button id="retry">再試行</button></div>
   <ul id="items"></ul>
@@ -274,6 +276,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <div id="up-meta">
     <label>タイトル<input type="text" id="up-title" enterkeyhint="send"></label>
     <label for="up-tags">タグ</label><div class="tagbox"><input type="text" id="up-tags" placeholder="入力して Enter で追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
+    <label>プロジェクト<input type="text" id="up-proj" placeholder="なし" enterkeyhint="send" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   </div>
   <progress id="up-bar" max="1" hidden></progress>
   <p class="err" id="up-err" role="alert"></p>
@@ -284,6 +287,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <label>タイトル<input type="text" id="ed-title" enterkeyhint="done"></label>
   <label for="ed-tags">タグ</label><div class="tagbox"><input type="text" id="ed-tags" placeholder="入力して Enter で追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
   <label>説明<input type="text" id="ed-desc" enterkeyhint="done"></label>
+  <label>プロジェクト<input type="text" id="ed-proj" placeholder="なし" enterkeyhint="done" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   <p class="err" id="ed-err" role="alert"></p>
   <div class="row"><button id="ed-no" type="button">やめる</button><button id="ed-go" class="go" type="button">保存</button></div>
 </dialog>
@@ -361,14 +365,32 @@ let cur = null;
 // all: every artifact; items: all narrowed by the search text and picked tags (client-side, one fetch).
 let loadSeq = 0, all = [], sugs = [];
 const picked = new Set();
+// Project filter: "" all, NONE no project (a name can't hold a newline), else that project. Remembered on this device.
+const NONE = "\n";
+let proj = "", loaded = false;
+try { proj = localStorage.getItem("artitail.project") || ""; } catch {}
+function setProj(p) { proj = p; try { localStorage.setItem("artitail.project", p); } catch {} apply(); }
+const inProj = a => !proj || (proj === NONE ? !a.project : a.project === proj);
+// After an upload or a move, keep the artifact in sight: switch to its project if the filter hides it
+const follow = a => { if (a && !inProj(a)) setProj(a.project || NONE); };
+$("#proj").addEventListener("change", () => setProj($("#proj").value));
 function clearTags() { picked.clear(); apply(); }
 function pickTag(t) { picked.add(t); $("#q").value = ""; apply(); }
 function apply() {
   const raw = $("#q").value.trim().toLowerCase();
   // "#foo" looks for tags only; plain text also searches titles, descriptions, the kind (PDF, 画像…) and the entry's file name.
   const tagOnly = raw.startsWith("#"), q = raw.replace(/^#/, "");
-  items = all.filter(a => [...picked].every(t => (a.tags || []).includes(t)) &&
-    (tagOnly || !q || [a.title, a.description || "", (a.tags || []).join(" "), kind(a.entry), a.entry].join("\n").toLowerCase().includes(q)));
+  const pn = new Map();
+  for (const a of all) pn.set(a.project || NONE, (pn.get(a.project || NONE) || 0) + 1);
+  if (loaded && proj && !pn.has(proj)) { proj = ""; try { localStorage.setItem("artitail.project", ""); } catch {} } // its last artifact went
+  const names = [...pn.keys()].filter(p => p !== NONE).sort((x, y) => x.localeCompare(y, "ja"));
+  $("#proj").hidden = !names.length && !proj;
+  $("#proj").replaceChildren(el("option", { value: "", textContent: `すべてのプロジェクト（${all.length}）` }),
+    ...names.map(p => el("option", { value: p, textContent: `${p}（${pn.get(p)}）` })),
+    el("option", { value: NONE, textContent: `プロジェクトなし（${pn.get(NONE) || 0}）` }));
+  $("#proj").value = proj;
+  items = all.filter(a => inProj(a) && [...picked].every(t => (a.tags || []).includes(t)) &&
+    (tagOnly || !q || [a.title, a.description || "", (a.tags || []).join(" "), kind(a.entry), a.entry, a.project || ""].join("\n").toLowerCase().includes(q)));
   const n = new Map();
   for (const a of all) for (const t of a.tags || []) n.set(t, (n.get(t) || 0) + 1);
   sugs = raw ? [...n.keys()].filter(t => !picked.has(t) && t.toLowerCase().includes(q))
@@ -388,7 +410,7 @@ async function load() {
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
-    filesURL = j.files_url; all = j.artifacts; $("#ver-app").textContent = j.version || "";
+    filesURL = j.files_url; all = j.artifacts; loaded = true; $("#ver-app").textContent = j.version || "";
     $("#offline").hidden = true;
   } catch {
     if (seq !== loadSeq) return;
@@ -449,11 +471,11 @@ function render() {
       el("div", { className: "info" },
         el("div", { className: "t", textContent: a.title }),
         el("div", { className: "m" }, ...tagPills(a.tags || []),
-          el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
+          el("span", { textContent: `${!proj && a.project ? a.project + " · " : ""}${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
       el("span", { className: "when", textContent: ago(a.updated) }))));
   }
   if (!items.length && !sugs.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
-    el("div", { textContent: $("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません" : "エージェントに publish_artifact を頼むと、ここに並びます" })));
+    el("div", { textContent: $("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません" : proj ? "このプロジェクトの成果物はありません" : "エージェントに publish_artifact を頼むと、ここに並びます" })));
   $("#items").replaceChildren(...rows);
 }
 
@@ -496,7 +518,7 @@ function show() {
   }
   $("#vt").textContent = a.title;
   const pics = ver.files.filter(f => kind(f) === "画像").length;
-  $("#vsub").textContent = [kind(ver.entry) === "画像" && pics > 1 ? `画像 ${pics} 枚` : kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, ...(a.tags || [])].filter(Boolean).join(" · ");
+  $("#vsub").textContent = [kind(ver.entry) === "画像" && pics > 1 ? `画像 ${pics} 枚` : kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, a.project, ...(a.tags || [])].filter(Boolean).join(" · ");
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
   if (shown === a.id + "/" + ver.version + (src ? "/src" : "")) return;
   shown = a.id + "/" + ver.version + (src ? "/src" : "");
@@ -725,6 +747,22 @@ function tagBox(input) {
   };
 }
 const upTags = tagBox($("#up-tags")), edTags = tagBox($("#ed-tags"));
+// Project: one name, typed or picked from the existing ones (buttons, as for tags). Empty: none.
+function projBox(input) {
+  const sug = el("div", { className: "tagsug" });
+  input.parentElement.after(sug);
+  const hint = () => {
+    const q = input.value.trim().toLowerCase();
+    const names = [...new Set(all.map(a => a.project).filter(Boolean))].sort((x, y) => x.localeCompare(y, "ja"));
+    // Narrowed while typing; a name already chosen offers the others
+    const exact = names.some(p => p.toLowerCase() === q);
+    sug.replaceChildren(...names.filter(p => p.toLowerCase() !== q && (exact || p.toLowerCase().includes(q))).slice(0, 12)
+      .map(p => el("button", { type: "button", textContent: p, onclick: () => { input.value = p; hint(); } })));
+  };
+  input.addEventListener("input", hint);
+  return v => { input.value = v; hint(); };
+}
+const upProj = projBox($("#up-proj")), edProj = projBox($("#ed-proj"));
 // The server refuses any path part starting with "." (.git/, .DS_Store): leave those out rather than fail
 const visible = x => !x.name.split("/").some(s => s.startsWith("."));
 // Same names (photos are often all image.jpg) would fail the upload: number them, case-insensitively like the server
@@ -763,6 +801,7 @@ function ask(list, title) {
   upTarget = cur && parseHash().id === cur.id ? { id: cur.id, title: cur.title } : null;
   $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
   upTags.set([]);
+  upProj(proj === NONE ? "" : proj);
   $("#up-files").textContent = list.length === 1 ? list[0].name : `${list.length} 個のファイル：${list.slice(0, 3).map(x => x.name).join("、")}${list.length > 3 ? " ほか" : ""}`;
   $("#up-mode").hidden = !upTarget;
   if (upTarget) $("#up-old-t").textContent = `「${upTarget.title}」の新しい版（ファイルは全部入れ替わる）`;
@@ -779,7 +818,7 @@ function send() {
   if (xhr || !upFiles.length) return;
   const fd = new FormData();
   if (upTarget && $("#up-old").checked) fd.append("id", upTarget.id);
-  else { fd.append("title", $("#up-title").value.trim()); fd.append("tags", upTags.get().join(",")); }
+  else { fd.append("title", $("#up-title").value.trim()); fd.append("tags", upTags.get().join(",")); fd.append("project", $("#up-proj").value.trim()); }
   for (const { file, name } of upFiles) fd.append("file", file, name);
   // XHR, not fetch: only it reports upload progress (iPhone videos are large)
   const x = xhr = new XMLHttpRequest();
@@ -790,8 +829,8 @@ function send() {
     if (x.status < 200 || x.status >= 300) return failed(`登録できませんでした：${x.responseText.trim() || x.status}`);
     xhr = null;
     $("#up").close();
-    const id = JSON.parse(x.responseText).artifact.id;
-    load().then(() => { location.hash = id; });
+    const m = JSON.parse(x.responseText).artifact;
+    load().then(() => { follow(m); location.hash = m.id; });
   };
   x.onerror = () => failed("送れませんでした。Tailscale の接続を確認してください。");
   $("#up-go").disabled = true;
@@ -800,7 +839,7 @@ function send() {
 }
 $("#up-go").addEventListener("click", send);
 $("#up-no").addEventListener("click", () => $("#up").close());
-for (const i of ["#up-title"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); send(); } });
+for (const i of ["#up-title", "#up-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); send(); } });
 // Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
 $("#up").addEventListener("close", () => { xhr?.abort(); xhr = null; upFiles = []; });
 // "+": a file, or text copied from Claude or ChatGPT (an HTML page, an SVG, notes), pasted. No file app in between.
@@ -1059,6 +1098,7 @@ $("#edit").addEventListener("click", () => {
   $("#ed-title").value = cur.title;
   edTags.set(cur.tags || []);
   $("#ed-desc").value = cur.description || "";
+  edProj(cur.project || "");
   $("#ed-err").textContent = "";
   $("#ed-go").disabled = false;
   $("#ed").showModal();
@@ -1066,7 +1106,7 @@ $("#edit").addEventListener("click", () => {
 async function save() {
   if ($("#ed-go").disabled || !edId) return;
   $("#ed-go").disabled = true;
-  const body = { title: $("#ed-title").value, description: $("#ed-desc").value, tags: edTags.get() };
+  const body = { title: $("#ed-title").value, description: $("#ed-desc").value, tags: edTags.get(), project: $("#ed-proj").value };
   const r = await fetch("/api/artifacts/" + edId, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   if (!r?.ok) {
     $("#ed-err").textContent = r ? `保存できませんでした：${(await r.text()).trim() || r.status}` : "送れませんでした。Tailscale の接続を確認してください。";
@@ -1075,11 +1115,11 @@ async function save() {
   }
   cur = (await r.json()).artifact; // also when it was fetched alone (not in the list)
   $("#ed").close();
-  load(); // shows the new title and tags without reloading the viewer
+  load().then(() => follow(cur)); // shows the new title and tags without reloading the viewer
 }
 $("#ed-go").addEventListener("click", save);
 $("#ed-no").addEventListener("click", () => $("#ed").close());
-for (const i of ["#ed-title", "#ed-desc"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
+for (const i of ["#ed-title", "#ed-desc", "#ed-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
 $("#ed").addEventListener("close", () => { edId = null; });
 load();
 </script>

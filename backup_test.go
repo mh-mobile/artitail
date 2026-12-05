@@ -60,7 +60,7 @@ func TestBackupRoundTrip(t *testing.T) {
 	if rec.Body.String() != "js" {
 		t.Fatalf("imported file: %q", rec.Body)
 	}
-	if l, _ := b.store.List("", ""); len(l) != 2 {
+	if l, _ := b.store.List("", "", ""); len(l) != 2 {
 		t.Fatalf("imported %d artifacts", len(l))
 	}
 	// Again: nothing is overwritten
@@ -112,6 +112,7 @@ func TestImportRefusesBadArtifacts(t *testing.T) {
 		"a huge version number":      {id + "/meta.json": backupMeta(id, func(m *Meta) { m.LastVersion = 1 << 62 }, "index.html"), id + "/v1/index.html": "x"},
 		"a long missing name":        {id + "/meta.json": backupMeta(id, nil, strings.Repeat("a", 100_000)+".html")},
 		"a huge title":               {id + "/meta.json": backupMeta(id, func(m *Meta) { m.Title = strings.Repeat("t", 70_000) }, "index.html"), id + "/v1/index.html": "x"},
+		"a bad project":             {id + "/meta.json": backupMeta(id, func(m *Meta) { m.Project = "a\nb" }, "index.html"), id + "/v1/index.html": "x"},
 		"versions out of order":      {id + "/meta.json": backupMeta(id, func(m *Meta) { m.Versions = append(m.Versions, m.Versions[0]) }, "index.html"), id + "/v1/index.html": "x"},
 	} {
 		a, _, _ := newTestApp(t)

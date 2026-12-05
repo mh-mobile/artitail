@@ -312,13 +312,13 @@ func TestCreatedByNotForgeable(t *testing.T) {
 	res, _ := rpc("", "a", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
 	sid := res.Header.Get("Mcp-Session-Id")
 	rpc(sid, "a", `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	_, out := rpc(sid, "alice", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"publish_artifact","arguments":{"title":"x","files":[{"path":"index.html","content":"1"}]}}}`)
+	_, out := rpc(sid, "alice", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"publish_artifact","arguments":{"title":"x","project":"","files":[{"path":"index.html","content":"1"}]}}}`)
 	i := strings.Index(out, `\"id\":\"`)
 	if i < 0 {
 		t.Fatalf("publish: %s", out)
 	}
 	id := out[i+9 : i+21]
-	rpc(sid, "bob", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"publish_artifact","arguments":{"id":"`+id+`","files":[{"path":"index.html","content":"2"}]}}}`)
+	rpc(sid, "bob", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"publish_artifact","arguments":{"id":"`+id+`","project":"","files":[{"path":"index.html","content":"2"}]}}}`)
 	m, err := a.store.Get(id)
 	if err != nil {
 		t.Fatal(err)
@@ -672,10 +672,10 @@ func TestSearchFindsEntryName(t *testing.T) {
 	a, app, _ := newTestApp(t)
 	body, ct := multipartBody(t, map[string]string{"title": "Book"}, map[string]string{"book.pdf": "%PDF-1.4"})
 	post(app, body, ct)
-	if l, _ := a.store.List("PDF", ""); len(l) != 1 {
+	if l, _ := a.store.List("PDF", "", ""); len(l) != 1 {
 		t.Fatalf("pdf: %d", len(l))
 	}
-	if l, _ := a.store.List("html", ""); len(l) != 0 {
+	if l, _ := a.store.List("html", "", ""); len(l) != 0 {
 		t.Fatalf("html: %d", len(l))
 	}
 }
