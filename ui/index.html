@@ -54,7 +54,7 @@
 </dialog>
 <dialog id="addm" class="dlg" aria-labelledby="addm-h">
   <h2 id="addm-h">追加</h2>
-  <div class="choices"><button id="addm-cam" type="button" hidden>カメラで撮る<small>写真か動画</small></button><label id="addm-file">ファイルを選ぶ<small>写真・動画・ファイル（いくつでも）</small><input id="pick" type="file" multiple></label><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
+  <div class="choices"><label id="addm-shoot">カメラで撮る<small>写真か動画</small><input id="shoot" type="file" accept="image/*,video/*" capture="environment"></label><button id="addm-cam" type="button" hidden>この画面の中で撮る<small>カメラが開かないときに</small></button><label id="addm-file">ファイルを選ぶ<small>写真・動画・ファイル（いくつでも）</small><input id="pick" type="file" multiple></label><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
   <div class="row"><button id="addm-no" type="button">やめる</button></div>
 </dialog>
 <dialog id="cam" class="dlg" aria-labelledby="cam-h">
@@ -66,7 +66,8 @@
 <dialog id="set" class="dlg" aria-labelledby="set-h">
   <h2 id="set-h">設定</h2>
   <h2 class="sub">バックアップ</h2>
-  <div class="choices"><a id="set-export" href="/api/export" download>書き出す<small>すべての成果物と版を zip に</small></a><label id="set-import">読み込む<small>書き出した zip から。同じものは上書きしません</small><input id="imp" type="file" accept=".zip,application/zip"></label></div>
+  <div class="choices"><a id="set-export" href="/api/export" download>書き出す<small>すべての成果物と版を zip に</small></a><button id="set-import" type="button">読み込む<small>書き出した zip から。同じものは上書きしません</small></button></div>
+  <input id="imp" type="file" accept=".zip,application/zip" hidden>
   <p class="err" id="set-msg" role="alert"></p>
   <h2 class="sub">共有</h2>
   <label class="sw"><input type="checkbox" id="set-share"> Tailscale を使っていない人にも見せる</label>
