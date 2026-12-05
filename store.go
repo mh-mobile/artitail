@@ -41,7 +41,12 @@ type Meta struct {
 	CreatedBy   string        `json:"created_by,omitempty"` // of the latest version; set by the server, never by clients
 	// Highest version number ever used, once the latest was deleted. Numbers are never reused:
 	// files are served as immutable, so a reused v3 URL would show the deleted v3 from caches.
-	LastVersion int `json:"last_version,omitempty"`
+	LastVersion int       `json:"last_version,omitempty"`
+	Comments    []Comment `json:"comments,omitempty"` // comments.go
+	// Resolves: ids of comments a new version addresses (set by an owner's publish; never stored)
+	Resolves []string `json:"-"`
+	// OpenComments counts the open comments, in what MCP's list_artifacts returns (instead of them)
+	OpenComments int `json:"open_comments,omitempty"`
 }
 
 type VersionInfo struct {
@@ -138,6 +143,9 @@ const (
 func checkMeta(m *Meta) error {
 	if len(m.Title)+len(m.Description)+len(strings.Join(m.Tags, "")) > metaMaxText {
 		return fmt.Errorf("title, description and tags are too long (%d KB together at most)", metaMaxText>>10)
+	}
+	if err := checkComments(m); err != nil {
+		return fmt.Errorf("comments: %w", err)
 	}
 	if b, _ := json.Marshal(m); len(b) > metaMax {
 		return errors.New("too many versions and files: delete old versions first")
@@ -264,6 +272,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	m.Updated = now
 	m.CreatedBy = in.CreatedBy
 	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy})
+	if id != "" {
+		resolve(m, in.Resolves) // in the same write as the version: never marked done by one that didn't land
+	}
 	if err := checkMeta(m); err != nil {
 		return nil, err
 	}
@@ -355,6 +366,7 @@ func (s *Store) get(id string) (*Meta, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
+	m.OpenComments = 0        // counted for list_artifacts only; one in a meta.json (a backup's) isn't believed
 	if len(m.Versions) == 0 { // written before version history existed (all were v1)
 		m.Versions = []VersionInfo{{Version: m.Version, Entry: m.Entry, Files: m.Files, Created: m.Updated}}
 	}
@@ -408,6 +420,15 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 	}
 	m.LastVersion = max(m.LastVersion, m.Version)
 	m.Versions = slices.Delete(m.Versions, i, i+1)
+	for j := range m.Comments { // what that version addressed is in the next one, made from it; or open again
+		if m.Comments[j].DoneIn == v {
+			next := slices.IndexFunc(m.Versions, func(x VersionInfo) bool { return x.Version > v })
+			m.Comments[j].DoneIn = 0
+			if next >= 0 {
+				m.Comments[j].DoneIn = m.Versions[next].Version
+			}
+		}
+	}
 	if v == m.Version {
 		l := m.Versions[len(m.Versions)-1]
 		m.Version, m.Entry, m.Files, m.CreatedBy = l.Version, l.Entry, l.Files, l.CreatedBy

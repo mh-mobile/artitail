@@ -112,15 +112,6 @@ type askTurn struct {
 }
 
 func (a *App) askRoutes(mux *http.ServeMux) {
-	ownerOnly := func(h http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			if !a.isOwner(r) {
-				http.Error(w, "AI に聞けるのは、この ArtiTail の持ち主だけです", http.StatusForbidden)
-				return
-			}
-			h(w, r)
-		}
-	}
 	mux.HandleFunc("GET /api/ask", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"on": a.settings.Load().Ask, "available": a.ask.bin != "", "owner": a.isOwner(r)}
 		if a.isOwner(r) {
@@ -128,7 +119,7 @@ func (a *App) askRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, out)
 	})
-	mux.HandleFunc("POST /api/ask", uiOnly(ownerOnly(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/ask", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			On bool `json:"on"`
 		}
@@ -141,7 +132,7 @@ func (a *App) askRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]any{"on": in.On, "available": a.ask.bin != "", "owner": true, "claude": a.ask.bin})
 	})))
-	mux.HandleFunc("POST /api/artifacts/{id}/versions/{v}/ask", uiOnly(ownerOnly(a.askOne)))
+	mux.HandleFunc("POST /api/artifacts/{id}/versions/{v}/ask", uiOnly(a.ownerOnly(a.askOne)))
 }
 
 // askOne answers one question as NDJSON lines: {"t": text} as it comes, then {"done": true} or {"error": why}.

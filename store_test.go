@@ -280,7 +280,7 @@ func TestProjectSpellingNotItself(t *testing.T) {
 		t.Errorf("its own case: %v %+v", err, e)
 	}
 	z := buildZip(map[string]string{badID + "/meta.json": backupMeta(badID, func(m *Meta) { m.Project = "ARTITAIL" }, "index.html"), badID + "/v1/index.html": "x"})
-	if _, err := a.store.Import(bytes.NewReader(z), int64(len(z))); err != nil {
+	if _, err := a.store.Import(bytes.NewReader(z), int64(len(z)), true); err != nil {
 		t.Fatal(err)
 	}
 	if r, _ := a.store.Get(badID); r == nil || r.Project != "ArtiTail" {

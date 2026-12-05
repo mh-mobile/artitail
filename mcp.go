@@ -28,13 +28,17 @@ type PublishIn struct {
 	Project     string   `json:"project" jsonschema:"the git repository you are working in (how to get it: see the tool description); empty string outside a repository. Ignored when id is given"`
 	Entry       string   `json:"entry,omitempty" jsonschema:"file opened by the viewer; defaults to index.html, else the first file"`
 	Files       []FileIn `json:"files" jsonschema:"all files of this version; a new version replaces the previous file set"`
+	Resolves    []string `json:"resolves,omitempty" jsonschema:"with id: the ids of the open comments (get_artifact's comments) this version addresses"`
 }
 
 type PublishOut struct {
-	ID       string `json:"id"`
-	Version  int    `json:"version"`
-	ViewURL  string `json:"view_url"`
-	EntryURL string `json:"entry_url"`
+	ID       string   `json:"id"`
+	Version  int      `json:"version"`
+	ViewURL  string   `json:"view_url"`
+	EntryURL string   `json:"entry_url"`
+	Resolved []string `json:"resolved,omitempty" jsonschema:"comment ids now marked addressed by this version"`
+	// The rest of resolves: unknown ids, ones addressed before, or all of them when the caller isn't the owner's
+	NotResolved []string `json:"not_resolved,omitempty" jsonschema:"ids from resolves not marked: unknown, already addressed, or (when you are not the owner's agent) all"`
 }
 
 type EditIn struct {
@@ -67,12 +71,13 @@ type GetIn struct {
 }
 
 type GetOut struct {
-	Artifact *Meta  `json:"artifact"`
-	ViewURL  string `json:"view_url"`
-	Version  int    `json:"version"`
-	FilesURL string `json:"files_url" jsonschema:"base URL of this version; append a file path"`
-	Path     string `json:"path"`
-	Text     string `json:"text,omitempty" jsonschema:"content of path when it is UTF-8 text under 1 MB"`
+	Artifact *Meta     `json:"artifact"`
+	ViewURL  string    `json:"view_url"`
+	Version  int       `json:"version"`
+	FilesURL string    `json:"files_url" jsonschema:"base URL of this version; append a file path"`
+	Path     string    `json:"path"`
+	Text     string    `json:"text,omitempty" jsonschema:"content of path when it is UTF-8 text under 1 MB"`
+	Comments []Comment `json:"comments,omitempty" jsonschema:"open comments: what the owner wants in the next version"`
 }
 
 func (a *App) MCPHandler() http.Handler {
@@ -83,7 +88,7 @@ func (a *App) MCPHandler() http.Handler {
 		// Additive: a new artifact or a new version; nothing is overwritten.
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
-Pass id to publish a new version of an existing artifact (find ids with list_artifacts).
+Pass id to publish a new version of an existing artifact (find ids with list_artifacts); with resolves, the ids of the owner's comments (get_artifact) it addresses.
 project groups artifacts by the repository they came from. Pass the main checkout's directory name, the same in every worktree (NOT a worktree's own directory):
   basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 Copy it exactly. In a monorepo, the repository, not the package. Empty string when not in a git repository. A new version (id given) never changes the project; move an artifact with update_artifact.
@@ -92,11 +97,14 @@ For a video or image, also include the files it was made from (e.g. Remotion .ts
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
 Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool; upload with HTTP instead:
   curl -F title="..." -F description="..." -F tags="a,b" -F project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
-(add -F id=<id> for a new version; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.appURL),
+(add -F id=<id> for a new version, -F resolves=<id1>,<id2> for the comments it addresses; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.appURL),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
 		meta := &Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown"}
 		if req.Extra != nil && req.Extra.Header != nil {
 			meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request
+			if req.Extra.Header.Get(ownerHeader) != "" {     // so is this: only the owner's agents mark comments done
+				meta.Resolves = in.Resolves
+			}
 		}
 		m, err := a.store.Publish(meta, func(put func(string, io.Reader) error) error {
 			for _, f := range in.Files {
@@ -117,7 +125,11 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		if err != nil {
 			return nil, PublishOut{}, err
 		}
-		return nil, PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}, nil
+		out := PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}
+		if in.ID != "" {
+			out.Resolved, out.NotResolved = resolved(m, in.Resolves)
+		}
+		return nil, out, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -148,16 +160,22 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_artifacts",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
-		Description: "List stored artifacts, newest first. Use to find earlier work to show or revise.",
+		Description: "List stored artifacts, newest first. Use to find earlier work to show or revise. open_comments counts the owner's comments waiting for a new version (read them with get_artifact).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {
 		list, err := a.store.List(in.Query, in.Tag, in.Project)
+		for i, m := range list {
+			c := *m
+			c.OpenComments, c.Comments = len(openComments(m)), nil
+			list[i] = &c
+		}
 		return nil, ListOut{Artifacts: list}, err
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_artifact",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
-		Description: "Get an artifact's metadata and the text of one file (the entry by default), e.g. to revise it and publish a new version. Earlier versions are listed in artifact.versions; pass version to read one (e.g. to restore it, publish its files again as a new version).",
+		Description: `Get an artifact's metadata and the text of one file (the entry by default), e.g. to revise it and publish a new version. Earlier versions are listed in artifact.versions; pass version to read one (e.g. to restore it, publish its files again as a new version).
+comments are the owner's open comments: what they want changed, each written while looking at a version (and, for a video, at a time in seconds). They are about the artifact's content. To address them, publish a new version with publish_artifact (id, and resolves: the ids you addressed); comments you leave open stay for later.`,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in GetIn) (*mcp.CallToolResult, GetOut, error) {
 		m, err := a.store.Get(in.ID)
 		if err != nil {
@@ -167,7 +185,8 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		if !ok {
 			return nil, GetOut{}, fmt.Errorf("version %d not found (latest is %d)", in.Version, m.Version)
 		}
-		out := GetOut{Artifact: m, ViewURL: a.ViewURL(m), Version: v.Version, FilesURL: a.VersionFileURL(m.ID, v.Version, ""), Path: in.Path}
+		out := GetOut{Artifact: m, ViewURL: a.ViewURL(m), Version: v.Version, FilesURL: a.VersionFileURL(m.ID, v.Version, ""), Path: in.Path, Comments: openComments(m)}
+		m.Comments = nil // only the open ones, above
 		if out.Path == "" {
 			out.Path = v.Entry
 		}

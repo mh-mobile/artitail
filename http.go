@@ -34,7 +34,7 @@ type App struct {
 	owner func(*http.Request) bool
 }
 
-const whoHeader = "Artitail-Who"
+const whoHeader, ownerHeader = "Artitail-Who", "Artitail-Owner"
 
 func (a *App) whoami(r *http.Request) string {
 	if a.who == nil {
@@ -76,6 +76,7 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 	a.uiRoutes(mux)
 	a.artifactRoutes(mux)
 	a.backupRoutes(mux)
+	a.commentRoutes(mux)
 	if a.share != nil {
 		a.shareRoutes(mux)
 	}
@@ -88,6 +89,10 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Del(whoHeader)
 			r.Header.Set(whoHeader, a.whoami(r))
+			r.Header.Del(ownerHeader)
+			if a.isOwner(r) {
+				r.Header.Set(ownerHeader, "1")
+			}
 			mcpHandler.ServeHTTP(w, r)
 		}))
 	}
@@ -224,6 +229,18 @@ func httpErr(w http.ResponseWriter, err error) {
 	}
 	log.Printf("error: %v", err)
 	http.Error(w, err.Error(), http.StatusBadRequest)
+}
+
+// ownerOnly lets through only the person who owns this ArtiTail (AI に聞く spends their plan; comments steer
+// their agent).
+func (a *App) ownerOnly(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.isOwner(r) {
+			http.Error(w, "これは、この ArtiTail の持ち主だけができます", http.StatusForbidden)
+			return
+		}
+		h(w, r)
+	}
 }
 
 func (a *App) isOwner(r *http.Request) bool { return a.owner != nil && a.owner(r) }

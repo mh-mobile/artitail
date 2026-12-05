@@ -123,7 +123,7 @@ func TestImportRefusesBadArtifacts(t *testing.T) {
 		entries[good+"/meta.json"] = backupMeta(good, nil, "index.html")
 		entries[good+"/v1/index.html"] = "ok"
 		z := buildZip(entries)
-		res, err := a.store.Import(bytes.NewReader(z), int64(len(z)))
+		res, err := a.store.Import(bytes.NewReader(z), int64(len(z)), true)
 		if err != nil || res.Failed[id] == "" || len(res.Added) != 1 || res.Added[0] != good {
 			t.Errorf("%s: %v %+v", name, err, res)
 		}
@@ -148,7 +148,7 @@ func TestImportRefusesBadZips(t *testing.T) {
 		"no artifacts": buildZip(map[string]string{"../meta.json": "{}"}),
 	} {
 		a, _, _ := newTestApp(t)
-		if _, err := a.store.Import(bytes.NewReader(b), int64(len(b))); !errors.Is(err, errBadBackup) {
+		if _, err := a.store.Import(bytes.NewReader(b), int64(len(b)), true); !errors.Is(err, errBadBackup) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -167,7 +167,7 @@ func TestImportChecksEachArtifactsSize(t *testing.T) {
 	w.Write([]byte(backupMeta(badID, nil, "a.html", "b.html")))
 	z.Close()
 	a, _, _ := newTestApp(t)
-	res, err := a.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	res, err := a.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()), true)
 	if err != nil || len(res.Added) != 0 || !strings.Contains(res.Failed[badID], "large") {
 		t.Errorf("a size lie: %v %+v", err, res)
 	}
@@ -175,7 +175,7 @@ func TestImportChecksEachArtifactsSize(t *testing.T) {
 	defer func(d int64) { diskSpare = d }(diskSpare)
 	diskSpare = 1 << 62
 	b := buildZip(map[string]string{badID + "/meta.json": backupMeta(badID, nil, "index.html"), badID + "/v1/index.html": "x"})
-	res, err = a.store.Import(bytes.NewReader(b), int64(len(b)))
+	res, err = a.store.Import(bytes.NewReader(b), int64(len(b)), true)
 	if err != nil || len(res.Added) != 0 || !strings.Contains(res.Failed[badID], "free disk") {
 		t.Errorf("no room: %v %+v", err, res)
 	}
@@ -201,7 +201,7 @@ func TestImportRestoresOddButValid(t *testing.T) {
 	w, _ := zw.Create(id + "/meta.json")
 	w.Write([]byte(backupMeta(id, func(m *Meta) { m.Title = "  " }, "index.html")))
 	zw.Close()
-	res, err := a.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	res, err := a.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()), true)
 	if err != nil || len(res.Added) != 1 || len(res.Skipped) != 0 || len(res.Failed) != 0 {
 		t.Fatalf("%v %+v", err, res)
 	}
@@ -229,7 +229,7 @@ func TestExportLeavesOutWhatIsGone(t *testing.T) {
 		t.Fatalf("export: %d %v", n, err)
 	}
 	b, _, _ := newTestApp(t)
-	b.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	b.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()), true)
 	if m, err := b.store.Get(id); err != nil || len(m.Versions) != 1 || m.Versions[0].Version != 2 {
 		t.Fatalf("restored: %+v %v", m, err)
 	}
@@ -296,7 +296,7 @@ func TestPublishedCanBeRestored(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _, _ := newTestApp(t)
-	res, err := b.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	res, err := b.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()), true)
 	if err != nil || len(res.Added) != 1 || len(res.Failed) != 0 {
 		t.Errorf("restore: %v %+v", err, res)
 	}

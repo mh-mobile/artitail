@@ -28,6 +28,7 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := Meta{CreatedBy: a.whoami(r)} // multipart fields can't override this
+	owner, asked := a.isOwner(r), []string(nil)
 	m, err := a.store.Publish(&in, func(put func(string, io.Reader) error) error {
 		for {
 			p, err := mr.NextPart()
@@ -61,6 +62,10 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				in.Tags = splitTags(s)
 			case "project":
 				in.Project = s
+			case "resolves": // only the owner's agents say a comment is done (comments.go)
+				if asked = splitTags(s); owner {
+					in.Resolves = asked
+				}
 			}
 		}
 	})
@@ -72,7 +77,11 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, err)
 		return
 	}
-	writeJSON(w, a.describe(m))
+	out := a.describe(m)
+	if asked != nil { // someone else's ids all come back not resolved
+		out["resolved"], out["not_resolved"] = resolved(m, asked)
+	}
+	writeJSON(w, out)
 }
 
 func splitTags(s string) []string {

@@ -156,7 +156,9 @@ var errBadBackup = errors.New("bad backup")
 // Import adds the artifacts of a backup that aren't here yet. Nothing is overwritten. Every artifact is checked
 // as a whole (ids, paths, the files meta lists) before any of it is written, and goes in with one rename.
 // One bad artifact is reported in Failed and the rest go on.
-func (s *Store) Import(r io.ReaderAt, size int64) (*ImportResult, error) {
+// keepComments: comments in the backup come along. Only the owner's comments may reach their agent (comments.go),
+// so a backup sent by someone else comes without them.
+func (s *Store) Import(r io.ReaderAt, size int64, keepComments bool) (*ImportResult, error) {
 	z, err := zip.NewReader(r, size)
 	if err != nil {
 		return nil, fmt.Errorf("%w: not a zip", errBadBackup)
@@ -186,7 +188,7 @@ func (s *Store) Import(r io.ReaderAt, size int64) (*ImportResult, error) {
 			res.Skipped = append(res.Skipped, id)
 			continue
 		}
-		if err := s.importOne(id, byName); err != nil {
+		if err := s.importOne(id, byName, keepComments); err != nil {
 			// Errors from the disk name paths here; and the text can quote the zip's names, so keep it short
 			why := []rune(strings.ReplaceAll(err.Error(), s.dir, "<data>"))
 			res.Failed[id] = string(why[:min(len(why), 200)])
@@ -198,7 +200,7 @@ func (s *Store) Import(r io.ReaderAt, size int64) (*ImportResult, error) {
 	return res, nil
 }
 
-func (s *Store) importOne(id string, byName map[string]*zip.File) error {
+func (s *Store) importOne(id string, byName map[string]*zip.File, keepComments bool) error {
 	var m Meta
 	if err := readJSON(byName[id+"/meta.json"], &m); err != nil {
 		return err
@@ -208,6 +210,9 @@ func (s *Store) importOne(id string, byName map[string]*zip.File) error {
 	}
 	if len(m.Versions) == 0 {
 		return errors.New("meta.json lists no versions")
+	}
+	if !keepComments {
+		m.Comments = nil
 	}
 	if err := checkMeta(&m); err != nil { // what publishing allows: List reads every meta
 		return err
@@ -377,7 +382,7 @@ func importFrom(s *Store, name string) error {
 	if err != nil {
 		return err
 	}
-	res, err := s.Import(f, st.Size())
+	res, err := s.Import(f, st.Size(), true) // the owner, at the Mac
 	if err != nil {
 		return err
 	}
@@ -493,7 +498,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 			http.Error(w, "upload cut short", http.StatusBadRequest)
 			return
 		}
-		res, err := a.store.Import(f, n)
+		res, err := a.store.Import(f, n, a.isOwner(r))
 		if errors.Is(err, errBadBackup) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

@@ -118,7 +118,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 #vh { display:flex; flex-wrap:wrap; align-items:center; gap:4px; min-height:56px; padding:6px 6px 6px 16px; border-bottom:1px solid var(--line); background:var(--card); }
 /* The title keeps 7em of its row; when the buttons don't fit beside that, they go to a second row (a phone,
    the side pane), where the version menu gives way before the buttons do. */
-#vh .titles { flex:1 1 7em; min-width:0; }
+#vh .titles { flex:1 1 9em; min-width:0; }
 #vh .acts { display:flex; align-items:center; gap:inherit; margin-left:auto; min-width:0; }
 #vh .acts > * { flex:none; }
 #vh .acts #ver { flex:0 1 auto; min-width:0; text-overflow:ellipsis; }
@@ -158,6 +158,8 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 #back { display:none; margin-left:-10px; }
 #side { margin-left:-10px; }
 
+/* The viewer's buttons narrower (still 44px tall to tap) wherever the viewer is narrow: a phone, or the side pane */
+@media (max-width:899px) { #vh .iconbtn { width:36px; } }
 /* Folded / phone: one full-bleed pane at a time */
 @media (max-width:599px) {
   body { padding:0; gap:0; padding-top:env(safe-area-inset-top); }
@@ -226,11 +228,12 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 /* Folded: just the title bar, so the artifact shows; the answer keeps coming */
 #ai.min { height:auto; }
 #ai.min .aih { padding-bottom:6px; }
-#ai.min .note, #ai.min #ai-log, #ai.min .aif { display:none; }
+#ai.min .note, #ai.min #ai-log, #ai.min #cm-log, #ai.min .aif { display:none; }
+#ai[data-mode=cm] .ask-only, #ai:not([data-mode=cm]) .cm-only { display:none !important; }
 #ai.min #ai-min .ic svg { transform:rotate(180deg); }
 #ai .note { margin:0 16px 8px; font-size:12px; color:var(--muted); }
 /* min-height:0 lets it scroll instead of growing; contain keeps the page behind from scrolling along */
-#ai-log { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:0 16px 12px; }
+#ai-log, #cm-log { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:0 16px 12px; }
 /* The question: a bubble on the right, like a chat; the answer: plain text on the left, set apart from the next question */
 #ai-log .q { width:fit-content; max-width:85%; margin:16px 0 10px auto; padding:8px 12px; border-radius:14px 14px 4px 14px;
   background:color-mix(in srgb, var(--accent) 22%, var(--fill)); font-size:14px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -239,9 +242,28 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #ai-log .a { margin:0; font-size:14px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
 #ai-log .a:empty::after { content:"考えています…"; color:var(--muted); }
 #ai-log .err { display:block; color:var(--danger); font-size:12.5px; }
+/* Comments: open ones first; each with its version, its moment in a video, and what addressed it */
+.linkbtn { padding:0; color:var(--link); font-size:inherit; text-decoration:underline; }
+#cm-log .cmt { margin:10px 0; padding:10px 12px; border-radius:12px; background:var(--fill); }
+#cm-log .cmt.done { opacity:.6; }
+#cm-log .cm-h { display:flex; flex-wrap:wrap; align-items:center; gap:6px; color:var(--muted); font-size:12px; }
+#cm-log .cm-h .when { margin-left:auto; }
+#cm-log .pill { background:var(--card); }
+#cm-log .pill.at { color:var(--link); font-variant-numeric:tabular-nums; }
+#cm-log .pill.ok { color:var(--fg); }
+#cm-log .cm-t { margin:6px 0; font-size:14px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+#cm-log .cm-a { display:flex; gap:14px; }
+#cm-log .cm-a button { padding:2px 0; color:var(--link); font-size:12.5px; }
+#cm-log .cm-a .danger { color:var(--danger); }
+#cm-log .cm-empty { color:var(--muted); font-size:13px; }
+#cmt { position:relative; }
+#cmt .n { position:absolute; top:5px; right:2px; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--accent); color:#fff; font-size:10px; font-weight:600; line-height:16px; text-align:center; }
+#cmt .n[hidden] { display:none; }
+.m .cmn { display:inline-flex; align-items:center; gap:2px; color:var(--accent); }
+.m .cmn .ic svg { width:13px; height:13px; }
 #ai .aif { display:flex; gap:8px; padding:10px 12px 12px; border-top:1px solid var(--line); }
-#ai-q { flex:1; min-height:40px; max-height:120px; resize:none; padding:9px 10px; border:0; border-radius:8px; background:var(--fill); color:var(--fg); font:inherit; font-size:16px; }
-#ai-go { padding:0 14px; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; }
+#ai-q, #cm-q { flex:1; min-height:40px; max-height:120px; resize:none; padding:9px 10px; border:0; border-radius:8px; background:var(--fill); color:var(--fg); font:inherit; font-size:16px; }
+#ai-go, #cm-go { padding:0 14px; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; }
 @media (max-width: 640px) {
   #ai { inset:auto 0 0 0; width:100%; height:min(70dvh, calc(100dvh - env(safe-area-inset-top))); border-radius:var(--r-card) var(--r-card) 0 0; }
   #ai .aif, #ai.min .aih { padding-bottom:calc(12px + env(safe-area-inset-bottom)); }

@@ -31,9 +31,10 @@ const ICONS = {
   gear: `<svg ${P}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
   share: `<svg ${P}><path d="M12 15V3M8 7l4-4 4 4M7 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/></svg>`,
   edit: `<svg ${P}><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`,
+  comment: `<svg ${P}><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>`,
 };
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
-for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#del", "trash"], ["#ask", "sparkle"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
+for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#del", "trash"], ["#ask", "sparkle"], ["#cmt", "comment"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
 $("[data-icon=search]").innerHTML = ICONS.search;
 
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
@@ -196,7 +197,8 @@ function render() {
       el("div", { className: "info" },
         el("div", { className: "t", textContent: a.title }),
         el("div", { className: "m" }, ...(!proj && a.project ? [projBadge(a.project), el("span", { className: "pn", textContent: a.project })] : []), ...tagPills(a.tags || []),
-          el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
+          el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }),
+          ...((n => n ? [el("span", { className: "cmn", title: `未対応のコメント ${n}` }, icon("comment"), String(n))] : [])((a.comments || []).filter(c => !c.done_in).length)))),
       el("span", { className: "when", textContent: ago(a.updated) }))));
   }
   if (!items.length && !sugs.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
@@ -229,9 +231,19 @@ function show() {
   const ver = a && a.versions.find(x => x.version === (want || a.version));
   $("#del").hidden = $("#edit").hidden = $("#share").hidden = $("#full").hidden = !ver;
   const aiKey = ver ? `${a.id}/${ver.version}` : "";
-  if (aiKey !== aiFor) { aiReset(aiKey); $("#ai").close(); } // the talk belongs to one version
+  const cm = $("#ai").dataset.mode === "cm";
+  if (aiKey !== aiFor) { // the talk belongs to one version; comments to the artifact (a new version is when they matter)
+    const same = aiFor.split("/")[0] === a?.id;
+    aiReset(aiKey);
+    if (!(cm && same && ver)) $("#ai").close();
+  }
   $("#ask").hidden = !ver || !(aiSt?.on && aiSt.available && aiSt.owner);
-  if ($("#ask").hidden && $("#ai").open) $("#ai").close();
+  $("#cmt").hidden = !ver || !aiSt?.owner; // only the owner's comments reach their agent
+  if ($(cm ? "#cmt" : "#ask").hidden && $("#ai").open) $("#ai").close();
+  const open = (a?.comments || []).filter(c => !c.done_in).length;
+  $("#cmt .n").hidden = !open; $("#cmt .n").textContent = open;
+  $("#cmt").setAttribute("aria-label", open ? `コメント（未対応 ${open}）` : "コメント");
+  if (cm && $("#ai").open) renderCm();
   // HTML, Markdown and SVG can also be read as text. On until another artifact is opened.
   const canSrc = ver && (["HTML", "Markdown"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
   const src = canSrc && srcFor === a.id;
@@ -887,9 +899,13 @@ $("#set-ask").addEventListener("change", async e => {
 // Typing holds it: focusing the field pauses the video.
 const videoAt = () => { const v = $("#body video"); return v && v.readyState >= 1 && isFinite(v.duration) ? Math.max(0, Math.min(v.currentTime, v.duration - 0.25)) : null; };
 const mmss = t => { t = Math.floor(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`; };
-function aiPlace() { const t = videoAt(); $("#ai-q").placeholder = t === null ? "この成果物について質問" : `${mmss(t)} の場面について質問`; }
+function aiPlace() {
+  const t = videoAt();
+  $("#ai-q").placeholder = t === null ? "この成果物について質問" : `${mmss(t)} の場面について質問`;
+  $("#cm-q").placeholder = t === null ? "この版へのコメント" : `${mmss(t)} へのコメント`;
+}
 for (const ev of ["timeupdate", "seeked", "loadedmetadata", "emptied"]) $("#body").addEventListener(ev, aiPlace, true); // they don't bubble
-$("#ai-q").addEventListener("focus", () => { $("#body video")?.pause(); aiPlace(); });
+for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("focus", () => { $("#body video")?.pause(); aiPlace(); });
 function aiReset(key) {
   aiCtl?.abort();
   aiCtl = null; aiFor = key; aiHist = [];
@@ -904,13 +920,19 @@ function aiFold(min) {
   $("#ai-min").setAttribute("aria-label", min ? "ひらく" : "たたむ");
   if (!min) { $("#ai-st").textContent = aiCtl ? "答えています…" : ""; $("#ai-log").scrollTop = $("#ai-log").scrollHeight; }
 }
-$("#ask").addEventListener("click", () => {
-  if ($("#ai").open && !$("#ai").classList.contains("min")) return aiFold(true);
+// One panel, two uses: asking (ask) and comments (cm). Switching keeps an answer coming.
+function openPanel(mode) {
+  if ($("#ai").open && $("#ai").dataset.mode === mode && !$("#ai").classList.contains("min")) return aiFold(true);
+  $("#ai").dataset.mode = mode;
+  $("#ai-t").textContent = mode === "cm" ? "コメント" : "AI に聞く";
+  if (mode === "cm") renderCm();
   aiFold(false);
   if (!$("#ai").open) $("#ai").show();
   aiPlace();
-  if (!matchMedia("(pointer: coarse)").matches) $("#ai-q").focus(); // no keyboard popping up on a phone
-});
+  if (!matchMedia("(pointer: coarse)").matches) $(mode === "cm" ? "#cm-q" : "#ai-q").focus(); // no keyboard popping up on a phone
+}
+$("#ask").addEventListener("click", () => openPanel("ask"));
+$("#cmt").addEventListener("click", () => openPanel("cm"));
 $("#ai-min").addEventListener("click", () => aiFold(!$("#ai").classList.contains("min")));
 $("#ai-h").addEventListener("click", () => aiFold(!$("#ai").classList.contains("min")));
 $("#ai-x").addEventListener("click", () => $("#ai").close());
@@ -968,6 +990,61 @@ async function aiAsk() {
 }
 $("#ai-go").addEventListener("click", aiAsk);
 $("#ai-q").addEventListener("keydown", e => { if (enter(e) && !e.shiftKey) { e.preventDefault(); if (!aiCtl) aiAsk(); } }); // Enter never stops it
+// ==== Comments: what the owner wants in the next version (their agent reads the open ones over MCP) ====
+function renderCm() {
+  const a = cur;
+  if (!a) return;
+  const live = new Set(a.versions.map(v => v.version));
+  const cs = (a.comments || []).slice().sort((x, y) => (!!x.done_in - !!y.done_in) || y.created.localeCompare(x.created));
+  $("#cm-log").replaceChildren(...(cs.length ? cs.map(c => el("div", { className: "cmt" + (c.done_in ? " done" : "") },
+    el("div", { className: "cm-h" },
+      el("span", { className: "pill", textContent: `v${c.version}${live.has(c.version) ? "" : "（消した版）"}` }),
+      ...(c.at == null ? [] : [el("button", { type: "button", className: "pill at", textContent: mmss(c.at), title: "この場面を見る", onclick: () => seekTo(a.id, c.version, c.at) })]),
+      ...(c.done_in ? [el("span", { className: "pill ok", textContent: `v${c.done_in} で対応` })] : []),
+      el("span", { className: "when", textContent: ago(c.created) })),
+    el("p", { className: "cm-t", textContent: c.text }),
+    el("div", { className: "cm-a" },
+      el("button", { type: "button", textContent: c.done_in ? "未対応に戻す" : "対応済みにする", onclick: () => cmSend("PATCH", "/" + c.id, { done: !c.done_in }) }),
+      el("button", { type: "button", className: "danger", textContent: "削除", onclick: () => cmSend("DELETE", "/" + c.id) }))))
+    : [el("p", { className: "cm-empty", textContent: "まだありません。見ていて気づいたことを書いておくと、エージェントに次の版で直してもらえます。" })]));
+}
+// The version and moment a comment is about: open that version, then jump once its video is ready.
+function seekTo(id, v, at) {
+  const go = () => { const vid = $("#body video"); if (!vid) return; const s = () => { vid.currentTime = at; }; vid.readyState >= 1 ? s() : vid.addEventListener("loadedmetadata", s, { once: true }); };
+  const { id: hid, v: hv } = parseHash();
+  if (hid === id && (hv || cur?.version) === v) return go();
+  location.hash = `${id}/v${v}`;
+  setTimeout(go, 0); // show() runs on hashchange, before this
+}
+async function cmSend(method, path, body) {
+  const id = cur?.id;
+  if (!id) return false;
+  const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/comments${path}`, { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }).catch(() => null);
+  if (!r?.ok) { $("#ai-st").textContent = r ? (await r.text()).trim() || `エラー ${r.status}` : "送れませんでした"; return false; }
+  $("#ai-st").textContent = "";
+  cur = (await r.json()).artifact;
+  renderCm();
+  load();
+  return true;
+}
+async function cmAdd() {
+  const text = $("#cm-q").value.trim(), v = +aiFor.split("/")[1], at = videoAt();
+  if (!text || !v || $("#cm-go").disabled) return;
+  $("#cm-go").disabled = true;
+  if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }) })) $("#cm-q").value = "";
+  $("#cm-go").disabled = false;
+}
+$("#cm-go").addEventListener("click", cmAdd);
+$("#cm-q").addEventListener("keydown", e => { if (enter(e) && !e.shiftKey) { e.preventDefault(); cmAdd(); } });
+// What to tell the agent: only the id (nothing the publisher wrote); it reads the comments itself.
+$("#cm-copy").addEventListener("click", async () => {
+  const text = `ArtiTail の成果物 ${cur?.id} の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。`;
+  try {
+    if (matchMedia("(pointer: coarse)").matches && navigator.share) await navigator.share({ text });
+    else { await navigator.clipboard.writeText(text); $("#ai-st").textContent = "コピーしました"; }
+  } catch (e) { if (e.name !== "AbortError") $("#ai-st").textContent = "コピーできませんでした"; }
+});
+
 // ==== Start ====
 load();
 aiStatus();

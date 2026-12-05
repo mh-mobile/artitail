@@ -31,7 +31,7 @@ Flags: `-data` (default `~/Library/Application Support/artitail/data`; with `-de
 claude mcp add --transport http artitail https://artitail.<tailnet>.ts.net/mcp
 ```
 
-Tools: `publish_artifact` (new artifact, or a new version when `id` is given), `update_artifact` (title, description, tags, project; no new version), `delete_version` (one version; the others keep their numbers), `list_artifacts`, `get_artifact` (returns the entry file text for revisions).
+Tools: `publish_artifact` (new artifact, or a new version when `id` is given), `update_artifact` (title, description, tags, project; no new version), `delete_version` (one version; the others keep their numbers), `list_artifacts`, `get_artifact` (returns the entry file text for revisions, and the open comments).
 
 Projects: an agent files each new artifact under the repository it works in (the main checkout's folder name, the same from every worktree). The list has a project picker (all, each project, no project); it remembers your choice on that device. A new version never moves an artifact; the pencil (or `update_artifact`) does. Names differing only in case are one project.
 
@@ -51,6 +51,14 @@ The sparkle button in the viewer opens a panel where you ask about the version y
 - The answer is shown as plain text: no Markdown, links or images, so nothing in it can load a URL.
 - One question at a time, 2 minutes each; closing the panel or switching artifacts stops it. Questions, answers and claude's error output aren't saved or logged.
 - `claude` is looked for on `PATH`, then `~/.local/bin` and Homebrew; `-claude /path/to/claude` sets it.
+
+## Comments for the next version
+
+The speech-bubble button in the viewer (owner only, like Ask AI) keeps notes for the next version: "make this text bigger", and for a video, at the moment you're watching. The badge counts the open ones; the list shows them too.
+
+- Your agent reads them with `get_artifact` (open comments only) and publishes the next version with `resolves` set to the comment ids it handled (`-F resolves=<id>,<id>` over HTTP). Those are marked done in that version, in the same write. "エージェントに頼む文をコピー" copies a request you can paste into Claude Code.
+- Only the owner writes them: through the app, or (marking done) an agent on the owner's own device. Another tailnet user or a tagged node can't add one or mark one done, because the agent that reads them acts with its tools. Like the artifact itself, anyone on the tailnet can read them, so don't put secrets in them.
+- Up to 100 per artifact, 1000 characters each. They're kept in `meta.json` and in backups; importing from the app keeps them only for the owner. A backup's comments reach your agent, so import only zips you made.
 
 ## Share links
 
@@ -88,7 +96,7 @@ Video thumbnails are rendered once per version with `ffmpeg` if it is on `PATH` 
 
 ## Not yet
 
-HTML thumbnails, comments, native iOS app.
+HTML thumbnails, native iOS app.
 
 ## Code map
 
@@ -97,7 +105,7 @@ One Go package (`package main`); each file is one part, and `foo_test.go` tests 
 | | Files |
 |---|---|
 | Start | `main.go`: flags, the tsnet nodes, the data-folder lock, `-import` |
-| App origin | `http.go`: the `App`, the route table (`Handler`), guards and JSON helpers · `ui.go`: the page, its CSP, manifest and icons · `api.go`: list, get, edit, delete, upload · `backup.go`: export, import, a version as a zip · `mcp.go`: the MCP tools · `ask.go`: AI に聞く (routes, running `claude`) · `ask_input.go`: what `claude` is given · `settings.go`: the settings switches |
+| App origin | `http.go`: the `App`, the route table (`Handler`), guards and JSON helpers · `ui.go`: the page, its CSP, manifest and icons · `api.go`: list, get, edit, delete, upload · `backup.go`: export, import, a version as a zip · `mcp.go`: the MCP tools · `ask.go`: AI に聞く (routes, running `claude`) · `ask_input.go`: what `claude` is given · `comments.go`: comments for the next version · `settings.go`: the settings switches |
 | Files origin | `files.go`: serving stored files · `markdown.go`: rendered Markdown and Mermaid · `thumb.go`: video thumbnails |
 | Share links | `share.go`: the links and the app's share API · `share_public.go`: the public server and its Funnel node |
 | Disk | `store.go`: artifacts, versions, names and limits |

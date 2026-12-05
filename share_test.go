@@ -288,7 +288,7 @@ func TestShareDiesWithArtifact(t *testing.T) {
 	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID, ""); rec.Code != 204 {
 		t.Fatalf("delete: %d", rec.Code)
 	}
-	if res, err := a.store.Import(bytes.NewReader(zip.Bytes()), int64(zip.Len())); err != nil || len(res.Added) != 1 {
+	if res, err := a.store.Import(bytes.NewReader(zip.Bytes()), int64(zip.Len()), true); err != nil || len(res.Added) != 1 {
 		t.Fatalf("import: %v %+v", err, res)
 	}
 	if rec := do(sh, "GET", "/s/"+o.Token+"/index.html", ""); rec.Code != 404 {

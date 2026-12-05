@@ -35,6 +35,7 @@
       <button id="src" class="pill" type="button" hidden aria-pressed="false" title="中身のテキストを表示">ソース</button>
       <a id="full" class="iconbtn" target="_blank" rel="noopener" aria-label="全画面で開く" title="全画面で開く"></a>
       <button id="ask" class="iconbtn" hidden aria-label="AI に聞く" title="AI に聞く（この Mac の Claude Code が答えます）" aria-controls="ai"></button>
+      <button id="cmt" class="iconbtn" type="button" hidden aria-label="コメント" title="コメント（次の版への要望。あなたのエージェントが拾います）" aria-controls="ai"><span class="n" hidden></span></button>
       <button id="share" class="iconbtn" hidden aria-label="共有" title="共有（Tailscale を使っていない人に見せる）"></button>
       <button id="edit" class="iconbtn" hidden aria-label="編集" title="タイトル・タグ・説明を編集"></button>
       <button id="del" class="iconbtn" hidden aria-label="削除" title="削除"></button>
@@ -43,11 +44,14 @@
   <div id="body"></div>
 </section>
 <div id="drop" hidden>ドロップして登録</div>
-<dialog id="ai" aria-labelledby="ai-h">
-  <div class="aih"><h2 id="ai-h">AI に聞く<small id="ai-st" aria-live="polite"></small></h2><button id="ai-min" class="iconbtn" type="button" aria-label="たたむ" aria-expanded="true" aria-controls="ai-log"></button><button id="ai-x" class="iconbtn" type="button" aria-label="閉じる（答えも止める）">✕</button></div>
-  <p class="note">この Mac の Claude Code が、見ている版について答えます。版の文字のファイル（画面に出ていないものも）と題名・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。</p>
-  <div id="ai-log" aria-live="polite"></div>
-  <div class="aif"><textarea id="ai-q" rows="1" maxlength="2000" placeholder="この成果物について質問" aria-label="質問" enterkeyhint="send"></textarea><button id="ai-go" type="button">送る</button></div>
+<dialog id="ai" aria-labelledby="ai-h" data-mode="ask">
+  <div class="aih"><h2 id="ai-h"><span id="ai-t">AI に聞く</span><small id="ai-st" aria-live="polite"></small></h2><button id="ai-min" class="iconbtn" type="button" aria-label="たたむ" aria-expanded="true" aria-controls="ai-log"></button><button id="ai-x" class="iconbtn" type="button" aria-label="閉じる（答えも止める）">✕</button></div>
+  <p class="note ask-only">この Mac の Claude Code が、見ている版について答えます。版の文字のファイル（画面に出ていないものも）と題名・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。</p>
+  <div id="ai-log" class="ask-only" aria-live="polite"></div>
+  <div class="aif ask-only"><textarea id="ai-q" rows="1" maxlength="2000" placeholder="この成果物について質問" aria-label="質問" enterkeyhint="send"></textarea><button id="ai-go" type="button">送る</button></div>
+  <p class="note cm-only">次の版への要望を書いておくと、あなたのエージェント（Claude Code など）が ArtiTail の MCP で読んで直し、対応した版がここに出ます。<button id="cm-copy" type="button" class="linkbtn">エージェントに頼む文をコピー</button></p>
+  <div id="cm-log" class="cm-only"></div>
+  <div class="aif cm-only"><textarea id="cm-q" rows="1" maxlength="1000" placeholder="この版へのコメント" aria-label="コメント" enterkeyhint="send"></textarea><button id="cm-go" type="button">付ける</button></div>
 </dialog>
 <dialog id="addm" class="dlg" aria-labelledby="addm-h">
   <h2 id="addm-h">追加</h2>
