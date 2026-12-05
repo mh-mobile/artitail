@@ -217,10 +217,13 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .dlg .shl button { padding:5px 10px; border-radius:7px; background:var(--card); font-size:12.5px; }
 .dlg .row .go:disabled { opacity:.5; cursor:default; }
 /* AI に聞く: a panel that leaves the artifact in view (a sheet from the bottom on phones) */
-#ai { position:fixed; inset:auto 12px 12px auto; z-index:20; width:min(380px, calc(100vw - 24px)); height:min(560px, calc(100dvh - 24px)); margin:0; padding:0; border:0;
+/* Inside the safe area, as the page is (the Duo keeps its clock and signal on the right edge) */
+#ai { position:fixed; z-index:20; margin:0; padding:0; border:0;
+  inset:auto calc(var(--gap) + 8px + env(safe-area-inset-right)) calc(var(--gap) + 8px + env(safe-area-inset-bottom)) auto;
+  width:min(380px, calc(100vw - 2 * var(--gap) - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  height:min(560px, calc(100dvh - 2 * var(--gap) - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
   border-radius:var(--r-card); background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
 #ai[open] { display:flex; flex-direction:column; }
-@media (max-width: 640px) { #ai { inset:auto 0 0 0; width:100%; height:70dvh; border-radius:var(--r-card) var(--r-card) 0 0; } }
 #ai .aih { display:flex; align-items:center; padding:6px 6px 0 16px; }
 #ai .aih h2 { flex:1; margin:0; font-size:15px; }
 #ai .note { margin:0 16px 8px; font-size:12px; color:var(--muted); }
@@ -229,9 +232,13 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 #ai-log .a { margin:0; font-size:14px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
 #ai-log .a:empty::after { content:"考えています…"; color:var(--muted); }
 #ai-log .err { display:block; color:var(--danger); font-size:12.5px; }
-#ai .aif { display:flex; gap:8px; padding:10px 12px calc(12px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); }
+#ai .aif { display:flex; gap:8px; padding:10px 12px 12px; border-top:1px solid var(--line); }
 #ai-q { flex:1; min-height:40px; max-height:120px; resize:none; padding:9px 10px; border:0; border-radius:8px; background:var(--fill); color:var(--fg); font:inherit; font-size:16px; }
 #ai-go { padding:0 14px; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; }
+@media (max-width: 640px) {
+  #ai { inset:auto 0 0 0; width:100%; height:min(70dvh, calc(100dvh - env(safe-area-inset-top))); border-radius:var(--r-card) var(--r-card) 0 0; }
+  #ai .aif { padding-bottom:calc(12px + env(safe-area-inset-bottom)); }
+}
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 </head>
@@ -1232,6 +1239,7 @@ $("#ask").addEventListener("click", () => {
   if (!matchMedia("(pointer: coarse)").matches) $("#ai-q").focus(); // no keyboard popping up on a phone
 });
 $("#ai-x").addEventListener("click", () => $("#ai").close());
+$("#ai").addEventListener("keydown", e => { if (e.key === "Escape") $("#ai").close(); }); // not modal: no Esc by itself
 $("#ai").addEventListener("close", () => aiCtl?.abort()); // closing stops the answer (and the claude behind it)
 async function aiAsk() {
   if (aiCtl) return aiCtl.abort(); // the button says 止める while answering
