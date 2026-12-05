@@ -1,0 +1,66 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// An upload is bounded: in size, by the disk's free space, and in time without sending.
+func TestUploadBounds(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	defer func(m, d int64, i time.Duration) { uploadMax, diskSpare, uploadIdle = m, d, i }(uploadMax, diskSpare, uploadIdle)
+	listed := func() int { l, _ := a.store.List("", "", ""); return len(l) }
+
+	uploadMax = 1 << 10
+	body, ct := multipartBody(t, nil, map[string]string{"big.txt": strings.Repeat("x", 2<<10)})
+	if rr := post(app, body, ct); rr.Code != http.StatusRequestEntityTooLarge || listed() != 0 {
+		t.Errorf("too big: %d %s, %d listed", rr.Code, rr.Body, listed())
+	}
+	uploadMax = 8 << 30
+
+	diskSpare = 1 << 62
+	body, ct = multipartBody(t, nil, map[string]string{"a.txt": "x"})
+	if rr := post(app, body, ct); rr.Code != http.StatusInsufficientStorage || listed() != 0 {
+		t.Errorf("disk full: %d, %d listed", rr.Code, listed())
+	}
+	diskSpare = 2 << 30
+
+	// Sends a part, then nothing: dropped, and nothing is published
+	uploadIdle = 200 * time.Millisecond
+	srv := httptest.NewServer(app)
+	defer srv.Close()
+	c, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	fmt.Fprint(c, "POST /api/artifacts HTTP/1.1\r\nHost: example.com\r\nContent-Type: multipart/form-data; boundary=B\r\nContent-Length: 100000\r\n\r\n"+
+		"--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\nhalf")
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	start := time.Now()
+	line, _ := bufio.NewReader(c).ReadString('\n') // the server gives up on it and answers
+	if d := time.Since(start); d > 3*time.Second || !strings.Contains(line, " 408 ") || listed() != 0 {
+		t.Errorf("a stalled upload held on for %v (%q); %d listed", d, line, listed())
+	}
+	if left, _ := os.ReadDir(filepath.Join(a.store.dir, ".tmp")); len(left) != 0 {
+		t.Errorf("left in .tmp: %v", left)
+	}
+}
+
+// An upload that fails on the disk doesn't tell the client where the data folder is
+func TestUploadErrorNamesNoPath(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, nil, map[string]string{strings.Repeat("n", 300) + ".html": "x"}) // too long a name for the disk
+	rr := post(app, body, ct)
+	if rr.Code < 400 || strings.Contains(rr.Body.String(), a.store.dir) || strings.Contains(rr.Body.String(), "/") {
+		t.Errorf("%d %s", rr.Code, rr.Body)
+	}
+}

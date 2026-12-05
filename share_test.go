@@ -15,9 +15,6 @@ import (
 	"time"
 )
 
-// What the ArtiTail page sends; share links are made from it only
-var page = []string{"Sec-Fetch-Site", "same-origin", "Content-Type", "application/json"}
-
 const shareBase = "http://example.com:8082" // httptest requests go to example.com
 
 func newShareApp(t *testing.T) (*App, http.Handler, http.Handler) {
@@ -29,16 +26,6 @@ func newShareApp(t *testing.T) (*App, http.Handler, http.Handler) {
 	a.store.deleted = a.shares.Forget
 	a.share = &shareNode{st: ShareStatus{On: true, State: "on", URL: shareBase}}
 	return a, a.Handler(nil), a.ShareHandler(shareBase)
-}
-
-func do(h http.Handler, method, target, body string, hdr ...string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, target, strings.NewReader(body))
-	for i := 0; i+1 < len(hdr); i += 2 {
-		r.Header.Set(hdr[i], hdr[i+1])
-	}
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, r)
-	return rec
 }
 
 func publish(t *testing.T, app http.Handler, id string, files map[string]string) *Meta {

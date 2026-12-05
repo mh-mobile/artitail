@@ -1,0 +1,240 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"tailscale.com/client/tailscale/apitype"
+	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/tailcfg"
+	"tailscale.com/types/views"
+)
+
+func TestPublishServeAndVersion(t *testing.T) {
+	_, app, files := newTestApp(t)
+	body, ct := multipartBody(t, map[string]string{"title": "Demo", "tags": "a, b"},
+		map[string]string{"index.html": "<h1>hi</h1>", "assets/x.js": "0123456789"})
+	rec := post(app, body, ct)
+	if rec.Code != 200 {
+		t.Fatalf("publish: %d %s", rec.Code, rec.Body)
+	}
+	var out struct{ Artifact Meta }
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	m := out.Artifact
+	if m.Entry != "index.html" || m.Version != 1 || len(m.Tags) != 2 || len(m.Files) != 2 {
+		t.Fatalf("meta: %+v", m)
+	}
+
+	// Nested path kept; HTML gets sandbox CSP; Range works (AVPlayer seeking).
+	r := httptest.NewRequest("GET", "/"+m.ID+"/v1/assets/x.js", nil)
+	r.Header.Set("Range", "bytes=2-4")
+	rr := httptest.NewRecorder()
+	files.ServeHTTP(rr, r)
+	if rr.Code != 206 || rr.Body.String() != "234" {
+		t.Fatalf("range: %d %q", rr.Code, rr.Body)
+	}
+	rr = httptest.NewRecorder()
+	files.ServeHTTP(rr, httptest.NewRequest("GET", "/"+m.ID+"/latest/index.html", nil))
+	if !strings.HasPrefix(rr.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("html must be sandboxed: %v", rr.Header())
+	}
+
+	// New version replaces the file set; history keeps each version's own entry.
+	body, ct = multipartBody(t, map[string]string{"id": m.ID}, map[string]string{"clip.mp4": "v2"})
+	if rec = post(app, body, ct); rec.Code != 200 {
+		t.Fatalf("v2: %d %s", rec.Code, rec.Body)
+	}
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	v1, ok1 := out.Artifact.At(1)
+	v2, ok2 := out.Artifact.At(0)
+	if out.Artifact.Version != 2 || !ok1 || !ok2 || v1.Entry != "index.html" || len(v1.Files) != 2 || v2.Entry != "clip.mp4" || v2.Version != 2 {
+		t.Fatalf("history: %+v", out.Artifact.Versions)
+	}
+	rr = httptest.NewRecorder()
+	files.ServeHTTP(rr, httptest.NewRequest("GET", "/"+m.ID+"/v1", nil))
+	if loc := rr.Header().Get("Location"); loc != "/"+m.ID+"/v1/index.html" {
+		t.Fatalf("v1 redirect: %q", loc)
+	}
+
+	// Delete removes it; cross-origin delete is refused.
+	del := func(origin string) int {
+		r := httptest.NewRequest("DELETE", "/api/artifacts/"+m.ID, nil)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, r)
+		return rec.Code
+	}
+	if c := del("http://example.com:8081"); c != 403 {
+		t.Fatalf("cross-origin delete: %d", c)
+	}
+	if c := del("http://example.com"); c != 204 {
+		t.Fatalf("delete: %d", c)
+	}
+	rr = httptest.NewRecorder()
+	files.ServeHTTP(rr, httptest.NewRequest("GET", "/"+m.ID+"/v1/index.html", nil))
+	if rr.Code != 404 || del("") != 404 {
+		t.Fatalf("still there after delete: %d", rr.Code)
+	}
+}
+
+func TestHostGuard(t *testing.T) {
+	_, app, files := newTestApp(t) // app: example.com, files: example.com:8081
+	for _, c := range []struct {
+		h    http.Handler
+		host string
+		want int
+	}{
+		{app, "example.com", 200}, {app, "EXAMPLE.com:443", 200}, {app, "evil.test", 421},
+		{files, "example.com:8081", 404}, {files, "evil.test", 421},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Host = c.host
+		rr := httptest.NewRecorder()
+		c.h.ServeHTTP(rr, r)
+		if rr.Code != c.want {
+			t.Errorf("host %q: %d, want %d", c.host, rr.Code, c.want)
+		}
+	}
+}
+
+func TestRejects(t *testing.T) {
+	_, app, files := newTestApp(t)
+	for _, name := range []string{"../evil.html", "/etc/passwd", "a/../../b", ".git/config"} {
+		body, ct := multipartBody(t, nil, map[string]string{name: "x"})
+		if rec := post(app, body, ct); rec.Code == 200 {
+			t.Errorf("path %q accepted", name)
+		}
+	}
+	body, ct := multipartBody(t, nil, map[string]string{"index.html": "x"})
+	if rec := post(app, body, ct, "Origin", "http://example.com:8081"); rec.Code != 403 {
+		t.Errorf("cross-origin POST: %d", rec.Code)
+	}
+	rr := httptest.NewRecorder()
+	files.ServeHTTP(rr, httptest.NewRequest("GET", "/.tmp/x", nil))
+	if rr.Code != 404 {
+		t.Errorf("tmp exposed: %d", rr.Code)
+	}
+}
+
+func TestReviewRegressions(t *testing.T) {
+	a, app, files := newTestApp(t)
+	pub := func(fields map[string]string, fs map[string]string) Meta {
+		body, ct := multipartBody(t, fields, fs)
+		rec := post(app, body, ct)
+		if rec.Code != 200 {
+			t.Fatalf("publish: %d %s", rec.Code, rec.Body)
+		}
+		var out struct{ Artifact Meta }
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		return out.Artifact
+	}
+	m := pub(nil, map[string]string{"index.html": "x", "a.xml": "<x/>", "b.xhtml": "<x/>", "my file#1.html": "y"})
+
+	// Orphan v2 (crash between rename and meta write) must not block the next publish.
+	os.MkdirAll(filepath.Join(a.store.dir, m.ID, "v2"), 0o755)
+	os.WriteFile(filepath.Join(a.store.dir, m.ID, "v2", "junk"), []byte("x"), 0o644)
+	if m2 := pub(map[string]string{"id": m.ID}, map[string]string{"index.html": "v2"}); m2.Version != 2 || len(m2.Files) != 1 {
+		t.Fatalf("publish over orphan: %+v", m2)
+	}
+
+	// XML-family documents can script too: they must be sandboxed. PDFs must not (breaks the viewer).
+	for _, f := range []string{"a.xml", "b.xhtml"} {
+		rr := httptest.NewRecorder()
+		files.ServeHTTP(rr, httptest.NewRequest("GET", "/"+m.ID+"/v1/"+f, nil))
+		if !strings.HasPrefix(rr.Header().Get("Content-Security-Policy"), "sandbox") {
+			t.Errorf("%s not sandboxed: %v", f, rr.Header())
+		}
+	}
+
+	// Names with URL-special characters are escaped.
+	if got := a.VersionFileURL(m.ID, 1, "my file#1.html"); !strings.HasSuffix(got, "/v1/my%20file%231.html") {
+		t.Errorf("unescaped URL: %s", got)
+	}
+}
+
+// Round-3 review fixes.
+func TestRound3Regressions(t *testing.T) {
+	a, app, _ := newTestApp(t)
+
+	// Case-only duplicates collide on macOS disks; reject instead of silently overwriting.
+	body, ct := multipartBody(t, nil, map[string]string{"Index.html": "a", "index.html": "b"})
+	if rr := post(app, body, ct); rr.Code == http.StatusOK || rr.Code == http.StatusCreated {
+		t.Errorf("case-duplicate file names accepted: %d %s", rr.Code, rr.Body)
+	}
+
+	// Browsers hash the script after CRLF→LF, so a CRLF checkout must yield the same CSP.
+	lf := a.uiCSP()
+	orig := indexHTML
+	indexHTML = []byte(strings.ReplaceAll(string(orig), "\n", "\r\n"))
+	crlf := a.uiCSP()
+	indexHTML = orig
+	if lf != crlf {
+		t.Error("CSP script hash changes with CRLF line endings")
+	}
+
+	// A thumbnail write must not land in a deleted artifact's directory.
+	body, ct = multipartBody(t, nil, map[string]string{"x.html": "x"})
+	var out struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	id := out.Artifact.ID
+	if err := a.store.Delete(id); err != nil {
+		t.Fatal(err)
+	}
+	ran := false
+	a.store.inArtifact(id, func() { ran = true })
+	if ran {
+		t.Error("wrote into a deleted artifact")
+	}
+
+	// A client that gave up must not wait for the ffmpeg slot.
+	thumbSem <- struct{}{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		body, ct := multipartBody(t, nil, map[string]string{"v.mp4": "x"})
+		var o struct{ Artifact Meta }
+		json.Unmarshal(post(app, body, ct).Body.Bytes(), &o)
+		a.store.Thumb(ctx, o.Artifact.ID, 1)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Error("canceled thumbnail request queued behind the ffmpeg slot")
+	}
+	<-thumbSem
+}
+
+func TestIsOwnerOf(t *testing.T) {
+	me := &ipnstate.PeerStatus{UserID: 7}
+	who := func(n *tailcfg.Node) *apitype.WhoIsResponse { return &apitype.WhoIsResponse{Node: n} }
+	tagged := views.SliceOf([]string{"tag:server"})
+	for name, c := range map[string]struct {
+		w    *apitype.WhoIsResponse
+		self *ipnstate.PeerStatus
+		want bool
+	}{
+		"my device":            {who(&tailcfg.Node{User: 7}), me, true},
+		"someone else's":       {who(&tailcfg.Node{User: 8}), me, false},
+		"a tagged device":      {who(&tailcfg.Node{User: 7, Tags: []string{"tag:ci"}}), me, false},
+		"this node tagged":     {who(&tailcfg.Node{User: 7}), &ipnstate.PeerStatus{UserID: 7, Tags: &tagged}, false},
+		"no user on this node": {who(&tailcfg.Node{User: 0}), &ipnstate.PeerStatus{}, false},
+		"unknown device":       {&apitype.WhoIsResponse{}, me, false},
+		"no answer from WhoIs": {nil, me, false},
+		"no status of our own": {who(&tailcfg.Node{User: 7}), nil, false},
+	} {
+		if got := isOwnerOf(c.w, c.self); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

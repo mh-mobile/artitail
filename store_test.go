@@ -1,0 +1,287 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestLegacyMetaBackfill(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	id := "0123456789ab"
+	os.MkdirAll(filepath.Join(a.store.dir, id), 0o755)
+	os.WriteFile(filepath.Join(a.store.dir, id, "meta.json"), []byte(`{"id":"`+id+`","title":"old","entry":"index.html","version":1,"files":["index.html"]}`), 0o644)
+	m, err := a.store.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := m.At(0); !ok || v.Entry != "index.html" || len(m.Versions) != 1 {
+		t.Fatalf("backfill: %+v", m.Versions)
+	}
+}
+
+func TestPickEntry(t *testing.T) {
+	for want, files := range map[string][]string{
+		"index.html":  {"a.html", "index.html"},
+		"clip.mp4":    {"a/poster.jpg", "clip.mp4", "notes.txt"},
+		"deck.pdf":    {"deck.pdf", "src/deck.key"},
+		"docs/r.html": {"assets/a.png", "docs/r.html"},
+		"README.md":   {"shot.png", "README.md"},
+		"demo.mp4":    {"README.md", "demo.mp4"},
+	} {
+		if got := pickEntry("", files); got != want {
+			t.Errorf("pickEntry(%v) = %q, want %q", files, got, want)
+		}
+	}
+}
+
+// .tmp leftovers from a crash are cleared at startup.
+func TestTmpCleanedOnStart(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, ".tmp", "up-123"), 0o755)
+	if _, err := NewStore(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".tmp", "up-123")); err == nil {
+		t.Error("stale upload dir survived restart")
+	}
+}
+
+// Uppercase ids must not alias the real (lowercase) artifact on case-insensitive disks.
+func TestIDCaseAlias(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, nil, map[string]string{"x.html": "x"})
+	var out struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	if _, err := a.store.Get(strings.ToUpper(out.Artifact.ID)); err == nil {
+		t.Error("uppercase id resolved to an artifact")
+	}
+}
+
+func TestSearchFindsEntryName(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, map[string]string{"title": "Book"}, map[string]string{"book.pdf": "%PDF-1.4"})
+	post(app, body, ct)
+	if l, _ := a.store.List("PDF", "", ""); len(l) != 1 {
+		t.Fatalf("pdf: %d", len(l))
+	}
+	if l, _ := a.store.List("html", "", ""); len(l) != 0 {
+		t.Fatalf("html: %d", len(l))
+	}
+}
+
+func TestEdit(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, map[string]string{"title": "Old", "description": "d", "tags": "a, b"}, map[string]string{"index.html": "x"})
+	var got struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &got)
+	id, before := got.Artifact.ID, got.Artifact
+	patch := func(id, body string, hdr ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("PATCH", "/api/artifacts/"+id, strings.NewReader(body))
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, r)
+		return rec
+	}
+	// Tags replaced (trimmed, empties and repeats dropped); absent fields kept
+	if rec := patch(id, `{"title":" New ","tags":[" x ","","y","x"]}`); rec.Code != 200 {
+		t.Fatalf("patch: %d %s", rec.Code, rec.Body)
+	}
+	m, _ := a.store.Get(id)
+	if m.Title != "New" || m.Description != "d" || strings.Join(m.Tags, ",") != "x,y" || m.Version != 1 || !m.Updated.Equal(before.Updated) {
+		t.Fatalf("after edit: %+v", m)
+	}
+	// Empty clears description and tags; an empty title is refused and changes nothing
+	patch(id, `{"description":"","tags":[]}`)
+	if m, _ = a.store.Get(id); m.Description != "" || len(m.Tags) != 0 || m.Title != "New" {
+		t.Fatalf("clear: %+v", m)
+	}
+	if rec := patch(id, `{"title":"  ","tags":["z"]}`); rec.Code != 400 {
+		t.Fatalf("empty title: %d", rec.Code)
+	}
+	if m, _ = a.store.Get(id); len(m.Tags) != 0 {
+		t.Fatalf("a refused edit changed tags: %v", m.Tags)
+	}
+	if rec := patch("0123456789ab", `{"title":"x"}`); rec.Code != 404 {
+		t.Fatalf("unknown id: %d", rec.Code)
+	}
+	if rec := patch(id, `{"title":"x"}`, "Origin", "https://evil.example"); rec.Code != 403 {
+		t.Fatalf("cross-origin: %d", rec.Code)
+	}
+	if rec := patch(id, `{"tag":["x"]}`); rec.Code != 400 {
+		t.Fatalf("unknown field: %d", rec.Code)
+	}
+	if rec := patch(id, `not json`); rec.Code != 400 {
+		t.Fatalf("bad body: %d", rec.Code)
+	}
+}
+
+func TestDeleteVersion(t *testing.T) {
+	a, app, files := newTestApp(t)
+	var id string
+	publish := func(content string) {
+		f := map[string]string{"title": "T"}
+		if id != "" {
+			f["id"] = id
+		}
+		body, ct := multipartBody(t, f, map[string]string{"index.html": content})
+		var got struct{ Artifact Meta }
+		json.Unmarshal(post(app, body, ct).Body.Bytes(), &got)
+		id = got.Artifact.ID
+	}
+	del := func(path string, hdr ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("DELETE", "/api/artifacts/"+id+path, nil)
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, r)
+		return rec
+	}
+	get := func(v string) int {
+		rec := httptest.NewRecorder()
+		files.ServeHTTP(rec, httptest.NewRequest("GET", "/"+id+"/"+v+"/index.html", nil))
+		return rec.Code
+	}
+	nums := func() string {
+		m, _ := a.store.Get(id)
+		var s []string
+		for _, v := range m.Versions {
+			s = append(s, fmt.Sprint(v.Version))
+		}
+		return fmt.Sprintf("%d:%s", m.Version, strings.Join(s, ","))
+	}
+	publish("one")
+	publish("two")
+	publish("three")
+
+	// A middle one: the others keep their numbers, its files go
+	if rec := del("/versions/2"); rec.Code != 200 {
+		t.Fatalf("delete v2: %d %s", rec.Code, rec.Body)
+	}
+	if nums() != "3:1,3" || get("v2") != 404 || get("v3") != 200 {
+		t.Fatalf("after v2: %s v2=%d v3=%d", nums(), get("v2"), get("v3"))
+	}
+	// Files left behind (a crash between the meta write and the removal) are still not served
+	leftover := filepath.Join(a.store.dir, id, "v2")
+	os.MkdirAll(leftover, 0o755)
+	os.WriteFile(filepath.Join(leftover, "index.html"), []byte("two"), 0o644)
+	if get("v2") != 404 {
+		t.Fatal("a deleted version's leftover files were served")
+	}
+	// The latest: the previous becomes the latest, and its number is never used again (files are cached as immutable)
+	del("/versions/3")
+	if m, _ := a.store.Get(id); nums() != "1:1" || m.Entry != "index.html" || len(m.Files) != 1 {
+		t.Fatalf("after v3: %s", nums())
+	}
+	publish("four")
+	if nums() != "4:1,4" {
+		t.Fatalf("a deleted number was reused: %s", nums())
+	}
+	// Refused: the only version, unknown or bad numbers, another origin
+	del("/versions/4")
+	if rec := del("/versions/1"); rec.Code != 400 || nums() != "1:1" {
+		t.Fatalf("only version: %d %s", rec.Code, nums())
+	}
+	for _, p := range []string{"/versions/9", "/versions/0", "/versions/x", "/versions/-1"} {
+		if rec := del(p); rec.Code != 404 {
+			t.Fatalf("%s: %d", p, rec.Code)
+		}
+	}
+	publish("five")
+	if rec := del("/versions/1", "Origin", "https://evil.example"); rec.Code != 403 || nums() != "5:1,5" {
+		t.Fatalf("cross-origin: %d %s", rec.Code, nums())
+	}
+}
+
+func TestProjects(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	pub := func(f map[string]string) *Meta {
+		body, ct := multipartBody(t, f, map[string]string{"index.html": "x"})
+		return publishOK(t, app, body, ct)
+	}
+	m1 := pub(map[string]string{"title": "a", "project": " artitail "})
+	if m1.Project != "artitail" {
+		t.Fatalf("new: %q", m1.Project)
+	}
+	// Another spelling joins the existing project
+	if m := pub(map[string]string{"title": "b", "project": "ArtiTail"}); m.Project != "artitail" {
+		t.Fatalf("spelling: %q", m.Project)
+	}
+	none := pub(map[string]string{"title": "c"})
+	if none.Project != "" {
+		t.Fatalf("default: %q", none.Project)
+	}
+	// A new version from another repository does not move it
+	if m := pub(map[string]string{"id": m1.ID, "project": "other"}); m.Version != 2 || m.Project != "artitail" {
+		t.Fatalf("new version: %+v", m)
+	}
+	for _, bad := range []string{"a\tb", strings.Repeat("p", 65)} {
+		body, ct := multipartBody(t, map[string]string{"title": "x", "project": bad}, map[string]string{"index.html": "x"})
+		if rec := post(app, body, ct); rec.Code != 400 {
+			t.Errorf("project %q: %d", bad, rec.Code)
+		}
+	}
+
+	list := func(q, project string) int {
+		l, err := a.store.List(q, "", project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(l)
+	}
+	if list("", "ARTITAIL") != 2 || list("", "other") != 0 || list("", "") != 3 || list("artitail", "") != 2 {
+		t.Fatal("list filter")
+	}
+
+	patch := func(body string) int {
+		r := httptest.NewRequest("PATCH", "/api/artifacts/"+none.ID, strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, r)
+		return rec.Code
+	}
+	if c := patch(`{"project":"Artitail"}`); c != 200 {
+		t.Fatalf("move: %d", c)
+	}
+	if m, _ := a.store.Get(none.ID); m.Project != "artitail" {
+		t.Fatalf("moved: %q", m.Project)
+	}
+	if c := patch(`{"project":"x\u0000"}`); c != 400 {
+		t.Fatalf("bad move: %d", c)
+	}
+	if c := patch(`{"title":"t"}`); c != 200 {
+		t.Fatal("title edit")
+	}
+	if m, _ := a.store.Get(none.ID); m.Project != "artitail" {
+		t.Fatalf("an edit without project moved it: %q", m.Project)
+	}
+	patch(`{"project":""}`)
+	if m, _ := a.store.Get(none.ID); m.Project != "" {
+		t.Fatalf("clear: %q", m.Project)
+	}
+}
+
+// An artifact can change its own project's case; a restored one joins the spelling here.
+func TestProjectSpellingNotItself(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, map[string]string{"title": "a", "project": "artitail"}, map[string]string{"index.html": "x"})
+	m := publishOK(t, app, body, ct)
+	p := "ArtiTail"
+	if e, err := a.store.Edit(m.ID, nil, nil, nil, &p); err != nil || e.Project != "ArtiTail" {
+		t.Errorf("its own case: %v %+v", err, e)
+	}
+	z := buildZip(map[string]string{badID + "/meta.json": backupMeta(badID, func(m *Meta) { m.Project = "ARTITAIL" }, "index.html"), badID + "/v1/index.html": "x"})
+	if _, err := a.store.Import(bytes.NewReader(z), int64(len(z))); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := a.store.Get(badID); r == nil || r.Project != "ArtiTail" {
+		t.Errorf("restored: %+v", r)
+	}
+}

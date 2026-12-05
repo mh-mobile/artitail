@@ -1,0 +1,72 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/textproto"
+	"strings"
+	"testing"
+)
+
+func newTestApp(t *testing.T) (*App, http.Handler, http.Handler) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{store: s, appURL: "http://example.com", filesURL: "http://example.com:8081"}
+	return a, a.Handler(nil), a.FilesHandler()
+}
+
+func multipartBody(t *testing.T, fields map[string]string, files map[string]string) (*bytes.Buffer, string) {
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	for k, v := range fields {
+		w.WriteField(k, v)
+	}
+	for name, content := range files {
+		h := textproto.MIMEHeader{}
+		h.Set("Content-Disposition", `form-data; name="file"; filename="`+name+`"`)
+		p, _ := w.CreatePart(h)
+		io.WriteString(p, content)
+	}
+	w.Close()
+	return &b, w.FormDataContentType()
+}
+
+func post(h http.Handler, body io.Reader, ct string, hdr ...string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", "/api/artifacts", body)
+	r.Header.Set("Content-Type", ct)
+	for i := 0; i+1 < len(hdr); i += 2 {
+		r.Header.Set(hdr[i], hdr[i+1])
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	return rec
+}
+
+func publishOK(t *testing.T, app http.Handler, body io.Reader, ct string) *Meta {
+	t.Helper()
+	rec := post(app, body, ct)
+	var out struct{ Artifact *Meta }
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Artifact == nil {
+		t.Fatalf("publish: %d %s", rec.Code, rec.Body)
+	}
+	return out.Artifact
+}
+
+// What the ArtiTail page sends; share links are made from it only
+var page = []string{"Sec-Fetch-Site", "same-origin", "Content-Type", "application/json"}
+
+func do(h http.Handler, method, target, body string, hdr ...string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, target, strings.NewReader(body))
+	for i := 0; i+1 < len(hdr); i += 2 {
+		r.Header.Set(hdr[i], hdr[i+1])
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	return rec
+}
