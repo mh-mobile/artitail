@@ -225,7 +225,14 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   border-radius:var(--r-card); background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
 #ai[open] { display:flex; flex-direction:column; overflow:hidden; }
 #ai .aih { display:flex; align-items:center; padding:6px 6px 0 16px; }
-#ai .aih h2 { flex:1; margin:0; font-size:15px; }
+#ai .aih h2 { flex:1; margin:0; font-size:15px; cursor:pointer; }
+#ai .aih h2 small { margin-left:8px; font-size:12px; font-weight:500; color:var(--muted); }
+#ai-min .ic svg { transition:transform .2s var(--ease); }
+/* Folded: just the title bar, so the artifact shows; the answer keeps coming */
+#ai.min { height:auto; }
+#ai.min .aih { padding-bottom:6px; }
+#ai.min .note, #ai.min #ai-log, #ai.min .aif { display:none; }
+#ai.min #ai-min .ic svg { transform:rotate(180deg); }
 #ai .note { margin:0 16px 8px; font-size:12px; color:var(--muted); }
 /* min-height:0 lets it scroll instead of growing; contain keeps the page behind from scrolling along */
 #ai-log { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:0 16px 12px; }
@@ -238,7 +245,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 #ai-go { padding:0 14px; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; }
 @media (max-width: 640px) {
   #ai { inset:auto 0 0 0; width:100%; height:min(70dvh, calc(100dvh - env(safe-area-inset-top))); border-radius:var(--r-card) var(--r-card) 0 0; }
-  #ai .aif { padding-bottom:calc(12px + env(safe-area-inset-bottom)); }
+  #ai .aif, #ai.min .aih { padding-bottom:calc(12px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
@@ -271,7 +278,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 </section>
 <div id="drop" hidden>ドロップして登録</div>
 <dialog id="ai" aria-labelledby="ai-h">
-  <div class="aih"><h2 id="ai-h">AI に聞く</h2><button id="ai-x" class="iconbtn" type="button" aria-label="閉じる">✕</button></div>
+  <div class="aih"><h2 id="ai-h">AI に聞く<small id="ai-st" aria-live="polite"></small></h2><button id="ai-min" class="iconbtn" type="button" aria-label="たたむ" aria-expanded="true" aria-controls="ai-log"></button><button id="ai-x" class="iconbtn" type="button" aria-label="閉じる（答えも止める）">✕</button></div>
   <p class="note">この Mac の Claude Code が、見ている版について答えます。答えは成果物の内容に左右されることがあります。</p>
   <div id="ai-log" aria-live="polite"></div>
   <div class="aif"><textarea id="ai-q" rows="1" placeholder="この成果物について質問" aria-label="質問" enterkeyhint="send"></textarea><button id="ai-go" type="button">送る</button></div>
@@ -394,7 +401,7 @@ const ICONS = {
   edit: `<svg ${P}><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`,
 };
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
-for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#del", "trash"], ["#ask", "sparkle"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
+for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#del", "trash"], ["#ask", "sparkle"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
 $("[data-icon=search]").innerHTML = ICONS.search;
 
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
@@ -1233,12 +1240,23 @@ function aiReset(key) {
   aiCtl = null; aiFor = key; aiHist = [];
   $("#ai-log").replaceChildren();
   $("#ai-go").textContent = "送る";
+  $("#ai-st").textContent = "";
+}
+// Fold to the title bar and back; the answer keeps coming meanwhile
+function aiFold(min) {
+  $("#ai").classList.toggle("min", min);
+  $("#ai-min").setAttribute("aria-expanded", String(!min));
+  $("#ai-min").setAttribute("aria-label", min ? "ひらく" : "たたむ");
+  if (!min) { $("#ai-st").textContent = aiCtl ? "答えています…" : ""; $("#ai-log").scrollTop = $("#ai-log").scrollHeight; }
 }
 $("#ask").addEventListener("click", () => {
-  if ($("#ai").open) return $("#ai").close();
-  $("#ai").show();
+  if ($("#ai").open && !$("#ai").classList.contains("min")) return aiFold(true);
+  aiFold(false);
+  if (!$("#ai").open) $("#ai").show();
   if (!matchMedia("(pointer: coarse)").matches) $("#ai-q").focus(); // no keyboard popping up on a phone
 });
+$("#ai-min").addEventListener("click", () => aiFold(!$("#ai").classList.contains("min")));
+$("#ai-h").addEventListener("click", () => aiFold(!$("#ai").classList.contains("min")));
 $("#ai-x").addEventListener("click", () => $("#ai").close());
 $("#ai").addEventListener("keydown", e => { if (e.key === "Escape") $("#ai").close(); }); // not modal: no Esc by itself
 $("#ai").addEventListener("close", () => aiCtl?.abort()); // closing stops the answer (and the claude behind it)
@@ -1257,6 +1275,7 @@ async function aiAsk() {
   while (hist.length && bytes(hist) > 40000) hist.shift();
   const ctl = aiCtl = new AbortController();
   $("#ai-go").textContent = "止める";
+  $("#ai-st").textContent = "答えています…";
   let text = "", err = "", finished = false;
   try {
     const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/versions/${v}/ask`, { method: "POST", signal: ctl.signal,
@@ -1279,7 +1298,11 @@ async function aiAsk() {
   } catch (e) {
     err = e.name === "AbortError" ? "止めました" : "送れませんでした。Tailscale の接続を確認してください。";
   }
-  if (aiCtl === ctl) { aiCtl = null; $("#ai-go").textContent = "送る"; }
+  if (aiCtl === ctl) {
+    aiCtl = null;
+    $("#ai-go").textContent = "送る";
+    $("#ai-st").textContent = $("#ai").classList.contains("min") ? (err ? "答えられませんでした" : "答えました") : "";
+  }
   if (!err && !finished) err = "途中で切れました";
   if (!err && !text) err = "答えがありませんでした";
   if (err) ans.append(el("span", { className: "err", textContent: err }));
