@@ -188,6 +188,8 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   border:2px dashed var(--accent); border-radius:var(--r-card); font-size:16px; font-weight:600; }
 .dlg { width:min(420px, calc(100vw - 32px)); border:0; border-radius:var(--r-card); padding:20px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
 .dlg:focus { outline:none; }
+/* A tap or click leaves no focus ring behind (the iPhone draws one on buttons); the keyboard still shows it. */
+html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg::backdrop { background:rgba(0,0,0,.35); }
 .dlg h2 { margin:0 0 6px; font-size:16px; }
 .dlg .files { margin:0 0 12px; color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
@@ -372,6 +374,8 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <div class="row"><button id="rm-no" type="button">やめる</button><button id="rm-go" class="go danger" type="button">削除</button></div>
 </dialog>
 <script>
+addEventListener("pointerdown", () => document.documentElement.classList.add("ptr"), true);
+addEventListener("keydown", e => { if (e.key === "Tab") document.documentElement.classList.remove("ptr"); }, true);
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
