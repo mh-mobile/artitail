@@ -15,7 +15,7 @@ The UI page runs under a strict CSP (its one inline script pinned by hash, no fr
 ```sh
 go build -o artitail .
 ./artitail                 # joins the tailnet as artitail and artitail-files
-./artitail -dev            # local test: app on localhost:8080, files on localhost:8081
+./artitail -dev            # local test: app on localhost:8080, files on localhost:8081, share links on localhost:8082
 ```
 
 First run:
@@ -37,6 +37,26 @@ By hand: the + button in the list (files or photos on iPhone, or paste HTML, SVG
 
 Backup: the gear (設定) exports every artifact and version as a zip, and imports one (adding what isn't there, never overwriting). Or `artitail -export backup.zip` in a terminal, even while the service runs. The zip holds no tailnet keys.
 
+## Share links
+
+To show one version to someone without Tailscale, turn sharing on in the gear (設定), then use the share button in the viewer.
+
+- Each link shows one version only. Later versions don't appear, and other artifacts can't be reached.
+- Links expire after 1, 7 (default) or 30 days, or never. Revoke them in the share dialog or the settings list; a revoked link answers 404, an expired one 410.
+- Links are served by a third node, `https://artitail-share.<tailnet>.ts.net`, through Tailscale Funnel. That node answers only `/s/<token>/…`: no UI, API or MCP.
+- Every response says `noindex` (and `/robots.txt` disallows all), `no-store` and `no-referrer`. Shared HTML runs under the same sandbox CSP as on the files origin.
+- Tokens are 128-bit random and kept in `data/.shares.json`, so a link can be copied again. Backups leave them out. No MCP tool makes links.
+- Turning sharing off stops the node; links come back when it's turned on again.
+
+Setup, once:
+1. Allow Funnel in the tailnet policy file (Access controls in the admin console). Many tailnets already have this:
+   ```json
+   "nodeAttrs": [{ "target": ["autogroup:member"], "attr": ["funnel"] }]
+   ```
+2. Turn sharing on. The first time, the new node needs a login: the settings show a link to it (or set `TS_AUTHKEY`).
+
+In `-dev`, links are served on `localhost:8082`.
+
 Large files go over HTTP instead of MCP:
 
 ```sh
@@ -53,7 +73,7 @@ Video thumbnails are rendered once per version with `ffmpeg` if it is on `PATH` 
 
 ## Not yet
 
-HTML thumbnails, comments, public links, native iOS app.
+HTML thumbnails, comments, native iOS app.
 
 ## Install with Homebrew
 

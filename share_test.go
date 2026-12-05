@@ -1,0 +1,337 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// What the ArtiTail page sends; share links are made from it only
+var page = []string{"Sec-Fetch-Site", "same-origin", "Content-Type", "application/json"}
+
+const shareBase = "http://example.com:8082" // httptest requests go to example.com
+
+func newShareApp(t *testing.T) (*App, http.Handler, http.Handler) {
+	a, _, _ := newTestApp(t)
+	var err error
+	if a.shares, err = loadShares(filepath.Join(a.store.dir, ".shares.json")); err != nil {
+		t.Fatal(err)
+	}
+	a.store.deleted = a.shares.Forget
+	a.share = &shareNode{st: ShareStatus{On: true, State: "on", URL: shareBase}}
+	return a, a.Handler(nil), a.ShareHandler(shareBase)
+}
+
+func do(h http.Handler, method, target, body string, hdr ...string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, target, strings.NewReader(body))
+	for i := 0; i+1 < len(hdr); i += 2 {
+		r.Header.Set(hdr[i], hdr[i+1])
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	return rec
+}
+
+func publish(t *testing.T, app http.Handler, id string, files map[string]string) *Meta {
+	t.Helper()
+	body, ct := multipartBody(t, map[string]string{"id": id}, files)
+	rec := post(app, body, ct)
+	var out struct{ Artifact *Meta }
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Artifact == nil {
+		t.Fatalf("publish: %d %s", rec.Code, rec.Body)
+	}
+	return out.Artifact
+}
+
+func makeShare(t *testing.T, app http.Handler, id, body string) shareOut {
+	t.Helper()
+	rec := do(app, "POST", "/api/artifacts/"+id+"/shares", body, page...)
+	var o shareOut
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &o) != nil {
+		t.Fatalf("share: %d %s", rec.Code, rec.Body)
+	}
+	return o
+}
+
+func TestShareLinks(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "<p>one", "data.json": "{}"})
+	o := makeShare(t, app, m.ID, `{"version":0,"days":7}`)
+	if o.Version != 1 || o.URL != shareBase+"/s/"+o.Token+"/" || len(o.Token) != 22 || o.Expires.Before(time.Now().Add(6*24*time.Hour)) {
+		t.Fatalf("share = %+v", o)
+	}
+	publish(t, app, m.ID, map[string]string{"index.html": "<p>two"}) // the link stays on v1
+	p := "/s/" + o.Token + "/"
+
+	rec := do(sh, "GET", p, "")
+	if rec.Code != 302 || rec.Header().Get("Location") != p+"index.html" {
+		t.Fatalf("entry: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	rec = do(sh, "GET", p+"index.html", "")
+	if rec.Code != 200 || rec.Body.String() != "<p>one" || !strings.HasPrefix(rec.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("file: %d %q %v", rec.Code, rec.Body, rec.Header())
+	}
+	for _, q := range []string{"index.html", "index.html?source"} {
+		if c := do(sh, "GET", p+q, "").Header().Get("Cache-Control"); c != "no-store" {
+			t.Errorf("%s: Cache-Control %q", q, c)
+		}
+	}
+
+	// Every answer, even errors, keeps search engines and referrers out
+	for _, u := range []string{p + "index.html", p + "nope", "/", "/robots.txt", "/api/artifacts", "/mcp",
+		"/s/" + o.Token, "/s/" + o.Token + "/../../" + m.ID + "/v2/index.html", "/s/" + o.Token + "/%2e%2e/meta.json",
+		"/s/" + o.Token + "/..%2Fv2%2Findex.html", "/s//" + o.Token + "/index.html", "/s/" + strings.ToUpper(o.Token) + "/index.html",
+		"/s/" + o.Token + "x/index.html", "/" + m.ID + "/v1/index.html"} {
+		rec := do(sh, "GET", u, "")
+		if rec.Header().Get("X-Robots-Tag") != "noindex, nofollow, noarchive" || rec.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("%s: headers %v", u, rec.Header())
+		}
+		if u == "/s/"+o.Token { // no slash: to the entry, as with one
+			if rec.Code != 302 {
+				t.Errorf("%s: %d", u, rec.Code)
+			}
+		} else if u != p+"index.html" && rec.Code != 404 {
+			t.Errorf("%s: %d %q", u, rec.Code, rec.Body)
+		}
+	}
+	if rec := do(sh, "POST", p+"index.html", ""); rec.Code != 405 {
+		t.Errorf("POST: %d", rec.Code)
+	}
+	r := httptest.NewRequest("GET", p+"index.html", nil)
+	r.Host = "other.example.com" // another name pointed here
+	rec = httptest.NewRecorder()
+	if sh.ServeHTTP(rec, r); rec.Code != 421 {
+		t.Errorf("other host: %d", rec.Code)
+	}
+
+	// Listed, then revoked
+	var list struct{ Shares []shareOut }
+	json.Unmarshal(do(app, "GET", "/api/shares?id="+m.ID, "").Body.Bytes(), &list)
+	if len(list.Shares) != 1 || list.Shares[0].Token != o.Token || list.Shares[0].Title == "" {
+		t.Fatalf("list: %+v", list)
+	}
+	if rec := do(app, "DELETE", "/api/shares/"+o.Token, "", "Origin", "http://evil.example"); rec.Code != 403 {
+		t.Fatalf("cross-site revoke: %d", rec.Code)
+	}
+	if rec := do(app, "DELETE", "/api/shares/"+o.Token, ""); rec.Code != 204 {
+		t.Fatalf("revoke: %d", rec.Code)
+	}
+	if rec := do(sh, "GET", p+"index.html", ""); rec.Code != 404 {
+		t.Fatalf("revoked: %d", rec.Code)
+	}
+	// Kept across restarts
+	o2 := makeShare(t, app, m.ID, `{"version":2,"days":0}`)
+	s2, _ := loadShares(a.shares.file)
+	if got, ok := s2.Find(o2.Token); !ok || got.Version != 2 || !got.Expires.IsZero() {
+		t.Fatalf("reloaded: %+v %v", got, ok)
+	}
+}
+
+func TestShareRefuses(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"a.md": "# hi"})
+	publish(t, app, m.ID, map[string]string{"a.md": "# v2"})
+	for _, body := range []string{`{"days":3}`, `{"version":9,"days":7}`, `{"version":-1,"days":7}`, `{"days":7}=x`, `{"days":7,"x":1}`, `nope`} {
+		if rec := do(app, "POST", "/api/artifacts/"+m.ID+"/shares", body, page...); rec.Code < 400 {
+			t.Errorf("%s: %d", body, rec.Code)
+		}
+	}
+	if rec := do(app, "POST", "/api/artifacts/"+m.ID+"/shares", `{"days":7}`, "Origin", "http://evil.example"); rec.Code != 403 {
+		t.Errorf("cross-site create: %d", rec.Code)
+	}
+	if rec := do(app, "POST", "/api/share", `{"on":true}`, "Origin", "http://evil.example"); rec.Code != 403 {
+		t.Errorf("cross-site toggle: %d", rec.Code)
+	}
+	// Not from the page (an agent's curl, a form): refused
+	for _, hdr := range [][]string{nil, {"Content-Type", "application/json"}, {"Sec-Fetch-Site", "same-origin", "Content-Type", "text/plain"},
+		{"Sec-Fetch-Site", "same-site", "Content-Type", "application/json"}} {
+		for _, u := range []string{"/api/share", "/api/artifacts/" + m.ID + "/shares"} {
+			if rec := do(app, "POST", u, `{"on":true,"days":7}`, hdr...); rec.Code != 403 {
+				t.Errorf("%s %v: %d", u, hdr, rec.Code)
+			}
+		}
+	}
+
+	// Markdown opens rendered, and the rendered page stays out of caches too
+	o := makeShare(t, app, m.ID, `{"version":1,"days":1}`)
+	p := "/s/" + o.Token + "/"
+	if loc := do(sh, "GET", p, "").Header().Get("Location"); loc != p+"a.md?render" {
+		t.Fatalf("md entry: %s", loc)
+	}
+	if rec := do(sh, "GET", p+"a.md?render", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "hi") || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("render: %d %v", rec.Code, rec.Header())
+	}
+
+	// Its version deleted: gone, and listed as such
+	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID+"/versions/1", ""); rec.Code != 200 {
+		t.Fatalf("delete v1: %d", rec.Code)
+	}
+	if rec := do(sh, "GET", p+"a.md", ""); rec.Code != 404 {
+		t.Errorf("deleted version: %d", rec.Code)
+	}
+	if l := a.shares.List(m.ID); len(l) != 0 { // dropped with the version
+		t.Errorf("kept: %+v", l)
+	}
+
+	// Expired
+	o = makeShare(t, app, m.ID, `{"days":1}`)
+	a.shares.mu.Lock()
+	a.shares.list[len(a.shares.list)-1].Expires = time.Now().Add(-time.Second)
+	a.shares.mu.Unlock()
+	if rec := do(sh, "GET", "/s/"+o.Token+"/a.md", ""); rec.Code != 410 {
+		t.Errorf("expired: %d", rec.Code)
+	}
+}
+
+// Turning sharing on and off starts and stops the server, and is remembered.
+func TestShareToggle(t *testing.T) {
+	dir := t.TempDir()
+	n := &shareNode{settings: filepath.Join(dir, "settings.json"),
+		handler: func(string) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("hi")) })
+		},
+		listen: func(context.Context, func(string, string)) (net.Listener, string, func(), error) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				return nil, "", nil, err
+			}
+			return ln, "http://" + ln.Addr().String(), func() { ln.Close() }, nil
+		}}
+	wait := func(state string) ShareStatus {
+		for range 200 {
+			if st := n.Status(); st.State == state {
+				return st
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("never %s: %+v", state, n.Status())
+		return ShareStatus{}
+	}
+	if st := n.Status(); st.State != "off" {
+		t.Errorf("before any Set: %+v", st)
+	}
+	for range 3 {
+		n.Set(true)
+	}
+	url := wait("on").URL
+	if res, err := http.Get(url); err != nil || res.StatusCode != 200 {
+		t.Fatalf("on: %v", err)
+	}
+	if !n.wasOn() {
+		t.Error("not remembered")
+	}
+	n.Set(false)
+	if st := n.Status(); st.State != "off" || n.URL() != "" || n.wasOn() {
+		t.Errorf("off: %+v", st)
+	}
+	if _, err := http.Get(url); err == nil {
+		t.Error("still serving after off")
+	}
+}
+
+// Off right after on: the starting node's late status writes must not undo "off".
+func TestShareOffWins(t *testing.T) {
+	n := &shareNode{settings: filepath.Join(t.TempDir(), "settings.json"),
+		listen: func(ctx context.Context, wait func(string, string)) (net.Listener, string, func(), error) {
+			for ctx.Err() == nil {
+				wait("login", "https://login.example")
+			}
+			return nil, "", nil, ctx.Err()
+		}}
+	for range 200 {
+		n.Set(true)
+		n.Set(false)
+		if st := n.Status(); st.State != "off" || st.AuthURL != "" {
+			t.Fatalf("after off: %+v", st)
+		}
+	}
+}
+
+// A damaged shares file is set aside, and the app still starts.
+func TestSharesFileDamaged(t *testing.T) {
+	f := filepath.Join(t.TempDir(), ".shares.json")
+	os.WriteFile(f, []byte("[{"), 0o644)
+	s, err := loadShares(f)
+	if err != nil || len(s.List("")) != 0 {
+		t.Fatalf("load: %v", err)
+	}
+	if _, err := os.Stat(f + ".bad"); err != nil {
+		t.Errorf("not set aside: %v", err)
+	}
+}
+
+// A deleted artifact's link stays dead, even when the same id comes back from a backup.
+func TestShareDiesWithArtifact(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "<p>mine"})
+	o := makeShare(t, app, m.ID, `{"days":0}`)
+	var zip bytes.Buffer
+	if _, err := a.store.Export(&zip); err != nil {
+		t.Fatal(err)
+	}
+	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID, ""); rec.Code != 204 {
+		t.Fatalf("delete: %d", rec.Code)
+	}
+	if res, err := a.store.Import(bytes.NewReader(zip.Bytes()), int64(zip.Len())); err != nil || len(res.Added) != 1 {
+		t.Fatalf("import: %v %+v", err, res)
+	}
+	if rec := do(sh, "GET", "/s/"+o.Token+"/index.html", ""); rec.Code != 404 {
+		t.Errorf("came back: %d", rec.Code)
+	}
+}
+
+// Revoking a link cuts a transfer under way, and a reader that stops taking data is let go.
+func TestShareCutsTransfers(t *testing.T) {
+	a, app, _ := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"big.bin": strings.Repeat("x", 8<<20)})
+	o := makeShare(t, app, m.ID, `{"days":7}`)
+	srv := httptest.NewServer(a.ShareHandler(shareBase))
+	defer srv.Close()
+	get := func() *http.Response {
+		r, _ := http.NewRequest("GET", srv.URL+"/s/"+o.Token+"/big.bin", nil)
+		r.Host = "example.com"
+		res, err := http.DefaultClient.Do(r)
+		if err != nil || res.StatusCode != 200 {
+			t.Fatalf("get: %v", err)
+		}
+		return res
+	}
+	res := get()
+	defer res.Body.Close()
+	res.Body.Read(make([]byte, 1024))
+	a.shares.Remove(o.Token)
+	if n, _ := io.Copy(io.Discard, res.Body); n >= 8<<20-1024 {
+		t.Errorf("revoked, still sent %d bytes", n)
+	}
+}
+
+// Asset requests are bounded too, though they need no token.
+func TestShareAssetSlots(t *testing.T) {
+	a, _, _ := newShareApp(t)
+	h := a.ShareHandler(shareBase)
+	block := make(chan struct{})
+	defer close(block)
+	for range assetSlots { // hold every asset slot with a writer that never returns
+		go h.ServeHTTP(stuckWriter{httptest.NewRecorder(), block}, httptest.NewRequest("GET", "/_/"+mermaidJS, nil))
+	}
+	time.Sleep(100 * time.Millisecond)
+	if rec := do(h, "GET", "/_/"+mermaidJS, ""); rec.Code != 503 {
+		t.Errorf("asset slots unbounded: %d", rec.Code)
+	}
+}
+
+type stuckWriter struct {
+	*httptest.ResponseRecorder
+	block chan struct{}
+}
+
+func (s stuckWriter) Write(p []byte) (int, error) { <-s.block; return len(p), nil }

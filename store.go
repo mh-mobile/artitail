@@ -65,12 +65,15 @@ func (m *Meta) At(n int) (VersionInfo, bool) {
 type Store struct {
 	dir string
 	mu  sync.Mutex
+	// deleted hears of every deleted version (v 0: the whole artifact), so share links to it die with it
+	// and can't come back if the same id is imported later. nil: nothing to tell.
+	deleted func(id string, v int)
 }
 
 var errNotFound = errors.New("not found")
 
 func NewStore(dir string) (*Store, error) {
-	dir = filepath.Clean(dir) // error paths are clean; redacting them (import) compares against this
+	dir = filepath.Clean(dir)                // error paths are clean; redacting them (import) compares against this
 	os.RemoveAll(filepath.Join(dir, ".tmp")) // leftovers from a crash mid-upload or mid-thumbnail
 	if err := os.MkdirAll(filepath.Join(dir, ".tmp"), 0o755); err != nil {
 		return nil, err
@@ -282,6 +285,9 @@ func (s *Store) Delete(id string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.deleted != nil {
+		s.deleted(id, 0)
+	}
 	return os.RemoveAll(filepath.Join(s.dir, id))
 }
 
@@ -314,6 +320,9 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 	dir := filepath.Join(s.dir, id)
 	for _, f := range []string{fmt.Sprintf("thumb-v%d.jpg", v), fmt.Sprintf("thumb-v%d.failed", v)} {
 		os.Remove(filepath.Join(dir, f))
+	}
+	if s.deleted != nil {
+		s.deleted(id, v)
 	}
 	return m, os.RemoveAll(filepath.Join(dir, fmt.Sprintf("v%d", v)))
 }

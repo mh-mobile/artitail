@@ -34,7 +34,7 @@ func main() {
 	dataDir := flag.String("data", filepath.Join(base, "data"), "artifact storage directory")
 	hostname := flag.String("hostname", "artitail", "tailnet hostname; files are served from <hostname>-files")
 	stateDir := flag.String("state", base, "tsnet state directory (holds node private keys)")
-	dev := flag.Bool("dev", false, "serve on localhost:8080 (app) and localhost:8081 (files) instead of the tailnet")
+	dev := flag.Bool("dev", false, "serve on localhost:8080 (app), :8081 (files) and :8082 (share links) instead of the tailnet")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	export := flag.String("export", "", "write a backup zip of every artifact to this file (or - for stdout) and exit")
 	flag.Parse()
@@ -55,13 +55,21 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	app := &App{store: store}
+	shares, err := loadShares(filepath.Join(*dataDir, ".shares.json"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	store.deleted = shares.Forget
+	app := &App{store: store, shares: shares}
+	app.share = &shareNode{settings: filepath.Join(*dataDir, ".settings.json"), handler: app.ShareHandler,
+		listen: funnelListener(*hostname+"-share", filepath.Join(*stateDir, *hostname+"-share"))}
 
 	var appLn, filesLn net.Listener
 	if *dev {
 		app.appURL, app.filesURL = "http://localhost:8080", "http://localhost:8081"
 		appLn = must(net.Listen("tcp", "localhost:8080"))
 		filesLn = must(net.Listen("tcp", "localhost:8081"))
+		app.share.listen = devShareListener // localhost:8082
 	} else {
 		// Two tailnet nodes = two origins, so artifact HTML can't touch the app.
 		var appNode *tsnet.Server
@@ -85,6 +93,9 @@ func main() {
 		return (&http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).Serve(ln)
 	}
 	go func() { log.Fatal(serve(filesLn, app.FilesHandler())) }()
+	if app.share.wasOn() {
+		app.share.Set(true) // in the background; the app doesn't wait for it
+	}
 	log.Fatal(serve(appLn, app.Handler(app.MCPHandler())))
 }
 

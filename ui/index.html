@@ -185,6 +185,13 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .dlg .row button { padding:8px 16px; border-radius:8px; background:var(--fill); }
 .dlg .row .go { background:var(--accent); color:#fff; font-weight:600; }
 .dlg .row .go.danger { background:var(--danger); }
+.dlg .row .go:disabled { opacity:.5; }
+.dlg .sw { display:flex; gap:8px; align-items:center; color:var(--fg); font-size:14px; }
+.dlg .shl { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:8px; max-height:36vh; overflow:auto; }
+.dlg .shl li { padding:10px 12px; border-radius:10px; background:var(--fill); font-size:13px; }
+.dlg .shl .u { margin-top:2px; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.dlg .shl .b { display:flex; gap:6px; margin-top:8px; }
+.dlg .shl button { padding:5px 10px; border-radius:7px; background:var(--card); font-size:12.5px; }
 .dlg .row .go:disabled { opacity:.5; cursor:default; }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
@@ -206,6 +213,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
     <select id="ver" hidden aria-label="版"></select>
     <button id="src" class="pill" type="button" hidden aria-pressed="false" title="中身のテキストを表示">ソース</button>
     <a id="full" class="iconbtn" target="_blank" rel="noopener" aria-label="全画面で開く" title="全画面で開く"></a>
+    <button id="share" class="iconbtn" hidden aria-label="共有" title="共有（Tailscale を使っていない人に見せる）"></button>
     <button id="edit" class="iconbtn" hidden aria-label="編集" title="タイトル・タグ・説明を編集"></button>
     <button id="del" class="iconbtn" hidden aria-label="削除" title="削除"></button>
   </div>
@@ -223,7 +231,22 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <div class="choices"><a id="set-export" href="/api/export" download>書き出す<small>すべての成果物と版を zip に</small></a><button id="set-import" type="button">読み込む<small>書き出した zip から。同じものは上書きしません</small></button></div>
   <input id="imp" type="file" accept=".zip,application/zip" hidden>
   <p class="err" id="set-msg" role="alert"></p>
+  <h2 class="sub">共有</h2>
+  <label class="sw"><input type="checkbox" id="set-share"> Tailscale を使っていない人にも見せる</label>
+  <p class="files" id="set-share-st"></p>
+  <ul class="shl" id="set-shares"></ul>
   <div class="row"><button id="set-no" type="button">閉じる</button></div>
+</dialog>
+<dialog id="sh" class="dlg" aria-labelledby="sh-h">
+  <h2 id="sh-h">共有</h2>
+  <p class="files" id="sh-what"></p>
+  <p class="files">リンクを知っている人はだれでも、Tailscale なしで見られます。検索エンジンには載りません。あとで作った版はリンクに出ません。</p>
+  <p class="err" id="sh-off" hidden><span id="sh-off-t"></span> <button id="sh-set" type="button">設定を開く</button></p>
+  <label>有効期限<select id="sh-days"><option value="1">1 日</option><option value="7" selected>7 日</option><option value="30">30 日</option><option value="0">無期限</option></select></label>
+  <div class="row"><button id="sh-make" class="go" type="button">リンクを作る</button></div>
+  <ul class="shl" id="sh-list"></ul>
+  <p class="err" id="sh-err" role="alert"></p>
+  <div class="row"><button id="sh-no" type="button">閉じる</button></div>
 </dialog>
 <dialog id="pa" class="dlg" aria-labelledby="pa-h">
   <h2 id="pa-h">貼り付けて登録</h2>
@@ -296,10 +319,11 @@ const ICONS = {
   search: `<svg ${P}><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
   add: `<svg ${P}><path d="M12 5v14M5 12h14"/></svg>`,
   gear: `<svg ${P}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
+  share: `<svg ${P}><path d="M12 15V3M8 7l4-4 4 4M7 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/></svg>`,
   edit: `<svg ${P}><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`,
 };
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
-for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#edit", "edit"], ["#del", "trash"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
+for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#del", "trash"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
 $("[data-icon=search]").innerHTML = ICONS.search;
 
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
@@ -446,7 +470,7 @@ function show() {
   const a = cur = all.find(x => x.id === id) || (cur && cur.id === id ? cur : null);
   if (id && !a) fetchOne(id);
   const ver = a && a.versions.find(x => x.version === (want || a.version));
-  $("#del").hidden = $("#edit").hidden = $("#full").hidden = !ver;
+  $("#del").hidden = $("#edit").hidden = $("#share").hidden = $("#full").hidden = !ver;
   // HTML, Markdown and SVG can also be read as text. On until another artifact is opened.
   const canSrc = ver && (["HTML", "Markdown"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
   const src = canSrc && srcFor === a.id;
@@ -776,7 +800,7 @@ $("#addm-no").addEventListener("click", () => $("#addm").close());
 // Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
 let importing = false; // reopening the dialog meanwhile keeps the message and can't start a second one
 const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
-$("#gear").addEventListener("click", () => { if (!importing) impSay(""); $("#set").showModal(); });
+$("#gear").addEventListener("click", () => { if (!importing) impSay(""); $("#set").showModal(); refreshShares(); });
 $("#set-no").addEventListener("click", () => $("#set").close());
 $("#set-import").addEventListener("click", () => { if (!importing) $("#imp").click(); });
 $("#imp").addEventListener("change", async () => {
@@ -801,6 +825,89 @@ $("#imp").addEventListener("change", async () => {
     load(); // what went in before a failure shows too
   }
 });
+// Share links: one version, for people without Tailscale (served through Funnel). Made and revoked only here.
+let shareFor = null, shareTimer = 0; // the artifact and version the share dialog is for
+const shareRow = (o, withTitle) => {
+  const when = o.gone ? "削除済み" : o.expired ? "期限切れ" : o.expires ? new Date(o.expires).toLocaleDateString() + " まで" : "無期限";
+  const live = o.url && !o.gone && !o.expired;
+  const btn = (textContent, onclick) => el("button", { type: "button", textContent, onclick });
+  return el("li", {},
+    el("div", { textContent: (withTitle ? `${o.title || o.id} ` : "") + `v${o.version} · ${when}` }),
+    live ? el("div", { className: "u", textContent: o.url }) : "",
+    el("div", { className: "b" },
+      live ? btn("コピー", e => navigator.clipboard.writeText(o.url).then(() => e.target.textContent = "コピーしました", () => e.target.textContent = "コピーできませんでした")) : "",
+      live && navigator.share ? btn("送る", () => navigator.share({ url: o.url }).catch(() => {})) : "",
+      btn("取り消す", async () => {
+        if (!confirm("このリンクを取り消しますか？ もう開けなくなります。")) return;
+        const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "DELETE" }).catch(() => null);
+        const why = "取り消せませんでした：" + (r ? (await r.text()).trim() : "接続できません");
+        if (!r?.ok) withTitle ? impSay(why) : $("#sh-err").textContent = why;
+        refreshShares();
+      })));
+};
+function shareState(st) {
+  $("#set-share").checked = st.on;
+  const login = st.state === "login" && /^https:\/\//.test(st.auth_url || "");
+  $("#set-share-st").replaceChildren(...{
+    off: ["オンにすると、作ったリンクだけがインターネットから見られます。"],
+    starting: ["起動しています…"],
+    login: login ? ["初回だけ、共有用のノードを Tailscale に登録します：", el("a", { href: st.auth_url, target: "_blank", rel: "noopener", textContent: "ログインする" })] : ["ログインを待っています…"],
+    approve: ["Tailscale の管理画面で、共有用のノード（名前が -share で終わるもの）を承認してください。"],
+    on: ["公開先：" + st.url],
+    error: ["起動できませんでした：" + st.error + "（Tailscale の管理画面で Funnel を許可してください。README を参照）"],
+  }[st.state] || [st.state]);
+}
+let shareSeq = 0; // a slow answer must not overwrite a newer one
+async function refreshShares() {
+  const inDlg = $("#sh").open, id = inDlg ? shareFor.id : "", seq = ++shareSeq;
+  clearTimeout(shareTimer);
+  const r = await fetch("/api/shares" + (id ? "?id=" + encodeURIComponent(id) : "")).catch(() => null);
+  if (seq !== shareSeq) return;
+  const say = inDlg ? t => $("#sh-err").textContent = t : impSay;
+  if (!r?.ok) return say("共有の状態を読めませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
+  const j = await r.json(), st = j.status;
+  if (inDlg && $("#sh").open) {
+    $("#sh-list").replaceChildren(...j.shares.map(o => shareRow(o)));
+    $("#sh-off").hidden = st.state === "on";
+    $("#sh-off-t").textContent = st.on ? "共有の準備ができていません（設定で状態を確認）。" : "共有がオフです。";
+  }
+  if ($("#set").open) {
+    shareState(st);
+    $("#set-shares").replaceChildren(...j.shares.map(o => shareRow(o, true)));
+  }
+  // Until it serves, links have no URL yet: look again while a dialog shows them
+  if (st.on && st.state !== "on" && st.state !== "error" && ($("#sh").open || $("#set").open)) shareTimer = setTimeout(refreshShares, 2000);
+}
+$("#set-share").addEventListener("change", async e => {
+  const on = e.target.checked;
+  e.target.disabled = true;
+  const r = await fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }) }).catch(() => null);
+  e.target.disabled = false;
+  if (!r?.ok) impSay("切り替えられませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
+  refreshShares();
+});
+$("#share").addEventListener("click", () => {
+  const a = cur;
+  if (!a) return;
+  shareFor = { id: a.id, v: a.versions.length > 1 ? +$("#ver").value || a.version : a.version };
+  $("#sh-what").textContent = `「${a.title}」 v${shareFor.v}`;
+  $("#sh-err").textContent = "";
+  $("#sh-list").replaceChildren();
+  $("#sh").showModal();
+  refreshShares();
+});
+$("#sh-make").addEventListener("click", async () => {
+  const b = $("#sh-make");
+  if (b.disabled || !shareFor) return;
+  b.disabled = true;
+  const r = await fetch(`/api/artifacts/${shareFor.id}/shares`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: shareFor.v, days: +$("#sh-days").value }) }).catch(() => null);
+  b.disabled = false;
+  $("#sh-err").textContent = r?.ok ? "" : "作れませんでした：" + (r ? (await r.text()).trim() : "接続できません");
+  refreshShares();
+});
+$("#sh-set").addEventListener("click", () => { $("#sh").close(); $("#gear").click(); });
+$("#sh-no").addEventListener("click", () => $("#sh").close());
 $("#addm-file").addEventListener("click", () => { $("#addm").close(); $("#pick").click(); });
 $("#addm-paste").addEventListener("click", () => {
   $("#addm").close();

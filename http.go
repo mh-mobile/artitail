@@ -39,7 +39,9 @@ type App struct {
 	appURL   string // e.g. https://artitail.example.ts.net
 	filesURL string // e.g. https://artitail-files.example.ts.net (separate origin)
 	// who names the tailnet user/device behind a request (tsnet WhoIs); nil = "local".
-	who func(*http.Request) string
+	who    func(*http.Request) string
+	shares *Shares    // share links; nil: sharing not set up (tests)
+	share  *shareNode // the public server they're served from
 }
 
 const whoHeader = "Artitail-Who"
@@ -149,10 +151,7 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 	// (PATCH with JSON needs CORS), and csrfGuard refuses other origins anyway.
 	mux.HandleFunc("PATCH /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var in EditIn
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-		dec.DisallowUnknownFields() // a typo like "tag" would otherwise change nothing, silently
-		if err := dec.Decode(&in); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if !decodeBody(w, r, &in) {
 			return
 		}
 		m, err := a.store.Edit(r.PathValue("id"), in.Title, in.Description, in.Tags)
@@ -246,6 +245,9 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	if a.share != nil {
+		a.shareRoutes(mux)
+	}
 	if mcpHandler != nil {
 		// Tool handlers only see request headers, so pass the caller's identity in one.
 		// Drop any client-sent copy first: it must not be forgeable.
@@ -367,46 +369,61 @@ func (a *App) FilesHandler() http.Handler {
 			return
 		}
 		defer f.Close()
-		st, _ := f.Stat()
-		if _, ok := r.URL.Query()["render"]; ok && isMarkdown(name) && st.Size() <= mdMax {
-			a.serveMarkdown(w, f, path.Base(name))
-			return
-		}
-		if _, ok := r.URL.Query()["source"]; ok && st.Size() <= mdMax {
-			serveSource(w, f, path.Base(name))
-			return
-		}
-		// Artifacts run in an opaque origin (sandbox without allow-same-origin),
-		// so module scripts and fetch() of sibling files need CORS. IDs are
-		// unguessable and listing lives on the app origin, so * is acceptable.
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		// Type by extension only (no sniffing), so HTML can't slip past the sandbox header.
-		ct := mime.TypeByExtension(path.Ext(name))
-		if ct == "" {
-			ct = "application/octet-stream"
-		}
-		w.Header().Set("Content-Type", ct)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		// Sandbox every document by default (html, xhtml, xml, svg... can all run script when opened
-		// top-level). Exempt only types whose native viewers break under it and that can't script.
-		if !(ct == "application/pdf" || strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "audio/") ||
-			strings.HasPrefix(ct, "image/") && !strings.HasPrefix(ct, "image/svg")) {
-			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads")
-		}
+		cache := "" // latest: changes on publish
 		if n > 0 {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			cache = "public, max-age=31536000, immutable"
 		}
-		http.ServeContent(w, r, name, st.ModTime(), f) // handles Range (needed for AVPlayer seeking)
+		serveStored(w, r, f, name, a.filesURL, cache)
 	}))
 }
 
+// serveStored sends one stored file, from the files origin or a share link (origin: where /_/ assets are).
+// Artifacts run in an opaque origin (sandbox without allow-same-origin), so module scripts and fetch() of
+// sibling files need CORS. Paths hold unguessable ids or tokens, so * is acceptable.
+// cache is the file's Cache-Control; pages made from it are no-cache (they change between releases), unless no-store.
+func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origin, cache string) {
+	st, _ := f.Stat()
+	_, render := r.URL.Query()["render"]
+	render = render && isMarkdown(name)
+	_, source := r.URL.Query()["source"]
+	if (render || source) && st.Size() <= mdMax && cache != "no-store" {
+		cache = "no-cache"
+	}
+	if cache != "" {
+		w.Header().Set("Cache-Control", cache)
+	}
+	if render && st.Size() <= mdMax {
+		serveMarkdown(w, f, path.Base(name), origin)
+		return
+	}
+	if source && st.Size() <= mdMax {
+		serveSource(w, f, path.Base(name))
+		return
+	}
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	// Type by extension only (no sniffing), so HTML can't slip past the sandbox header.
+	ct := mime.TypeByExtension(path.Ext(name))
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// Sandbox every document by default (html, xhtml, xml, svg... can all run script when opened
+	// top-level). Exempt only types whose native viewers break under it and that can't script.
+	if !(ct == "application/pdf" || strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "audio/") ||
+		strings.HasPrefix(ct, "image/") && !strings.HasPrefix(ct, "image/svg")) {
+		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads")
+	}
+	http.ServeContent(w, r, name, st.ModTime(), f) // handles Range (needed for AVPlayer seeking)
+}
+
 // serveMarkdown sends a .md file as a script-free HTML page.
-func (a *App) serveMarkdown(w http.ResponseWriter, f io.Reader, title string) {
+func serveMarkdown(w http.ResponseWriter, f io.Reader, title, origin string) {
 	src, err := io.ReadAll(f)
 	var out []byte
 	var diagram bool
 	if err == nil {
-		out, diagram, err = renderMarkdown(src, title, a.filesURL+"/_/")
+		out, diagram, err = renderMarkdown(src, title, origin+"/_/")
 	}
 	if err != nil {
 		http.Error(w, "render failed", http.StatusInternalServerError)
@@ -418,11 +435,9 @@ func (a *App) serveMarkdown(w http.ResponseWriter, f io.Reader, title string) {
 	// Origins named explicitly ('self' may not match from a sandboxed, opaque origin).
 	sandbox, scripts := "sandbox allow-popups allow-popups-to-escape-sandbox", ""
 	if diagram {
-		sandbox, scripts = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox", "; script-src "+a.filesURL+"/_/"
+		sandbox, scripts = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox", "; script-src "+origin+"/_/"
 	}
-	w.Header().Set("Content-Security-Policy", sandbox+"; default-src 'none'"+scripts+"; style-src 'unsafe-inline'; img-src "+a.filesURL+" data: https:")
-	// Not immutable: the output also depends on this server's renderer, which changes between releases.
-	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Security-Policy", sandbox+"; default-src 'none'"+scripts+"; style-src 'unsafe-inline'; img-src "+origin+" data: https:")
 	w.Write(out)
 }
 
@@ -436,7 +451,6 @@ func serveSource(w http.ResponseWriter, f io.Reader, title string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
-	w.Header().Set("Cache-Control", "no-cache") // the page's look changes between releases
 	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>%s</title>
 <style>:root{color-scheme:light dark}body{margin:0;background:#fff;color:#1d1d1f}@media(prefers-color-scheme:dark){body{background:#161618;color:#e8e8ea}}
 pre{margin:0;padding:14px 16px;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}</style>
@@ -468,6 +482,21 @@ func escapePath(p string) string {
 		seg[i] = url.PathEscape(s)
 	}
 	return strings.Join(seg, "/")
+}
+
+// decodeBody reads a small JSON body; false means it answered 400.
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec.DisallowUnknownFields() // a typo like "tag" would otherwise change nothing, silently
+	if err := dec.Decode(v); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return false
+	}
+	if dec.More() {
+		http.Error(w, "one JSON object only", http.StatusBadRequest)
+		return false
+	}
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
