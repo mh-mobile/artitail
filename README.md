@@ -59,7 +59,7 @@ To show one version to someone without Tailscale, turn sharing on in the gear (�
 - Each link shows one version only. Later versions don't appear, and other artifacts can't be reached.
 - Links expire after 1, 7 (default) or 30 days, or never. Revoke them in the share dialog or the settings list; a revoked link answers 404, an expired one 410.
 - Links are served by a third node, `https://artitail-share.<tailnet>.ts.net`, through Tailscale Funnel. That node answers only `/s/<token>/…`: no UI, API or MCP.
-- Every response says `noindex` (and `/robots.txt` disallows all), `no-store` and `no-referrer`. Shared HTML runs under the same sandbox CSP as on the files origin.
+- Every response says `noindex`, `no-store` and `no-referrer`. There is no `/robots.txt`: one that disallows crawling would keep crawlers from ever seeing the `noindex`. Shared HTML runs under the same sandbox CSP as on the files origin.
 - Tokens are 128-bit random and kept in `data/.shares.json`, so a link can be copied again. A link can have a note (who it is for), editable later; only the app shows it. Backups leave them out. No MCP tool makes links.
 - Turning sharing off stops the node; links come back when it's turned on again.
 
@@ -89,6 +89,21 @@ Video thumbnails are rendered once per version with `ffmpeg` if it is on `PATH` 
 ## Not yet
 
 HTML thumbnails, comments, native iOS app.
+
+## Code map
+
+One Go package (`package main`); each file is one part, and `foo_test.go` tests `foo.go`.
+
+| | Files |
+|---|---|
+| Start | `main.go`: flags, the tsnet nodes, the data-folder lock, `-import` |
+| App origin | `http.go`: the `App`, the route table (`Handler`), guards and JSON helpers · `ui.go`: the page, its CSP, manifest and icons · `api.go`: list, get, edit, delete, upload · `backup.go`: export, import, a version as a zip · `mcp.go`: the MCP tools · `ask.go`: AI に聞く (routes, running `claude`) · `ask_input.go`: what `claude` is given · `settings.go`: the settings switches |
+| Files origin | `files.go`: serving stored files · `markdown.go`: rendered Markdown and Mermaid · `thumb.go`: video thumbnails |
+| Share links | `share.go`: the links and the app's share API · `share_public.go`: the public server and its Funnel node |
+| Disk | `store.go`: artifacts, versions, names and limits |
+| UI | `ui/index.html`, `ui/app.css`, `ui/app.js`: edited apart, served as one page (the script stays inline, pinned by hash). `app.js` runs top to bottom, so keep its order. |
+
+A new route goes in the `*Routes` function of its part; a check for every request goes in `http.go`.
 
 ## Install with Homebrew
 
