@@ -55,7 +55,7 @@
 </dialog>
 <dialog id="addm" class="dlg" aria-labelledby="addm-h">
   <h2 id="addm-h">追加</h2>
-  <div class="choices"><button id="addm-cam" type="button" hidden>カメラで撮る<small>写真か動画</small></button><button id="addm-file" type="button">ファイルを選ぶ<small>写真・動画・ファイルを 1 つ</small></button><button id="addm-many" type="button">まとめて選ぶ<small>写真やファイルをいくつも（ここからは撮れません）</small></button><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
+  <div class="choices"><label id="addm-shoot">カメラで撮る<small>写真か動画</small><input id="shoot" type="file" accept="image/*,video/*" capture="environment"></label><button id="addm-cam" type="button" hidden>この画面の中で撮る<small>カメラが開かないときに</small></button><button id="addm-file" type="button">ファイルを選ぶ<small>写真・動画・ファイルを 1 つ</small></button><button id="addm-many" type="button">まとめて選ぶ<small>写真やファイルをいくつも（ここからは撮れません）</small></button><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
   <div class="row"><button id="addm-no" type="button">やめる</button></div>
 </dialog>
 <dialog id="cam" class="dlg" aria-labelledby="cam-h">
