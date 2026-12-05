@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -70,5 +71,23 @@ func TestProjects(t *testing.T) {
 	patch(`{"project":""}`)
 	if m, _ := a.store.Get(none.ID); m.Project != "" {
 		t.Fatalf("clear: %q", m.Project)
+	}
+}
+
+// An artifact can change its own project's case; a restored one joins the spelling here.
+func TestProjectSpellingNotItself(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, map[string]string{"title": "a", "project": "artitail"}, map[string]string{"index.html": "x"})
+	m := publishOK(t, app, body, ct)
+	p := "ArtiTail"
+	if e, err := a.store.Edit(m.ID, nil, nil, nil, &p); err != nil || e.Project != "ArtiTail" {
+		t.Errorf("its own case: %v %+v", err, e)
+	}
+	z := buildZip(map[string]string{badID + "/meta.json": backupMeta(badID, func(m *Meta) { m.Project = "ARTITAIL" }, "index.html"), badID + "/v1/index.html": "x"})
+	if _, err := a.store.Import(bytes.NewReader(z), int64(len(z))); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := a.store.Get(badID); r == nil || r.Project != "ArtiTail" {
+		t.Errorf("restored: %+v", r)
 	}
 }

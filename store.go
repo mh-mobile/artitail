@@ -21,6 +21,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Meta is one artifact. Files live in <data>/<id>/v<Version>/.
@@ -113,18 +115,60 @@ func cleanProject(p string) (string, error) {
 }
 
 // projectSpelling returns p as an existing project spells it, ignoring case, so "ArtiTail" joins "artitail"
-// (there is no rename screen to merge them later). Reads metas without the lock, as List does.
-func (s *Store) projectSpelling(p string) string {
+// (there is no rename screen to merge them later). Not as self spells it: then its own case can change.
+// Reads metas without the lock, as List does.
+func (s *Store) projectSpelling(p, self string) string {
 	if p == "" {
 		return ""
 	}
 	ents, _ := os.ReadDir(s.dir)
 	for _, e := range ents {
-		if m, err := s.get(e.Name()); err == nil && m.Project != p && strings.EqualFold(m.Project, p) {
+		if m, err := s.get(e.Name()); err == nil && m.ID != self && m.Project != p && strings.EqualFold(m.Project, p) {
 			return m.Project
 		}
 	}
 	return p
+}
+
+// Limits of a meta, the same for publishing, editing and importing a backup: what's published can be restored.
+const (
+	metaMaxText = 64 << 10 // title, description and tags together: List sends them all each time
+	metaMax     = 8 << 20  // meta.json, which grows with versions × files (List reads every one)
+)
+
+func checkMeta(m *Meta) error {
+	if len(m.Title)+len(m.Description)+len(strings.Join(m.Tags, "")) > metaMaxText {
+		return fmt.Errorf("title, description and tags are too long (%d KB together at most)", metaMaxText>>10)
+	}
+	if b, _ := json.Marshal(m); len(b) > metaMax {
+		return errors.New("too many versions and files: delete old versions first")
+	}
+	return nil
+}
+
+// cleanTags trims tags and drops empty and repeated ones.
+func cleanTags(tags []string) []string {
+	var out []string
+	for _, t := range tags {
+		if t = strings.TrimSpace(t); t != "" && !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// foldName is a file name as the disk tells names apart: macOS ignores case and Unicode normal form
+// (café typed two ways is one file).
+func foldName(p string) string { return strings.ToLower(norm.NFC.String(p)) }
+
+// pathless keeps this Mac's paths (the data folder is in the home folder, named after the user) out of an
+// error that goes back to the client; the whole error is logged.
+func pathless(err error) error {
+	if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+		log.Printf("store: %v", err)
+		return fmt.Errorf("%s failed: %w", pe.Op, pe.Err)
+	}
+	return err
 }
 
 // Publish creates a new artifact (in.ID == "") or a new version of in.ID.
@@ -144,8 +188,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		if err != nil {
 			return err
 		}
-		// Case-folded: on a case-insensitive disk (macOS) Index.html and index.html are one file.
-		if k := strings.ToLower(p); seen[k] {
+		if k := foldName(p); seen[k] {
 			return fmt.Errorf("duplicate file name: %s", p)
 		} else {
 			seen[k] = true
@@ -166,7 +209,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		return f.Close()
 	}
 	if err := add(put); err != nil {
-		return nil, err
+		return nil, pathless(err)
 	}
 	if len(files) == 0 {
 		return nil, errors.New("no files")
@@ -178,12 +221,12 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	}
 	// Only a new artifact takes a project: agents pass theirs on every publish, and a new version from
 	// another repository must not move it (moving is an edit)
-	project, err := cleanProject(in.Project)
-	if err != nil {
-		return nil, err
-	}
+	var project string
 	if id == "" {
-		project = s.projectSpelling(project)
+		if project, err = cleanProject(in.Project); err != nil {
+			return nil, err
+		}
+		project = s.projectSpelling(project, "")
 	}
 
 	s.mu.Lock()
@@ -201,8 +244,8 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		m.ID = hex.EncodeToString(b)
 		m.Project = project
 	}
-	if in.Title != "" {
-		m.Title = in.Title
+	if t := strings.TrimSpace(in.Title); t != "" {
+		m.Title = t
 	}
 	if m.Title == "" {
 		m.Title = files[0]
@@ -211,7 +254,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		m.Description = in.Description
 	}
 	if in.Tags != nil {
-		m.Tags = in.Tags
+		m.Tags = cleanTags(in.Tags)
 	}
 	m.Entry = pickEntry(in.Entry, files)
 	if m.Entry == "" {
@@ -222,6 +265,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	m.Updated = now
 	m.CreatedBy = in.CreatedBy
 	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy})
+	if err := checkMeta(m); err != nil {
+		return nil, err
+	}
 
 	vdir := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version))
 	if err := os.MkdirAll(filepath.Dir(vdir), 0o755); err != nil {
@@ -385,7 +431,7 @@ func (s *Store) Edit(id string, title, description *string, tags *[]string, proj
 		if p, err = cleanProject(*project); err != nil {
 			return nil, err
 		}
-		p = s.projectSpelling(p)
+		p = s.projectSpelling(p, id)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -405,12 +451,10 @@ func (s *Store) Edit(id string, title, description *string, tags *[]string, proj
 		m.Project = p
 	}
 	if tags != nil {
-		m.Tags = nil
-		for _, t := range *tags {
-			if t = strings.TrimSpace(t); t != "" && !slices.Contains(m.Tags, t) {
-				m.Tags = append(m.Tags, t)
-			}
-		}
+		m.Tags = cleanTags(*tags)
+	}
+	if err := checkMeta(m); err != nil {
+		return nil, err
 	}
 	return m, writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), m)
 }

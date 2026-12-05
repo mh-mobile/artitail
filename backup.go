@@ -18,11 +18,11 @@ import (
 // A backup is a zip of <id>/meta.json and <id>/v<N>/<file> for every artifact. Only what meta lists goes in:
 // no thumbnails (made again), no tsnet state (node keys live elsewhere), no leftovers.
 
-// Limits for reading a backup, so a crafted zip can't fill the disk or memory.
+// Limits for reading a backup, so a crafted zip can't fill the disk or memory. Not on the whole backup's
+// size (a library of videos grows past any): each artifact must leave diskSpare free.
 const (
-	importMaxBytes   = 8 << 30 // all files, uncompressed
-	importMaxEntries = 200_000
-	importMaxMeta    = 1 << 20 // List reads every meta on each request
+	importMaxBytes   = 8 << 30 // a backup sent over HTTP (bigger ones: artitail -import)
+	importMaxEntries = 1_000_000
 	importMaxVersion = 1 << 20 // far above any real count; keeps version arithmetic from overflowing
 )
 
@@ -166,13 +166,7 @@ func (s *Store) Import(r io.ReaderAt, size int64) (*ImportResult, error) {
 	// Only names meta asks for are ever read, so paths in the zip itself (../x, absolute) are never used.
 	byName := map[string]*zip.File{}
 	var ids []string
-	var total uint64
 	for _, f := range z.File {
-		// Checked one by one: declared sizes are the zip's word, and a sum of huge ones would wrap around
-		if f.UncompressedSize64 > importMaxBytes-total {
-			return nil, fmt.Errorf("%w: larger than %d GB", errBadBackup, importMaxBytes>>30)
-		}
-		total += f.UncompressedSize64
 		byName[f.Name] = f
 		if id, ok := strings.CutSuffix(f.Name, "/meta.json"); ok && validID(id) {
 			ids = append(ids, id)
@@ -212,12 +206,28 @@ func (s *Store) importOne(id string, byName map[string]*zip.File) error {
 	if len(m.Versions) == 0 {
 		return errors.New("meta.json lists no versions")
 	}
-	// As much as the UI and API let you write (64 KB requests): List sends every artifact's text each time
-	if len(m.Title)+len(m.Description)+len(strings.Join(m.Tags, "")) > 64<<10 {
-		return errors.New("title, description or tags too long")
+	if err := checkMeta(&m); err != nil { // what publishing allows: List reads every meta
+		return err
 	}
 	if p, err := cleanProject(m.Project); err != nil || p != m.Project {
 		return errors.New("bad project name")
+	}
+	m.Project = s.projectSpelling(m.Project, id) // joins one spelled the same but for case
+	// Declared sizes are the zip's word (archive/zip fails a file holding more): checked one by one, as a
+	// sum of huge ones would wrap around
+	var size uint64
+	for _, v := range m.Versions {
+		for _, f := range v.Files {
+			if zf := byName[fmt.Sprintf("%s/v%d/%s", id, v.Version, f)]; zf != nil {
+				if zf.UncompressedSize64 > 1<<62-size {
+					return errors.New("too large")
+				}
+				size += zf.UncompressedSize64
+			}
+		}
+	}
+	if free, ok := freeSpace(s.dir); ok && free-int64(size) < diskSpare {
+		return fmt.Errorf("not enough free disk for it (%d MB)", size>>20)
 	}
 	if m.Version < 0 || m.Version > importMaxVersion || m.LastVersion < 0 || m.LastVersion > importMaxVersion {
 		return errors.New("bad version number")
@@ -240,7 +250,7 @@ func (s *Store) importOne(id string, byName map[string]*zip.File) error {
 			if err != nil || p != f {
 				return fmt.Errorf("v%d: bad file name %q", v.Version, f)
 			}
-			if k := strings.ToLower(p); folded[k] { // one file on a case-insensitive disk
+			if k := foldName(p); folded[k] { // one file on this disk
 				return fmt.Errorf("v%d: duplicate file name %q", v.Version, f)
 			} else {
 				folded[k] = true
@@ -273,6 +283,8 @@ func (s *Store) importOne(id string, byName map[string]*zip.File) error {
 	dir := filepath.Join(s.dir, id)
 	if _, err := os.Stat(filepath.Join(dir, "meta.json")); err == nil {
 		return errors.New("already here") // published meanwhile; ids are random, so this is all but impossible
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err // can't tell: never remove what may be an artifact
 	}
 	// A folder without meta is what a crash mid-publish leaves; nothing lists it
 	if err := os.RemoveAll(dir); err != nil {
@@ -290,11 +302,11 @@ func readJSON(f *zip.File, v any) error {
 		return err
 	}
 	defer r.Close()
-	b, err := io.ReadAll(io.LimitReader(r, importMaxMeta+1))
+	b, err := io.ReadAll(io.LimitReader(r, metaMax+1))
 	if err != nil {
 		return err
 	}
-	if len(b) > importMaxMeta {
+	if len(b) > metaMax {
 		return errors.New("meta.json is too large")
 	}
 	return json.Unmarshal(b, v)
@@ -349,4 +361,26 @@ func exportTo(s *Store, name string) error {
 		fmt.Fprintf(os.Stderr, "%d artifacts\n", n) // 0 says the data dir was wrong
 	}
 	return err
+}
+
+// importFrom adds a backup from a file on this Mac: no size limit but the disk's (see Import).
+func importFrom(s *Store, name string) error {
+	f, err := os.Open(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	res, err := s.Import(f, st.Size())
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "%d added, %d already here, %d failed\n", len(res.Added), len(res.Skipped), len(res.Failed))
+	for id, why := range res.Failed {
+		fmt.Fprintf(os.Stderr, "  %s: %s\n", id, why)
+	}
+	return nil
 }

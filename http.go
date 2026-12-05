@@ -175,28 +175,38 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 			http.Error(w, "cross-site request refused", http.StatusForbidden)
 			return
 		}
-		// One build at a time; a client that gives up while waiting doesn't start one
-		select {
-		case exportSem <- struct{}{}:
-			defer func() { <-exportSem }()
-		case <-r.Context().Done():
-			return
-		}
-		f, err := os.CreateTemp(filepath.Join(a.store.dir, ".tmp"), "export-*.zip")
+		// One build at a time; a client that gives up while waiting doesn't start one. Only the build holds it:
+		// a client that stops reading the download mustn't keep the next backup from being made.
+		f, err := func() (*os.File, error) {
+			select {
+			case exportSem <- struct{}{}:
+				defer func() { <-exportSem }()
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			}
+			f, err := os.CreateTemp(filepath.Join(a.store.dir, ".tmp"), "export-*.zip")
+			if err != nil {
+				return nil, err
+			}
+			if _, err := a.store.Export(ctxWriter{r.Context(), f}); err != nil {
+				f.Close()
+				os.Remove(f.Name())
+				return nil, err
+			}
+			return f, nil
+		}()
 		if err != nil {
-			serverErr(w, "export", err)
+			if r.Context().Err() == nil {
+				serverErr(w, "export", err)
+			}
 			return
 		}
 		defer os.Remove(f.Name())
 		defer f.Close()
-		if _, err := a.store.Export(ctxWriter{r.Context(), f}); err != nil {
-			serverErr(w, "export", err)
-			return
-		}
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Content-Disposition", `attachment; filename="artitail-backup-`+time.Now().Format("20060102")+`.zip"`)
 		w.Header().Set("Cache-Control", "no-store")
-		http.ServeContent(w, r, "", time.Time{}, f) // sets the length
+		http.ServeContent(idleWriter{w, http.NewResponseController(w)}, r, "", time.Time{}, f) // sets the length
 	})
 	// One version as a zip of plain files in a folder named after the title: for sending to someone, so
 	// it opens as it is (not the backup layout, and no device names). Streamed: a failure midway breaks the
@@ -232,6 +242,16 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 			http.Error(w, "send the zip with Content-Type: application/zip", http.StatusUnsupportedMediaType)
 			return
 		}
+		select { // one at a time: each can take gigabytes of disk while it's checked
+		case importSem <- struct{}{}:
+			defer func() { <-importSem }()
+		case <-r.Context().Done():
+			return
+		}
+		if free, ok := freeSpace(a.store.dir); ok && free-max(r.ContentLength, 0) < diskSpare {
+			http.Error(w, "この Mac のディスクの空きが足りません", http.StatusInsufficientStorage)
+			return
+		}
 		f, err := os.CreateTemp(filepath.Join(a.store.dir, ".tmp"), "import-*.zip")
 		if err != nil {
 			serverErr(w, "import", err)
@@ -239,9 +259,9 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		}
 		defer os.Remove(f.Name())
 		defer f.Close()
-		n, err := io.Copy(f, http.MaxBytesReader(w, r.Body, importMaxBytes))
+		n, err := io.Copy(f, &idleBody{r: http.MaxBytesReader(w, r.Body, importMaxBytes), rc: http.NewResponseController(w)})
 		if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {
-			http.Error(w, fmt.Sprintf("larger than %d GB", importMaxBytes>>30), http.StatusRequestEntityTooLarge)
+			http.Error(w, fmt.Sprintf("larger than %d GB: on the Mac, stop the service and run artitail -import", importMaxBytes>>30), http.StatusRequestEntityTooLarge)
 			return
 		} else if err != nil {
 			http.Error(w, "upload cut short", http.StatusBadRequest)
@@ -607,7 +627,18 @@ func writeJSON(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-var exportSem = make(chan struct{}, 1)
+var exportSem, importSem = make(chan struct{}, 1), make(chan struct{}, 1)
+
+// idleWriter drops a download the client stopped reading (it would hold its file and connection).
+type idleWriter struct {
+	http.ResponseWriter
+	rc *http.ResponseController
+}
+
+func (w idleWriter) Write(p []byte) (int, error) {
+	w.rc.SetWriteDeadline(time.Now().Add(uploadIdle))
+	return w.ResponseWriter.Write(p)
+}
 
 // ctxWriter fails once ctx is done, so a backup nobody waits for any more stops being built.
 type ctxWriter struct {

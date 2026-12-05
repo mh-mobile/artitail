@@ -39,6 +39,7 @@ func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	claude := flag.String("claude", "", "the claude CLI that answers questions about an artifact (default: found on PATH or in ~/.local/bin)")
 	export := flag.String("export", "", "write a backup zip of every artifact to this file (or - for stdout) and exit")
+	importZip := flag.String("import", "", "add the artifacts of a backup zip that aren't here yet, and exit (stop the service first)")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("artitail", version)
@@ -67,6 +68,12 @@ func main() {
 	store, err := NewStore(*dataDir)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if *importZip != "" {
+		if err := importFrom(store, *importZip); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	shares, err := loadShares(filepath.Join(*dataDir, ".shares.json"))
 	if err != nil {

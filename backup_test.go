@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -140,25 +141,41 @@ func TestImportRefusesBadArtifacts(t *testing.T) {
 }
 
 func TestImportRefusesBadZips(t *testing.T) {
-	// A declared size near 2^64: summed naively it wraps to almost nothing
-	var buf bytes.Buffer
-	z := zip.NewWriter(&buf)
-	w, _ := z.CreateRaw(&zip.FileHeader{Name: "junk1", Method: zip.Store, UncompressedSize64: 1 << 30})
-	w.Write(nil)
-	w, _ = z.CreateRaw(&zip.FileHeader{Name: "junk2", Method: zip.Store, UncompressedSize64: 1<<64 - 1<<30})
-	w.Write(nil)
-	w, _ = z.Create(badID + "/meta.json")
-	w.Write([]byte(backupMeta(badID, nil, "index.html")))
-	z.Close()
 	for name, b := range map[string][]byte{
 		"not a zip":    []byte("not a zip"),
 		"no artifacts": buildZip(map[string]string{"../meta.json": "{}"}),
-		"a size lie":   buf.Bytes(),
 	} {
 		a, _, _ := newTestApp(t)
 		if _, err := a.store.Import(bytes.NewReader(b), int64(len(b))); !errors.Is(err, errBadBackup) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// Sizes are checked per artifact against the free disk: a backup may be bigger than any limit, an artifact
+// may not take the disk. A declared size near 2^64, summed naively, would wrap to almost nothing.
+func TestImportChecksEachArtifactsSize(t *testing.T) {
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	w, _ := z.CreateRaw(&zip.FileHeader{Name: badID + "/v1/a.html", Method: zip.Store, UncompressedSize64: 1 << 30})
+	w.Write(nil)
+	w, _ = z.CreateRaw(&zip.FileHeader{Name: badID + "/v1/b.html", Method: zip.Store, UncompressedSize64: 1<<64 - 1<<30})
+	w.Write(nil)
+	w, _ = z.Create(badID + "/meta.json")
+	w.Write([]byte(backupMeta(badID, nil, "a.html", "b.html")))
+	z.Close()
+	a, _, _ := newTestApp(t)
+	res, err := a.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil || len(res.Added) != 0 || !strings.Contains(res.Failed[badID], "large") {
+		t.Errorf("a size lie: %v %+v", err, res)
+	}
+
+	defer func(d int64) { diskSpare = d }(diskSpare)
+	diskSpare = 1 << 62
+	b := buildZip(map[string]string{badID + "/meta.json": backupMeta(badID, nil, "index.html"), badID + "/v1/index.html": "x"})
+	res, err = a.store.Import(bytes.NewReader(b), int64(len(b)))
+	if err != nil || len(res.Added) != 0 || !strings.Contains(res.Failed[badID], "free disk") {
+		t.Errorf("no room: %v %+v", err, res)
 	}
 }
 
@@ -238,5 +255,64 @@ func TestBackupHTTPGuards(t *testing.T) {
 	}
 	if c := do("POST", "/api/import", "Content-Type", "application/zip"); c != 400 {
 		t.Errorf("import of junk: %d", c)
+	}
+}
+
+// What publishing and editing allow is what a backup restores: the same limits on both sides.
+func TestPublishedCanBeRestored(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	put := func(in *Meta, files ...string) (*Meta, error) {
+		return a.store.Publish(in, func(put func(string, io.Reader) error) error {
+			for _, f := range files {
+				if err := put(f, strings.NewReader("x")); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	long := strings.Repeat("あ", metaMaxText/3+1)
+	if _, err := put(&Meta{Title: "t", Description: long}, "a.html"); err == nil {
+		t.Error("published a description import refuses")
+	}
+	m, err := put(&Meta{Title: "  spaced  ", Tags: []string{" a ", "a", ""}, Description: strings.Repeat("あ", metaMaxText/3-100)}, "a.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Title != "spaced" || len(m.Tags) != 1 || m.Tags[0] != "a" {
+		t.Errorf("not tidied as an edit would: %q %q", m.Title, m.Tags)
+	}
+	if _, err := a.store.Edit(m.ID, nil, &long, nil, nil); err == nil {
+		t.Error("edited to a description import refuses")
+	}
+	// One file typed in two Unicode forms is one file on this disk
+	if _, err := put(&Meta{Title: "t"}, "café.html", "café.html"); err == nil {
+		t.Error("café twice")
+	}
+	var buf bytes.Buffer
+	if _, err := a.store.Export(&buf); err != nil {
+		t.Fatal(err)
+	}
+	b, _, _ := newTestApp(t)
+	res, err := b.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil || len(res.Added) != 1 || len(res.Failed) != 0 {
+		t.Errorf("restore: %v %+v", err, res)
+	}
+}
+
+// artitail -import: a backup from a file on this Mac
+func TestImportFrom(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	a.store.Publish(&Meta{Title: "t"}, func(put func(string, io.Reader) error) error { return put("a.html", strings.NewReader("x")) })
+	zipFile := filepath.Join(t.TempDir(), "b.zip")
+	if err := exportTo(a.store, zipFile); err != nil {
+		t.Fatal(err)
+	}
+	b, _, _ := newTestApp(t)
+	if err := importFrom(b.store, zipFile); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := b.store.List("", "", ""); len(l) != 1 {
+		t.Errorf("%d restored", len(l))
 	}
 }

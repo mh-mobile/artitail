@@ -463,7 +463,7 @@ func TestAskFilesBudget(t *testing.T) {
 	for i := range 300 { // a long list
 		files[fmt.Sprintf("img/%03d-%s.png", i, strings.Repeat("長", 60))] = "\x89PNG"
 	}
-	m := askPublish(t, a, &Meta{Title: "t", Description: strings.Repeat("説", 64<<10), Entry: "a.md"}, files)
+	m := askPublish(t, a, &Meta{Title: "t", Description: strings.Repeat("説", 20_000), Entry: "a.md"}, files)
 	data, rest := askInputOf(t, a, m, 1)
 	if h := heads(data); len(h) != 2 || h[0] != `"a.md"` || h[1] != `"b.tsx"` {
 		t.Errorf("files: %q", h)

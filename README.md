@@ -7,7 +7,7 @@ Agents publish over MCP (Streamable HTTP) or plain HTTP and get back a viewer UR
 - `https://artitail-files.<tailnet>.ts.net`: artifact files on a separate origin. HTML runs sandboxed (iframe without `allow-same-origin` and a CSP `sandbox` header), so it can't reach the app. Range requests work, so video seeks on iOS.
 
 Access control is the tailnet: anyone who can reach the nodes can read and publish. Restrict it with tailnet ACLs if needed.
-Each version records who published it (`created_by`, from Tailscale WhoIs; clients can't set it).
+Each version records who published it (`created_by`, from Tailscale WhoIs; publishing clients can't set it, but a restored backup keeps what its zip says).
 The UI page runs under a strict CSP (its one inline script pinned by hash, no framing), and both hosts answer only to their own host name.
 
 ## Run
@@ -37,7 +37,7 @@ Projects: an agent files each new artifact under the repository it works in (the
 
 By hand: the + button in the list (files or photos on iPhone, or paste HTML, SVG or Markdown copied from a chat app), or drop files or a folder onto the window. Added by hand, an artifact goes in the project the list shows (none when it shows all). The pencil in the viewer edits the title, tags, description and project. The trash deletes the version shown, or (if you choose) every version. "ソース" shows the text of an HTML, Markdown or SVG artifact (escaped, nothing runs).
 
-Backup: the gear (設定) exports every artifact and version as a zip, and imports one (adding what isn't there, never overwriting). Or `artitail -export backup.zip` in a terminal, even while the service runs. The zip holds no tailnet keys.
+Backup: the gear (設定) exports every artifact and version as a zip, and imports one (adding what isn't there, never overwriting). Or `artitail -export backup.zip` in a terminal, even while the service runs. The zip holds no tailnet keys. A zip over 8 GB can't be sent to the app: stop the service (`brew services stop artitail`) and run `artitail -import backup.zip`. Each artifact goes in only if it leaves 2 GB of disk free.
 
 Send or save: the share button in the viewer offers the version's files. On iPhone they go to the share sheet (AirDrop, Messages, Save to Files or Photos); elsewhere they download. A page with its pictures, or files in folders, goes as one zip (a folder named after the title); otherwise the files go as they are. Over 100 MB, iPhone opens the file in Safari to share from there.
 

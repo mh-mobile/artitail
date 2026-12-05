@@ -796,3 +796,13 @@ func TestLockDir(t *testing.T) {
 		g.Close()
 	}
 }
+
+// An upload that fails on the disk doesn't tell the client where the data folder is
+func TestUploadErrorNamesNoPath(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, nil, map[string]string{strings.Repeat("n", 300) + ".html": "x"}) // too long a name for the disk
+	rr := post(app, body, ct)
+	if rr.Code < 400 || strings.Contains(rr.Body.String(), a.store.dir) || strings.Contains(rr.Body.String(), "/") {
+		t.Errorf("%d %s", rr.Code, rr.Body)
+	}
+}
