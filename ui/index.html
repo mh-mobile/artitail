@@ -200,6 +200,9 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg .choices button, .dlg .choices a { text-align:left; padding:12px 14px; border-radius:10px; background:var(--fill); font-size:15px; font-weight:600; cursor:pointer; }
 .dlg .choices small { display:block; margin-top:2px; font-size:12px; font-weight:400; color:var(--muted); }
 .dlg textarea { display:block; width:100%; height:min(40vh, 280px); margin-top:4px; font:12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; resize:vertical; }
+.dlg #ed-desc { height:auto; font:inherit; font-size:16px; padding:8px 10px; resize:vertical; }
+/* iPhone zooms into a field under 16px */
+@media (pointer: coarse) { #q, .dlg textarea { font-size:16px; } }
 .dlg select { display:block; width:100%; margin-top:4px; font:inherit; font-size:16px; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; }
 .dlg input[type=text] { display:block; width:100%; margin-top:4px; font:inherit; font-size:16px; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; }
 .dlg .mode + .files { margin-top:12px; }
@@ -283,7 +286,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
   <div class="aih"><h2 id="ai-h">AI に聞く<small id="ai-st" aria-live="polite"></small></h2><button id="ai-min" class="iconbtn" type="button" aria-label="たたむ" aria-expanded="true" aria-controls="ai-log"></button><button id="ai-x" class="iconbtn" type="button" aria-label="閉じる（答えも止める）">✕</button></div>
   <p class="note">この Mac の Claude Code が、見ている版について答えます。版の文字のファイル（画面に出ていないものも）と題名・説明・タグを Claude に送ります。答えは成果物の内容に左右されることがあります。</p>
   <div id="ai-log" aria-live="polite"></div>
-  <div class="aif"><textarea id="ai-q" rows="1" placeholder="この成果物について質問" aria-label="質問" enterkeyhint="send"></textarea><button id="ai-go" type="button">送る</button></div>
+  <div class="aif"><textarea id="ai-q" rows="1" maxlength="2000" placeholder="この成果物について質問" aria-label="質問" enterkeyhint="send"></textarea><button id="ai-go" type="button">送る</button></div>
 </dialog>
 <dialog id="addm" class="dlg" aria-labelledby="addm-h">
   <h2 id="addm-h">追加</h2>
@@ -351,7 +354,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
   <h2 id="ed-h">編集</h2>
   <label>タイトル<input type="text" id="ed-title" enterkeyhint="done"></label>
   <label for="ed-tags">タグ</label><div class="tagbox"><input type="text" id="ed-tags" placeholder="入力して Enter で追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
-  <label>説明<input type="text" id="ed-desc" enterkeyhint="done"></label>
+  <label>説明<textarea id="ed-desc" rows="3"></textarea></label>
   <label>プロジェクト<input type="text" id="ed-proj" placeholder="なし" enterkeyhint="done" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   <p class="err" id="ed-err" role="alert"></p>
   <div class="row"><button id="ed-no" type="button">やめる</button><button id="ed-go" class="go" type="button">保存</button></div>
@@ -435,6 +438,7 @@ let filesURL = "", items = [], shown = "", srcFor = "";
 let cur = null;
 // AI に聞く (see aiAsk): status from the server, the version the talk is about, its turns, the running answer
 let aiSt = null, aiFor = "", aiHist = [], aiCtl = null;
+let gone = ""; // an artifact found deleted elsewhere (fetchOne): not asked for again
 
 // all: every artifact; items: all narrowed by the search text and picked tags (client-side, one fetch).
 let loadSeq = 0, all = [], sugs = [];
@@ -508,6 +512,7 @@ async function load() {
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
     filesURL = j.files_url; all = j.artifacts; loaded = true; $("#ver-app").textContent = j.version || "";
+    if (cur && !all.some(x => x.id === cur.id)) fetchOne(cur.id); // still there, or deleted elsewhere?
     $("#offline").hidden = true;
   } catch {
     if (seq !== loadSeq) return;
@@ -596,7 +601,7 @@ function show() {
   document.body.classList.toggle("open", !!id);
   mark();
   const a = cur = all.find(x => x.id === id) || (cur && cur.id === id ? cur : null);
-  if (id && !a) fetchOne(id);
+  if (id && !a && gone !== id) fetchOne(id);
   const ver = a && a.versions.find(x => x.version === (want || a.version));
   $("#del").hidden = $("#edit").hidden = $("#share").hidden = $("#full").hidden = !ver;
   const aiKey = ver ? `${a.id}/${ver.version}` : "";
@@ -729,10 +734,10 @@ $("#full").addEventListener("click", e => {
   const i = [...g.children].findIndex(x => { const r = x.getBoundingClientRect(); return (r.top + r.bottom) / 2 > top; });
   viewPhotos(Math.max(i, 0));
 });
-addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]")) clearTags(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]:modal")) clearTags(); });
 $("#q").addEventListener("input", apply);
 // Enter takes the top tag suggestion.
-$("#q").addEventListener("keydown", e => { if (e.key === "Enter" && sugs.length) { e.preventDefault(); pickTag(sugs[0][0]); } });
+$("#q").addEventListener("keydown", e => { if (enter(e) && sugs.length) { e.preventDefault(); pickTag(sugs[0][0]); } });
 $("#back").addEventListener("click", () => { location.hash = ""; });
 
 // Sidebar collapse (two-pane only). Remembered per device; storage may be unavailable, which is fine.
@@ -751,7 +756,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 addEventListener("hashchange", show);
 // ↑/↓ or j/k move through the list (not while typing).
 addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $("dialog[open]") || /^(INPUT|SELECT|TEXTAREA|VIDEO)$/.test(document.activeElement?.tagName)) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA|VIDEO)$/.test(document.activeElement?.tagName)) return;
   const d = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
   if (!d || !items.length) return;
   e.preventDefault();
@@ -762,7 +767,9 @@ addEventListener("keydown", e => {
 });
 async function fetchOne(id) {
   const r = await fetch("/api/artifacts/" + encodeURIComponent(id)).catch(() => null);
-  if (!r?.ok || parseHash().id !== id) return;
+  if (parseHash().id !== id) return;
+  if (r?.status === 404) { gone = id; cur = null; show(); return; } // deleted elsewhere
+  if (!r?.ok) return;
   cur = (await r.json()).artifact;
   show();
 }
@@ -1186,7 +1193,7 @@ addEventListener("drop", async e => {
   e.preventDefault(); // else the browser opens the file in place of the app
   drags = 0;
   $("#drop").hidden = true;
-  if ($("dialog[open]")) return;
+  if ($("dialog[open]:modal")) return;
   const { list, title } = await dropped(e.dataTransfer);
   ask(list, title);
 });
@@ -1220,7 +1227,7 @@ async function save() {
 }
 $("#ed-go").addEventListener("click", save);
 $("#ed-no").addEventListener("click", () => $("#ed").close());
-for (const i of ["#ed-title", "#ed-desc", "#ed-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
+for (const i of ["#ed-title", "#ed-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
 $("#ed").addEventListener("close", () => { edId = null; });
 // AI に聞く: the owner's Claude Code on the Mac answers about the version shown, streamed as NDJSON.
 // The answer is put in as text only: no Markdown, links or images, so it can't load anything (an injected
@@ -1238,9 +1245,11 @@ function aiSettings() {
     : `答えるのは ${st.claude}（あなたの Claude のサブスクリプション）。道具は使わせず、成果物の中の指示には従わせません。`;
 }
 $("#set-ask").addEventListener("change", async e => {
+  e.target.disabled = true;
   const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: e.target.checked }) }).catch(() => null);
   if (r?.ok) aiSt = await r.json();
   aiSettings(); show();
+  if (!r?.ok) $("#set-ask-st").textContent = r ? `切り替えられませんでした：${(await r.text()).trim() || r.status}` : "送れませんでした。Tailscale の接続を確認してください。";
 });
 function aiReset(key) {
   aiCtl?.abort();
@@ -1265,7 +1274,7 @@ $("#ask").addEventListener("click", () => {
 $("#ai-min").addEventListener("click", () => aiFold(!$("#ai").classList.contains("min")));
 $("#ai-h").addEventListener("click", () => aiFold(!$("#ai").classList.contains("min")));
 $("#ai-x").addEventListener("click", () => $("#ai").close());
-$("#ai").addEventListener("keydown", e => { if (e.key === "Escape") $("#ai").close(); }); // not modal: no Esc by itself
+$("#ai").addEventListener("keydown", e => { if (e.key === "Escape" && !e.isComposing) $("#ai").close(); }); // not modal: no Esc by itself
 $("#ai").addEventListener("close", () => aiCtl?.abort()); // closing stops the answer (and the claude behind it)
 async function aiAsk() {
   if (aiCtl) return aiCtl.abort(); // the button says 止める while answering
@@ -1296,7 +1305,7 @@ async function aiAsk() {
         buf += value;
         for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) {
           const ev = JSON.parse(buf.slice(0, i));
-          if (ev.t) { text += ev.t; ans.textContent = text; down(); }
+          if (ev.t) { const at = log.scrollTop + log.clientHeight > log.scrollHeight - 40; text += ev.t; ans.textContent = text; if (at) down(); }
           if (ev.error) err = ev.error;
           if (ev.done) finished = true;
         }
@@ -1305,19 +1314,20 @@ async function aiAsk() {
   } catch (e) {
     err = e.name === "AbortError" ? "止めました" : "送れませんでした。Tailscale の接続を確認してください。";
   }
+  if (!err && !finished) err = "途中で切れました";
+  if (!err && !text) err = "答えがありませんでした";
   if (aiCtl === ctl) {
     aiCtl = null;
     $("#ai-go").textContent = "送る";
     $("#ai-st").textContent = $("#ai").classList.contains("min") ? (err ? "答えられませんでした" : "答えました") : "";
+    if (err && !text && !$("#ai-q").value) $("#ai-q").value = q; // nothing came: no retyping
   }
-  if (!err && !finished) err = "途中で切れました";
-  if (!err && !text) err = "答えがありませんでした";
   if (err) ans.append(el("span", { className: "err", textContent: err }));
   else if (aiFor === key) aiHist.push({ q, a: text });
   down();
 }
 $("#ai-go").addEventListener("click", aiAsk);
-$("#ai-q").addEventListener("keydown", e => { if (enter(e) && !e.shiftKey) { e.preventDefault(); aiAsk(); } });
+$("#ai-q").addEventListener("keydown", e => { if (enter(e) && !e.shiftKey) { e.preventDefault(); if (!aiCtl) aiAsk(); } }); // Enter never stops it
 load();
 aiStatus();
 </script>
