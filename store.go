@@ -70,6 +70,7 @@ type Store struct {
 var errNotFound = errors.New("not found")
 
 func NewStore(dir string) (*Store, error) {
+	dir = filepath.Clean(dir) // error paths are clean; redacting them (import) compares against this
 	os.RemoveAll(filepath.Join(dir, ".tmp")) // leftovers from a crash mid-upload or mid-thumbnail
 	if err := os.MkdirAll(filepath.Join(dir, ".tmp"), 0o755); err != nil {
 		return nil, err

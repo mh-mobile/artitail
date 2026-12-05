@@ -36,9 +36,18 @@ func main() {
 	stateDir := flag.String("state", base, "tsnet state directory (holds node private keys)")
 	dev := flag.Bool("dev", false, "serve on localhost:8080 (app) and localhost:8081 (files) instead of the tailnet")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	export := flag.String("export", "", "write a backup zip of every artifact to this file (or - for stdout) and exit")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("artitail", version)
+		return
+	}
+	if *export != "" {
+		// Not NewStore: that clears .tmp, which the running service may be uploading into.
+		// Reading alongside it is safe: it writes meta and versions with renames.
+		if err := exportTo(&Store{dir: filepath.Clean(*dataDir)}, *export); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
 

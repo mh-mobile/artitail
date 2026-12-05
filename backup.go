@@ -1,0 +1,316 @@
+package main
+
+import (
+	"archive/zip"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// A backup is a zip of <id>/meta.json and <id>/v<N>/<file> for every artifact. Only what meta lists goes in:
+// no thumbnails (made again), no tsnet state (node keys live elsewhere), no leftovers.
+
+// Limits for reading a backup, so a crafted zip can't fill the disk or memory.
+const (
+	importMaxBytes   = 8 << 30 // all files, uncompressed
+	importMaxEntries = 200_000
+	importMaxMeta    = 1 << 20 // List reads every meta on each request
+	importMaxVersion = 1 << 20 // far above any real count; keeps version arithmetic from overflowing
+)
+
+// Export writes every artifact to w as a zip and returns how many went in. It takes no lock (a slow reader
+// must not hold up publishing): the store writes meta and versions with renames, so each read sees whole
+// files. A version whose files vanish meanwhile (deleted) is left out; its meta lists only what was copied.
+// An artifact that can't be read at all is logged and left out, so one bad artifact doesn't stop the backup.
+func (s *Store) Export(w io.Writer) (int, error) {
+	ents, err := os.ReadDir(s.dir)
+	if err != nil {
+		return 0, err
+	}
+	z := zip.NewWriter(w)
+	n := 0
+	for _, e := range ents {
+		if !validID(e.Name()) {
+			continue // .tmp
+		}
+		m, err := s.get(e.Name())
+		if err != nil {
+			if !errors.Is(err, errNotFound) { // errNotFound: a folder left by a crash before its meta
+				log.Printf("export: %s left out: %v", e.Name(), err)
+			}
+			continue
+		}
+		var kept []VersionInfo
+		for _, v := range m.Versions {
+			ok, err := s.exportVersion(z, m.ID, v)
+			if err != nil {
+				return n, err // the zip itself failed (the writer): it can't be finished
+			}
+			if ok {
+				kept = append(kept, v)
+			}
+		}
+		if len(kept) == 0 {
+			log.Printf("export: %s left out: its files are gone", m.ID)
+			continue
+		}
+		m.Versions = kept
+		// After its files, so it lists only versions that are in the zip
+		b, _ := json.MarshalIndent(m, "", "  ")
+		if err := add(z, m.ID+"/meta.json", m.Updated, func(w io.Writer) error { _, err := w.Write(b); return err }); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, z.Close()
+}
+
+// exportVersion adds one version's files. ok is false if one of them can't be read (deleted meanwhile);
+// the ones already added stay in the zip unlisted, and import never reads what meta doesn't list.
+func (s *Store) exportVersion(z *zip.Writer, id string, v VersionInfo) (ok bool, err error) {
+	for _, f := range v.Files {
+		src, oerr := os.Open(filepath.Join(s.dir, id, fmt.Sprintf("v%d", v.Version), filepath.FromSlash(f)))
+		if oerr != nil {
+			if !errors.Is(oerr, fs.ErrNotExist) { // not a delete: say so, or every backup lacks it quietly
+				log.Printf("export: %s v%d left out: %v", id, v.Version, oerr)
+			}
+			return false, nil
+		}
+		err = add(z, fmt.Sprintf("%s/v%d/%s", id, v.Version, f), v.Created, func(w io.Writer) error { _, err := io.Copy(w, src); return err })
+		src.Close()
+		if err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func add(z *zip.Writer, name string, mod time.Time, write func(io.Writer) error) error {
+	method := zip.Deflate
+	// Photos, videos and PDFs are compressed already: deflating them only costs time (minutes for videos)
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".mp4", ".mov", ".m4v", ".webm", ".pdf", ".zip":
+		method = zip.Store
+	}
+	w, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: method, Modified: mod})
+	if err != nil {
+		return err
+	}
+	return write(w)
+}
+
+// ImportResult says what a backup brought in.
+type ImportResult struct {
+	Added   []string          `json:"added"`   // ids of artifacts added
+	Skipped []string          `json:"skipped"` // ids already here (never overwritten)
+	Failed  map[string]string `json:"failed"`  // id: why it wasn't added; the others still were
+}
+
+// errBadBackup is the whole zip's fault (not a zip, too large): nothing was added.
+var errBadBackup = errors.New("bad backup")
+
+// Import adds the artifacts of a backup that aren't here yet. Nothing is overwritten. Every artifact is checked
+// as a whole (ids, paths, the files meta lists) before any of it is written, and goes in with one rename.
+// One bad artifact is reported in Failed and the rest go on.
+func (s *Store) Import(r io.ReaderAt, size int64) (*ImportResult, error) {
+	z, err := zip.NewReader(r, size)
+	if err != nil {
+		return nil, fmt.Errorf("%w: not a zip", errBadBackup)
+	}
+	// ponytail: the entry count is known only after NewReader parsed the whole directory (memory ~4x the
+	// upload for a zip of empty entries). Tailnet-only; read the end record first if that ever matters.
+	if len(z.File) > importMaxEntries {
+		return nil, fmt.Errorf("%w: too many files", errBadBackup)
+	}
+	// Only names meta asks for are ever read, so paths in the zip itself (../x, absolute) are never used.
+	byName := map[string]*zip.File{}
+	var ids []string
+	var total uint64
+	for _, f := range z.File {
+		// Checked one by one: declared sizes are the zip's word, and a sum of huge ones would wrap around
+		if f.UncompressedSize64 > importMaxBytes-total {
+			return nil, fmt.Errorf("%w: larger than %d GB", errBadBackup, importMaxBytes>>30)
+		}
+		total += f.UncompressedSize64
+		byName[f.Name] = f
+		if id, ok := strings.CutSuffix(f.Name, "/meta.json"); ok && validID(id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("%w: no artifacts in it", errBadBackup)
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids) // a zip can hold one name twice
+	res := &ImportResult{Added: []string{}, Skipped: []string{}, Failed: map[string]string{}}
+	for _, id := range ids {
+		if _, err := s.get(id); err == nil {
+			res.Skipped = append(res.Skipped, id)
+			continue
+		}
+		if err := s.importOne(id, byName); err != nil {
+			// Errors from the disk name paths here; and the text can quote the zip's names, so keep it short
+			why := []rune(strings.ReplaceAll(err.Error(), s.dir, "<data>"))
+			res.Failed[id] = string(why[:min(len(why), 200)])
+			log.Printf("import: %s: %q", id, res.Failed[id])
+			continue
+		}
+		res.Added = append(res.Added, id)
+	}
+	return res, nil
+}
+
+func (s *Store) importOne(id string, byName map[string]*zip.File) error {
+	var m Meta
+	if err := readJSON(byName[id+"/meta.json"], &m); err != nil {
+		return err
+	}
+	if m.ID != id {
+		return errors.New("meta.json is for another artifact")
+	}
+	if len(m.Versions) == 0 {
+		return errors.New("meta.json lists no versions")
+	}
+	// As much as the UI and API let you write (64 KB requests): List sends every artifact's text each time
+	if len(m.Title)+len(m.Description)+len(strings.Join(m.Tags, "")) > 64<<10 {
+		return errors.New("title, description or tags too long")
+	}
+	if m.Version < 0 || m.Version > importMaxVersion || m.LastVersion < 0 || m.LastVersion > importMaxVersion {
+		return errors.New("bad version number")
+	}
+	tmp, err := os.MkdirTemp(filepath.Join(s.dir, ".tmp"), "import-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	for i, v := range m.Versions {
+		if v.Version < 1 || v.Version > importMaxVersion || i > 0 && v.Version <= m.Versions[i-1].Version {
+			return fmt.Errorf("bad version number %d", v.Version)
+		}
+		if len(v.Files) == 0 || !slices.Contains(v.Files, v.Entry) {
+			return fmt.Errorf("v%d: its entry is not among its files", v.Version)
+		}
+		folded := map[string]bool{}
+		for _, f := range v.Files {
+			p, err := cleanPath(f)
+			if err != nil || p != f {
+				return fmt.Errorf("v%d: bad file name %q", v.Version, f)
+			}
+			if k := strings.ToLower(p); folded[k] { // one file on a case-insensitive disk
+				return fmt.Errorf("v%d: duplicate file name %q", v.Version, f)
+			} else {
+				folded[k] = true
+			}
+			zf := byName[fmt.Sprintf("%s/v%d/%s", id, v.Version, f)]
+			if zf == nil {
+				return fmt.Errorf("v%d: %q is missing", v.Version, f)
+			}
+			if err := extract(zf, filepath.Join(tmp, fmt.Sprintf("v%d", v.Version), filepath.FromSlash(p))); err != nil {
+				return err
+			}
+		}
+	}
+	// The latest is the last version listed; numbers are never reused (see LastVersion)
+	l := m.Versions[len(m.Versions)-1]
+	if m.Version > l.Version { // the latest was deleted: its number stays used
+		m.LastVersion = max(m.LastVersion, m.Version)
+	}
+	m.Version, m.Entry, m.Files, m.CreatedBy = l.Version, l.Entry, l.Files, l.CreatedBy
+	// As Publish would: an empty title becomes the first file's name. created_by and times are kept:
+	// this restores your own backup (anyone on the tailnet can import, as anyone can publish).
+	if m.Title = strings.TrimSpace(m.Title); m.Title == "" {
+		m.Title = l.Files[0]
+	}
+	if err := writeJSONAtomic(filepath.Join(tmp, "meta.json"), &m); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dir := filepath.Join(s.dir, id)
+	if _, err := os.Stat(filepath.Join(dir, "meta.json")); err == nil {
+		return errors.New("already here") // published meanwhile; ids are random, so this is all but impossible
+	}
+	// A folder without meta is what a crash mid-publish leaves; nothing lists it
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dir)
+}
+
+func readJSON(f *zip.File, v any) error {
+	if f == nil {
+		return errors.New("meta.json is missing")
+	}
+	r, err := f.Open()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	b, err := io.ReadAll(io.LimitReader(r, importMaxMeta+1))
+	if err != nil {
+		return err
+	}
+	if len(b) > importMaxMeta {
+		return errors.New("meta.json is too large")
+	}
+	return json.Unmarshal(b, v)
+}
+
+// extract copies one file out. archive/zip fails a file that holds more than it declares, and the
+// declared sizes were checked against the limit.
+func extract(f *zip.File, dst string) error {
+	if f.FileInfo().IsDir() {
+		return fmt.Errorf("%s is not a file", f.Name)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	r, err := f.Open()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	w, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(w, r)
+	if cerr := w.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// exportTo writes a backup to a new file (never over an older backup), or stdout for "-".
+func exportTo(s *Store, name string) error {
+	var n int
+	var err error
+	if name == "-" {
+		n, err = s.Export(os.Stdout)
+	} else {
+		var f *os.File
+		if f, err = os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
+			return err
+		}
+		if n, err = s.Export(f); err == nil {
+			err = f.Close()
+		} else {
+			f.Close()
+		}
+		if err != nil {
+			os.Remove(name)
+		}
+	}
+	if err == nil {
+		fmt.Fprintf(os.Stderr, "%d artifacts\n", n) // 0 says the data dir was wrong
+	}
+	return err
+}

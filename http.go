@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"embed"
 	"encoding/base64"
@@ -15,9 +16,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -157,6 +161,70 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 			return
 		}
 		writeJSON(w, a.describe(m))
+	})
+	// Backup: every artifact as one zip. Made in a temp file first, so a failure is an error, not a
+	// download that looks complete; and a slow phone holds up nothing but its own download.
+	mux.HandleFunc("GET /api/export", func(w http.ResponseWriter, r *http.Request) {
+		// A page can't read this cross-site (no CORS), but could make the server build it again and again.
+		// Browsers say where a request came from; the button here is same-origin, a typed URL is "none".
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return
+		}
+		// One build at a time; a client that gives up while waiting doesn't start one
+		select {
+		case exportSem <- struct{}{}:
+			defer func() { <-exportSem }()
+		case <-r.Context().Done():
+			return
+		}
+		f, err := os.CreateTemp(filepath.Join(a.store.dir, ".tmp"), "export-*.zip")
+		if err != nil {
+			serverErr(w, "export", err)
+			return
+		}
+		defer os.Remove(f.Name())
+		defer f.Close()
+		if _, err := a.store.Export(ctxWriter{r.Context(), f}); err != nil {
+			serverErr(w, "export", err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", `attachment; filename="artitail-backup-`+time.Now().Format("20060102")+`.zip"`)
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(w, r, "", time.Time{}, f) // sets the length
+	})
+	// The zip as the body (Content-Type application/zip: a form can't send that cross-site, on top of csrfGuard).
+	// Adds what isn't here, never overwrites; one bad artifact is reported and the rest go in.
+	mux.HandleFunc("POST /api/import", func(w http.ResponseWriter, r *http.Request) {
+		if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/zip" {
+			http.Error(w, "send the zip with Content-Type: application/zip", http.StatusUnsupportedMediaType)
+			return
+		}
+		f, err := os.CreateTemp(filepath.Join(a.store.dir, ".tmp"), "import-*.zip")
+		if err != nil {
+			serverErr(w, "import", err)
+			return
+		}
+		defer os.Remove(f.Name())
+		defer f.Close()
+		n, err := io.Copy(f, http.MaxBytesReader(w, r.Body, importMaxBytes))
+		if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {
+			http.Error(w, fmt.Sprintf("larger than %d GB", importMaxBytes>>30), http.StatusRequestEntityTooLarge)
+			return
+		} else if err != nil {
+			http.Error(w, "upload cut short", http.StatusBadRequest)
+			return
+		}
+		res, err := a.store.Import(f, n)
+		if errors.Is(err, errBadBackup) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		} else if err != nil {
+			serverErr(w, "import", err)
+			return
+		}
+		writeJSON(w, res)
 	})
 	mux.HandleFunc("DELETE /api/artifacts/{id}/versions/{v}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.Atoi(r.PathValue("v"))
@@ -405,6 +473,27 @@ func escapePath(p string) string {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(v)
+}
+
+var exportSem = make(chan struct{}, 1)
+
+// ctxWriter fails once ctx is done, so a backup nobody waits for any more stops being built.
+type ctxWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (c ctxWriter) Write(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.w.Write(p)
+}
+
+// serverErr logs the cause and answers 500 without it (it names paths on this Mac).
+func serverErr(w http.ResponseWriter, what string, err error) {
+	log.Printf("%s: %v", what, err)
+	http.Error(w, what+" failed (see the server log)", http.StatusInternalServerError)
 }
 
 func httpErr(w http.ResponseWriter, err error) {

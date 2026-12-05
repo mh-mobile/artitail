@@ -167,7 +167,9 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .dlg .files { margin:0 0 12px; color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
 .dlg label { display:block; margin:10px 0 0; font-size:12.5px; color:var(--muted); }
 .dlg .choices { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
-.dlg .choices button { text-align:left; padding:12px 14px; border-radius:10px; background:var(--fill); font-size:15px; font-weight:600; cursor:pointer; }
+.dlg h2.sub { margin-top:18px; font-size:13px; color:var(--muted); }
+.dlg .choices a { color:inherit; text-decoration:none; }
+.dlg .choices button, .dlg .choices a { text-align:left; padding:12px 14px; border-radius:10px; background:var(--fill); font-size:15px; font-weight:600; cursor:pointer; }
 .dlg .choices small { display:block; margin-top:2px; font-size:12px; font-weight:400; color:var(--muted); }
 .dlg textarea { display:block; width:100%; height:min(40vh, 280px); margin-top:4px; font:12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; resize:vertical; }
 .dlg select { display:block; width:100%; margin-top:4px; font:inherit; font-size:16px; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; }
@@ -186,7 +188,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 </head>
 <body>
 <section id="list" aria-label="成果物一覧">
-  <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="add" class="iconbtn" aria-label="アップロード" title="アップロード（ファイルやフォルダのドロップでも）"></button><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button></div>
+  <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="add" class="iconbtn" aria-label="アップロード" title="アップロード（ファイルやフォルダのドロップでも）"></button><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button><button id="gear" class="iconbtn" aria-label="設定" title="設定"></button></div>
   <input id="pick" type="file" multiple hidden>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="検索（#でタグ）" aria-label="検索（タイトル・説明・タグ）"></div>
   <div id="tags" role="group" aria-label="絞り込み中のタグ" hidden></div>
@@ -211,6 +213,14 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <h2 id="addm-h">追加</h2>
   <div class="choices"><button id="addm-file" type="button">ファイルを選ぶ</button><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
   <div class="row"><button id="addm-no" type="button">やめる</button></div>
+</dialog>
+<dialog id="set" class="dlg" aria-labelledby="set-h">
+  <h2 id="set-h">設定</h2>
+  <h2 class="sub">バックアップ</h2>
+  <div class="choices"><a id="set-export" href="/api/export" download>書き出す<small>すべての成果物と版を zip に</small></a><button id="set-import" type="button">読み込む<small>書き出した zip から。同じものは上書きしません</small></button></div>
+  <input id="imp" type="file" accept=".zip,application/zip" hidden>
+  <p class="err" id="set-msg" role="alert"></p>
+  <div class="row"><button id="set-no" type="button">閉じる</button></div>
 </dialog>
 <dialog id="pa" class="dlg" aria-labelledby="pa-h">
   <h2 id="pa-h">貼り付けて登録</h2>
@@ -282,10 +292,11 @@ const ICONS = {
   side: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/></svg>`,
   search: `<svg ${P}><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
   add: `<svg ${P}><path d="M12 5v14M5 12h14"/></svg>`,
+  gear: `<svg ${P}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
   edit: `<svg ${P}><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`,
 };
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
-for (const [sel, name] of [["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#edit", "edit"], ["#del", "trash"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
+for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#edit", "edit"], ["#del", "trash"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
 $("[data-icon=search]").innerHTML = ICONS.search;
 
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
@@ -751,6 +762,34 @@ $("#up").addEventListener("close", () => { xhr?.abort(); xhr = null; upFiles = [
 // "+": a file, or text copied from Claude or ChatGPT (an HTML page, an SVG, notes), pasted. No file app in between.
 $("#add").addEventListener("click", () => $("#addm").showModal());
 $("#addm-no").addEventListener("click", () => $("#addm").close());
+// Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
+let importing = false; // reopening the dialog meanwhile keeps the message and can't start a second one
+const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
+$("#gear").addEventListener("click", () => { if (!importing) impSay(""); $("#set").showModal(); });
+$("#set-no").addEventListener("click", () => $("#set").close());
+$("#set-import").addEventListener("click", () => { if (!importing) $("#imp").click(); });
+$("#imp").addEventListener("change", async () => {
+  const f = $("#imp").files[0];
+  $("#imp").value = "";
+  if (!f || importing) return;
+  importing = true;
+  $("#set-import").disabled = true;
+  impSay("読み込んでいます…", true);
+  try {
+    const r = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/zip" }, body: f }).catch(() => null);
+    if (!r?.ok) return impSay("読み込めませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
+    const j = await r.json(), failed = Object.entries(j.failed || {});
+    impSay([
+      `${j.added.length} 件を読み込みました`,
+      j.skipped.length ? `${j.skipped.length} 件はもうあるので飛ばしました` : "",
+      failed.length ? `${failed.length} 件は読み込めませんでした：` + failed.map(([id, why]) => `${id}（${why}）`).join("、") : "",
+    ].filter(Boolean).join("。"), !failed.length);
+  } finally {
+    importing = false;
+    $("#set-import").disabled = false;
+    load(); // what went in before a failure shows too
+  }
+});
 $("#addm-file").addEventListener("click", () => { $("#addm").close(); $("#pick").click(); });
 $("#addm-paste").addEventListener("click", () => {
   $("#addm").close();

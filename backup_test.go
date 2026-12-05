@@ -1,0 +1,241 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestBackupRoundTrip(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	var id string
+	pub := func(fields, files map[string]string) {
+		if id != "" {
+			fields["id"] = id
+		}
+		body, ct := multipartBody(t, fields, files)
+		var got struct{ Artifact Meta }
+		json.Unmarshal(post(app, body, ct).Body.Bytes(), &got)
+		id = got.Artifact.ID
+	}
+	pub(map[string]string{"title": "One", "tags": "x"}, map[string]string{"index.html": "v1", "assets/a.js": "js"})
+	pub(map[string]string{}, map[string]string{"index.html": "v2"})
+	pub(map[string]string{}, map[string]string{"index.html": "v3"})
+	a.store.DeleteVersion(id, 3) // numbers must stay unused after the trip
+	first := id
+	id = ""
+	pub(map[string]string{"title": "Two"}, map[string]string{"photo.png": "png"})
+
+	var zipped bytes.Buffer
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, httptest.NewRequest("GET", "/api/export", nil))
+	zipped = *rec.Body
+	if rec.Code != 200 || !strings.Contains(rec.Header().Get("Content-Disposition"), "attachment") {
+		t.Fatalf("export: %d", rec.Code)
+	}
+
+	b, app2, files2 := newTestApp(t)
+	imp := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/import", bytes.NewReader(zipped.Bytes()))
+		r.Header.Set("Content-Type", "application/zip")
+		rec := httptest.NewRecorder()
+		app2.ServeHTTP(rec, r)
+		return rec
+	}
+	if rec := imp(); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"added":["`) {
+		t.Fatalf("import: %d %s", rec.Code, rec.Body)
+	}
+	m, err := b.store.Get(first)
+	if err != nil || m.Title != "One" || m.Version != 2 || m.LastVersion != 3 || len(m.Versions) != 2 || m.Tags[0] != "x" {
+		t.Fatalf("imported meta: %+v %v", m, err)
+	}
+	rec = httptest.NewRecorder()
+	files2.ServeHTTP(rec, httptest.NewRequest("GET", "/"+first+"/v1/assets/a.js", nil))
+	if rec.Body.String() != "js" {
+		t.Fatalf("imported file: %q", rec.Body)
+	}
+	if l, _ := b.store.List("", ""); len(l) != 2 {
+		t.Fatalf("imported %d artifacts", len(l))
+	}
+	// Again: nothing is overwritten
+	if rec := imp(); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"added":[]`) {
+		t.Fatalf("re-import: %s", rec.Body)
+	}
+	// Another origin can't import
+	r := httptest.NewRequest("POST", "/api/import", bytes.NewReader(zipped.Bytes()))
+	r.Header.Set("Content-Type", "application/zip")
+	r.Header.Set("Origin", "https://evil.example")
+	rec = httptest.NewRecorder()
+	app2.ServeHTTP(rec, r)
+	if rec.Code != 403 {
+		t.Fatalf("cross-origin import: %d", rec.Code)
+	}
+}
+
+const badID = "0123456789ab"
+
+func backupMeta(id string, edit func(*Meta), files ...string) string {
+	m := Meta{ID: id, Title: "T", Version: 1, Entry: files[0], Files: files,
+		Versions: []VersionInfo{{Version: 1, Entry: files[0], Files: files}}}
+	if edit != nil {
+		edit(&m)
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+func buildZip(entries map[string]string) []byte {
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	for name, body := range entries {
+		w, _ := z.Create(name)
+		w.Write([]byte(body))
+	}
+	z.Close()
+	return buf.Bytes()
+}
+
+func TestImportRefusesBadArtifacts(t *testing.T) {
+	const id, good = badID, "ffffffffffff"
+	for name, entries := range map[string]map[string]string{
+		"a path out of the artifact": {id + "/meta.json": backupMeta(id, nil, "../../../../evil.html"), id + "/v1/../../../../evil.html": "x"},
+		"a hidden file":              {id + "/meta.json": backupMeta(id, nil, ".git/config"), id + "/v1/.git/config": "x"},
+		"a listed file missing":      {id + "/meta.json": backupMeta(id, nil, "index.html")},
+		"meta of another artifact":   {id + "/meta.json": backupMeta("ba9876543210", nil, "index.html"), id + "/v1/index.html": "x"},
+		"not json":                   {id + "/meta.json": "{", id + "/v1/index.html": "x"},
+		"a huge version number":      {id + "/meta.json": backupMeta(id, func(m *Meta) { m.LastVersion = 1 << 62 }, "index.html"), id + "/v1/index.html": "x"},
+		"a long missing name":        {id + "/meta.json": backupMeta(id, nil, strings.Repeat("a", 100_000)+".html")},
+		"a huge title":               {id + "/meta.json": backupMeta(id, func(m *Meta) { m.Title = strings.Repeat("t", 70_000) }, "index.html"), id + "/v1/index.html": "x"},
+		"versions out of order":      {id + "/meta.json": backupMeta(id, func(m *Meta) { m.Versions = append(m.Versions, m.Versions[0]) }, "index.html"), id + "/v1/index.html": "x"},
+	} {
+		a, _, _ := newTestApp(t)
+		// A good artifact after the bad one (ids are taken in order) still goes in
+		entries[good+"/meta.json"] = backupMeta(good, nil, "index.html")
+		entries[good+"/v1/index.html"] = "ok"
+		z := buildZip(entries)
+		res, err := a.store.Import(bytes.NewReader(z), int64(len(z)))
+		if err != nil || res.Failed[id] == "" || len(res.Added) != 1 || res.Added[0] != good {
+			t.Errorf("%s: %v %+v", name, err, res)
+		}
+		if n := len([]rune(res.Failed[id])); n > 200 {
+			t.Errorf("%s: a %d-character reason", name, n)
+		}
+		if strings.Contains(res.Failed[id], a.store.dir) {
+			t.Errorf("%s: the reason names a path here: %s", name, res.Failed[id])
+		}
+		if _, err := os.Stat(filepath.Join(a.store.dir, id)); err == nil {
+			t.Errorf("%s: left the artifact behind", name)
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(a.store.dir), "evil.html")); err == nil {
+			t.Errorf("%s: wrote outside the store", name)
+		}
+	}
+}
+
+func TestImportRefusesBadZips(t *testing.T) {
+	// A declared size near 2^64: summed naively it wraps to almost nothing
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	w, _ := z.CreateRaw(&zip.FileHeader{Name: "junk1", Method: zip.Store, UncompressedSize64: 1 << 30})
+	w.Write(nil)
+	w, _ = z.CreateRaw(&zip.FileHeader{Name: "junk2", Method: zip.Store, UncompressedSize64: 1<<64 - 1<<30})
+	w.Write(nil)
+	w, _ = z.Create(badID + "/meta.json")
+	w.Write([]byte(backupMeta(badID, nil, "index.html")))
+	z.Close()
+	for name, b := range map[string][]byte{
+		"not a zip":    []byte("not a zip"),
+		"no artifacts": buildZip(map[string]string{"../meta.json": "{}"}),
+		"a size lie":   buf.Bytes(),
+	} {
+		a, _, _ := newTestApp(t)
+		if _, err := a.store.Import(bytes.NewReader(b), int64(len(b))); !errors.Is(err, errBadBackup) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestImportRestoresOddButValid(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	id := badID
+	// A crash mid-publish leaves a folder without meta; a blank title is what MCP may have stored
+	os.MkdirAll(filepath.Join(a.store.dir, id, "v1"), 0o755)
+	z := buildZip(map[string]string{
+		id + "/meta.json":     backupMeta(id, func(m *Meta) { m.Title = "  " }, "index.html"),
+		id + "/meta.json ":    "", // not a meta name
+		id + "/v1/index.html": "x",
+	})
+	// The same meta twice in one zip
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	zr, _ := zip.NewReader(bytes.NewReader(z), int64(len(z)))
+	for _, f := range zr.File {
+		zw.Copy(f)
+	}
+	w, _ := zw.Create(id + "/meta.json")
+	w.Write([]byte(backupMeta(id, func(m *Meta) { m.Title = "  " }, "index.html")))
+	zw.Close()
+	res, err := a.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil || len(res.Added) != 1 || len(res.Skipped) != 0 || len(res.Failed) != 0 {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if m, _ := a.store.Get(id); m.Title != "index.html" {
+		t.Fatalf("title: %q", m.Title)
+	}
+}
+
+func TestExportLeavesOutWhatIsGone(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	var id string
+	for _, c := range []string{"one", "two"} {
+		f := map[string]string{"title": "T"}
+		if id != "" {
+			f["id"] = id
+		}
+		body, ct := multipartBody(t, f, map[string]string{"index.html": c})
+		var got struct{ Artifact Meta }
+		json.Unmarshal(post(app, body, ct).Body.Bytes(), &got)
+		id = got.Artifact.ID
+	}
+	os.RemoveAll(filepath.Join(a.store.dir, id, "v1")) // as a delete between reading meta and the files would
+	var buf bytes.Buffer
+	if n, err := a.store.Export(&buf); err != nil || n != 1 {
+		t.Fatalf("export: %d %v", n, err)
+	}
+	b, _, _ := newTestApp(t)
+	b.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if m, err := b.store.Get(id); err != nil || len(m.Versions) != 1 || m.Versions[0].Version != 2 {
+		t.Fatalf("restored: %+v %v", m, err)
+	}
+}
+
+func TestBackupHTTPGuards(t *testing.T) {
+	_, app, _ := newTestApp(t)
+	do := func(method, path string, hdr ...string) int {
+		r := httptest.NewRequest(method, path, strings.NewReader("PK"))
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, r)
+		return rec.Code
+	}
+	if c := do("GET", "/api/export", "Sec-Fetch-Site", "same-site"); c != 403 {
+		t.Errorf("export from an artifact's origin: %d", c)
+	}
+	if c := do("GET", "/api/export", "Sec-Fetch-Site", "same-origin"); c != 200 {
+		t.Errorf("export from the app: %d", c)
+	}
+	if c := do("POST", "/api/import"); c != 415 {
+		t.Errorf("import without the zip type: %d", c)
+	}
+	if c := do("POST", "/api/import", "Content-Type", "application/zip"); c != 400 {
+		t.Errorf("import of junk: %d", c)
+	}
+}
