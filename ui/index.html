@@ -223,11 +223,12 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   width:min(380px, calc(100vw - 2 * var(--gap) - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
   height:min(560px, calc(100dvh - 2 * var(--gap) - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
   border-radius:var(--r-card); background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
-#ai[open] { display:flex; flex-direction:column; }
+#ai[open] { display:flex; flex-direction:column; overflow:hidden; }
 #ai .aih { display:flex; align-items:center; padding:6px 6px 0 16px; }
 #ai .aih h2 { flex:1; margin:0; font-size:15px; }
 #ai .note { margin:0 16px 8px; font-size:12px; color:var(--muted); }
-#ai-log { flex:1; overflow:auto; padding:0 16px 12px; }
+/* min-height:0 lets it scroll instead of growing; contain keeps the page behind from scrolling along */
+#ai-log { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:0 16px 12px; }
 #ai-log .q { margin:14px 0 4px; font-weight:600; font-size:14px; white-space:pre-wrap; overflow-wrap:anywhere; }
 #ai-log .a { margin:0; font-size:14px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
 #ai-log .a:empty::after { content:"考えています…"; color:var(--muted); }
@@ -585,7 +586,7 @@ function show() {
   const ver = a && a.versions.find(x => x.version === (want || a.version));
   $("#del").hidden = $("#edit").hidden = $("#share").hidden = $("#full").hidden = !ver;
   const aiKey = ver ? `${a.id}/${ver.version}` : "";
-  if (aiKey !== aiFor) aiReset(aiKey); // the talk belongs to one version
+  if (aiKey !== aiFor) { aiReset(aiKey); $("#ai").close(); } // the talk belongs to one version
   $("#ask").hidden = !ver || !(aiSt?.on && aiSt.available && aiSt.owner);
   if ($("#ask").hidden && $("#ai").open) $("#ai").close();
   // HTML, Markdown and SVG can also be read as text. On until another artifact is opened.
