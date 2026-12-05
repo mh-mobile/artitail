@@ -120,8 +120,9 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 #body iframe { flex:1; border:0; width:100%; height:100%; background:#fff; }
 #body video { width:100%; height:100%; background:#000; }
 #body img { max-width:100%; max-height:100%; margin:auto; object-fit:contain; }
-#body .gallery { flex:1; overflow:auto; display:flex; flex-direction:column; gap:8px; padding:8px; }
-#body .gallery img { max-height:none; margin:0 auto; }
+#body .gallery { flex:1; overflow:auto; display:flex; flex-direction:column; gap:8px; padding:8px; container-type:size; }
+/* a little shorter than the stage, so the next photo shows below and invites a scroll */
+#body .gallery img { max-height:80cqh; margin:0 auto; flex:none; }
 #back { display:none; margin-left:-10px; }
 #side { margin-left:-10px; }
 
@@ -381,7 +382,8 @@ function show() {
     return;
   }
   $("#vt").textContent = a.title;
-  $("#vsub").textContent = [kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, ...(a.tags || [])].filter(Boolean).join(" · ");
+  const pics = ver.files.filter(f => kind(f) === "画像").length;
+  $("#vsub").textContent = [kind(ver.entry) === "画像" && pics > 1 ? `画像 ${pics} 枚` : kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, ...(a.tags || [])].filter(Boolean).join(" · ");
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
   if (shown === a.id + "/" + ver.version) return;
   shown = a.id + "/" + ver.version;
@@ -397,8 +399,8 @@ function show() {
       // Several photos uploaded together: show them all, in order, not only the entry
       // in upload order: image, image-2, … (the server sorts image-2.jpg before image.jpg)
       const stem = f => f.replace(/\.[^./]*$/, "");
-      const pics = ver.files.filter(f => kind(f) === "画像").sort((x, y) => stem(x).localeCompare(stem(y), undefined, { numeric: true }));
-      v = pics.length < 2 ? el("img", { src: url, alt: a.title }) : el("div", { className: "gallery" }, ...pics.map(f => el("img", { src: fileURL(a.id, ver.version, f), alt: f, loading: "lazy" })));
+      const imgs = ver.files.filter(f => kind(f) === "画像").sort((x, y) => stem(x).localeCompare(stem(y), undefined, { numeric: true }));
+      v = imgs.length < 2 ? el("img", { src: url, alt: a.title }) : el("div", { className: "gallery" }, ...imgs.map(f => el("img", { src: fileURL(a.id, ver.version, f), alt: f, loading: "lazy" })));
       break;
     }
     // iOS Safari may render only the first PDF page in an iframe; the open button is the fallback.
