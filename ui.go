@@ -8,8 +8,21 @@ import (
 	"strings"
 )
 
+// The app page is edited as three files and served as one, so its script stays inline and pinned by hash (uiCSP).
+//
 //go:embed ui/index.html
-var indexHTML []byte
+var indexSrc string
+
+//go:embed ui/app.css
+var appCSS string
+
+//go:embed ui/app.js
+var appJS string
+
+var indexHTML = []byte(strings.NewReplacer(
+	`<link rel="stylesheet" href="app.css">`, "<style>\n"+appCSS+"</style>",
+	`<script src="app.js"></script>`, "<script>\n"+appJS+"</script>",
+).Replace(indexSrc))
 
 //go:embed ui/manifest.webmanifest
 var manifest []byte
