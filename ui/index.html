@@ -315,10 +315,10 @@ function clearTags() { picked.clear(); apply(); }
 function pickTag(t) { picked.add(t); $("#q").value = ""; apply(); }
 function apply() {
   const raw = $("#q").value.trim().toLowerCase();
-  // "#foo" looks for tags only; plain text also searches titles and descriptions.
+  // "#foo" looks for tags only; plain text also searches titles, descriptions, the kind (PDF, 画像…) and the entry's file name.
   const tagOnly = raw.startsWith("#"), q = raw.replace(/^#/, "");
   items = all.filter(a => [...picked].every(t => (a.tags || []).includes(t)) &&
-    (tagOnly || !q || (a.title + "\n" + (a.description || "") + "\n" + (a.tags || []).join(" ")).toLowerCase().includes(q)));
+    (tagOnly || !q || [a.title, a.description || "", (a.tags || []).join(" "), kind(a.entry), a.entry].join("\n").toLowerCase().includes(q)));
   const n = new Map();
   for (const a of all) for (const t of a.tags || []) n.set(t, (n.get(t) || 0) + 1);
   sugs = raw ? [...n.keys()].filter(t => !picked.has(t) && t.toLowerCase().includes(q))

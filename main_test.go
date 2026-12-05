@@ -667,3 +667,15 @@ func TestDeleteVersion(t *testing.T) {
 		t.Fatalf("cross-origin: %d %s", rec.Code, nums())
 	}
 }
+
+func TestSearchFindsEntryName(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, map[string]string{"title": "Book"}, map[string]string{"book.pdf": "%PDF-1.4"})
+	post(app, body, ct)
+	if l, _ := a.store.List("PDF", ""); len(l) != 1 {
+		t.Fatalf("pdf: %d", len(l))
+	}
+	if l, _ := a.store.List("html", ""); len(l) != 0 {
+		t.Fatalf("html: %d", len(l))
+	}
+}

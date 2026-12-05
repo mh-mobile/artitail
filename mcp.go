@@ -49,7 +49,7 @@ type DeleteVersionIn struct {
 }
 
 type ListIn struct {
-	Query string `json:"query,omitempty" jsonschema:"case-insensitive substring of title, description or tags"`
+	Query string `json:"query,omitempty" jsonschema:"case-insensitive substring of title, description, tags or the entry file name (e.g. pdf)"`
 	Tag   string `json:"tag,omitempty" jsonschema:"exact tag filter"`
 }
 

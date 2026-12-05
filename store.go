@@ -373,7 +373,7 @@ func (s *Store) List(q, tag string) ([]*Meta, error) {
 		if tag != "" && !slices.Contains(m.Tags, tag) {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(m.Title+"\n"+m.Description+"\n"+strings.Join(m.Tags, " ")), q) {
+		if q != "" && !strings.Contains(strings.ToLower(m.Title+"\n"+m.Description+"\n"+strings.Join(m.Tags, " ")+"\n"+m.Entry), q) {
 			continue
 		}
 		out = append(out, m)
