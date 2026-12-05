@@ -30,13 +30,15 @@
     <button id="side" class="iconbtn" aria-label="サイドバーを隠す" title="サイドバー（⌘\）" aria-controls="list"></button>
     <button id="back" class="iconbtn" aria-label="一覧に戻る"></button>
     <div class="titles"><div class="t" id="vt"></div><div id="vsub"></div></div>
-    <select id="ver" hidden aria-label="版"></select>
-    <button id="src" class="pill" type="button" hidden aria-pressed="false" title="中身のテキストを表示">ソース</button>
-    <a id="full" class="iconbtn" target="_blank" rel="noopener" aria-label="全画面で開く" title="全画面で開く"></a>
-    <button id="ask" class="iconbtn" hidden aria-label="AI に聞く" title="AI に聞く（この Mac の Claude Code が答えます）" aria-controls="ai"></button>
-    <button id="share" class="iconbtn" hidden aria-label="共有" title="共有（Tailscale を使っていない人に見せる）"></button>
-    <button id="edit" class="iconbtn" hidden aria-label="編集" title="タイトル・タグ・説明を編集"></button>
-    <button id="del" class="iconbtn" hidden aria-label="削除" title="削除"></button>
+    <div class="acts">
+      <select id="ver" hidden aria-label="版"></select>
+      <button id="src" class="pill" type="button" hidden aria-pressed="false" title="中身のテキストを表示">ソース</button>
+      <a id="full" class="iconbtn" target="_blank" rel="noopener" aria-label="全画面で開く" title="全画面で開く"></a>
+      <button id="ask" class="iconbtn" hidden aria-label="AI に聞く" title="AI に聞く（この Mac の Claude Code が答えます）" aria-controls="ai"></button>
+      <button id="share" class="iconbtn" hidden aria-label="共有" title="共有（Tailscale を使っていない人に見せる）"></button>
+      <button id="edit" class="iconbtn" hidden aria-label="編集" title="タイトル・タグ・説明を編集"></button>
+      <button id="del" class="iconbtn" hidden aria-label="削除" title="削除"></button>
+    </div>
   </div>
   <div id="body"></div>
 </section>

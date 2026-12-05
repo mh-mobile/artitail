@@ -115,8 +115,13 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .empty .lead { width:52px; height:52px; border-radius:14px; }
 
 /* Viewer */
-#vh { display:flex; align-items:center; gap:4px; min-height:56px; padding:6px 6px 6px 16px; border-bottom:1px solid var(--line); background:var(--card); }
-#vh .titles { flex:1; min-width:0; }
+#vh { display:flex; flex-wrap:wrap; align-items:center; gap:4px; min-height:56px; padding:6px 6px 6px 16px; border-bottom:1px solid var(--line); background:var(--card); }
+/* The title keeps 7em of its row; when the buttons don't fit beside that, they go to a second row (a phone,
+   the side pane), where the version menu gives way before the buttons do. */
+#vh .titles { flex:1 1 7em; min-width:0; }
+#vh .acts { display:flex; align-items:center; gap:inherit; margin-left:auto; min-width:0; }
+#vh .acts > * { flex:none; }
+#vh .acts #ver { flex:0 1 auto; min-width:0; text-overflow:ellipsis; }
 #vh .t { font-size:15px; }
 #vsub { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #ver { appearance:none; -webkit-appearance:none; font:inherit; font-size:12.5px; color:var(--fg); background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 9px center;
