@@ -858,12 +858,10 @@ $("#pa-go").addEventListener("click", () => {
 // froze when the menu closed and a script clicked a hidden input in the same tap.
 // The input stays outside the menu, which closes first: iOS's picker opened from an input inside the open dialog
 // (the top layer) froze. Its camera froze either way, so photos and videos are taken in the page (カメラで撮る).
-// One at a time by default: with `multiple`, iOS's menu opens its camera in a multi-selection mode that froze here.
-$("#addm-file").addEventListener("click", () => { $("#addm").close(); $("#pick1").click(); });
-$("#addm-many").addEventListener("click", () => { $("#addm").close(); $("#pick").click(); });
-// The camera, straight (capture: no menu). From iOS's menu (写真またはビデオを撮る) the camera froze every time;
-// opened directly, it takes the photo or video. It is tapped through its label, in the menu, which then closes.
-for (const i of [$("#pick"), $("#pick1"), $("#shoot")]) i.addEventListener("change", () => {
+// Each choice in the menu is its file input (a label), tapped directly; the menu closes once files come back.
+// On the iPhone a script's click() on a hidden input opened nothing, and the camera reached from iOS's own menu
+// (写真またはビデオを撮る) froze: カメラで撮る opens the camera straight (capture: no menu).
+for (const i of [$("#pick"), $("#shoot")]) i.addEventListener("change", () => {
   $("#addm").close();
   const list = [...i.files].map(f => ({ file: f, name: f.name }));
   i.value = ""; // the same file can be picked again

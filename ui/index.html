@@ -17,7 +17,6 @@
 <body>
 <section id="list" aria-label="成果物一覧">
   <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="add" class="iconbtn" aria-label="アップロード" title="アップロード（ファイルやフォルダのドロップでも）"></button><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button><button id="gear" class="iconbtn" aria-label="設定" title="設定"></button></div>
-  <input id="pick" type="file" multiple hidden><input id="pick1" type="file" hidden>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="検索（#でタグ）" aria-label="検索（タイトル・説明・タグ）"></div>
   <button id="proj" type="button" popovertarget="projm" title="プロジェクトで絞り込み" hidden></button>
   <div id="projm" popover role="group" aria-label="プロジェクト"></div>
@@ -55,7 +54,7 @@
 </dialog>
 <dialog id="addm" class="dlg" aria-labelledby="addm-h">
   <h2 id="addm-h">追加</h2>
-  <div class="choices"><label id="addm-shoot">カメラで撮る<small>写真か動画</small><input id="shoot" type="file" accept="image/*,video/*" capture="environment"></label><button id="addm-cam" type="button" hidden>この画面の中で撮る<small>カメラが開かないときに</small></button><button id="addm-file" type="button">ファイルを選ぶ<small>写真・動画・ファイルを 1 つ</small></button><button id="addm-many" type="button">まとめて選ぶ<small>写真やファイルをいくつも（ここからは撮れません）</small></button><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
+  <div class="choices"><label id="addm-shoot">カメラで撮る<small>写真か動画</small><input id="shoot" type="file" accept="image/*,video/*" capture="environment"></label><button id="addm-cam" type="button" hidden>この画面の中で撮る<small>カメラが開かないときに</small></button><label id="addm-file">ファイルを選ぶ<small>写真・動画・ファイル（いくつでも）</small><input id="pick" type="file" multiple></label><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
   <div class="row"><button id="addm-no" type="button">やめる</button></div>
 </dialog>
 <dialog id="cam" class="dlg" aria-labelledby="cam-h">

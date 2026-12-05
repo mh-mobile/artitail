@@ -189,7 +189,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg .choices { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
 .dlg h2.sub { margin-top:18px; font-size:13px; color:var(--muted); }
 .dlg .choices a { color:inherit; text-decoration:none; }
-#shoot { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; } /* tapped through its label */
+#pick, #shoot { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; } /* tapped through its label */
 .dlg .choices button, .dlg .choices a, .dlg .choices label { margin:0; color:inherit; text-align:left; padding:12px 14px; border-radius:10px; background:var(--fill); font-size:15px; font-weight:600; cursor:pointer; }
 .dlg .choices small { display:block; margin-top:2px; font-size:12px; font-weight:400; color:var(--muted); }
 .dlg textarea { display:block; width:100%; height:min(40vh, 280px); margin-top:4px; font:12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; resize:vertical; }
