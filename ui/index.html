@@ -131,6 +131,10 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 /* Photo viewer: full screen, one photo per swipe (scroll snap: the browser does the swiping) */
 .lb { width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:0; border:0; background:#000; color:#fff; }
 .lb[open] { display:flex; flex-direction:column; }
+.lb .side { position:absolute; top:50%; transform:translateY(-50%); width:44px; height:44px; border:0; border-radius:999px; display:flex; align-items:center; justify-content:center; color:#fff; background:rgba(255,255,255,.16); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); cursor:pointer; }
+.lb .side[hidden] { display:none; }
+.lb .prev { left:calc(10px + env(safe-area-inset-left)); }
+.lb .next { right:calc(10px + env(safe-area-inset-right)); }
 .lb::backdrop { background:#000; }
 .lb .bar { display:flex; align-items:center; gap:8px; padding:calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px calc(12px + env(safe-area-inset-left)); font-size:14px; }
 .lb .bar span { flex:1; font-variant-numeric:tabular-nums; }
@@ -221,6 +225,8 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 <dialog id="lb" class="lb" aria-label="写真">
   <div class="bar"><span id="lb-n"></span><a id="lb-orig" target="_blank" rel="noopener">元の写真</a><button id="lb-x" type="button" aria-label="閉じる">✕</button></div>
   <div class="strip" id="lb-s"></div>
+  <button id="lb-prev" class="side prev" type="button" aria-label="前の写真"></button>
+  <button id="lb-next" class="side next" type="button" aria-label="次の写真"></button>
 </dialog>
 <dialog id="rm" class="dlg" aria-labelledby="rm-h">
   <h2 id="rm-h">削除</h2>
@@ -252,6 +258,7 @@ const ICONS = {
   back: `<svg ${P}><path d="M15 5l-7 7 7 7"/></svg>`,
   up: `<svg ${P}><path d="M5 15l7-7 7 7"/></svg>`,
   down: `<svg ${P}><path d="M5 9l7 7 7-7"/></svg>`,
+  next: `<svg ${P}><path d="M9 5l7 7-7 7"/></svg>`,
   side: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/></svg>`,
   search: `<svg ${P}><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
   add: `<svg ${P}><path d="M12 5v14M5 12h14"/></svg>`,
@@ -484,14 +491,20 @@ function lbShow() {
   const imgs = $("#lb-s").children, i = Math.min(lbAt(), imgs.length - 1);
   $("#lb-n").textContent = `${i + 1} / ${imgs.length}`;
   $("#lb-orig").href = imgs[i].src;
+  $("#lb-prev").hidden = i === 0;
+  $("#lb-next").hidden = i === imgs.length - 1;
 }
+const lbGo = d => { const s = $("#lb-s"); s.scrollTo({ left: (lbAt() + d) * s.clientWidth, behavior: "smooth" }); };
+$("#lb-prev").append(icon("back"));
+$("#lb-next").append(icon("next"));
+$("#lb-prev").addEventListener("click", () => lbGo(-1));
+$("#lb-next").addEventListener("click", () => lbGo(1));
 $("#lb-s").addEventListener("scroll", lbShow, { passive: true });
 $("#lb-x").addEventListener("click", () => $("#lb").close());
 $("#lb").addEventListener("keydown", e => {
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
   e.preventDefault();
-  const s = $("#lb-s");
-  s.scrollTo({ left: (lbAt() + (e.key === "ArrowRight" ? 1 : -1)) * s.clientWidth, behavior: "smooth" });
+  lbGo(e.key === "ArrowRight" ? 1 : -1);
 });
 $("#lb").addEventListener("close", () => $("#lb-s").replaceChildren());
 // With several photos, "open" opens the viewer on the photo in view (you can swipe from there), not a new tab
