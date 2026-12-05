@@ -196,9 +196,10 @@ function render() {
       lead(a),
       el("div", { className: "info" },
         el("div", { className: "t", textContent: a.title }),
-        el("div", { className: "m" }, ...(!proj && a.project ? [projBadge(a.project), el("span", { className: "pn", textContent: a.project })] : []), ...tagPills(a.tags || []),
-          el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }),
-          ...((n => n ? [el("span", { className: "cmn", title: `未対応のコメント ${n}` }, icon("comment"), String(n))] : [])((a.comments || []).filter(c => !c.done_in).length)))),
+        el("div", { className: "m" }, // the open comments first: a long row cuts off its end
+          ...((n => n ? [el("span", { className: "cmn", title: `未対応のコメント ${n}` }, icon("comment"), String(n))] : [])((a.comments || []).filter(c => !c.done_in).length)),
+          ...(!proj && a.project ? [projBadge(a.project), el("span", { className: "pn", textContent: a.project })] : []), ...tagPills(a.tags || []),
+          el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
       el("span", { className: "when", textContent: ago(a.updated) }))));
   }
   if (!items.length && !sugs.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),

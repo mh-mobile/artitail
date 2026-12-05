@@ -1,7 +1,22 @@
 # ArtiTail
 
-Store what agents make (HTML pages, videos, PDFs, slides, Markdown) and browse it on your tailnet, from desktop or iPhone.
-Agents publish over MCP (Streamable HTTP) or plain HTTP and get back a viewer URL.
+**A private home for everything your AI agents create.**
+
+- It lives on your tailnet only: HTML pages, videos, PDFs, slides and Markdown stay on your own Mac, and nothing is public unless you make a share link.
+- Agents publish and revise over MCP (or plain HTTP) and get back a viewer URL; you browse on desktop or iPhone.
+- Every version is kept. Ask Claude about what you're looking at (even one moment of a video), leave comments for the next version, or share one version by link.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
+  <img src="docs/hero-light.png" alt="The artifact list beside an HTML report in the viewer">
+</picture>
+
+<p>
+  <img src="docs/ask.png" width="300" alt="Asking Claude about the moment of a video that is paused at 0:05">
+  <img src="docs/comments.png" width="300" alt="Comments for the next version, one handled in v2">
+</p>
+
+The UI is in Japanese. The screenshots show made-up artifacts.
 
 - `https://artitail.<tailnet>.ts.net`: UI (two panes on wide or unfolded screens), JSON API, and MCP at `/mcp`.
 - `https://artitail-files.<tailnet>.ts.net`: artifact files on a separate origin. HTML runs sandboxed (iframe without `allow-same-origin` and a CSP `sandbox` header), so it can't reach the app. Range requests work, so video seeks on iOS.
