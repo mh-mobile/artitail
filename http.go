@@ -63,7 +63,7 @@ func (a *App) uiCSP() string {
 	f := a.filesURL
 	return "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'; " +
 		"style-src 'unsafe-inline'; img-src 'self' data: " + f + "; media-src " + f + "; frame-src " + f + "; " +
-		"connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		"connect-src 'self' " + f + "; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }
 
 // hostGuard answers only to the expected host name (port and case ignored). Defence in
@@ -192,6 +192,33 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		w.Header().Set("Content-Disposition", `attachment; filename="artitail-backup-`+time.Now().Format("20060102")+`.zip"`)
 		w.Header().Set("Cache-Control", "no-store")
 		http.ServeContent(w, r, "", time.Time{}, f) // sets the length
+	})
+	// One version as a zip of plain files in a folder named after the title: for sending to someone, so
+	// it opens as it is (not the backup layout, and no device names). Streamed: a failure midway breaks the
+	// connection instead of ending a zip that looks complete.
+	mux.HandleFunc("GET /api/artifacts/{id}/versions/{v}/zip", func(w http.ResponseWriter, r *http.Request) {
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return
+		}
+		v, _ := strconv.Atoi(r.PathValue("v"))
+		m, err := a.store.Get(r.PathValue("id"))
+		if err != nil {
+			httpErr(w, err)
+			return
+		}
+		ver, ok := m.At(v)
+		if !ok || v < 1 {
+			httpErr(w, errNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", "attachment") // the page names the file
+		w.Header().Set("Cache-Control", "no-store")
+		if err := a.store.ZipVersion(ctxWriter{r.Context(), w}, m, ver); err != nil {
+			log.Printf("zip %s v%d: %v", m.ID, v, err)
+			panic(http.ErrAbortHandler) // cut the connection: the client must not get a "complete" broken zip
+		}
 	})
 	// The zip as the body (Content-Type application/zip: a form can't send that cross-site, on top of csrfGuard).
 	// Adds what isn't here, never overwrites; one bad artifact is reported and the rest go in.
@@ -383,6 +410,12 @@ func (a *App) FilesHandler() http.Handler {
 // cache is the file's Cache-Control; pages made from it are no-cache (they change between releases), unless no-store.
 func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origin, cache string) {
 	st, _ := f.Stat()
+	if _, ok := r.URL.Query()["download"]; ok {
+		// Saved, not shown (the viewer's "send or save" on a Mac). No filename here: the browser takes the
+		// URL's last segment, so a file's name never goes into a header.
+		w.Header().Set("Content-Disposition", "attachment")
+		r.URL.RawQuery = "" // not ?render or ?source: the file as it is
+	}
 	_, render := r.URL.Query()["render"]
 	render = render && isMarkdown(name)
 	_, source := r.URL.Query()["source"]

@@ -238,6 +238,13 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <ul class="shl" id="set-shares"></ul>
   <div class="row"><button id="set-no" type="button">閉じる</button></div>
 </dialog>
+<dialog id="shm" class="dlg" aria-labelledby="shm-h" tabindex="-1">
+  <h2 id="shm-h">共有</h2>
+  <p class="files" id="shm-what"></p>
+  <div class="choices"><button id="shm-send" type="button">ファイルを送る・保存する<small id="shm-send-t"></small></button><button id="shm-link" type="button">公開リンクを作る<small>Tailscale を使っていない人に見せる</small></button></div>
+  <p class="err" id="shm-err" role="alert"></p>
+  <div class="row"><button id="shm-no" type="button">やめる</button></div>
+</dialog>
 <dialog id="sh" class="dlg" aria-labelledby="sh-h" tabindex="-1" autofocus>
   <h2 id="sh-h">共有</h2>
   <p class="files" id="sh-what"></p>
@@ -898,11 +905,87 @@ $("#set-share").addEventListener("change", async e => {
   if (!r?.ok) impSay("切り替えられませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
   refreshShares();
 });
+// Share: send or save the version's files, or make a public link. What it's for is fixed when the menu opens.
+// iPhone (touch, can share files): the share sheet. iOS opens it only right after a tap, so the files are
+// fetched when the menu opens and the tap on "send" shares them. Elsewhere: a plain download.
+const SEND_MAX = 100 << 20; // an iPhone holds them in memory; bigger opens in Safari instead
+const safeName = s => s.replace(/[\x00-\x1f\x7f/\\:*?"<>|]+/g, "-").trim().slice(0, 80) || "artifact";
+const MB = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
+let job = null;
+const sendSay = t => $("#shm-send-t").textContent = t;
 $("#share").addEventListener("click", () => {
   const a = cur;
   if (!a) return;
-  shareFor = { id: a.id, v: a.versions.length > 1 ? +$("#ver").value || a.version : a.version };
-  $("#sh-what").textContent = `「${a.title}」 v${shareFor.v}`;
+  const v = a.versions.length > 1 ? +$("#ver").value || a.version : a.version;
+  const ver = a.versions.find(x => x.version === v);
+  if (!ver) return;
+  job?.ctl.abort();
+  // A page with its pictures, or anything in folders, goes as one zip; otherwise the files as they are
+  const zip = ver.files.length > 1 && /\.(html?|md|markdown)$/i.test(ver.entry) || ver.files.some(f => f.includes("/"));
+  job = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files, zip, ctl: new AbortController(),
+    sheet: matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.({ files: [new File([""], "a.txt", { type: "text/plain" })] }) };
+  shareFor = { id: a.id, v, title: a.title };
+  $("#shm-what").textContent = `「${a.title}」 v${v}`;
+  $("#shm-err").textContent = "";
+  $("#shm-send").disabled = false;
+  sendSay(zip ? "フォルダごと zip 1 つで" : ver.files.length > 1 ? `${ver.files.length} 個のファイルで` : ver.files[0]);
+  $("#shm").showModal();
+  $("#shm").focus();
+  if (job.sheet) prepareSend(job);
+});
+const zipURL = s => `/api/artifacts/${s.id}/versions/${s.v}/zip`;
+async function prepareSend(s) {
+  const b = $("#shm-send"), signal = s.ctl.signal;
+  b.disabled = true;
+  sendSay("用意しています…");
+  try {
+    // Sizes first, so a long video isn't pulled into memory
+    let total = 0;
+    for (const f of s.files) total += +(await fetch(fileURL(s.id, s.v, f), { method: "HEAD", signal })).headers.get("Content-Length") || 0;
+    if (total > SEND_MAX) {
+      s.open = true;
+      sendSay(`大きいので（${MB(total)}）Safari で開きます。そこの共有ボタンから送ってください`);
+    } else {
+      const got = [];
+      for (const f of s.zip ? [null] : s.files) {
+        const r = await fetch(f ? fileURL(s.id, s.v, f) : zipURL(s), { signal });
+        if (!r.ok) throw new Error(`${r.status} ${(await r.text()).trim()}`);
+        const blob = await r.blob();
+        got.push(new File([blob], f ? f.split("/").pop() : safeName(s.title) + ".zip", { type: blob.type || "application/octet-stream" }));
+      }
+      if (navigator.canShare({ files: got })) {
+        s.ready = got;
+        sendSay(`タップで送る（${got.length} 個・${MB(got.reduce((n, f) => n + f.size, 0))}）`);
+      } else {
+        s.open = true;
+        sendSay("この種類は共有シートで送れないので、Safari で開きます");
+      }
+    }
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    $("#shm-err").textContent = "用意できませんでした：" + e.message;
+    sendSay("");
+    return;
+  }
+  if (job === s) b.disabled = false;
+}
+// Downloads are plain links to the server (never a blob: URL, which would run as this page's origin)
+const fetchLink = (href, download) => { const l = el("a", { href }); if (download) l.download = download; else { l.target = "_blank"; l.rel = "noopener"; } document.body.append(l); l.click(); l.remove(); };
+$("#shm-send").addEventListener("click", () => {
+  const s = job;
+  if (!s || $("#shm-send").disabled) return;
+  if (s.ready) return navigator.share({ files: s.ready }).then(() => $("#shm").close(), e => { if (e.name !== "AbortError") $("#shm-err").textContent = "送れませんでした：" + e.message; });
+  if (s.open) return fetchLink(s.zip ? zipURL(s) : fileURL(s.id, s.v, s.entry));
+  // Mac and others: download. The files origin answers ?download with "attachment"; the name is the file's
+  if (s.zip) fetchLink(zipURL(s), safeName(s.title) + ".zip");
+  else for (const f of s.files) fetchLink(fileURL(s.id, s.v, f) + "?download", f.split("/").pop());
+  $("#shm").close();
+});
+$("#shm").addEventListener("close", () => job?.ctl.abort());
+$("#shm-no").addEventListener("click", () => $("#shm").close());
+$("#shm-link").addEventListener("click", () => {
+  $("#shm").close();
+  $("#sh-what").textContent = `「${shareFor.title}」 v${shareFor.v}`;
   $("#sh-err").textContent = "";
   $("#sh-note").value = "";
   $("#sh-list").replaceChildren();

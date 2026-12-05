@@ -93,6 +93,39 @@ func (s *Store) exportVersion(z *zip.Writer, id string, v VersionInfo) (ok bool,
 	return true, nil
 }
 
+// ZipVersion writes one version's files under a folder named after the title, for opening as they are.
+func (s *Store) ZipVersion(w io.Writer, m *Meta, v VersionInfo) error {
+	z := zip.NewWriter(w)
+	dir := folderName(m.Title, m.ID)
+	for _, f := range v.Files {
+		src, err := os.Open(filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", v.Version), filepath.FromSlash(f)))
+		if err != nil {
+			return err
+		}
+		err = add(z, dir+"/"+f, v.Created, func(w io.Writer) error { _, err := io.Copy(w, src); return err })
+		src.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return z.Close()
+}
+
+// folderName makes a title safe as one path segment on any system (fallback: the id).
+func folderName(title, fallback string) string {
+	r := []rune(strings.Map(func(c rune) rune {
+		if c < 0x20 || c == 0x7f || strings.ContainsRune(`/\:*?"<>|`, c) {
+			return '-'
+		}
+		return c
+	}, strings.TrimSpace(title)))
+	s := strings.Trim(strings.TrimSpace(string(r[:min(len(r), 80)])), ".")
+	if s == "" {
+		return fallback
+	}
+	return s
+}
+
 func add(z *zip.Writer, name string, mod time.Time, write func(io.Writer) error) error {
 	method := zip.Deflate
 	// Photos, videos and PDFs are compressed already: deflating them only costs time (minutes for videos)

@@ -37,9 +37,11 @@ By hand: the + button in the list (files or photos on iPhone, or paste HTML, SVG
 
 Backup: the gear (設定) exports every artifact and version as a zip, and imports one (adding what isn't there, never overwriting). Or `artitail -export backup.zip` in a terminal, even while the service runs. The zip holds no tailnet keys.
 
+Send or save: the share button in the viewer offers the version's files. On iPhone they go to the share sheet (AirDrop, Messages, Save to Files or Photos); elsewhere they download. A page with its pictures, or files in folders, goes as one zip (a folder named after the title); otherwise the files go as they are. Over 100 MB, iPhone opens the file in Safari to share from there.
+
 ## Share links
 
-To show one version to someone without Tailscale, turn sharing on in the gear (設定), then use the share button in the viewer.
+To show one version to someone without Tailscale, turn sharing on in the gear (設定), then choose 公開リンクを作る from the viewer's share button.
 
 - Each link shows one version only. Later versions don't appear, and other artifacts can't be reached.
 - Links expire after 1, 7 (default) or 30 days, or never. Revoke them in the share dialog or the settings list; a revoked link answers 404, an expired one 410.
