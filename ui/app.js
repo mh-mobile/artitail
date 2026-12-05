@@ -27,9 +27,11 @@ function traceStart(why) {
 for (const ev of ["pointerdown", "click", "change", "input", "cancel", "focusin", "focusout", "close"])
   addEventListener(ev, e => trace(ev, who(e.target), e.target?.files ? "files=" + e.target.files.length : ""), true);
 for (const ev of ["visibilitychange", "pagehide", "pageshow", "blur", "focus", "freeze", "resume"])
-  (ev === "visibilitychange" || ev === "freeze" || ev === "resume" ? document : window).addEventListener(ev, () => trace(ev, document.visibilityState), true);
+  (ev === "visibilitychange" || ev === "freeze" || ev === "resume" ? document : window).addEventListener(ev, e => trace(ev, document.visibilityState, e.persisted ? "persisted" : ""), true);
 addEventListener("error", e => trace("error", e.message, e.filename, e.lineno));
 addEventListener("unhandledrejection", e => trace("rejection", String(e.reason)));
+traceStart("launch"); // also the first 2 minutes after the app starts
+addEventListener("pageshow", e => { if (e.persisted) traceStart("restored"); });
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
 // Static SVG strings only. Never interpolate artifact data into innerHTML (this is the privileged origin).
