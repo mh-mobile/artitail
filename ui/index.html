@@ -376,6 +376,9 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 <script>
 addEventListener("pointerdown", () => document.documentElement.classList.add("ptr"), true);
 addEventListener("keydown", e => { if (e.key === "Tab") document.documentElement.classList.remove("ptr"); }, true);
+// A button that gets focus while using touch or a mouse (a tap, dialog.show() picking its first button, focus coming back on close)
+// lets go of it, so no ring of any kind stays on it.
+addEventListener("focusin", e => { if (document.documentElement.classList.contains("ptr") && e.target.matches?.("button")) e.target.blur(); }, true);
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
