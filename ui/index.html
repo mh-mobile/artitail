@@ -15,7 +15,7 @@
 <style>
 :root {
   --bg:#e9e8ee; --side:#f4f3f7; --card:#fff; --stage:#f1f1f4;
-  --fg:#1d1d1f; --muted:#86868b; --line:rgba(0,0,0,.08); --fill:rgba(0,0,0,.05); --hover:rgba(0,0,0,.035);
+  --pl:38%; --fg:#1d1d1f; --muted:#86868b; --line:rgba(0,0,0,.08); --fill:rgba(0,0,0,.05); --hover:rgba(0,0,0,.035);
   --sel:#fff; --sel-shadow:0 1px 2px rgba(0,0,0,.06), 0 6px 16px rgba(30,20,60,.08);
   --card-shadow:0 1px 2px rgba(0,0,0,.05), 0 12px 32px rgba(40,30,80,.08);
   --accent:#ff6b3d; --link:#5b5bd6; --danger:#e5484d;
@@ -25,7 +25,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg:#0b0b0d; --side:#151517; --card:#1b1b1e; --stage:#111113;
-    --fg:#ececee; --muted:#8e8e93; --line:rgba(255,255,255,.07); --fill:rgba(255,255,255,.07); --hover:rgba(255,255,255,.04);
+    --pl:72%; --fg:#ececee; --muted:#8e8e93; --line:rgba(255,255,255,.07); --fill:rgba(255,255,255,.07); --hover:rgba(255,255,255,.04);
     --sel:#2a2a2e; --sel-shadow:inset 0 0 0 1px rgba(255,255,255,.06), 0 6px 18px rgba(0,0,0,.35);
     --card-shadow:inset 0 0 0 1px rgba(255,255,255,.05), 0 12px 40px rgba(0,0,0,.5);
     --link:#9d9dff;
@@ -103,6 +103,11 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .m { color:var(--muted); font-size:12px; display:flex; gap:3px 4px; align-items:center; margin-top:2px; overflow:hidden; }
 .m.open { flex-wrap:wrap; }
 .m > * { white-space:nowrap; }
+/* Project badge, as in T3 Code: initials on a color picked from the name (same name, same color everywhere) */
+.proj { display:inline-grid; place-items:center; min-width:18px; height:18px; padding:0 3px; border-radius:5px; font-size:10px; font-weight:700; letter-spacing:.02em;
+  color:hsl(var(--h) 60% var(--pl)); background:hsl(var(--h) 60% 50% / .18); }
+.m .pn { flex:none; max-width:9em; overflow:hidden; text-overflow:ellipsis; margin-right:4px; }
+#vsub .proj { margin-right:4px; vertical-align:1px; }
 .pill.more { color:var(--fg); }
 .pill { padding:0 7px; border-radius:999px; background:var(--fill); font-size:11px; line-height:18px; }
 .when { align-self:start; margin-top:2px; color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -370,6 +375,17 @@ const NONE = "\n";
 let proj = "", loaded = false;
 try { proj = localStorage.getItem("artitail.project") || ""; } catch {}
 function setProj(p) { proj = p; try { localStorage.setItem("artitail.project", p); } catch {} apply(); }
+// "tailscale_archifact" → TA, "sharp-vision" → SV, "artitail" → AR, "図解" → 図
+function projBadge(p) {
+  const w = p.split(/[-_.\s]+/).filter(Boolean);
+  const t = w.length > 1 ? [...w[0]][0] + [...w[1]][0] : [...p].slice(0, /^[\x21-\x7e]/.test(p) ? 2 : 1).join("");
+  let h = 0;
+  for (const c of p.toLowerCase()) h = (h * 31 + c.codePointAt(0)) % 360;
+  const b = el("span", { className: "proj", textContent: t.toUpperCase(), title: p });
+  b.style.setProperty("--h", h);
+  b.setAttribute("aria-hidden", "true");
+  return b;
+}
 const inProj = a => !proj || (proj === NONE ? !a.project : a.project === proj);
 // After an upload or a move, keep the artifact in sight: switch to its project if the filter hides it
 const follow = a => { if (a && !inProj(a)) setProj(a.project || NONE); };
@@ -470,8 +486,8 @@ function render() {
       lead(a),
       el("div", { className: "info" },
         el("div", { className: "t", textContent: a.title }),
-        el("div", { className: "m" }, ...tagPills(a.tags || []),
-          el("span", { textContent: `${!proj && a.project ? a.project + " · " : ""}${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
+        el("div", { className: "m" }, ...(!proj && a.project ? [projBadge(a.project), el("span", { className: "pn", textContent: a.project })] : []), ...tagPills(a.tags || []),
+          el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
       el("span", { className: "when", textContent: ago(a.updated) }))));
   }
   if (!items.length && !sugs.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
@@ -518,7 +534,7 @@ function show() {
   }
   $("#vt").textContent = a.title;
   const pics = ver.files.filter(f => kind(f) === "画像").length;
-  $("#vsub").textContent = [kind(ver.entry) === "画像" && pics > 1 ? `画像 ${pics} 枚` : kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, a.project, ...(a.tags || [])].filter(Boolean).join(" · ");
+  $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? `画像 ${pics} 枚` : kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
   if (shown === a.id + "/" + ver.version + (src ? "/src" : "")) return;
   shown = a.id + "/" + ver.version + (src ? "/src" : "");
