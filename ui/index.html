@@ -65,7 +65,19 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 #q { width:100%; height:36px; padding:0 12px 0 32px; border:0; border-radius:10px; background:var(--fill); color:var(--fg); font:inherit; outline:none; transition:box-shadow .15s var(--ease); }
 #q:focus { box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
 #q::placeholder { color:var(--muted); }
-#proj { margin:0 12px 8px; height:32px; padding:0 8px; border:0; border-radius:8px; background:var(--fill); color:var(--fg); font:inherit; font-size:13px; flex-shrink:0; }
+/* Project picker: a menu of our own, since a native select can't show the badges */
+#proj { display:flex; align-items:center; gap:8px; margin:0 12px 8px; height:32px; padding:0 8px; border-radius:8px; background:var(--fill); color:var(--fg); font-size:13px; text-align:left; flex-shrink:0; cursor:pointer; }
+#proj[hidden] { display:none; }
+#proj .pl { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#proj .ic svg { width:14px; height:14px; color:var(--muted); }
+#projm { position:fixed; inset:auto; margin:0; padding:6px; max-height:60vh; overflow:auto; border:0; border-radius:12px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
+#projm button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:6px 10px; border-radius:8px; font-size:14px; text-align:left; cursor:pointer; }
+#projm button:hover, #projm button[aria-current] { background:var(--fill); }
+#projm .n { margin-left:auto; padding-left:12px; color:var(--muted); font-size:12px; }
+#proj .proj, #projm .proj { width:22px; padding:0; flex:none; }
+.proj.blank { background:none; color:var(--muted); }
+.proj.blank svg { width:14px; height:14px; }
+.proj.none { background:none; box-shadow:inset 0 0 0 1.5px var(--fill); }
 
 /* Rows */
 ul { list-style:none; margin:0; padding:0 0 12px; overflow-y:auto; flex:1; -webkit-overflow-scrolling:touch; }
@@ -208,7 +220,8 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="add" class="iconbtn" aria-label="アップロード" title="アップロード（ファイルやフォルダのドロップでも）"></button><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button><button id="gear" class="iconbtn" aria-label="設定" title="設定"></button></div>
   <input id="pick" type="file" multiple hidden>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="検索（#でタグ）" aria-label="検索（タイトル・説明・タグ）"></div>
-  <select id="proj" aria-label="プロジェクトで絞り込み" hidden></select>
+  <button id="proj" type="button" popovertarget="projm" aria-label="プロジェクトで絞り込み" hidden></button>
+  <div id="projm" popover role="menu" aria-label="プロジェクト"></div>
   <div id="tags" role="group" aria-label="絞り込み中のタグ" hidden></div>
   <div id="offline" hidden role="status">サーバに接続できません。Tailscale の接続を確認してください。<button id="retry">再試行</button></div>
   <ul id="items"></ul>
@@ -334,6 +347,7 @@ const ICONS = {
   down: `<svg ${P}><path d="M5 9l7 7 7-7"/></svg>`,
   next: `<svg ${P}><path d="M9 5l7 7-7 7"/></svg>`,
   side: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/></svg>`,
+  all: `<svg ${P}><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>`,
   search: `<svg ${P}><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
   add: `<svg ${P}><path d="M12 5v14M5 12h14"/></svg>`,
   gear: `<svg ${P}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
@@ -389,7 +403,12 @@ function projBadge(p) {
 const inProj = a => !proj || (proj === NONE ? !a.project : a.project === proj);
 // After an upload or a move, keep the artifact in sight: switch to its project if the filter hides it
 const follow = a => { if (a && !inProj(a)) setProj(a.project || NONE); };
-$("#proj").addEventListener("change", () => setProj($("#proj").value));
+// The menu opens under the button (fixed: the popover is in the top layer, outside the list's layout)
+$("#projm").addEventListener("beforetoggle", e => {
+  if (e.newState !== "open") return;
+  const b = $("#proj").getBoundingClientRect();
+  Object.assign($("#projm").style, { left: b.left + "px", top: b.bottom + 4 + "px", minWidth: b.width + "px" });
+});
 function clearTags() { picked.clear(); apply(); }
 function pickTag(t) { picked.add(t); $("#q").value = ""; apply(); }
 function apply() {
@@ -401,10 +420,17 @@ function apply() {
   if (loaded && proj && !pn.has(proj)) { proj = ""; try { localStorage.setItem("artitail.project", ""); } catch {} } // its last artifact went
   const names = [...pn.keys()].filter(p => p !== NONE).sort((x, y) => x.localeCompare(y, "ja"));
   $("#proj").hidden = !names.length && !proj;
-  $("#proj").replaceChildren(el("option", { value: "", textContent: `すべてのプロジェクト（${all.length}）` }),
-    ...names.map(p => el("option", { value: p, textContent: `${p}（${pn.get(p)}）` })),
-    el("option", { value: NONE, textContent: `プロジェクトなし（${pn.get(NONE) || 0}）` }));
-  $("#proj").value = proj;
+  const badge = p => p === NONE ? el("span", { className: "proj none" }) : p ? projBadge(p) : el("span", { className: "proj blank" }, icon("all"));
+  const label = p => p === NONE ? "プロジェクトなし" : p || "すべてのプロジェクト";
+  const count = p => p ? pn.get(p) || 0 : all.length;
+  $("#projm").replaceChildren(...["", ...names, NONE].map(p => {
+    const b = el("button", { type: "button", role: "menuitemradio", onclick: () => { $("#projm").hidePopover(); setProj(p); } },
+      badge(p), el("span", { textContent: label(p) }), el("span", { className: "n", textContent: count(p) }));
+    b.setAttribute("aria-checked", String(p === proj));
+    if (p === proj) b.setAttribute("aria-current", "true");
+    return b;
+  }));
+  $("#proj").replaceChildren(badge(proj), el("span", { className: "pl", textContent: `${label(proj)}（${count(proj)}）` }), icon("down"));
   items = all.filter(a => inProj(a) && [...picked].every(t => (a.tags || []).includes(t)) &&
     (tagOnly || !q || [a.title, a.description || "", (a.tags || []).join(" "), kind(a.entry), a.entry, a.project || ""].join("\n").toLowerCase().includes(q)));
   const n = new Map();
