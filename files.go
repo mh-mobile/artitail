@@ -1,0 +1,117 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"html"
+	"io"
+	"mime"
+	"net/http"
+	"os"
+	"path"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// FilesHandler serves /<id>/v<n>/<path> on the isolated files origin.
+func (a *App) FilesHandler() http.Handler {
+	return hostGuard(a.filesURL, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if strings.HasPrefix(r.URL.Path, "/_/") { // our own assets; artifact ids are hex, never "_"
+			serveAsset(w, r)
+			return
+		}
+		id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		ver, name, _ := strings.Cut(rest, "/")
+		n := 0 // latest
+		if ver != "latest" {
+			var err error
+			if n, err = strconv.Atoi(strings.TrimPrefix(ver, "v")); err != nil || n < 1 || ver[0] != 'v' {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		if name == "" {
+			if m, err := a.store.Get(id); err == nil {
+				if v, ok := m.At(n); ok {
+					http.Redirect(w, r, "/"+id+"/"+ver+"/"+escapePath(v.Entry), http.StatusFound)
+					return
+				}
+			}
+		}
+		f, err := a.store.Open(id, n, name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		cache := "" // latest: changes on publish
+		if n > 0 {
+			cache = "public, max-age=31536000, immutable"
+		}
+		serveStored(w, r, f, name, a.filesURL, cache)
+	}))
+}
+
+// serveStored sends one stored file, from the files origin or a share link (origin: where /_/ assets are).
+// Artifacts run in an opaque origin (sandbox without allow-same-origin), so module scripts and fetch() of
+// sibling files need CORS. Paths hold unguessable ids or tokens, so * is acceptable.
+// cache is the file's Cache-Control; pages made from it are no-cache (they change between releases), unless no-store.
+func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origin, cache string) {
+	st, _ := f.Stat()
+	if _, ok := r.URL.Query()["download"]; ok {
+		// Saved, not shown (the viewer's "send or save" on a Mac). No filename here: the browser takes the
+		// URL's last segment, so a file's name never goes into a header.
+		w.Header().Set("Content-Disposition", "attachment")
+		r.URL.RawQuery = "" // not ?render or ?source: the file as it is
+	}
+	_, render := r.URL.Query()["render"]
+	render = render && isMarkdown(name)
+	_, source := r.URL.Query()["source"]
+	if (render || source) && st.Size() <= mdMax && cache != "no-store" {
+		cache = "no-cache"
+	}
+	if cache != "" {
+		w.Header().Set("Cache-Control", cache)
+	}
+	if render && st.Size() <= mdMax {
+		serveMarkdown(w, f, path.Base(name), origin)
+		return
+	}
+	if source && st.Size() <= mdMax {
+		serveSource(w, f, path.Base(name))
+		return
+	}
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	// Type by extension only (no sniffing), so HTML can't slip past the sandbox header.
+	ct := mime.TypeByExtension(path.Ext(name))
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// Sandbox every document by default (html, xhtml, xml, svg... can all run script when opened
+	// top-level). Exempt only types whose native viewers break under it and that can't script.
+	if !(ct == "application/pdf" || strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "audio/") ||
+		strings.HasPrefix(ct, "image/") && !strings.HasPrefix(ct, "image/svg")) {
+		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads")
+	}
+	http.ServeContent(w, r, name, st.ModTime(), f) // handles Range (needed for AVPlayer seeking)
+}
+
+// serveSource shows a text file's source as a script-free page (the text escaped, never run).
+func serveSource(w http.ResponseWriter, f io.Reader, title string) {
+	src, err := io.ReadAll(f)
+	if err != nil || !utf8.Valid(src) || bytes.IndexByte(src, 0) >= 0 {
+		http.Error(w, "not a text file", http.StatusUnsupportedMediaType)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>%s</title>
+<style>:root{color-scheme:light dark}body{margin:0;background:#fff;color:#1d1d1f}@media(prefers-color-scheme:dark){body{background:#161618;color:#e8e8ea}}
+pre{margin:0;padding:14px 16px;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}</style>
+<pre>%s</pre>`, html.EscapeString(title), html.EscapeString(string(src)))
+}

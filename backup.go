@@ -8,9 +8,12 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -383,4 +386,121 @@ func importFrom(s *Store, name string) error {
 		fmt.Fprintf(os.Stderr, "  %s: %s\n", id, why)
 	}
 	return nil
+}
+
+var exportSem, importSem = make(chan struct{}, 1), make(chan struct{}, 1)
+
+// backupRoutes make and restore backups, and zip one version.
+func (a *App) backupRoutes(mux *http.ServeMux) {
+	// Backup: every artifact as one zip. Made in a temp file first, so a failure is an error, not a
+	// download that looks complete; and a slow phone holds up nothing but its own download.
+	mux.HandleFunc("GET /api/export", func(w http.ResponseWriter, r *http.Request) {
+		// A page can't read this cross-site (no CORS), but could make the server build it again and again.
+		// Browsers say where a request came from; the button here is same-origin, a typed URL is "none".
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return
+		}
+		// One build at a time; a client that gives up while waiting doesn't start one. Only the build holds it:
+		// a client that stops reading the download mustn't keep the next backup from being made.
+		f, err := func() (*os.File, error) {
+			select {
+			case exportSem <- struct{}{}:
+				defer func() { <-exportSem }()
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			}
+			f, err := os.CreateTemp(filepath.Join(a.store.dir, ".tmp"), "export-*.zip")
+			if err != nil {
+				return nil, err
+			}
+			if _, err := a.store.Export(ctxWriter{r.Context(), f}); err != nil {
+				f.Close()
+				os.Remove(f.Name())
+				return nil, err
+			}
+			return f, nil
+		}()
+		if err != nil {
+			if r.Context().Err() == nil {
+				serverErr(w, "export", err)
+			}
+			return
+		}
+		defer os.Remove(f.Name())
+		defer f.Close()
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", `attachment; filename="artitail-backup-`+time.Now().Format("20060102")+`.zip"`)
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(idleWriter{w, http.NewResponseController(w)}, r, "", time.Time{}, f) // sets the length
+	})
+	// One version as a zip of plain files in a folder named after the title: for sending to someone, so
+	// it opens as it is (not the backup layout, and no device names). Streamed: a failure midway breaks the
+	// connection instead of ending a zip that looks complete.
+	mux.HandleFunc("GET /api/artifacts/{id}/versions/{v}/zip", func(w http.ResponseWriter, r *http.Request) {
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return
+		}
+		v, _ := strconv.Atoi(r.PathValue("v"))
+		m, err := a.store.Get(r.PathValue("id"))
+		if err != nil {
+			httpErr(w, err)
+			return
+		}
+		ver, ok := m.At(v)
+		if !ok || v < 1 {
+			httpErr(w, errNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", "attachment") // the page names the file
+		w.Header().Set("Cache-Control", "no-store")
+		if err := a.store.ZipVersion(ctxWriter{r.Context(), w}, m, ver); err != nil {
+			log.Printf("zip %s v%d: %v", m.ID, v, err)
+			panic(http.ErrAbortHandler) // cut the connection: the client must not get a "complete" broken zip
+		}
+	})
+	// The zip as the body (Content-Type application/zip: a form can't send that cross-site, on top of csrfGuard).
+	// Adds what isn't here, never overwrites; one bad artifact is reported and the rest go in.
+	mux.HandleFunc("POST /api/import", func(w http.ResponseWriter, r *http.Request) {
+		if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/zip" {
+			http.Error(w, "send the zip with Content-Type: application/zip", http.StatusUnsupportedMediaType)
+			return
+		}
+		select { // one at a time: each can take gigabytes of disk while it's checked
+		case importSem <- struct{}{}:
+			defer func() { <-importSem }()
+		case <-r.Context().Done():
+			return
+		}
+		if free, ok := freeSpace(a.store.dir); ok && free-max(r.ContentLength, 0) < diskSpare {
+			http.Error(w, "この Mac のディスクの空きが足りません", http.StatusInsufficientStorage)
+			return
+		}
+		f, err := os.CreateTemp(filepath.Join(a.store.dir, ".tmp"), "import-*.zip")
+		if err != nil {
+			serverErr(w, "import", err)
+			return
+		}
+		defer os.Remove(f.Name())
+		defer f.Close()
+		n, err := io.Copy(f, &idleBody{r: http.MaxBytesReader(w, r.Body, importMaxBytes), rc: http.NewResponseController(w)})
+		if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {
+			http.Error(w, fmt.Sprintf("larger than %d GB: on the Mac, stop the service and run artitail -import", importMaxBytes>>30), http.StatusRequestEntityTooLarge)
+			return
+		} else if err != nil {
+			http.Error(w, "upload cut short", http.StatusBadRequest)
+			return
+		}
+		res, err := a.store.Import(f, n)
+		if errors.Is(err, errBadBackup) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		} else if err != nil {
+			serverErr(w, "import", err)
+			return
+		}
+		writeJSON(w, res)
+	})
 }

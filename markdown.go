@@ -4,7 +4,10 @@ import (
 	"bytes"
 	_ "embed"
 	"html"
+	"io"
+	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strings"
 	"sync"
@@ -151,3 +154,48 @@ hr { border:0; border-top:1px solid var(--line); margin:2em 0; }
 li > input[type=checkbox] { margin:0 .4em 0 -1.3em; }
 ul:has(> li > input[type=checkbox]) { list-style:none; }
 `
+
+// serveMarkdown sends a .md file as a script-free HTML page.
+func serveMarkdown(w http.ResponseWriter, f *os.File, title, origin string) {
+	src, err := io.ReadAll(f)
+	var out []byte
+	var diagram, ok bool
+	if err == nil {
+		if out, diagram, ok, err = renderBounded(f.Name(), src, title, origin+"/_/"); !ok && err == nil {
+			serveSource(w, bytes.NewReader(src), title)
+			return
+		}
+	}
+	if err != nil {
+		http.Error(w, "render failed", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// No scripts, except our own mermaid files when the page has a diagram.
+	// Origins named explicitly ('self' may not match from a sandboxed, opaque origin).
+	sandbox, scripts := "sandbox allow-popups allow-popups-to-escape-sandbox", ""
+	if diagram {
+		sandbox, scripts = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox", "; script-src "+origin+"/_/"
+	}
+	w.Header().Set("Content-Security-Policy", sandbox+"; default-src 'none'"+scripts+"; style-src 'unsafe-inline'; img-src "+origin+" data: https:")
+	w.Write(out)
+}
+
+// serveAsset serves the mermaid scripts used by rendered Markdown.
+func serveAsset(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	switch strings.TrimPrefix(r.URL.Path, "/_/") {
+	case mermaidJS:
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Content-Encoding", "gzip") // every browser accepts gzip; ~1.5MB instead of 5.5MB
+		w.Write(mermaidGz)
+	case "mermaid-init.js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Write(mermaidInit)
+	default:
+		http.NotFound(w, r)
+	}
+}

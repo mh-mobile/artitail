@@ -1,0 +1,303 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"tailscale.com/tsnet"
+)
+
+// Limits for the public share origin: the internet can reach it.
+const (
+	shareSlots    = 64 // requests at once, all links
+	shareSlotsPer = 16 // per link, so one link can't take every slot (a browser opens up to 6 at once)
+	assetSlots    = 16 // mermaid for shared Markdown; anyone can ask for it, no token needed
+)
+
+// A reader that takes nothing for this long is dropped (net/http clears the deadline after each request)
+const shareStall = 30 * time.Second
+
+// ShareHandler serves share links on the public share origin base.
+func (a *App) ShareHandler(base string) http.Handler {
+	sem, assets := make(chan struct{}, shareSlots), make(chan struct{}, assetSlots)
+	var mu sync.Mutex
+	per := map[string]int{}
+	guarded := hostGuard(base, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/_/") { // mermaid, for shared Markdown: bounded like the links
+			select {
+			case assets <- struct{}{}:
+				defer func() { <-assets }()
+			default:
+				http.Error(w, "busy", http.StatusServiceUnavailable)
+				return
+			}
+			lw := liveWriter{w, http.NewResponseController(w), func() bool { return true }}
+			lw.rc.SetWriteDeadline(time.Now().Add(shareStall))
+			serveAsset(lw, r)
+			return
+		}
+		// No robots.txt: one that disallows crawling keeps crawlers from seeing noindex, and a linked URL
+		// can then be listed anyway. Every answer says noindex instead.
+		rest, ok := strings.CutPrefix(r.URL.Path, "/s/")
+		token, name, _ := strings.Cut(rest, "/")
+		sh, found := a.shares.Find(token)
+		if !ok || !found {
+			http.NotFound(w, r)
+			return
+		}
+		select {
+		case sem <- struct{}{}:
+			defer func() { <-sem }()
+		default:
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		mu.Lock()
+		if per[token] >= shareSlotsPer {
+			mu.Unlock()
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		per[token]++
+		mu.Unlock()
+		defer func() {
+			mu.Lock()
+			if per[token]--; per[token] == 0 {
+				delete(per, token)
+			}
+			mu.Unlock()
+		}()
+		if sh.Expired() {
+			http.Error(w, "this link has expired", http.StatusGone)
+			return
+		}
+		// What is served comes from the record only; the path names a file within that version
+		m, err := a.store.Get(sh.ID)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		v, ok := m.At(sh.Version)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if name == "" {
+			to := "/s/" + token + "/" + escapePath(v.Entry)
+			if isMarkdown(v.Entry) {
+				to += "?render"
+			}
+			log.Printf("share %s…: %s v%d opened", token[:min(4, len(token))], sh.ID, sh.Version)
+			http.Redirect(w, r, to, http.StatusFound)
+			return
+		}
+		f, err := a.store.Open(sh.ID, sh.Version, name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		live := func() bool { sh, ok := a.shares.Find(token); return ok && !sh.Expired() }
+		lw := liveWriter{w, http.NewResponseController(w), live}
+		lw.rc.SetWriteDeadline(time.Now().Add(shareStall))
+		serveStored(lw, r, f, name, base, "no-store")
+	}))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()                                       // on every answer, the host guard's too
+		h.Set("X-Robots-Tag", "noindex, nofollow, noarchive") // no search engine, as asked
+		h.Set("Referrer-Policy", "no-referrer")               // the token must not leak to linked sites
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cache-Control", "no-store") // a revoked link must stop working, also in caches
+		guarded.ServeHTTP(w, r)
+	})
+}
+
+// liveWriter ends a transfer once its link is revoked or expires, or once the reader stops taking data
+// (a socket nobody reads would otherwise hold a slot for ever). Each write checks the link and gives the
+// reader shareStall more: a video that keeps playing keeps streaming.
+type liveWriter struct {
+	http.ResponseWriter
+	rc   *http.ResponseController
+	live func() bool
+}
+
+var errLinkGone = errors.New("share link revoked or expired")
+
+func (l liveWriter) Write(p []byte) (int, error) {
+	if !l.live() {
+		return 0, errLinkGone
+	}
+	l.rc.SetWriteDeadline(time.Now().Add(shareStall))
+	return l.ResponseWriter.Write(p)
+}
+
+// shareNode runs the share server while sharing is on (persisted in <data>/.settings.json). Starting it
+// never blocks the app: the first start of a new node waits for a Tailscale login, shown in the UI.
+type shareNode struct {
+	settings *settingsFile
+	// listen starts the listener; wait reports why it's waiting ("login" with a URL, or "approve").
+	// close stops what listen started.
+	listen  func(ctx context.Context, wait func(state, authURL string)) (ln net.Listener, url string, close func(), err error)
+	handler func(base string) http.Handler
+
+	toggle sync.Mutex // one Set at a time, so two nodes never share a state dir
+	mu     sync.Mutex
+	st     ShareStatus
+	stop   context.CancelFunc
+	done   chan struct{}
+}
+
+type ShareStatus struct {
+	On      bool   `json:"on"`
+	State   string `json:"state"` // off, starting, login, approve, on, error
+	URL     string `json:"url,omitempty"`
+	AuthURL string `json:"auth_url,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+func (n *shareNode) Status() ShareStatus {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.st.State == "" { // never turned on since start
+		return ShareStatus{State: "off"}
+	}
+	return n.st
+}
+
+// URL is the share origin, or "" while it isn't serving.
+func (n *shareNode) URL() string {
+	if st := n.Status(); st.State == "on" {
+		return st.URL
+	}
+	return ""
+}
+
+func (n *shareNode) wasOn() bool {
+	return n.settings.Load().Share
+}
+
+func (n *shareNode) Set(on bool) error {
+	n.toggle.Lock()
+	defer n.toggle.Unlock()
+	if err := n.settings.Update(func(s *Settings) { s.Share = on }); err != nil {
+		return err
+	}
+	n.mu.Lock()
+	done := n.done
+	if n.stop != nil {
+		n.stop() // under mu: run's next status write sees ctx done and doesn't undo "off"
+	}
+	n.st = ShareStatus{State: "off"}
+	n.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+	if !on {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	n.mu.Lock()
+	n.st = ShareStatus{On: true, State: "starting"}
+	n.stop, n.done = cancel, make(chan struct{})
+	go n.run(ctx, n.done)
+	n.mu.Unlock()
+	return nil
+}
+
+func (n *shareNode) run(ctx context.Context, done chan struct{}) {
+	defer close(done)
+	set := func(f func(*ShareStatus)) {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		if ctx.Err() == nil { // turned off meanwhile: Set already said so
+			f(&n.st)
+		}
+	}
+	ln, url, closeLn, err := n.listen(ctx, func(state, u string) { set(func(s *ShareStatus) { s.State, s.AuthURL = state, u }) })
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Printf("share: %v", err)
+		}
+		set(func(s *ShareStatus) { s.State, s.Error = "error", err.Error() })
+		return
+	}
+	defer closeLn()
+	srv := &http.Server{Handler: n.handler(url), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
+		IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10} // no WriteTimeout: videos stream as long as they play
+	set(func(s *ShareStatus) { s.State, s.URL, s.AuthURL = "on", url, "" })
+	log.Printf("share: %s", url)
+	go srv.Serve(ln)
+	<-ctx.Done()
+	srv.Close()
+}
+
+// funnelListener starts the share node and listens through Funnel. It needs the "funnel" node attribute in
+// the tailnet policy; ListenFunnel says so otherwise, and the UI shows it.
+func funnelListener(name, dir string) func(context.Context, func(string, string)) (net.Listener, string, func(), error) {
+	return func(ctx context.Context, wait func(string, string)) (net.Listener, string, func(), error) {
+		s := &tsnet.Server{Hostname: name, Dir: dir}
+		fail := func(err error) (net.Listener, string, func(), error) { s.Close(); return nil, "", nil, err }
+		if err := s.Start(); err != nil {
+			return fail(err)
+		}
+		// Turning off must never hang: closing the node unblocks anything waiting on it (ListenFunnel's Up too)
+		context.AfterFunc(ctx, func() { s.Close() })
+		lc, err := s.LocalClient()
+		if err != nil {
+			return fail(err)
+		}
+		// ListenFunnel waits for Running with no way out, so wait here: cancellable, and the login URL shows
+		asked := false
+		for {
+			st, err := lc.StatusWithoutPeers(ctx)
+			switch {
+			case err != nil:
+			case st.BackendState == "Running":
+			case st.AuthURL != "":
+				wait("login", st.AuthURL)
+			case st.BackendState == "NeedsMachineAuth": // the admin console must approve the device
+				wait("approve", "")
+			case st.BackendState == "NeedsLogin" && !asked: // e.g. its key expired: tsnet asks only on first start
+				asked = true
+				lc.StartLoginInteractive(ctx)
+			}
+			if err == nil && st.BackendState == "Running" {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return fail(ctx.Err())
+			case <-time.After(time.Second):
+			}
+		}
+		// Not FunnelOnly: your own devices reach this name over the tailnet, and must get the same pages
+		ln, err := s.ListenFunnel("tcp", ":443")
+		if err != nil {
+			return fail(err)
+		}
+		doms := s.CertDomains()
+		if len(doms) == 0 {
+			return fail(errors.New("no cert domain; enable HTTPS certificates in the tailnet admin console"))
+		}
+		return ln, "https://" + doms[0], func() { s.Close() }, nil // Close also drops the Funnel config
+	}
+}
+
+func devShareListener(context.Context, func(string, string)) (net.Listener, string, func(), error) {
+	ln, err := net.Listen("tcp", "localhost:8082")
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return ln, "http://localhost:8082", func() { ln.Close() }, nil
+}

@@ -1,0 +1,150 @@
+package main
+
+import (
+	"io"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+var uploadMax int64 = 8 << 30 // one upload (a long video fits)
+
+// upload accepts multipart: fields id, title, description, tags (comma separated), project (new artifacts only), entry;
+// any file part is stored under its filename, which may include directories
+// (curl -F "file=@logo.png;filename=assets/logo.png").
+// Uploads come from anyone on the tailnet: bounded in size, in time without sending, and by the disk's free space.
+func (a *App) upload(w http.ResponseWriter, r *http.Request) {
+	if free, ok := freeSpace(a.store.dir); ok && free-max(r.ContentLength, 0) < diskSpare {
+		http.Error(w, "この Mac のディスクの空きが足りません", http.StatusInsufficientStorage)
+		return
+	}
+	body := &idleBody{r: http.MaxBytesReader(w, r.Body, uploadMax), rc: http.NewResponseController(w)}
+	r.Body = body
+	mr, err := r.MultipartReader()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	in := Meta{CreatedBy: a.whoami(r)} // multipart fields can't override this
+	m, err := a.store.Publish(&in, func(put func(string, io.Reader) error) error {
+		for {
+			p, err := mr.NextPart()
+			if err == io.EOF {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			// Part.FileName() strips directories, so read the raw parameter.
+			_, params, _ := mime.ParseMediaType(p.Header.Get("Content-Disposition"))
+			if fn := params["filename"]; fn != "" {
+				if err := put(fn, p); err != nil {
+					return err
+				}
+				continue
+			}
+			v, _ := io.ReadAll(io.LimitReader(p, 64<<10))
+			switch s := strings.TrimSpace(string(v)); p.FormName() {
+			case "id":
+				in.ID = s
+			case "title":
+				in.Title = s
+			case "description":
+				in.Description = s
+			case "entry":
+				in.Entry = s
+			case "tags":
+				in.Tags = splitTags(s)
+			case "project":
+				in.Project = s
+			}
+		}
+	})
+	if err != nil && body.stalled {
+		http.Error(w, "送信が止まりました", http.StatusRequestTimeout)
+		return
+	}
+	if err != nil {
+		httpErr(w, err)
+		return
+	}
+	writeJSON(w, a.describe(m))
+}
+
+func splitTags(s string) []string {
+	var out []string
+	for _, t := range strings.Split(s, ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// artifactRoutes are the JSON API for listing, publishing, editing and deleting artifacts.
+func (a *App) artifactRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/artifacts", func(w http.ResponseWriter, r *http.Request) {
+		list, err := a.store.List(r.URL.Query().Get("q"), r.URL.Query().Get("tag"), r.URL.Query().Get("project"))
+		if err != nil {
+			httpErr(w, err)
+			return
+		}
+		writeJSON(w, map[string]any{"files_url": a.filesURL, "artifacts": list, "version": version})
+	})
+	mux.HandleFunc("GET /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
+		m, err := a.store.Get(r.PathValue("id"))
+		if err != nil {
+			httpErr(w, err)
+			return
+		}
+		writeJSON(w, a.describe(m))
+	})
+	mux.HandleFunc("GET /api/artifacts/{id}/thumb", func(w http.ResponseWriter, r *http.Request) {
+		// v is required: an unversioned URL would be cached as immutable and go stale on the next publish.
+		v, _ := strconv.Atoi(r.URL.Query().Get("v"))
+		p, err := a.store.Thumb(r.Context(), r.PathValue("id"), v)
+		if err != nil {
+			w.Header().Set("Cache-Control", "no-store") // e.g. ffmpeg installed later
+			httpErr(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Content-Type", "image/jpeg")
+		http.ServeFile(w, r, p)
+	})
+	mux.HandleFunc("POST /api/artifacts", a.upload)
+	// JSON {title?, description?, tags?}: an absent field is kept. A cross-site page can't send this
+	// (PATCH with JSON needs CORS), and csrfGuard refuses other origins anyway.
+	mux.HandleFunc("PATCH /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var in EditIn
+		if !decodeBody(w, r, &in) {
+			return
+		}
+		m, err := a.store.Edit(r.PathValue("id"), in.Title, in.Description, in.Tags, in.Project)
+		if err != nil {
+			httpErr(w, err)
+			return
+		}
+		writeJSON(w, a.describe(m))
+	})
+	mux.HandleFunc("DELETE /api/artifacts/{id}/versions/{v}", func(w http.ResponseWriter, r *http.Request) {
+		v, err := strconv.Atoi(r.PathValue("v"))
+		if err != nil || v < 1 {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		m, err := a.store.DeleteVersion(r.PathValue("id"), v)
+		if err != nil {
+			httpErr(w, err)
+			return
+		}
+		writeJSON(w, a.describe(m))
+	})
+	mux.HandleFunc("DELETE /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if err := a.store.Delete(r.PathValue("id")); err != nil {
+			httpErr(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}

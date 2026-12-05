@@ -1,0 +1,56 @@
+package main
+
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/base64"
+	"net/http"
+	"strings"
+)
+
+//go:embed ui/index.html
+var indexHTML []byte
+
+//go:embed ui/manifest.webmanifest
+var manifest []byte
+
+//go:embed ui/icon-180.png ui/icon-192.png ui/icon-512.png
+var icons embed.FS
+
+// uiCSP locks the privileged app page down: only its own inline script (by hash),
+// media/frames from the files origin, no framing of the app by anything.
+func (a *App) uiCSP() string {
+	_, rest, _ := strings.Cut(string(indexHTML), "<script>")
+	script, _, _ := strings.Cut(rest, "</script>")
+	// Browsers normalize newlines before hashing, so a CRLF checkout must hash the same.
+	sum := sha256.Sum256([]byte(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(script)))
+	f := a.filesURL
+	return "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'; " +
+		"style-src 'unsafe-inline'; img-src 'self' data: " + f + "; media-src " + f + "; frame-src " + f + "; " +
+		"connect-src 'self' " + f + "; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+}
+
+// uiRoutes serve the app page, its manifest and icons.
+func (a *App) uiRoutes(mux *http.ServeMux) {
+	csp := a.uiCSP()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", csp)
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-cache") // PWAs otherwise keep serving an old UI after upgrades
+		w.Write(indexHTML)
+	})
+	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/manifest+json")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Write(manifest)
+	})
+	for _, n := range []string{"icon-180.png", "icon-192.png", "icon-512.png"} {
+		b, _ := icons.ReadFile("ui/" + n)
+		mux.HandleFunc("GET /"+n, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			w.Write(b)
+		})
+	}
+}
