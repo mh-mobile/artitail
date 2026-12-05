@@ -31,6 +31,15 @@ for (const ev of ["visibilitychange", "pagehide", "pageshow", "blur", "focus", "
 addEventListener("error", e => trace("error", e.message, e.filename, e.lineno));
 addEventListener("unhandledrejection", e => trace("rejection", String(e.reason)));
 traceStart("launch"); // also the first 2 minutes after the app starts
+// Sizes: the page, what's visible of it, the zoom, and anything wider than the page (buttons pushed off the edge)
+const traceSize = why => {
+  const v = visualViewport, d = document.documentElement;
+  const wide = [...document.querySelectorAll("body *")].filter(e => e.getBoundingClientRect().right > d.clientWidth + 1 && e.offsetParent).slice(0, 4).map(e => who(e) + ":" + Math.round(e.getBoundingClientRect().right));
+  trace("size", why, "inner", innerWidth, "client", d.clientWidth, "scroll", d.scrollWidth, "vv", Math.round(v?.width), "x", Math.round(v?.height), "scale", v?.scale?.toFixed(2), "screen", screen.width, "wide", wide.join(",") || "-");
+};
+setTimeout(() => traceSize("launch"), 1500);
+visualViewport?.addEventListener("resize", () => traceSize("resize"));
+addEventListener("hashchange", () => setTimeout(() => traceSize("open"), 1500));
 addEventListener("pageshow", e => { if (e.persisted) traceStart("restored"); });
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
