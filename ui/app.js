@@ -845,12 +845,71 @@ $("#pa-go").addEventListener("click", () => {
 });
 // The input is tapped itself (a label in the menu), and the menu closes only once files come back: iOS's camera
 // froze when the menu closed and a script clicked a hidden input in the same tap.
-$("#pick").addEventListener("change", () => {
+// Two inputs: files (several at once), and the camera without `multiple` (with it, iOS's camera froze in the
+// home-screen app) and with `capture` (straight to the camera, no menu).
+for (const i of [$("#pick"), $("#shoot")]) i.addEventListener("change", () => {
   $("#addm").close();
-  const list = [...$("#pick").files].map(f => ({ file: f, name: f.name }));
-  $("#pick").value = ""; // the same file can be picked again
+  const list = [...i.files].map(f => ({ file: f, name: f.name }));
+  i.value = ""; // the same file can be picked again
   ask(list, "");
 });
+// ==== Camera: a photo or a video taken in the page ====
+// iOS's own camera, chosen from a file input, never opens in the home-screen app (the page keeps running, the camera
+// screen never shows): so the menu offers this instead. The stream goes to the <video> as an object, not a URL.
+let camStream = null, camRec = null, camFacing = "environment";
+$("#addm-cam").hidden = !navigator.mediaDevices?.getUserMedia;
+const camSay = t => { $("#cam-st").textContent = t; trace("cam", t); };
+const camStop = () => { camStream?.getTracks().forEach(t => t.stop()); camStream = null; $("#cam-v").srcObject = null; };
+async function camStart() {
+  camStop();
+  camSay("カメラを開いています…");
+  const video = { facingMode: camFacing, width: { ideal: 1920 }, height: { ideal: 1080 } };
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video, audio: true })
+      .catch(() => navigator.mediaDevices.getUserMedia({ video })); // no microphone: video without sound
+  } catch (e) {
+    return camSay(`カメラを使えません：${e.name === "NotAllowedError" ? "カメラの使用が許可されていません（設定 → アプリ → Safari → カメラ）" : e.message}`);
+  }
+  if (!$("#cam").open) return camStop(); // closed meanwhile
+  $("#cam-v").srcObject = camStream;
+  camSay("");
+}
+function camDone(file) { $("#cam").close(); ask([{ file, name: file.name }], ""); }
+$("#addm-cam").addEventListener("click", () => {
+  $("#addm").close();
+  $("#cam-rec").textContent = "録画";
+  for (const b of ["#cam-shot", "#cam-flip", "#cam-rec"]) $(b).disabled = false;
+  $("#cam").showModal();
+  camStart();
+});
+$("#cam-flip").addEventListener("click", () => { camFacing = camFacing === "environment" ? "user" : "environment"; camStart(); });
+$("#cam-shot").addEventListener("click", () => {
+  const v = $("#cam-v");
+  if (!v.videoWidth) return camSay("まだ映っていません");
+  const c = el("canvas", { width: v.videoWidth, height: v.videoHeight });
+  c.getContext("2d").drawImage(v, 0, 0);
+  c.toBlob(b => b ? camDone(new File([b], "photo.jpg", { type: "image/jpeg" })) : camSay("撮れませんでした"), "image/jpeg", 0.92);
+});
+$("#cam-rec").addEventListener("click", () => {
+  if (camRec) return camRec.stop();
+  if (!camStream) return;
+  const type = ["video/mp4", "video/webm"].find(t => MediaRecorder.isTypeSupported?.(t)) || "";
+  const chunks = [], t0 = Date.now();
+  const rec = camRec = new MediaRecorder(camStream, type ? { mimeType: type } : {});
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  const tick = setInterval(() => camSay(`録画中 ${mmss((Date.now() - t0) / 1000)}`), 500);
+  rec.onstop = () => {
+    clearInterval(tick);
+    camRec = null;
+    const mime = rec.mimeType || type || "video/mp4", ext = mime.includes("webm") ? "webm" : "mp4";
+    if ($("#cam").open) camDone(new File(chunks, `video.${ext}`, { type: mime.split(";")[0] }));
+  };
+  rec.start(1000);
+  $("#cam-rec").textContent = "止める";
+  $("#cam-shot").disabled = $("#cam-flip").disabled = true;
+});
+$("#cam-no").addEventListener("click", () => $("#cam").close());
+$("#cam").addEventListener("close", () => { if (camRec) { const r = camRec; camRec = null; r.onstop = null; r.stop(); } camStop(); });
 // The overlay shows only for files, and counts enters/leaves so moving over children doesn't make it flicker.
 // ponytail: a drag that first enters over the viewer's iframe isn't seen (the iframe gets it); entering over the list works
 let drags = 0;
