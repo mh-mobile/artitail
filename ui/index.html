@@ -164,6 +164,11 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .dlg h2 { margin:0 0 6px; font-size:16px; }
 .dlg .files { margin:0 0 12px; color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
 .dlg label { display:block; margin:10px 0 0; font-size:12.5px; color:var(--muted); }
+.dlg .choices { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
+.dlg .choices button { text-align:left; padding:12px 14px; border-radius:10px; background:var(--fill); font-size:15px; font-weight:600; cursor:pointer; }
+.dlg .choices small { display:block; margin-top:2px; font-size:12px; font-weight:400; color:var(--muted); }
+.dlg textarea { display:block; width:100%; height:min(40vh, 280px); margin-top:4px; font:12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; resize:vertical; }
+.dlg select { display:block; width:100%; margin-top:4px; font:inherit; font-size:16px; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; }
 .dlg input[type=text] { display:block; width:100%; margin-top:4px; font:inherit; font-size:16px; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; }
 .dlg .mode + .files { margin-top:12px; }
 .dlg .mode label { display:flex; gap:6px; align-items:center; color:var(--fg); font-size:13.5px; }
@@ -199,6 +204,18 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   <div id="body"></div>
 </section>
 <div id="drop" hidden>ドロップして登録</div>
+<dialog id="addm" class="dlg" aria-labelledby="addm-h">
+  <h2 id="addm-h">追加</h2>
+  <div class="choices"><button id="addm-file" type="button">ファイルを選ぶ</button><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
+  <div class="row"><button id="addm-no" type="button">やめる</button></div>
+</dialog>
+<dialog id="pa" class="dlg" aria-labelledby="pa-h">
+  <h2 id="pa-h">貼り付けて登録</h2>
+  <textarea id="pa-text" placeholder="ここに貼り付け（長押し →「ペースト」）" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+  <label>種類<select id="pa-kind"><option value="html">HTML</option><option value="svg">SVG</option><option value="md">Markdown</option></select></label>
+  <p class="err" id="pa-err" role="alert"></p>
+  <div class="row"><button id="pa-no" type="button">やめる</button><button id="pa-go" class="go" type="button">次へ</button></div>
+</dialog>
 <dialog id="up" class="dlg" aria-labelledby="up-h">
   <h2 id="up-h">登録</h2>
   <p class="files" id="up-files"></p>
@@ -713,7 +730,32 @@ $("#up-no").addEventListener("click", () => $("#up").close());
 for (const i of ["#up-title"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); send(); } });
 // Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
 $("#up").addEventListener("close", () => { xhr?.abort(); xhr = null; upFiles = []; });
-$("#add").addEventListener("click", () => $("#pick").click());
+// "+": a file, or text copied from Claude or ChatGPT (an HTML page, an SVG, notes), pasted. No file app in between.
+$("#add").addEventListener("click", () => $("#addm").showModal());
+$("#addm-no").addEventListener("click", () => $("#addm").close());
+$("#addm-file").addEventListener("click", () => { $("#addm").close(); $("#pick").click(); });
+$("#addm-paste").addEventListener("click", () => {
+  $("#addm").close();
+  $("#pa-text").value = "";
+  $("#pa-kind").value = "html";
+  $("#pa-err").textContent = "";
+  $("#pa").showModal();
+  $("#pa-text").focus();
+});
+$("#pa-no").addEventListener("click", () => $("#pa").close());
+// A copied code block may keep its ``` fence; the page is what is inside
+const unfence = t => t.trim().match(/^```[\w-]*\n([\s\S]*?)\n```$/)?.[1] ?? t.trim();
+const kindOf = t => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t) ? "svg" : /<!doctype html|<html[\s>]|<body[\s>]|<\/(div|p|script|style)>/i.test(t) ? "html" : "md";
+$("#pa-text").addEventListener("input", () => { $("#pa-kind").value = kindOf(unfence($("#pa-text").value)); });
+$("#pa-go").addEventListener("click", () => {
+  const text = unfence($("#pa-text").value), k = $("#pa-kind").value;
+  if (!text) return void ($("#pa-err").textContent = "何も貼り付けられていません");
+  // Title: the page's <title>, or the first heading of the notes; else the dialog's default from the name
+  const title = (k === "html" ? new DOMParser().parseFromString(text, "text/html").title : k === "md" ? text.match(/^#\s+(.+)$/m)?.[1] : new DOMParser().parseFromString(text, "image/svg+xml").querySelector("title")?.textContent)?.trim() || "";
+  const [name, type] = { html: ["index.html", "text/html"], svg: ["image.svg", "image/svg+xml"], md: ["note.md", "text/markdown"] }[k];
+  $("#pa").close();
+  ask([{ file: new File([text], name, { type }), name }], title);
+});
 $("#pick").addEventListener("change", () => {
   const list = [...$("#pick").files].map(f => ({ file: f, name: f.name }));
   $("#pick").value = ""; // the same file can be picked again
