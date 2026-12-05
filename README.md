@@ -23,7 +23,7 @@ First run:
 2. Start the binary. It prints two login URLs (one per node). Open both, or set `TS_AUTHKEY` to a reusable auth key.
    Node state is kept in `~/Library/Application Support/artitail` (`-state` to change). It contains private keys, so don't commit it.
 
-Flags: `-data` (default `~/Library/Application Support/artitail/data`), `-state` (default `~/Library/Application Support/artitail`), `-hostname`, `-dev`, `-version`.
+Flags: `-data` (default `~/Library/Application Support/artitail/data`; with `-dev`, `…/artitail/dev-data`, so a test run never touches the service's artifacts. Two artitails can't use one data folder), `-state` (default `~/Library/Application Support/artitail`), `-hostname`, `-dev`, `-version`.
 
 ## Connect an agent
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
@@ -699,5 +701,98 @@ func TestSourceView(t *testing.T) {
 	}
 	if rec := get("x.bin"); rec.Code != 415 {
 		t.Fatalf("binary: %d", rec.Code)
+	}
+}
+
+// A Markdown file that takes too long to render is shown as source, at once from then on; others still render.
+func TestMarkdownTooSlow(t *testing.T) {
+	_, app, files := newTestApp(t)
+	defer func(w time.Duration) { mdWait = w }(mdWait)
+	mdWait = 100 * time.Millisecond
+	body, ct := multipartBody(t, nil, map[string]string{"ok.md": "# Fine", "slow.md": strings.Repeat("[a](", 12_000)})
+	var out struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	get := func(p string) (string, time.Duration) {
+		rr, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/"+out.Artifact.ID+"/v1/"+p, nil)
+		req.Host = "example.com:8081"
+		start := time.Now()
+		files.ServeHTTP(rr, req)
+		return rr.Body.String(), time.Since(start)
+	}
+	if b, _ := get("ok.md?render"); !strings.Contains(b, "<h1>Fine</h1>") {
+		t.Fatalf("ok.md: %.200s", b)
+	}
+	if b, d := get("slow.md?render"); !strings.Contains(b, "<pre>[a]([a](") || d > time.Second {
+		t.Errorf("slow.md took %v: %.200s", d, b)
+	}
+	if b, d := get("slow.md?render"); !strings.Contains(b, "<pre>[a]([a](") || d > 50*time.Millisecond {
+		t.Errorf("slow.md again took %v (should be known slow): %.200s", d, b)
+	}
+	for len(mdSlot) > 0 { // the first render still runs; then it's free for the others
+		time.Sleep(50 * time.Millisecond)
+	}
+	if b, _ := get("ok.md?render"); !strings.Contains(b, "<h1>Fine</h1>") {
+		t.Errorf("ok.md after: %.200s", b)
+	}
+}
+
+// An upload is bounded: in size, by the disk's free space, and in time without sending.
+func TestUploadBounds(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	defer func(m, d int64, i time.Duration) { uploadMax, diskSpare, uploadIdle = m, d, i }(uploadMax, diskSpare, uploadIdle)
+	listed := func() int { l, _ := a.store.List("", "", ""); return len(l) }
+
+	uploadMax = 1 << 10
+	body, ct := multipartBody(t, nil, map[string]string{"big.txt": strings.Repeat("x", 2<<10)})
+	if rr := post(app, body, ct); rr.Code != http.StatusRequestEntityTooLarge || listed() != 0 {
+		t.Errorf("too big: %d %s, %d listed", rr.Code, rr.Body, listed())
+	}
+	uploadMax = 8 << 30
+
+	diskSpare = 1 << 62
+	body, ct = multipartBody(t, nil, map[string]string{"a.txt": "x"})
+	if rr := post(app, body, ct); rr.Code != http.StatusInsufficientStorage || listed() != 0 {
+		t.Errorf("disk full: %d, %d listed", rr.Code, listed())
+	}
+	diskSpare = 2 << 30
+
+	// Sends a part, then nothing: dropped, and nothing is published
+	uploadIdle = 200 * time.Millisecond
+	srv := httptest.NewServer(app)
+	defer srv.Close()
+	c, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	fmt.Fprint(c, "POST /api/artifacts HTTP/1.1\r\nHost: example.com\r\nContent-Type: multipart/form-data; boundary=B\r\nContent-Length: 100000\r\n\r\n"+
+		"--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\nhalf")
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	start := time.Now()
+	line, _ := bufio.NewReader(c).ReadString('\n') // the server gives up on it and answers
+	if d := time.Since(start); d > 3*time.Second || !strings.Contains(line, " 408 ") || listed() != 0 {
+		t.Errorf("a stalled upload held on for %v (%q); %d listed", d, line, listed())
+	}
+	if left, _ := os.ReadDir(filepath.Join(a.store.dir, ".tmp")); len(left) != 0 {
+		t.Errorf("left in .tmp: %v", left)
+	}
+}
+
+// One data folder, one artitail
+func TestLockDir(t *testing.T) {
+	dir := t.TempDir()
+	f, err := lockDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, err := lockDir(dir); err == nil {
+		g.Close()
+		t.Fatal("locked twice")
+	}
+	f.Close()
+	if g, err := lockDir(dir); err != nil {
+		t.Errorf("not free after close: %v", err)
+	} else {
+		g.Close()
 	}
 }

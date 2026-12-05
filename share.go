@@ -98,17 +98,18 @@ func (s *Shares) List(id string) []Share {
 }
 
 // Forget drops the links to version v of artifact id (v 0: all of its versions). Store calls it on delete.
-func (s *Shares) Forget(id string, v int) {
+func (s *Shares) Forget(id string, v int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := slices.DeleteFunc(slices.Clone(s.list), func(sh Share) bool { return sh.ID == id && (v == 0 || sh.Version == v) })
 	if len(list) == len(s.list) {
-		return
+		return nil
 	}
 	if err := writeJSONAtomic(s.file, list); err != nil {
-		log.Printf("shares: %v", err) // dead now anyway; it would come back only after a restart
+		return err // the links stay, and so does what they show
 	}
 	s.list = list
+	return nil
 }
 
 // SetNote changes a link's note.
@@ -148,10 +149,20 @@ func (s *Shares) Remove(token string) error {
 	return nil
 }
 
+// shareStatus is the share node's status as r may see it: its login link only for the owner (whoever opens it
+// first could otherwise sign the node in to their own account).
+func (a *App) shareStatus(r *http.Request) ShareStatus {
+	st := a.share.Status()
+	if !a.isOwner(r) {
+		st.AuthURL = ""
+	}
+	return st
+}
+
 // shareRoutes adds the app's share API (tailnet only, behind csrfGuard). No MCP tool makes links: publishing
 // to the internet is a person's choice, made in the UI.
 func (a *App) shareRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/share", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.share.Status()) })
+	mux.HandleFunc("GET /api/share", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.shareStatus(r)) })
 	mux.HandleFunc("POST /api/share", uiOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			On bool `json:"on"`
@@ -163,14 +174,14 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 			serverErr(w, "share", err)
 			return
 		}
-		writeJSON(w, a.share.Status())
+		writeJSON(w, a.shareStatus(r))
 	}))
 	mux.HandleFunc("GET /api/shares", func(w http.ResponseWriter, r *http.Request) {
 		out := []shareOut{}
 		for _, sh := range a.shares.List(r.URL.Query().Get("id")) {
 			out = append(out, a.describeShare(sh))
 		}
-		writeJSON(w, map[string]any{"shares": out, "status": a.share.Status()})
+		writeJSON(w, map[string]any{"shares": out, "status": a.shareStatus(r)})
 	})
 	// JSON {version (0: latest, pinned now), days (0: never, 1, 7, 30), note?}
 	mux.HandleFunc("POST /api/artifacts/{id}/shares", uiOnly(func(w http.ResponseWriter, r *http.Request) {

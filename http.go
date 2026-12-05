@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -301,7 +302,20 @@ func (a *App) describe(m *Meta) map[string]any {
 // upload accepts multipart: fields id, title, description, tags (comma separated), project (new artifacts only), entry;
 // any file part is stored under its filename, which may include directories
 // (curl -F "file=@logo.png;filename=assets/logo.png").
+// Uploads come from anyone on the tailnet: bounded in size, in time without sending, and by the disk's free space.
+var (
+	uploadMax  int64 = 8 << 30 // one upload (a long video fits)
+	uploadIdle       = 2 * time.Minute
+	diskSpare  int64 = 2 << 30 // left free after an upload
+)
+
 func (a *App) upload(w http.ResponseWriter, r *http.Request) {
+	if free, ok := freeSpace(a.store.dir); ok && free-max(r.ContentLength, 0) < diskSpare {
+		http.Error(w, "この Mac のディスクの空きが足りません", http.StatusInsufficientStorage)
+		return
+	}
+	body := &idleBody{r: http.MaxBytesReader(w, r.Body, uploadMax), rc: http.NewResponseController(w)}
+	r.Body = body
 	mr, err := r.MultipartReader()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -341,11 +355,41 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	})
+	if err != nil && body.stalled {
+		http.Error(w, "送信が止まりました", http.StatusRequestTimeout)
+		return
+	}
 	if err != nil {
 		httpErr(w, err)
 		return
 	}
 	writeJSON(w, a.describe(m))
+}
+
+// idleBody drops an upload that stops sending (it would hold its half-written files).
+type idleBody struct {
+	r       io.ReadCloser
+	rc      *http.ResponseController
+	stalled bool
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	b.rc.SetReadDeadline(time.Now().Add(uploadIdle))
+	n, err := b.r.Read(p)
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		b.stalled = true
+	}
+	return n, err
+}
+
+func (b *idleBody) Close() error { return b.r.Close() }
+
+func freeSpace(dir string) (int64, bool) {
+	var st syscall.Statfs_t
+	if syscall.Statfs(dir, &st) != nil {
+		return 0, false
+	}
+	return int64(st.Bavail) * int64(st.Bsize), true
 }
 
 func splitTags(s string) []string {
@@ -460,12 +504,15 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origi
 }
 
 // serveMarkdown sends a .md file as a script-free HTML page.
-func serveMarkdown(w http.ResponseWriter, f io.Reader, title, origin string) {
+func serveMarkdown(w http.ResponseWriter, f *os.File, title, origin string) {
 	src, err := io.ReadAll(f)
 	var out []byte
-	var diagram bool
+	var diagram, ok bool
 	if err == nil {
-		out, diagram, err = renderMarkdown(src, title, origin+"/_/")
+		if out, diagram, ok, err = renderBounded(f.Name(), src, title, origin+"/_/"); !ok && err == nil {
+			serveSource(w, bytes.NewReader(src), title)
+			return
+		}
 	}
 	if err != nil {
 		http.Error(w, "render failed", http.StatusInternalServerError)
@@ -584,6 +631,10 @@ func serverErr(w http.ResponseWriter, what string, err error) {
 func httpErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, errNotFound) {
 		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {
+		http.Error(w, fmt.Sprintf("大きすぎます（%d MB まで）", mb.Limit>>20), http.StatusRequestEntityTooLarge)
 		return
 	}
 	log.Printf("error: %v", err)

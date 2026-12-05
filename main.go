@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"tailscale.com/tsnet"
@@ -31,7 +32,7 @@ func main() {
 		log.Fatal(err)
 	}
 	base := filepath.Join(cfg, "artitail") // ~/Library/Application Support/artitail on macOS
-	dataDir := flag.String("data", filepath.Join(base, "data"), "artifact storage directory")
+	dataDir := flag.String("data", "", "artifact storage directory (default: data, or dev-data with -dev, in "+base+")")
 	hostname := flag.String("hostname", "artitail", "tailnet hostname; files are served from <hostname>-files")
 	stateDir := flag.String("state", base, "tsnet state directory (holds node private keys)")
 	dev := flag.Bool("dev", false, "serve on localhost:8080 (app), :8081 (files) and :8082 (share links) instead of the tailnet")
@@ -43,6 +44,12 @@ func main() {
 		fmt.Println("artitail", version)
 		return
 	}
+	if *dataDir == "" {
+		*dataDir = filepath.Join(base, "data")
+		if *dev { // never the service's: two processes on one data dir clear each other's uploads (.tmp)
+			*dataDir = filepath.Join(base, "dev-data")
+		}
+	}
 	if *export != "" {
 		// Not NewStore: that clears .tmp, which the running service may be uploading into.
 		// Reading alongside it is safe: it writes meta and versions with renames.
@@ -52,6 +59,11 @@ func main() {
 		return
 	}
 
+	lock, err := lockDir(*dataDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer lock.Close() // held while running
 	store, err := NewStore(*dataDir)
 	if err != nil {
 		log.Fatal(err)
@@ -140,4 +152,21 @@ func must[T any](v T, err error) T {
 		log.Fatal(err)
 	}
 	return v
+}
+
+// lockDir makes sure no other artitail uses dir: two would clear each other's uploads and overwrite each
+// other's lists of share links.
+func lockDir(dir string) (*os.File, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("another artitail is using %s (-data sets another folder)", dir)
+	}
+	return f, nil
 }

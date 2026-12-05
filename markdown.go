@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -16,8 +18,47 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
-// ponytail: rendered on every request, no cache. mdMax bounds the cost; cache per version if it shows up in profiles.
-const mdMax = 2 << 20
+// ponytail: rendered on every request, no cache; cache per version if it shows up in profiles.
+const mdMax = 2 << 20 // of a file shown rendered or as source
+
+// goldmark takes time quadratic in some inputs: a crafted 2 MB file runs for many minutes, and can't be stopped.
+// So one render runs at a time, and a file that isn't done in mdWait is shown as source, then and from then on.
+var (
+	mdSlot = make(chan struct{}, 1)
+	mdWait = 5 * time.Second
+	mdSlow sync.Map // files (by path on disk) too slow to render
+)
+
+// renderBounded renders src as renderMarkdown does; ok is false when the source is to be shown instead.
+func renderBounded(key string, src []byte, title, assets string) (out []byte, diagram, ok bool, err error) {
+	if _, slow := mdSlow.Load(key); slow {
+		return nil, false, false, nil
+	}
+	timeout := time.After(mdWait)
+	select {
+	case mdSlot <- struct{}{}:
+	case <-timeout: // another render is taking long: this one shows its source this time
+		return nil, false, false, nil
+	}
+	type result struct {
+		out     []byte
+		diagram bool
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		defer func() { <-mdSlot }() // when it's done, however long it takes
+		out, diagram, err := renderMarkdown(src, title, assets)
+		done <- result{out, diagram, err}
+	}()
+	select {
+	case r := <-done:
+		return r.out, r.diagram, true, r.err
+	case <-timeout:
+		mdSlow.Store(key, true)
+		return nil, false, false, nil
+	}
+}
 
 func isMarkdown(name string) bool {
 	e := strings.ToLower(path.Ext(name))

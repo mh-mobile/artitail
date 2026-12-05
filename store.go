@@ -68,9 +68,10 @@ func (m *Meta) At(n int) (VersionInfo, bool) {
 type Store struct {
 	dir string
 	mu  sync.Mutex
-	// deleted hears of every deleted version (v 0: the whole artifact), so share links to it die with it
-	// and can't come back if the same id is imported later. nil: nothing to tell.
-	deleted func(id string, v int)
+	// deleted hears of every version about to be deleted (v 0: the whole artifact), so share links to it die
+	// with it and can't come back if the same id is imported later. If it fails, nothing is deleted (a link
+	// only dropped in memory would come back after a restart). nil: nothing to tell.
+	deleted func(id string, v int) error
 }
 
 var errNotFound = errors.New("not found")
@@ -322,8 +323,8 @@ func (s *Store) Delete(id string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.deleted != nil {
-		s.deleted(id, 0)
+	if err := s.forget(id, 0); err != nil {
+		return err
 	}
 	return os.RemoveAll(filepath.Join(s.dir, id))
 }
@@ -344,6 +345,9 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 	if len(m.Versions) == 1 {
 		return nil, errors.New("it is the only version: delete the artifact instead")
 	}
+	if err := s.forget(id, v); err != nil {
+		return nil, err
+	}
 	m.LastVersion = max(m.LastVersion, m.Version)
 	m.Versions = slices.Delete(m.Versions, i, i+1)
 	if v == m.Version {
@@ -358,10 +362,18 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 	for _, f := range []string{fmt.Sprintf("thumb-v%d.jpg", v), fmt.Sprintf("thumb-v%d.failed", v)} {
 		os.Remove(filepath.Join(dir, f))
 	}
-	if s.deleted != nil {
-		s.deleted(id, v)
-	}
 	return m, os.RemoveAll(filepath.Join(dir, fmt.Sprintf("v%d", v)))
+}
+
+func (s *Store) forget(id string, v int) error {
+	if s.deleted == nil {
+		return nil
+	}
+	if err := s.deleted(id, v); err != nil {
+		log.Printf("delete %s v%d: share links: %v", id, v, err)
+		return errors.New("共有リンクを消せなかったので、削除をやめました")
+	}
+	return nil
 }
 
 // Edit changes an artifact's title, description and tags; nil keeps one. Files and versions stay, and so does

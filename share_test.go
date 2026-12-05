@@ -364,3 +364,44 @@ func (a *App) mustFind(t *testing.T, token string) Share {
 	}
 	return sh
 }
+
+// The share node's login link goes only to the owner: anyone else opening it first could sign it in.
+func TestShareLoginLinkOwnerOnly(t *testing.T) {
+	a, app, _ := newShareApp(t)
+	a.share = &shareNode{st: ShareStatus{State: "login", AuthURL: "https://login.tailscale.com/a/secret"}}
+	a.owner = func(r *http.Request) bool { return r.Header.Get("X-Owner") == "yes" }
+	for _, p := range []string{"/api/share", "/api/shares"} {
+		if b := do(app, "GET", "http://example.com"+p, "").Body.String(); strings.Contains(b, "secret") {
+			t.Errorf("%s gave the link to someone else: %s", p, b)
+		}
+		if b := do(app, "GET", "http://example.com"+p, "", "X-Owner", "yes").Body.String(); !strings.Contains(b, "secret") {
+			t.Errorf("%s kept it from the owner: %s", p, b)
+		}
+	}
+}
+
+// If the links can't be dropped on disk, nothing is deleted: a link dropped only in memory would come back
+// after a restart (or a restore), showing what was meant to be gone.
+func TestDeleteKeepsWhatLinksCantForget(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "<p>one"})
+	publish(t, app, m.ID, map[string]string{"index.html": "<p>two"})
+	o := makeShare(t, app, m.ID, `{"version":1,"days":7}`)
+	file := a.shares.file
+	a.shares.file = filepath.Join(t.TempDir(), "gone", "shares.json") // can't be written
+	for _, p := range []string{"/api/artifacts/" + m.ID + "/versions/1", "/api/artifacts/" + m.ID} {
+		if rec := do(app, "DELETE", p, ""); rec.Code < 400 || strings.Contains(rec.Body.String(), "/") {
+			t.Errorf("DELETE %s: %d %s", p, rec.Code, rec.Body)
+		}
+		if rec := do(sh, "GET", "/s/"+o.Token+"/", ""); rec.Code >= 400 {
+			t.Errorf("after DELETE %s the link (and its version) is gone: %d", p, rec.Code)
+		}
+	}
+	a.shares.file = file
+	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID, ""); rec.Code >= 400 {
+		t.Fatalf("DELETE: %d %s", rec.Code, rec.Body)
+	}
+	if again, _ := loadShares(file); len(again.List("")) != 0 {
+		t.Errorf("links left on disk: %+v", again.List(""))
+	}
+}
