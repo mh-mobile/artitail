@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func TestAskInput(t *testing.T) {
 	} {
 		m := pub(t, app, map[string]string{"title": "t"}, map[string]string{c.file: c.content})
 		ver, _ := m.At(1)
-		b, err := a.askInput(context.Background(), m, ver, "q", nil)
+		b, err := a.askInput(context.Background(), m, ver, "q", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +100,7 @@ func askInputOf(t *testing.T, a *App, m *Meta, v int) (data, rest string) {
 	if !ok {
 		t.Fatalf("no v%d", v)
 	}
-	b, err := a.askInput(context.Background(), m, ver, "q", nil)
+	b, err := a.askInput(context.Background(), m, ver, "q", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +226,7 @@ func TestAskImageOrder(t *testing.T) {
 	a, _, _ := askApp(t, askInit+"\n"+askDone)
 	m := askPublish(t, a, &Meta{Title: "t", Entry: "p.png"}, map[string]string{"p.png": "\x89PNG", "alt.md": "説明文"})
 	ver, _ := m.At(1)
-	b, _ := a.askInput(context.Background(), m, ver, "q", nil)
+	b, _ := a.askInput(context.Background(), m, ver, "q", nil, nil)
 	var in struct {
 		Message struct{ Content []struct{ Type, Text string } }
 	}
@@ -255,5 +256,76 @@ func TestAskOpenScriptAtTheCut(t *testing.T) {
 	data, _ := askInputOf(t, a, m, 1)
 	if !strings.Contains(data, "BEFORE") || strings.Contains(data, "SCRIPTBODY") {
 		t.Errorf("BEFORE %v, script %v", strings.Contains(data, "BEFORE"), strings.Contains(data, "SCRIPTBODY"))
+	}
+}
+
+// Asked at a moment of a video: that frame goes as an image, its subtitles come first, and the note says which
+// moment (nothing the publisher wrote goes outside the markers: askInputOf checks).
+func TestAskVideoMoment(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	mp4 := filepath.Join(t.TempDir(), "v.mp4")
+	if b, err := exec.Command(ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=10",
+		"-pix_fmt", "yuv420p", mp4).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, b)
+	}
+	video, _ := os.ReadFile(mp4)
+	a, _, _ := askApp(t, askInit+"\n"+askDone)
+	m := askPublish(t, a, &Meta{Title: "CANARY", Entry: "v.mp4"}, map[string]string{"v.mp4": string(video), "a.md": "台本", "public/subs.vtt": "WEBVTT"})
+	ver, _ := m.At(1)
+	blocks := func(at *float64) (types, note string, hs []string) {
+		b, err := a.askInput(context.Background(), m, ver, "q", nil, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var in struct {
+			Message struct{ Content []struct{ Type, Text string } }
+		}
+		json.Unmarshal(b, &in)
+		var ts []string
+		for _, c := range in.Message.Content {
+			ts = append(ts, c.Type)
+		}
+		data, _ := askBlocks(t, b)
+		return strings.Join(ts, ","), in.Message.Content[0].Text, heads(data)
+	}
+	at := 1.25
+	types, note, hs := blocks(&at)
+	if types != "text,text,text,image,text" || !strings.Contains(note, "0:01（00:00:01.250）") || !strings.Contains(note, "1 フレーム") {
+		t.Errorf("at 1.25: %s\n%s", types, note)
+	}
+	if strings.Join(hs, ",") != `"public/subs.vtt","a.md"` {
+		t.Errorf("subtitles not first: %v", hs)
+	}
+	types, note, hs = blocks(nil)
+	if strings.Contains(types, "image") || strings.Join(hs, ",") != `"a.md","public/subs.vtt"` {
+		t.Errorf("no time: %s %v", types, hs)
+	}
+	past := 100.0 // no frame there: said so, the question still goes
+	if types, note, _ = blocks(&past); strings.Contains(types, "image") || !strings.Contains(note, "取り出せませんでした") {
+		t.Errorf("past the end: %s\n%s", types, note)
+	}
+	if _, rest := askInputOf(t, a, m, 1); rest == "" {
+		t.Error("no note")
+	}
+}
+
+// ffmpeg that exits 0 and writes nothing (past the end, with some versions) gives no frame, not an empty image.
+func TestVideoFrameEmpty(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
+	t.Setenv("PATH", dir)
+	if b, err := videoFrame(context.Background(), "x.mp4", "mov", 1, "null"); err == nil || b != nil {
+		t.Errorf("%d bytes, %v", len(b), err)
+	}
+}
+
+func TestTimecode(t *testing.T) {
+	for sec, want := range map[float64]string{0: "0:00（00:00:00.000）", 42.3: "0:42（00:00:42.300）", 3723.0005: "1:02:03（01:02:03.001）"} {
+		if got := timecode(sec); got != want {
+			t.Errorf("%v: %s", sec, got)
+		}
 	}
 }

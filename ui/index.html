@@ -45,7 +45,7 @@
 <div id="drop" hidden>ドロップして登録</div>
 <dialog id="ai" aria-labelledby="ai-h">
   <div class="aih"><h2 id="ai-h">AI に聞く<small id="ai-st" aria-live="polite"></small></h2><button id="ai-min" class="iconbtn" type="button" aria-label="たたむ" aria-expanded="true" aria-controls="ai-log"></button><button id="ai-x" class="iconbtn" type="button" aria-label="閉じる（答えも止める）">✕</button></div>
-  <p class="note">この Mac の Claude Code が、見ている版について答えます。版の文字のファイル（画面に出ていないものも）と題名・説明・タグを Claude に送ります。答えは成果物の内容に左右されることがあります。</p>
+  <p class="note">この Mac の Claude Code が、見ている版について答えます。版の文字のファイル（画面に出ていないものも）と題名・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。</p>
   <div id="ai-log" aria-live="polite"></div>
   <div class="aif"><textarea id="ai-q" rows="1" maxlength="2000" placeholder="この成果物について質問" aria-label="質問" enterkeyhint="send"></textarea><button id="ai-go" type="button">送る</button></div>
 </dialog>

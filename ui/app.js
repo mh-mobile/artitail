@@ -883,6 +883,13 @@ $("#set-ask").addEventListener("change", async e => {
   aiSettings(); show();
   if (!r?.ok) $("#set-ask-st").textContent = r ? `切り替えられませんでした：${(await r.text()).trim() || r.status}` : "送れませんでした。Tailscale の接続を確認してください。";
 });
+// The moment of the video shown (for a question about it): never the very end, which has no frame to show.
+// Typing holds it: focusing the field pauses the video.
+const videoAt = () => { const v = $("#body video"); return v && v.readyState >= 1 && isFinite(v.duration) ? Math.max(0, Math.min(v.currentTime, v.duration - 0.25)) : null; };
+const mmss = t => { t = Math.floor(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`; };
+function aiPlace() { const t = videoAt(); $("#ai-q").placeholder = t === null ? "この成果物について質問" : `${mmss(t)} の場面について質問`; }
+for (const ev of ["timeupdate", "seeked", "loadedmetadata", "emptied"]) $("#body").addEventListener(ev, aiPlace, true); // they don't bubble
+$("#ai-q").addEventListener("focus", () => { $("#body video")?.pause(); aiPlace(); });
 function aiReset(key) {
   aiCtl?.abort();
   aiCtl = null; aiFor = key; aiHist = [];
@@ -901,6 +908,7 @@ $("#ask").addEventListener("click", () => {
   if ($("#ai").open && !$("#ai").classList.contains("min")) return aiFold(true);
   aiFold(false);
   if (!$("#ai").open) $("#ai").show();
+  aiPlace();
   if (!matchMedia("(pointer: coarse)").matches) $("#ai-q").focus(); // no keyboard popping up on a phone
 });
 $("#ai-min").addEventListener("click", () => aiFold(!$("#ai").classList.contains("min")));
@@ -910,11 +918,11 @@ $("#ai").addEventListener("keydown", e => { if (e.key === "Escape" && !e.isCompo
 $("#ai").addEventListener("close", () => aiCtl?.abort()); // closing stops the answer (and the claude behind it)
 async function aiAsk() {
   if (aiCtl) return aiCtl.abort(); // the button says 止める while answering
-  const q = $("#ai-q").value.trim(), key = aiFor;
+  const q = $("#ai-q").value.trim(), key = aiFor, at = videoAt();
   if (!q || !key) return;
   const [id, v] = key.split("/");
   const ans = el("p", { className: "a" });
-  $("#ai-log").append(el("p", { className: "q", textContent: q }), ans);
+  $("#ai-log").append(el("p", { className: "q" }, ...(at === null ? [] : [el("span", { className: "at", textContent: mmss(at) })]), q), ans);
   $("#ai-q").value = "";
   const log = $("#ai-log"), down = () => { log.scrollTop = log.scrollHeight; };
   down();
@@ -927,7 +935,7 @@ async function aiAsk() {
   let text = "", err = "", finished = false;
   try {
     const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/versions/${v}/ask`, { method: "POST", signal: ctl.signal,
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q, history: hist }) });
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q, history: hist, ...(at === null ? {} : { at }) }) });
     if (!r.ok) err = (await r.text()).trim() || `エラー ${r.status}`;
     else {
       const rd = r.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -955,7 +963,7 @@ async function aiAsk() {
     if (err && !text && !$("#ai-q").value) $("#ai-q").value = q; // nothing came: no retyping
   }
   if (err) ans.append(el("span", { className: "err", textContent: err }));
-  else if (aiFor === key) aiHist.push({ q, a: text });
+  else if (aiFor === key) aiHist.push({ q: at === null ? q : `（${mmss(at)} の場面）${q}`, a: text });
   down();
 }
 $("#ai-go").addEventListener("click", aiAsk);

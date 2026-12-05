@@ -88,7 +88,7 @@ project groups artifacts by the repository they came from. Pass the main checkou
   basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 Copy it exactly. In a monorepo, the repository, not the package. Empty string when not in a git repository. A new version (id given) never changes the project; move an artifact with update_artifact.
 Markdown (.md) is shown rendered (GitHub-flavored; raw HTML is dropped; relative images work; mermaid code fences become diagrams).
-For a video or image, also include the files it was made from (e.g. Remotion .tsx), a script or narration (.md) or subtitles (.vtt/.srt): the owner's "Ask AI" reads a version's text files, not the video itself.
+For a video or image, also include the files it was made from (e.g. Remotion .tsx), a script or narration (.md) or subtitles (.vtt/.srt): the owner's "Ask AI" reads a version's text files, and of a video only the frame being looked at.
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
 Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool; upload with HTTP instead:
   curl -F title="..." -F description="..." -F tags="a,b" -F project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts

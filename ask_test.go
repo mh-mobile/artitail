@@ -175,6 +175,9 @@ func TestAskGuards(t *testing.T) {
 		"long question":   {p, `{"question":"` + strings.Repeat("あ", askMaxQuestion+1) + `"}`, nil, 400},
 		"long history":    {p, `{"question":"q","history":[` + strings.Repeat(`{"q":"a","a":"b"},`, askMaxHistory) + `{"q":"a","a":"b"}]}`, nil, 400},
 		"unknown field":   {p, `{"question":"q","model":"opus"}`, nil, 400},
+		"time before 0":   {p, `{"question":"q","at":-1}`, nil, 400},
+		"time over a day": {p, `{"question":"q","at":86401}`, nil, 400},
+		"time":            {p, `{"question":"q","at":12.5}`, nil, 200}, // not a video: ignored
 	} {
 		if res, _ := ask(app, c.path, c.body, c.hdr...); res.Code != c.code {
 			t.Errorf("%s: %d %s", name, res.Code, res.Body)

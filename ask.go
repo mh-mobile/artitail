@@ -157,6 +157,7 @@ func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Question string    `json:"question"`
 		History  []askTurn `json:"history"`
+		At       *float64  `json:"at"` // seconds into the video shown, when it is one
 	}
 	if !decodeBody(w, r, &in) {
 		return
@@ -172,6 +173,10 @@ func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(in.History) > askMaxHistory || size > askMaxHistoryBytes {
 		http.Error(w, "これまでのやりとりが長すぎます", http.StatusBadRequest)
+		return
+	}
+	if in.At != nil && (*in.At < 0 || *in.At > 24*60*60) { // JSON can't carry NaN or infinities
+		http.Error(w, "動画の時刻が正しくありません", http.StatusBadRequest)
 		return
 	}
 	v, _ := strconv.Atoi(r.PathValue("v"))
@@ -194,7 +199,7 @@ func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 		return
 	}
-	msg, err := a.askInput(r.Context(), m, ver, q, in.History)
+	msg, err := a.askInput(r.Context(), m, ver, q, in.History, in.At)
 	if err != nil {
 		httpErr(w, err)
 		return

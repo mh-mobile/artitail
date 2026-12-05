@@ -1,21 +1,81 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
 
+// GETs can trigger ffmpeg (even from artifact pages), and so can questions: one run at a time
 var thumbSem = make(chan struct{}, 1)
 
 // A video ffmpeg couldn't do is tried again after this (ffmpeg installed or upgraded, or it ran out of time on a busy Mac).
 const thumbRetry = 24 * time.Hour
+
+// videoDemux is ffmpeg's demuxer for a video file by its extension; "" if it isn't one.
+func videoDemux(name string) string {
+	return map[string]string{".mp4": "mov", ".mov": "mov", ".m4v": "mov", ".webm": "matroska"}[strings.ToLower(path.Ext(name))]
+}
+
+// videoFrame returns one JPEG frame of the video at ss seconds, filtered by vf. The demuxer is pinned to the
+// container the extension claims and only local files may be opened, so a playlist disguised as .mp4 can't make
+// ffmpeg read other files or URLs. exec.ErrNotFound: no ffmpeg. An error also when there's no frame there
+// (past the end, say: ffmpeg may then exit 0 with nothing).
+func videoFrame(ctx context.Context, in, demux string, ss float64, vf string) ([]byte, error) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return nil, err
+	}
+	run, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	var stderr bytes.Buffer
+	cmd := exec.CommandContext(run, ffmpeg, "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file",
+		"-ss", strconv.FormatFloat(ss, 'f', 3, 64), "-f", demux, "-i", in, "-frames:v", "1",
+		"-vf", vf, "-q:v", "4", "-f", "mjpeg", "-")
+	cmd.Stderr = &stderr
+	b, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("%v: %s", err, stderr.Bytes())
+	}
+	if !bytes.HasPrefix(b, []byte{0xFF, 0xD8}) {
+		return nil, errors.New("no frame there")
+	}
+	return b, nil
+}
+
+// Frame returns the frame of version v's video entry at sec seconds, at most 1280px on a side; nil if there
+// is none (no ffmpeg, a video it can't read, a time past the end).
+func (s *Store) Frame(ctx context.Context, id string, ver VersionInfo, sec float64) ([]byte, error) {
+	demux := videoDemux(ver.Entry)
+	if demux == "" {
+		return nil, nil
+	}
+	select {
+	case thumbSem <- struct{}{}:
+		defer func() { <-thumbSem }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	in := filepath.Join(s.dir, id, fmt.Sprintf("v%d", ver.Version), filepath.FromSlash(ver.Entry))
+	b, err := videoFrame(ctx, in, demux, sec, "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease")
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		log.Printf("frame %s v%d at %.3f: %v", id, ver.Version, sec, err)
+		return nil, nil
+	}
+	return b, nil
+}
 
 // Thumb returns the path of a 176px square JPEG for version v's video entry,
 // generating it with ffmpeg on first use. Versions never change after publish,
@@ -30,9 +90,7 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	if v < 1 || !ok {
 		return "", errNotFound
 	}
-	// Pin the demuxer to the container the extension claims, so a playlist
-	// disguised as .mp4 can't make ffmpeg read other files or URLs.
-	demux := map[string]string{".mp4": "mov", ".mov": "mov", ".m4v": "mov", ".webm": "matroska"}[strings.ToLower(path.Ext(ver.Entry))]
+	demux := videoDemux(ver.Entry)
 	if demux == "" {
 		return "", errNotFound
 	}
@@ -44,7 +102,7 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	if fi, err := os.Stat(failed); err == nil && time.Since(fi.ModTime()) < thumbRetry { // not ffmpeg on every GET for a video it can't do
 		return "", errNotFound
 	}
-	select { // GETs can trigger this (even from artifact pages), so run one ffmpeg at a time
+	select {
 	case thumbSem <- struct{}{}:
 		defer func() { <-thumbSem }()
 	case <-ctx.Done(): // client gave up; don't queue behind other jobs
@@ -53,29 +111,27 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	if _, err := os.Stat(out); err == nil { // made while we waited
 		return out, nil
 	}
-	ffmpeg, err := exec.LookPath("ffmpeg")
-	if err != nil {
+	in := filepath.Join(s.dir, id, fmt.Sprintf("v%d", v), filepath.FromSlash(ver.Entry))
+	b, err := videoFrame(ctx, in, demux, 0.1, "scale=176:176:force_original_aspect_ratio=increase,crop=176:176")
+	if errors.Is(err, exec.ErrNotFound) {
 		return "", errNotFound
 	}
-	// In .tmp, not the artifact dir, so a concurrent Delete's RemoveAll can't trip over it.
-	tmp, err := os.CreateTemp(filepath.Join(s.dir, ".tmp"), "thumb-*.jpg") // .jpg: ffmpeg picks the output format by extension
 	if err != nil {
-		return "", err
-	}
-	tmp.Close()
-	defer os.Remove(tmp.Name())
-	run, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	in := filepath.Join(s.dir, id, fmt.Sprintf("v%d", v), filepath.FromSlash(ver.Entry))
-	cmd := exec.CommandContext(run, ffmpeg, "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file",
-		"-ss", "0.1", "-f", demux, "-i", in, "-frames:v", "1",
-		"-vf", "scale=176:176:force_original_aspect_ratio=increase,crop=176:176", "-q:v", "4", "-y", tmp.Name())
-	if b, err := cmd.CombinedOutput(); err != nil {
-		log.Printf("thumb %s v%d: %v: %s", id, v, err, b)
-		if ctx.Err() == nil { // the video's fault (bad file or 20s timeout), not a client that went away
+		log.Printf("thumb %s v%d: %v", id, v, err)
+		if ctx.Err() == nil { // the video's fault (bad file, no frame or 20s timeout), not a client that went away
 			s.inArtifact(id, v, func() { os.WriteFile(failed, nil, 0o644) })
 		}
 		return "", errNotFound
+	}
+	// Written in .tmp, not the artifact dir, so a concurrent Delete can't trip over it.
+	tmp, err := os.CreateTemp(filepath.Join(s.dir, ".tmp"), "thumb-*.jpg")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmp.Name())
+	_, werr := tmp.Write(b)
+	if err := errors.Join(werr, tmp.Close()); err != nil {
+		return "", err
 	}
 	var rerr error = errNotFound
 	s.inArtifact(id, v, func() { rerr = os.Rename(tmp.Name(), out) })

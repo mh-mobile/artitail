@@ -234,6 +234,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 /* The question: a bubble on the right, like a chat; the answer: plain text on the left, set apart from the next question */
 #ai-log .q { width:fit-content; max-width:85%; margin:16px 0 10px auto; padding:8px 12px; border-radius:14px 14px 4px 14px;
   background:color-mix(in srgb, var(--accent) 22%, var(--fill)); font-size:14px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+#ai-log .q .at { display:inline-block; margin-right:6px; padding:0 6px; border-radius:6px; background:var(--fill); color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
 #ai-log .a + .q { margin-top:22px; }
 #ai-log .a { margin:0; font-size:14px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
 #ai-log .a:empty::after { content:"考えています…"; color:var(--muted); }
