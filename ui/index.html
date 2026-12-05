@@ -241,7 +241,10 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #ai .note { margin:0 16px 8px; font-size:12px; color:var(--muted); }
 /* min-height:0 lets it scroll instead of growing; contain keeps the page behind from scrolling along */
 #ai-log { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:0 16px 12px; }
-#ai-log .q { margin:14px 0 4px; font-weight:600; font-size:14px; white-space:pre-wrap; overflow-wrap:anywhere; }
+/* The question: a bubble on the right, like a chat; the answer: plain text on the left, set apart from the next question */
+#ai-log .q { width:fit-content; max-width:85%; margin:16px 0 10px auto; padding:8px 12px; border-radius:14px 14px 4px 14px;
+  background:color-mix(in srgb, var(--accent) 22%, var(--fill)); font-size:14px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+#ai-log .a + .q { margin-top:22px; }
 #ai-log .a { margin:0; font-size:14px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
 #ai-log .a:empty::after { content:"考えています…"; color:var(--muted); }
 #ai-log .err { display:block; color:var(--danger); font-size:12.5px; }
