@@ -1243,12 +1243,12 @@ async function aiAsk() {
   $("#ai-q").value = "";
   const log = $("#ai-log"), down = () => { log.scrollTop = log.scrollHeight; };
   down();
-  // The server takes 10 earlier turns, 40 KB: keep under both
-  const hist = aiHist.slice(-10), bytes = h => new TextEncoder().encode(h.map(t => t.q + t.a).join("")).length;
-  while (hist.length && bytes(hist) > 38000) hist.shift();
+  // The server takes 10 earlier turns, 40 KB (and a 64 KB body): keep under both, counting them as sent
+  const hist = aiHist.slice(-10), bytes = h => new TextEncoder().encode(JSON.stringify(h)).length;
+  while (hist.length && bytes(hist) > 40000) hist.shift();
   const ctl = aiCtl = new AbortController();
   $("#ai-go").textContent = "止める";
-  let text = "", err = "";
+  let text = "", err = "", finished = false;
   try {
     const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/versions/${v}/ask`, { method: "POST", signal: ctl.signal,
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q, history: hist }) });
@@ -1263,6 +1263,7 @@ async function aiAsk() {
           const ev = JSON.parse(buf.slice(0, i));
           if (ev.t) { text += ev.t; ans.textContent = text; down(); }
           if (ev.error) err = ev.error;
+          if (ev.done) finished = true;
         }
       }
     }
@@ -1270,6 +1271,8 @@ async function aiAsk() {
     err = e.name === "AbortError" ? "止めました" : "送れませんでした。Tailscale の接続を確認してください。";
   }
   if (aiCtl === ctl) { aiCtl = null; $("#ai-go").textContent = "送る"; }
+  if (!err && !finished) err = "途中で切れました";
+  if (!err && !text) err = "答えがありませんでした";
   if (err) ans.append(el("span", { className: "err", textContent: err }));
   else if (aiFor === key) aiHist.push({ q, a: text });
   down();

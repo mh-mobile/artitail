@@ -12,6 +12,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"tailscale.com/client/tailscale/apitype"
+	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/tailcfg"
+	"tailscale.com/types/views"
 )
 
 // A fake claude: a shell script that records how it was started and prints the given stream-json lines.
@@ -25,7 +30,7 @@ env > %[1]s/env
 pwd > %[1]s/pwd
 cat > %[1]s/stdin
 %[2]s
-`, rec, out)
+`, rec, strings.ReplaceAll(out, "REC", rec)) // REC in the script: the record folder
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -141,9 +146,7 @@ func TestAskStopsOnTools(t *testing.T) {
 }
 
 func TestAskTimeoutKillsTheGroup(t *testing.T) {
-	a, app, rec := askApp(t, askInit+"\nsleep 30 &\necho $! > "+"REC/child\nwait")
-	// the script needs its record folder for the child's pid
-	os.WriteFile(a.ask.bin, []byte(strings.ReplaceAll(string(must(os.ReadFile(a.ask.bin))), "REC", rec)), 0o755)
+	a, app, rec := askApp(t, askInit+"\nsleep 30 &\necho $! > REC/child\nwait")
 	a.ask.timeout = 300 * time.Millisecond
 	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
 	start := time.Now()
@@ -249,5 +252,84 @@ func TestSettingsKeepEachOther(t *testing.T) {
 	f.Update(func(s *Settings) { s.Share = false })
 	if s := f.Load(); !s.Ask || s.Share {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// After its answer, claude must not hold the slot or leave anything running: a lingering claude is
+// stopped soon after its result, and what it started goes with it.
+func TestAskCleansUpAfterAnswer(t *testing.T) {
+	for name, script := range map[string]string{
+		"lingers":        askInit + "\n" + fmt.Sprintf(askDelta, "ok") + "\n" + askDone + "\nsleep 30 & echo $! > REC/child; wait",
+		"leaves a child": "sleep 30 & echo $! > REC/child\n" + askInit + "\n" + fmt.Sprintf(askDelta, "ok") + "\n" + askDone,
+		"floods stdout":  askInit + "\n" + fmt.Sprintf(askDelta, "ok") + "\n" + askDone + "\necho $$ > REC/child; yes | head -c 1000000",
+	} {
+		a, app, rec := askApp(t, script)
+		m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
+		start := time.Now()
+		_, lines := ask(app, fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID), `{"question":"q"}`)
+		if text, e, done := answer(lines); text != "ok" || e != "" || !done || time.Since(start) > 6*time.Second {
+			t.Errorf("%s: %q %q %v after %v", name, text, e, done, time.Since(start))
+		}
+		if len(a.ask.slot) != 0 {
+			t.Errorf("%s: slot still held", name)
+		}
+		pid := strings.TrimSpace(string(must(os.ReadFile(filepath.Join(rec, "child")))))
+		time.Sleep(100 * time.Millisecond)
+		if out, err := exec.Command("ps", "-p", pid, "-o", "stat=").Output(); err == nil && !strings.HasPrefix(strings.TrimSpace(string(out)), "Z") {
+			t.Errorf("%s: %s still running", name, pid)
+		}
+	}
+}
+
+func TestAskFailures(t *testing.T) {
+	for name, c := range map[string]struct{ script, want string }{
+		"error result":      {askInit + "\n" + `echo '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}'`, "ログインしていません"},
+		"tool in a message": {askInit + "\n" + `echo '{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}'` + "\n" + askDone, "安全のため"},
+		"no answer":         {askInit + "\nexit 1", "答えずに終わりました"},
+	} {
+		_, app, _ := askApp(t, c.script)
+		m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
+		_, lines := ask(app, fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID), `{"question":"q"}`)
+		if _, e, done := answer(lines); !strings.Contains(e, c.want) || done {
+			t.Errorf("%s: %q %v", name, e, done)
+		}
+	}
+}
+
+// Whatever was left in the work folder is gone before the next run
+func TestAskWorkFolderStartsEmpty(t *testing.T) {
+	a, app, rec := askApp(t, "ls -A > REC/ls\n"+askInit+"\n"+fmt.Sprintf(askDelta, "ok")+"\n"+askDone)
+	os.MkdirAll(filepath.Join(a.ask.dir, ".claude"), 0o700)
+	os.WriteFile(filepath.Join(a.ask.dir, ".DS_Store"), nil, 0o600)
+	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
+	if _, lines := ask(app, fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID), `{"question":"q"}`); func() bool { _, _, d := answer(lines); return !d }() {
+		t.Fatalf("no answer: %+v", lines)
+	}
+	if ls := string(must(os.ReadFile(filepath.Join(rec, "ls")))); ls != "" {
+		t.Errorf("claude saw: %q", ls)
+	}
+}
+
+func TestIsOwnerOf(t *testing.T) {
+	me := &ipnstate.PeerStatus{UserID: 7}
+	who := func(n *tailcfg.Node) *apitype.WhoIsResponse { return &apitype.WhoIsResponse{Node: n} }
+	tagged := views.SliceOf([]string{"tag:server"})
+	for name, c := range map[string]struct {
+		w    *apitype.WhoIsResponse
+		self *ipnstate.PeerStatus
+		want bool
+	}{
+		"my device":            {who(&tailcfg.Node{User: 7}), me, true},
+		"someone else's":       {who(&tailcfg.Node{User: 8}), me, false},
+		"a tagged device":      {who(&tailcfg.Node{User: 7, Tags: []string{"tag:ci"}}), me, false},
+		"this node tagged":     {who(&tailcfg.Node{User: 7}), &ipnstate.PeerStatus{UserID: 7, Tags: &tagged}, false},
+		"no user on this node": {who(&tailcfg.Node{User: 0}), &ipnstate.PeerStatus{}, false},
+		"unknown device":       {&apitype.WhoIsResponse{}, me, false},
+		"no answer from WhoIs": {nil, me, false},
+		"no status of our own": {who(&tailcfg.Node{User: 7}), nil, false},
+	} {
+		if got := isOwnerOf(c.w, c.self); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

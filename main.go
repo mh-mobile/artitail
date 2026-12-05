@@ -62,7 +62,16 @@ func main() {
 	}
 	store.deleted = shares.Forget
 	app := &App{store: store, shares: shares, settings: &settingsFile{path: filepath.Join(*dataDir, ".settings.json")}}
-	app.ask = newAsker(*claude, filepath.Join(*stateDir, "ask"))
+	// claude's empty work folder: nowhere near the tsnet keys (it looks at parent folders for project files)
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		log.Fatal(err)
+	}
+	askDir := filepath.Join(cache, "artitail", "ask")
+	if *dev {
+		askDir += "-dev" // each run empties it: never the service's while it answers
+	}
+	app.ask = newAsker(*claude, askDir)
 	app.share = &shareNode{settings: app.settings, handler: app.ShareHandler,
 		listen: funnelListener(*hostname+"-share", filepath.Join(*stateDir, *hostname+"-share"))}
 
@@ -87,18 +96,14 @@ func main() {
 			// Device only: the login is often an email address, and responses reach agents' model providers.
 			return w.Node.ComputedName
 		}
-		// The owner is the tailnet user this node belongs to. A tagged node belongs to no one, and every
-		// tagged device shares one placeholder user: then no one is the owner.
+		// The owner is the tailnet user this node belongs to (see isOwnerOf)
 		app.owner = func(r *http.Request) bool {
 			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
-			if err != nil || w.Node == nil || w.Node.IsTagged() {
+			if err != nil {
 				return false
 			}
 			st, err := lc.StatusWithoutPeers(r.Context())
-			if err != nil || st.Self == nil || st.Self.UserID == 0 || st.Self.Tags != nil && st.Self.Tags.Len() > 0 {
-				return false
-			}
-			return w.Node.User == st.Self.UserID
+			return err == nil && isOwnerOf(w, st.Self)
 		}
 	}
 
