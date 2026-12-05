@@ -195,6 +195,10 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		if !decodeBody(w, r, &in) {
 			return
 		}
+		if !a.share.Status().On { // a link made now would have no URL to give
+			http.Error(w, "sharing is off: turn it on in settings first", http.StatusConflict)
+			return
+		}
 		if !slices.Contains([]int{0, 1, 7, 30}, in.Days) {
 			http.Error(w, "days must be 0, 1, 7 or 30", http.StatusBadRequest)
 			return

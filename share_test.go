@@ -174,6 +174,13 @@ func TestShareRefuses(t *testing.T) {
 		}
 	}
 
+	// Not while sharing is off
+	a.share.st.On = false
+	if rec := do(app, "POST", "/api/artifacts/"+m.ID+"/shares", `{"days":7}`, page...); rec.Code != 409 {
+		t.Errorf("made while off: %d", rec.Code)
+	}
+	a.share.st.On = true
+
 	// Markdown opens rendered, and the rendered page stays out of caches too
 	o := makeShare(t, app, m.ID, `{"version":1,"days":1}`)
 	p := "/s/" + o.Token + "/"

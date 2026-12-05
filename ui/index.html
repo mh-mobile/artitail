@@ -835,7 +835,8 @@ const shareRow = (o, withTitle) => {
   const btn = (textContent, onclick) => el("button", { type: "button", textContent, onclick });
   return el("li", {},
     el("div", { textContent: (withTitle ? `${o.title || o.id} ` : "") + `v${o.version} · ${when}` + (o.note ? ` · ${o.note}` : "") }),
-    live ? el("div", { className: "u", textContent: o.url }) : "",
+    live ? el("div", { className: "u", textContent: o.url })
+      : !o.url && !o.gone && !o.expired ? el("div", { className: "u", textContent: "共有がオンになるとリンクが出ます" }) : "",
     el("div", { className: "b" },
       live ? btn("コピー", e => navigator.clipboard.writeText(o.url).then(() => e.target.textContent = "コピーしました", () => e.target.textContent = "コピーできませんでした")) : "",
       live && navigator.share ? btn("送る", () => navigator.share({ url: o.url }).catch(() => {})) : "",
@@ -879,6 +880,7 @@ async function refreshShares() {
   if (inDlg && $("#sh").open) {
     $("#sh-list").replaceChildren(...j.shares.map(o => shareRow(o)));
     $("#sh-off").hidden = st.state === "on";
+    $("#sh-make").disabled = !st.on; // off: a link would have no URL
     $("#sh-off-t").textContent = st.on ? "共有の準備ができていません（設定で状態を確認）。" : "共有がオフです。";
   }
   if ($("#set").open) {
