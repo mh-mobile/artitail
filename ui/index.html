@@ -54,14 +54,8 @@
 </dialog>
 <dialog id="addm" class="dlg" aria-labelledby="addm-h">
   <h2 id="addm-h">追加</h2>
-  <div class="choices"><button id="addm-cam" type="button" hidden>カメラで撮る<small>写真か動画</small></button><label id="addm-file">ファイルを選ぶ<small>写真・動画・ファイル（いくつでも）</small><input id="pick" type="file" multiple></label><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
+  <div class="choices"><label id="addm-file">ファイルを選ぶ<small>写真・動画・ファイル（いくつでも）</small><input id="pick" type="file" multiple></label><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
   <div class="row"><button id="addm-no" type="button">やめる</button></div>
-</dialog>
-<dialog id="cam" class="dlg" aria-labelledby="cam-h">
-  <h2 id="cam-h">カメラ</h2>
-  <video id="cam-v" playsinline muted autoplay></video>
-  <p class="files" id="cam-st" aria-live="polite"></p>
-  <div class="row"><button id="cam-no" type="button">やめる</button><button id="cam-flip" type="button">切り替え</button><button id="cam-rec" type="button">録画</button><button id="cam-shot" type="button" class="go">撮る</button></div>
 </dialog>
 <dialog id="set" class="dlg" aria-labelledby="set-h">
   <h2 id="set-h">設定</h2>
