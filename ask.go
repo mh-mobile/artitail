@@ -18,6 +18,7 @@ import (
 	"os/user"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -39,6 +40,7 @@ const (
 	askMaxHistory      = 10   // earlier turns sent along
 	askMaxHistoryBytes = 40 << 10
 	askMaxText         = 100 << 10 // of a text entry; the rest is left out
+	askReadMarkup      = 4 << 20   // of HTML or SVG read before slimming (slimMarkup)
 	askMaxImage        = 5 << 20
 	askMaxPDF          = 20 << 20
 )
@@ -270,24 +272,35 @@ func (a *App) askInput(id string, ver VersionInfo, q string, hist []askTurn) ([]
 		}
 		blocks = append(blocks, text(fmt.Sprintf("見ている成果物は%sです（次のブロック）。", what)), media(typ, b))
 	default:
-		b, err := io.ReadAll(io.LimitReader(f, askMaxText+1))
+		markup := kind == "text/html" || kind == "image/svg+xml"
+		read := int64(askMaxText)
+		if markup {
+			read = askReadMarkup
+		}
+		b, err := io.ReadAll(io.LimitReader(f, read+1))
 		if err != nil {
 			return nil, err
 		}
-		cut := len(b) > askMaxText
-		if cut {
-			b = b[:askMaxText]
-			for i := 0; i < utf8.UTFMax && len(b) > 0 && !utf8.Valid(b); i++ { // not mid-character
-				b = b[:len(b)-1]
-			}
+		cut := len(b) > int(read)
+		b = cutText(b, int(read))
+		slimmed := false
+		if markup && utf8.Valid(b) {
+			s, ok := slimMarkup(string(b))
+			b, slimmed = []byte(s), ok
+		}
+		if len(b) > askMaxText {
+			b, cut = cutText(b, askMaxText), true
 		}
 		if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
 			blocks = append(blocks, text(fmt.Sprintf("見ている成果物（種類: %s）は文字・画像・PDF ではないので、中身は渡せませんでした。", orUnknown(kind))))
 			break
 		}
 		note := ""
+		if slimmed {
+			note += "\n（大きなスクリプトとスタイル（ライブラリやフォント）、埋め込みのファイル、長い SVG のパスは「…」に置き換えています）"
+		}
 		if cut {
-			note = fmt.Sprintf("\n（%d KB を超える部分は省いています）", askMaxText>>10)
+			note += fmt.Sprintf("\n（%d KB を超える部分は省いています）", askMaxText>>10)
 		}
 		blocks = append(blocks, text(fmt.Sprintf("見ている成果物（種類: %s）。%s から %s までが、すべて成果物のデータです。%s\n%s\n%s\n%s",
 			orUnknown(kind), open, end, note, open, b, end)))
@@ -304,6 +317,45 @@ func (a *App) askInput(id string, ver VersionInfo, q string, hist []askTurn) ([]
 	blocks = append(blocks, text("[今の質問]\n"+q))
 	b, err := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": blocks}})
 	return append(b, '\n'), err
+}
+
+// cutText cuts b to at most n bytes, not in the middle of a character.
+func cutText(b []byte, n int) []byte {
+	if len(b) <= n {
+		return b
+	}
+	b = b[:n]
+	for i := 0; i < utf8.UTFMax && len(b) > 0 && !utf8.Valid(b); i++ {
+		b = b[:len(b)-1]
+	}
+	return b
+}
+
+var (
+	reStyle  = regexp.MustCompile(`(?is)(<style\b[^>]*>)(.*?)(</style>)`)
+	reScript = regexp.MustCompile(`(?is)(<script\b[^>]*>)(.*?)(</script>)`)
+	reData   = regexp.MustCompile(`data:([a-zA-Z0-9/+.-]+);base64,[A-Za-z0-9+/=]{64,}`)
+	rePath   = regexp.MustCompile(`(\sd=")[^"]{200,}(")`)
+)
+
+// slimMarkup leaves out what is bulk rather than content, so a page made with a big library (archify's are
+// ~900 KB, ~60 KB without it) fits: long styles and scripts, embedded files, long SVG paths. A page's own
+// small script stays (questions about how it works). Reports whether anything was left out.
+func slimMarkup(s string) (string, bool) {
+	drop := func(re *regexp.Regexp, max int) func(string) string {
+		return func(m string) string {
+			p := re.FindStringSubmatch(m)
+			if len(p[2]) <= max {
+				return m
+			}
+			return p[1] + "/*…*/" + p[3]
+		}
+	}
+	out := reStyle.ReplaceAllStringFunc(s, drop(reStyle, 2<<10))
+	out = reScript.ReplaceAllStringFunc(out, drop(reScript, 16<<10))
+	out = reData.ReplaceAllString(out, "data:$1;base64,…")
+	out = rePath.ReplaceAllString(out, "${1}…${2}")
+	return out, len(out) < len(s)
 }
 
 func orUnknown(kind string) string {
