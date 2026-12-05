@@ -17,7 +17,6 @@
 <body>
 <section id="list" aria-label="成果物一覧">
   <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="add" class="iconbtn" aria-label="アップロード" title="アップロード（ファイルやフォルダのドロップでも）"></button><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button><button id="gear" class="iconbtn" aria-label="設定" title="設定"></button></div>
-  <input id="pick" type="file" multiple hidden>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="検索（#でタグ）" aria-label="検索（タイトル・説明・タグ）"></div>
   <button id="proj" type="button" popovertarget="projm" title="プロジェクトで絞り込み" hidden></button>
   <div id="projm" popover role="group" aria-label="プロジェクト"></div>
@@ -55,7 +54,7 @@
 </dialog>
 <dialog id="addm" class="dlg" aria-labelledby="addm-h">
   <h2 id="addm-h">追加</h2>
-  <div class="choices"><button id="addm-file" type="button">ファイルを選ぶ</button><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
+  <div class="choices"><label id="addm-file">ファイルを選ぶ<input id="pick" type="file" multiple></label><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
   <div class="row"><button id="addm-no" type="button">やめる</button></div>
 </dialog>
 <dialog id="set" class="dlg" aria-labelledby="set-h">

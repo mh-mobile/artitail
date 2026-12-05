@@ -3,7 +3,8 @@ addEventListener("pointerdown", () => document.documentElement.classList.add("pt
 addEventListener("keydown", e => { if (e.key === "Tab") document.documentElement.classList.remove("ptr"); }, true);
 // A button that gets focus while using touch or a mouse (a tap, dialog.show() picking its first button, focus coming back on close)
 // lets go of it, so no ring of any kind stays on it.
-addEventListener("focusin", e => { if (document.documentElement.classList.contains("ptr") && e.target.matches?.("button")) e.target.blur(); }, true);
+// Not inside a dialog: there WebKit hands focus back to what it picked, and the two fight (no ring shows there anyway).
+addEventListener("focusin", e => { if (document.documentElement.classList.contains("ptr") && e.target.matches?.("button") && !e.target.closest("dialog")) e.target.blur(); }, true);
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
@@ -796,7 +797,6 @@ $("#sh-make").addEventListener("click", async () => {
 $("#sh-set").addEventListener("click", () => { $("#sh").close(); $("#gear").click(); });
 $("#sh-no").addEventListener("click", () => $("#sh").close());
 // ==== Add: paste text, pick or drop files ====
-$("#addm-file").addEventListener("click", () => { $("#addm").close(); $("#pick").click(); });
 $("#addm-paste").addEventListener("click", () => {
   $("#addm").close();
   $("#pa-text").value = "";
@@ -819,7 +819,10 @@ $("#pa-go").addEventListener("click", () => {
   $("#pa").close();
   ask([{ file: new File([text], name, { type }), name }], title);
 });
+// The input is tapped itself (a label in the menu), and the menu closes only once files come back: iOS's camera
+// froze when the menu closed and a script clicked a hidden input in the same tap.
 $("#pick").addEventListener("change", () => {
+  $("#addm").close();
   const list = [...$("#pick").files].map(f => ({ file: f, name: f.name }));
   $("#pick").value = ""; // the same file can be picked again
   ask(list, "");
