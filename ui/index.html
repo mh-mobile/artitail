@@ -106,6 +106,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .pill { padding:0 7px; border-radius:999px; background:var(--fill); font-size:11px; line-height:18px; }
 .when { align-self:start; margin-top:2px; color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .empty { margin:auto; color:var(--muted); padding:32px 24px; text-align:center; display:grid; gap:12px; justify-items:center; }
+.empty .openbtn { margin-top:4px; padding:12px 22px; border-radius:12px; background:var(--accent); color:#fff; font-weight:600; text-decoration:none; }
 .empty .lead { width:52px; height:52px; border-radius:14px; }
 
 /* Viewer */
@@ -489,8 +490,12 @@ function show() {
       v = imgs.length < 2 ? el("img", { src: url, alt: a.title }) : gallery(imgs.map(f => fileURL(a.id, ver.version, f)), imgs);
       break;
     }
-    // iOS Safari may render only the first PDF page in an iframe; the open button is the fallback.
-    case "PDF": v = el("iframe", { src: url, title: a.title }); break;
+    // iPhone Safari shows a PDF in a frame as one still page (or nothing): on touch screens, open it in the
+    // system's own PDF viewer instead (pages, zoom, search, share).
+    case "PDF": v = matchMedia("(pointer: coarse)").matches
+      ? el("div", { className: "empty" }, capsule("PDF"), el("div", { textContent: ver.entry }),
+          el("a", { className: "openbtn", href: url, target: "_blank", rel: "noopener", textContent: "PDF を開く" }))
+      : el("iframe", { src: url, title: a.title }); break;
     default: v = el("div", { className: "empty" }, capsule("ファイル"), el("a", { href: url, textContent: ver.entry, target: "_blank", style: "color:var(--link)" }));
   }
   $("#body").replaceChildren(v);
