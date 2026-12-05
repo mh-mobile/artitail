@@ -66,8 +66,7 @@
 <dialog id="set" class="dlg" aria-labelledby="set-h">
   <h2 id="set-h">設定</h2>
   <h2 class="sub">バックアップ</h2>
-  <div class="choices"><a id="set-export" href="/api/export" download>書き出す<small>すべての成果物と版を zip に</small></a><button id="set-import" type="button">読み込む<small>書き出した zip から。同じものは上書きしません</small></button></div>
-  <input id="imp" type="file" accept=".zip,application/zip" hidden>
+  <div class="choices"><a id="set-export" href="/api/export" download>書き出す<small>すべての成果物と版を zip に</small></a><label id="set-import">読み込む<small>書き出した zip から。同じものは上書きしません</small><input id="imp" type="file" accept=".zip,application/zip"></label></div>
   <p class="err" id="set-msg" role="alert"></p>
   <h2 class="sub">共有</h2>
   <label class="sw"><input type="checkbox" id="set-share"> Tailscale を使っていない人にも見せる</label>

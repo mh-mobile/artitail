@@ -635,13 +635,12 @@ let importing = false; // reopening the dialog meanwhile keeps the message and c
 const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
 $("#gear").addEventListener("click", () => { if (!importing) impSay(""); $("#set").showModal(); refreshShares(); aiStatus(); });
 $("#set-no").addEventListener("click", () => $("#set").close());
-$("#set-import").addEventListener("click", () => { if (!importing) $("#imp").click(); });
 $("#imp").addEventListener("change", async () => {
   const f = $("#imp").files[0];
   $("#imp").value = "";
   if (!f || importing) return;
   importing = true;
-  $("#set-import").disabled = true;
+  $("#imp").disabled = true; // the label opens nothing meanwhile
   impSay("読み込んでいます…", true);
   try {
     const r = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/zip" }, body: f }).catch(() => null);
@@ -654,7 +653,7 @@ $("#imp").addEventListener("change", async () => {
     ].filter(Boolean).join("。"), !failed.length);
   } finally {
     importing = false;
-    $("#set-import").disabled = false;
+    $("#imp").disabled = false;
     load(); // what went in before a failure shows too
   }
 });
