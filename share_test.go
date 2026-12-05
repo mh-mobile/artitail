@@ -215,7 +215,7 @@ func TestShareRefuses(t *testing.T) {
 // Turning sharing on and off starts and stops the server, and is remembered.
 func TestShareToggle(t *testing.T) {
 	dir := t.TempDir()
-	n := &shareNode{settings: filepath.Join(dir, "settings.json"),
+	n := &shareNode{settings: &settingsFile{path: filepath.Join(dir, "settings.json")},
 		handler: func(string) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("hi")) })
 		},
@@ -260,7 +260,7 @@ func TestShareToggle(t *testing.T) {
 
 // Off right after on: the starting node's late status writes must not undo "off".
 func TestShareOffWins(t *testing.T) {
-	n := &shareNode{settings: filepath.Join(t.TempDir(), "settings.json"),
+	n := &shareNode{settings: &settingsFile{path: filepath.Join(t.TempDir(), "settings.json")},
 		listen: func(ctx context.Context, wait func(string, string)) (net.Listener, string, func(), error) {
 			for ctx.Err() == nil {
 				wait("login", "https://login.example")

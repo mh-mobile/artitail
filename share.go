@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io/fs"
 	"log"
-	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -152,18 +151,6 @@ func (s *Shares) Remove(token string) error {
 // shareRoutes adds the app's share API (tailnet only, behind csrfGuard). No MCP tool makes links: publishing
 // to the internet is a person's choice, made in the UI.
 func (a *App) shareRoutes(mux *http.ServeMux) {
-	// Making something public is done from the page only: a browser says same-origin and JSON. An agent's
-	// curl can fake that, but won't do it by mistake. (The tailnet is the trust boundary, as everywhere here.)
-	uiOnly := func(h http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-			if r.Header.Get("Sec-Fetch-Site") != "same-origin" || ct != "application/json" {
-				http.Error(w, "share links are made from the ArtiTail page only", http.StatusForbidden)
-				return
-			}
-			h(w, r)
-		}
-	}
 	mux.HandleFunc("GET /api/share", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.share.Status()) })
 	mux.HandleFunc("POST /api/share", uiOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -410,10 +397,43 @@ func (l liveWriter) Write(p []byte) (int, error) {
 	return l.ResponseWriter.Write(p)
 }
 
+// Settings are the switches in the settings dialog, kept in <data>/.settings.json. Every change is a
+// read-modify-write under one lock, so turning one switch never resets another.
+type Settings struct {
+	Share bool `json:"share"`
+	Ask   bool `json:"ask"`
+}
+
+type settingsFile struct {
+	path string
+	mu   sync.Mutex
+}
+
+func (f *settingsFile) Load() Settings {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.load()
+}
+
+func (f *settingsFile) load() Settings {
+	var s Settings
+	b, _ := os.ReadFile(f.path)
+	json.Unmarshal(b, &s) // missing or damaged: everything off
+	return s
+}
+
+func (f *settingsFile) Update(change func(*Settings)) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s := f.load()
+	change(&s)
+	return writeJSONAtomic(f.path, s)
+}
+
 // shareNode runs the share server while sharing is on (persisted in <data>/.settings.json). Starting it
 // never blocks the app: the first start of a new node waits for a Tailscale login, shown in the UI.
 type shareNode struct {
-	settings string
+	settings *settingsFile
 	// listen starts the listener; wait reports why it's waiting ("login" with a URL, or "approve").
 	// close stops what listen started.
 	listen  func(ctx context.Context, wait func(state, authURL string)) (ln net.Listener, url string, close func(), err error)
@@ -452,15 +472,13 @@ func (n *shareNode) URL() string {
 }
 
 func (n *shareNode) wasOn() bool {
-	var s struct{ Share bool }
-	b, _ := os.ReadFile(n.settings)
-	return json.Unmarshal(b, &s) == nil && s.Share
+	return n.settings.Load().Share
 }
 
 func (n *shareNode) Set(on bool) error {
 	n.toggle.Lock()
 	defer n.toggle.Unlock()
-	if err := writeJSONAtomic(n.settings, map[string]bool{"share": on}); err != nil {
+	if err := n.settings.Update(func(s *Settings) { s.Share = on }); err != nil {
 		return err
 	}
 	n.mu.Lock()

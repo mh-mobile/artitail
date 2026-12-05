@@ -36,6 +36,7 @@ func main() {
 	stateDir := flag.String("state", base, "tsnet state directory (holds node private keys)")
 	dev := flag.Bool("dev", false, "serve on localhost:8080 (app), :8081 (files) and :8082 (share links) instead of the tailnet")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	claude := flag.String("claude", "", "the claude CLI that answers questions about an artifact (default: found on PATH or in ~/.local/bin)")
 	export := flag.String("export", "", "write a backup zip of every artifact to this file (or - for stdout) and exit")
 	flag.Parse()
 	if *showVersion {
@@ -60,8 +61,9 @@ func main() {
 		log.Fatal(err)
 	}
 	store.deleted = shares.Forget
-	app := &App{store: store, shares: shares}
-	app.share = &shareNode{settings: filepath.Join(*dataDir, ".settings.json"), handler: app.ShareHandler,
+	app := &App{store: store, shares: shares, settings: &settingsFile{path: filepath.Join(*dataDir, ".settings.json")}}
+	app.ask = newAsker(*claude, filepath.Join(*stateDir, "ask"))
+	app.share = &shareNode{settings: app.settings, handler: app.ShareHandler,
 		listen: funnelListener(*hostname+"-share", filepath.Join(*stateDir, *hostname+"-share"))}
 
 	var appLn, filesLn net.Listener
@@ -69,7 +71,8 @@ func main() {
 		app.appURL, app.filesURL = "http://localhost:8080", "http://localhost:8081"
 		appLn = must(net.Listen("tcp", "localhost:8080"))
 		filesLn = must(net.Listen("tcp", "localhost:8081"))
-		app.share.listen = devShareListener // localhost:8082
+		app.share.listen = devShareListener                  // localhost:8082
+		app.owner = func(*http.Request) bool { return true } // localhost: only this Mac reaches it
 	} else {
 		// Two tailnet nodes = two origins, so artifact HTML can't touch the app.
 		var appNode *tsnet.Server
@@ -83,6 +86,19 @@ func main() {
 			}
 			// Device only: the login is often an email address, and responses reach agents' model providers.
 			return w.Node.ComputedName
+		}
+		// The owner is the tailnet user this node belongs to. A tagged node belongs to no one, and every
+		// tagged device shares one placeholder user: then no one is the owner.
+		app.owner = func(r *http.Request) bool {
+			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
+			if err != nil || w.Node == nil || w.Node.IsTagged() {
+				return false
+			}
+			st, err := lc.StatusWithoutPeers(r.Context())
+			if err != nil || st.Self == nil || st.Self.UserID == 0 || st.Self.Tags != nil && st.Self.Tags.Len() > 0 {
+				return false
+			}
+			return w.Node.User == st.Self.UserID
 		}
 	}
 

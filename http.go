@@ -39,9 +39,13 @@ type App struct {
 	appURL   string // e.g. https://artitail.example.ts.net
 	filesURL string // e.g. https://artitail-files.example.ts.net (separate origin)
 	// who names the tailnet user/device behind a request (tsnet WhoIs); nil = "local".
-	who    func(*http.Request) string
-	shares *Shares    // share links; nil: sharing not set up (tests)
-	share  *shareNode // the public server they're served from
+	who      func(*http.Request) string
+	shares   *Shares    // share links; nil: sharing not set up (tests)
+	share    *shareNode // the public server they're served from
+	settings *settingsFile
+	ask      *asker // AI questions about an artifact; nil: off (tests)
+	// owner says whether a request comes from the person who owns this ArtiTail (its tailnet node). nil: no one.
+	owner func(*http.Request) bool
 }
 
 const whoHeader = "Artitail-Who"
@@ -274,6 +278,9 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 	})
 	if a.share != nil {
 		a.shareRoutes(mux)
+	}
+	if a.ask != nil {
+		a.askRoutes(mux)
 	}
 	if mcpHandler != nil {
 		// Tool handlers only see request headers, so pass the caller's identity in one.
@@ -520,6 +527,20 @@ func escapePath(p string) string {
 }
 
 // decodeBody reads a small JSON body; false means it answered 400.
+// uiOnly lets a request through only from the ArtiTail page: a browser says same-origin and JSON. Used for
+// what a person decides (making something public, spending their AI plan). An agent's curl can fake it, but
+// won't do it by mistake. (The tailnet is the trust boundary, as everywhere here.)
+func uiOnly(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if r.Header.Get("Sec-Fetch-Site") != "same-origin" || ct != "application/json" {
+			http.Error(w, "this is done from the ArtiTail page only", http.StatusForbidden)
+			return
+		}
+		h(w, r)
+	}
+}
+
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	dec.DisallowUnknownFields() // a typo like "tag" would otherwise change nothing, silently

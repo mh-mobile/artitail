@@ -41,6 +41,17 @@ Backup: the gear (設定) exports every artifact and version as a zip, and impor
 
 Send or save: the share button in the viewer offers the version's files. On iPhone they go to the share sheet (AirDrop, Messages, Save to Files or Photos); elsewhere they download. A page with its pictures, or files in folders, goes as one zip (a folder named after the title); otherwise the files go as they are. Over 100 MB, iPhone opens the file in Safari to share from there.
 
+## Ask AI about an artifact
+
+The sparkle button in the viewer opens a panel where you ask about the version you're looking at; the answer streams in as it's written. It's answered by Claude Code on the Mac that runs ArtiTail (`claude -p`, signed in with your own Claude subscription). ArtiTail only starts the unmodified CLI and never handles its login. Turn it on in settings (off by default).
+
+- Only the owner can use it: the tailnet user that ArtiTail's node belongs to. Not other tailnet members, not share links, not agents over MCP. A tagged node has no owner, so there it's unavailable.
+- The artifact is untrusted (anyone on the tailnet can publish), so claude runs with no tools, MCP servers, plugins, hooks, CLAUDE.md or commands (`--tools "" --safe-mode --strict-mcp-config --setting-sources ""` …), in an empty folder, with only `HOME`, `USER`, `PATH` and `LANG` set. ArtiTail stops it if it starts with any tool or tries to call one. Instructions inside the artifact are treated as data.
+- What it sees: the entry file only (text up to 100 KB, an image up to 5 MB, or a PDF up to 20 MB); for a video, just its kind. Not the file name.
+- The answer is shown as plain text: no Markdown, links or images, so nothing in it can load a URL.
+- One question at a time, 2 minutes each; closing the panel or switching artifacts stops it. Questions and answers aren't saved or logged.
+- `claude` is looked for on `PATH`, then `~/.local/bin` and Homebrew; `-claude /path/to/claude` sets it.
+
 ## Share links
 
 To show one version to someone without Tailscale, turn sharing on in the gear (設定), then choose 公開リンクを作る from the viewer's share button.
