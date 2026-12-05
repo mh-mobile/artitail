@@ -72,7 +72,9 @@ ul { list-style:none; margin:0; padding:0 0 12px; overflow-y:auto; flex:1; -webk
   color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, transparent); }
 #tags b, .tagbox b { font-size:14px; font-weight:500; }
 .tagbox { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:4px; padding:6px; min-height:44px; background:var(--fill); border-radius:8px; cursor:text; }
-.tagbox input::-webkit-calendar-picker-indicator { display:none !important; }
+.tagsug { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.tagsug:empty { display:none; }
+.tagsug button { height:28px; padding:0 10px; border-radius:999px; font-size:12px; color:var(--muted); background:none; border:1px solid var(--fill); cursor:pointer; }
 .dlg .tagbox input[type=text] { flex:1; min-width:8em; width:auto; display:inline; margin:0; padding:4px; background:none; outline:none; }
 li.sug button { display:flex; align-items:center; gap:10px; width:calc(100% - 16px); margin:1px 8px; padding:8px 12px; border-radius:var(--r-row); color:var(--fg); text-align:left; cursor:pointer; }
 li.sug button:hover, li.sug button:focus-visible { background:var(--fill); }
@@ -118,6 +120,8 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 #body iframe { flex:1; border:0; width:100%; height:100%; background:#fff; }
 #body video { width:100%; height:100%; background:#000; }
 #body img { max-width:100%; max-height:100%; margin:auto; object-fit:contain; }
+#body .gallery { flex:1; overflow:auto; display:flex; flex-direction:column; gap:8px; padding:8px; }
+#body .gallery img { max-height:none; margin:0 auto; }
 #back { display:none; margin-left:-10px; }
 #side { margin-left:-10px; }
 
@@ -182,17 +186,16 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   </div>
   <div id="up-meta">
     <label>タイトル<input type="text" id="up-title" enterkeyhint="send"></label>
-    <label for="up-tags">タグ</label><div class="tagbox"><input type="text" id="up-tags" list="tag-list" placeholder="入力して Enter で追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
+    <label for="up-tags">タグ</label><div class="tagbox"><input type="text" id="up-tags" placeholder="入力して Enter で追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
   </div>
   <progress id="up-bar" max="1" hidden></progress>
   <p class="err" id="up-err" role="alert"></p>
   <div class="row"><button id="up-no" type="button">やめる</button><button id="up-go" class="go" type="button">登録</button></div>
 </dialog>
-<datalist id="tag-list"></datalist>
 <dialog id="ed" class="dlg" aria-labelledby="ed-h">
   <h2 id="ed-h">編集</h2>
   <label>タイトル<input type="text" id="ed-title" enterkeyhint="done"></label>
-  <label for="ed-tags">タグ</label><div class="tagbox"><input type="text" id="ed-tags" list="tag-list" placeholder="入力して Enter で追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
+  <label for="ed-tags">タグ</label><div class="tagbox"><input type="text" id="ed-tags" placeholder="入力して Enter で追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
   <label>説明<input type="text" id="ed-desc" enterkeyhint="done"></label>
   <p class="err" id="ed-err" role="alert"></p>
   <div class="row"><button id="ed-no" type="button">やめる</button><button id="ed-go" class="go" type="button">保存</button></div>
@@ -390,7 +393,14 @@ function show() {
     case "HTML": case "Markdown": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-modals allow-downloads"); break;
     // #t=0.1 makes iOS paint the first frame instead of a black box before play.
     case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
-    case "画像": v = el("img", { src: url, alt: a.title }); break;
+    case "画像": {
+      // Several photos uploaded together: show them all, in order, not only the entry
+      // in upload order: image, image-2, … (the server sorts image-2.jpg before image.jpg)
+      const stem = f => f.replace(/\.[^./]*$/, "");
+      const pics = ver.files.filter(f => kind(f) === "画像").sort((x, y) => stem(x).localeCompare(stem(y), undefined, { numeric: true }));
+      v = pics.length < 2 ? el("img", { src: url, alt: a.title }) : el("div", { className: "gallery" }, ...pics.map(f => el("img", { src: fileURL(a.id, ver.version, f), alt: f, loading: "lazy" })));
+      break;
+    }
     // iOS Safari may render only the first PDF page in an iframe; the open button is the fallback.
     case "PDF": v = el("iframe", { src: url, title: a.title }); break;
     default: v = el("div", { className: "empty" }, capsule("ファイル"), el("a", { href: url, textContent: ver.entry, target: "_blank", style: "color:var(--link)" }));
@@ -456,9 +466,16 @@ let upFiles = [], upTarget = null, xhr = null;
 // Enter that isn't the IME confirming a conversion (Safari sends that one after compositionend, as keyCode 229)
 const enter = e => e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
 // Tags as chips: Enter (or typing , 、) adds what was typed, × or Backspace in the empty field takes one off.
-// Known tags are offered as suggestions (datalist); picking one adds it at once.
+// Known tags are offered as buttons under the field (iOS Safari shows no datalist), narrowed by what is typed.
 function tagBox(input) {
-  let tags = [];
+  let tags = [], known = [];
+  const sug = el("div", { className: "tagsug" });
+  input.parentElement.after(sug);
+  const hint = () => {
+    const q = input.value.trim().toLowerCase();
+    sug.replaceChildren(...known.filter(t => !tags.includes(t) && t.toLowerCase().includes(q)).slice(0, 12).map(t =>
+      el("button", { type: "button", textContent: "+ #" + t, onclick: () => { input.value = ""; tags.push(t); draw(); input.focus(); } })));
+  };
   const draw = () => {
     for (const b of input.parentElement.querySelectorAll("button")) b.remove();
     input.before(...tags.map(t => {
@@ -466,6 +483,7 @@ function tagBox(input) {
       b.setAttribute("aria-label", `#${t} を外す`);
       return b;
     }));
+    hint();
   };
   const commit = () => {
     for (const t of input.value.split(/[,、]/).map(s => s.trim()).filter(Boolean)) if (!tags.includes(t)) tags.push(t);
@@ -476,11 +494,10 @@ function tagBox(input) {
     if (enter(e)) { e.preventDefault(); commit(); }
     else if (e.key === "Backspace" && !input.value && tags.length) { tags.pop(); draw(); }
   });
-  // Typed text is insertText; a picked suggestion comes as a replacement (or with no inputType in some browsers)
-  input.addEventListener("input", e => { if (/[,、]/.test(input.value) || e.inputType === "insertReplacementText" || !e.inputType) commit(); });
+  input.addEventListener("input", () => { if (/[,、]/.test(input.value)) commit(); else hint(); });
   input.parentElement.addEventListener("click", e => { if (e.target === input.parentElement) input.focus(); });
   return {
-    set(list) { tags = [...list]; input.value = ""; draw(); $("#tag-list").replaceChildren(...[...new Set(all.flatMap(a => a.tags || []))].sort().map(t => el("option", { value: t }))); },
+    set(list) { tags = [...list]; input.value = ""; known = [...new Set(all.flatMap(a => a.tags || []))].sort(); draw(); },
     get() { commit(); return tags; }, // what is still typed counts too
   };
 }
