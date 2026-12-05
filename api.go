@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -43,7 +44,10 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				}
 				continue
 			}
-			v, _ := io.ReadAll(io.LimitReader(p, 64<<10))
+			v, _ := io.ReadAll(io.LimitReader(p, 64<<10+1))
+			if len(v) > 64<<10 { // cut, it could end mid-character and drop the rest unseen
+				return fmt.Errorf("field %q is too long (64 KB at most)", p.FormName())
+			}
 			switch s := strings.TrimSpace(string(v)); p.FormName() {
 			case "id":
 				in.ID = s

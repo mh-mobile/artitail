@@ -190,7 +190,7 @@ func TestRound3Regressions(t *testing.T) {
 		t.Fatal(err)
 	}
 	ran := false
-	a.store.inArtifact(id, func() { ran = true })
+	a.store.inArtifact(id, 1, func() { ran = true })
 	if ran {
 		t.Error("wrote into a deleted artifact")
 	}
@@ -236,5 +236,19 @@ func TestIsOwnerOf(t *testing.T) {
 		if got := isOwnerOf(c.w, c.self); got != c.want {
 			t.Errorf("%s: %v", name, got)
 		}
+	}
+}
+
+// A JSON body is one object and nothing more: not null (a no-op that looks like it worked), no trailing data.
+func TestDecodeBodyOneObject(t *testing.T) {
+	_, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "x"})
+	for _, b := range []string{`null`, `{"title":"x"}}`, `{"title":"x"} {}`, `[]`, `{"title":"x"}]`} {
+		if rec := do(app, "PATCH", "/api/artifacts/"+m.ID, b, page...); rec.Code != 400 {
+			t.Errorf("%s: %d", b, rec.Code)
+		}
+	}
+	if rec := do(app, "PATCH", "/api/artifacts/"+m.ID, " {\"title\":\"ok\"}\n", page...); rec.Code != 200 {
+		t.Errorf("one object: %d %s", rec.Code, rec.Body)
 	}
 }

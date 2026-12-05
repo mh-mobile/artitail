@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -236,5 +237,23 @@ func TestAskImageOrder(t *testing.T) {
 	c := in.Message.Content
 	if strings.Join(types, ",") != "text,text,text,image,text" || !strings.Contains(c[1].Text, "説明文") || !strings.Contains(c[2].Text, "画像") {
 		t.Errorf("%v", types)
+	}
+}
+
+// One image goes as base64, and the API takes 5 MB of that.
+func TestAskImageFitsInBase64(t *testing.T) {
+	if n := base64.StdEncoding.EncodedLen(askMaxImage); n > 5<<20 {
+		t.Errorf("%d bytes in base64", n)
+	}
+}
+
+// A page past askReadMarkup whose big script ends after the cut: the script is left out, the text before it stays.
+func TestAskOpenScriptAtTheCut(t *testing.T) {
+	a, _, _ := askApp(t, askInit+"\n"+askDone)
+	page := "<p>BEFORE</p><script>" + strings.Repeat("var SCRIPTBODY = 1;\n", askReadMarkup/20) + "</script><p>AFTER</p>"
+	m := askPublish(t, a, &Meta{Title: "t", Entry: "i.html"}, map[string]string{"i.html": page})
+	data, _ := askInputOf(t, a, m, 1)
+	if !strings.Contains(data, "BEFORE") || strings.Contains(data, "SCRIPTBODY") {
+		t.Errorf("BEFORE %v, script %v", strings.Contains(data, "BEFORE"), strings.Contains(data, "SCRIPTBODY"))
 	}
 }

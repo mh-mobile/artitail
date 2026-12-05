@@ -392,3 +392,36 @@ func TestDeleteKeepsWhatLinksCantForget(t *testing.T) {
 		t.Errorf("links left on disk: %+v", again.List(""))
 	}
 }
+
+// A share server that stops (its node or listener went away) says so, instead of showing a dead link as on.
+func TestShareServerStopReported(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := &shareNode{settings: &settingsFile{path: filepath.Join(t.TempDir(), "s.json")},
+		listen: func(context.Context, func(string, string)) (net.Listener, string, func(), error) {
+			return ln, "http://x", func() {}, nil
+		},
+		handler: func(string) http.Handler { return http.NotFoundHandler() }}
+	if err := n.Set(true); err != nil {
+		t.Fatal(err)
+	}
+	defer n.Set(false)
+	for i := 0; n.Status().State != "on"; i++ {
+		if i > 200 {
+			t.Fatal("never on")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	ln.Close()
+	for i := 0; n.Status().State != "error"; i++ {
+		if i > 200 {
+			t.Fatalf("still %+v after the server stopped", n.Status())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n.Status().URL != "" {
+		t.Error("a dead link still shown")
+	}
+}

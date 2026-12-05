@@ -29,13 +29,13 @@ const (
 	askMaxQuestion     = 2000 // runes
 	askMaxHistory      = 10   // earlier turns sent along
 	askMaxHistoryBytes = 40 << 10
-	askMaxText         = 100 << 10 // of text files, the entry first; the rest is left out
-	askMaxFile         = 40 << 10  // of each text file besides the entry
-	askMaxOpen         = 50        // files besides the entry looked at
-	askMaxInfo         = 8 << 10   // title, description, tags, file list (apart from askMaxText)
-	askMaxList         = 200       // files named in the list
-	askReadMarkup      = 4 << 20   // of HTML or SVG read before slimming (slimMarkup)
-	askMaxImage        = 5 << 20
+	askMaxText         = 100 << 10       // of text files, the entry first; the rest is left out
+	askMaxFile         = 40 << 10        // of each text file besides the entry
+	askMaxOpen         = 50              // files besides the entry looked at
+	askMaxInfo         = 8 << 10         // title, description, tags, file list (apart from askMaxText)
+	askMaxList         = 200             // files named in the list
+	askReadMarkup      = 4 << 20         // of HTML or SVG read before slimming (slimMarkup)
+	askMaxImage        = 5 << 20 / 4 * 3 // 5 MB once in base64: the API's limit for one image
 	askMaxPDF          = 20 << 20
 )
 

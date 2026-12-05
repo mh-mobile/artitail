@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -283,5 +285,41 @@ func TestProjectSpellingNotItself(t *testing.T) {
 	}
 	if r, _ := a.store.Get(badID); r == nil || r.Project != "ArtiTail" {
 		t.Errorf("restored: %+v", r)
+	}
+}
+
+// Deleting moves the artifact aside first: a removal that fails partway leaves no listed, half-deleted artifact.
+func TestDeleteMovesAside(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "x", "sub/b.txt": "y"})
+	stuck := filepath.Join(a.store.dir, m.ID, "v1", "sub")
+	os.Chmod(stuck, 0o500) // its file can't be removed
+	t.Cleanup(func() {
+		filepath.WalkDir(a.store.dir, func(p string, d fs.DirEntry, _ error) error { os.Chmod(p, 0o755); return nil })
+	})
+	if err := a.store.Delete(m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.store.Get(m.ID); !errors.Is(err, errNotFound) {
+		t.Errorf("still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(a.store.dir, m.ID)); err == nil {
+		t.Error("its folder is still in the data folder")
+	}
+}
+
+// Nothing is written for a version deleted meanwhile (a thumbnail would stay behind).
+func TestInArtifactNeedsTheVersion(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "x"})
+	publish(t, app, m.ID, map[string]string{"a.html": "y"})
+	if _, err := a.store.DeleteVersion(m.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	ran := 0
+	a.store.inArtifact(m.ID, 1, func() { ran++ })
+	a.store.inArtifact(m.ID, 2, func() { ran += 10 })
+	if ran != 10 {
+		t.Errorf("ran %d", ran)
 	}
 }

@@ -12,12 +12,15 @@ import (
 	"time"
 )
 
+var thumbSem = make(chan struct{}, 1)
+
+// A video ffmpeg couldn't do is tried again after this (ffmpeg installed or upgraded, or it ran out of time on a busy Mac).
+const thumbRetry = 24 * time.Hour
+
 // Thumb returns the path of a 176px square JPEG for version v's video entry,
 // generating it with ffmpeg on first use. Versions never change after publish,
 // so the file is valid forever. errNotFound if v is missing, the entry isn't a
 // video, or ffmpeg is unavailable.
-var thumbSem = make(chan struct{}, 1)
-
 func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	m, err := s.get(id)
 	if err != nil {
@@ -38,7 +41,7 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 		return out, nil
 	}
 	failed := strings.TrimSuffix(out, ".jpg") + ".failed"
-	if _, err := os.Stat(failed); err == nil { // don't rerun ffmpeg on every GET for a video it can't decode
+	if fi, err := os.Stat(failed); err == nil && time.Since(fi.ModTime()) < thumbRetry { // not ffmpeg on every GET for a video it can't do
 		return "", errNotFound
 	}
 	select { // GETs can trigger this (even from artifact pages), so run one ffmpeg at a time
@@ -70,11 +73,11 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	if b, err := cmd.CombinedOutput(); err != nil {
 		log.Printf("thumb %s v%d: %v: %s", id, v, err, b)
 		if ctx.Err() == nil { // the video's fault (bad file or 20s timeout), not a client that went away
-			s.inArtifact(id, func() { os.WriteFile(failed, nil, 0o644) })
+			s.inArtifact(id, v, func() { os.WriteFile(failed, nil, 0o644) })
 		}
 		return "", errNotFound
 	}
 	var rerr error = errNotFound
-	s.inArtifact(id, func() { rerr = os.Rename(tmp.Name(), out) })
+	s.inArtifact(id, v, func() { rerr = os.Rename(tmp.Name(), out) })
 	return out, rerr
 }

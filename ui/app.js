@@ -106,9 +106,9 @@ function apply() {
   const label = p => p === NONE ? "プロジェクトなし" : p || "すべてのプロジェクト";
   const count = p => p ? pn.get(p) || 0 : all.length;
   $("#projm").replaceChildren(...["", ...names, NONE].map(p => {
-    const b = el("button", { type: "button", role: "menuitemradio", onclick: () => { $("#projm").hidePopover(); setProj(p); } },
+    const b = el("button", { type: "button", onclick: () => { $("#projm").hidePopover(); setProj(p); } },
       badge(p), el("span", { textContent: label(p) }), el("span", { className: "n", textContent: count(p) }));
-    b.setAttribute("aria-checked", String(p === proj));
+    b.setAttribute("aria-pressed", String(p === proj));
     if (p === proj) b.setAttribute("aria-current", "true");
     return b;
   }));

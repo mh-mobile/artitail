@@ -371,7 +371,20 @@ func (s *Store) Delete(id string) error {
 	if err := s.forget(id, 0); err != nil {
 		return err
 	}
-	return os.RemoveAll(filepath.Join(s.dir, id))
+	// Moved aside in one step, then removed: a removal that fails halfway can't leave a listed artifact without
+	// some of its files. What's left in .tmp goes on the next start.
+	tmp, err := os.MkdirTemp(filepath.Join(s.dir, ".tmp"), "del-*")
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(filepath.Join(s.dir, id), filepath.Join(tmp, id)); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.RemoveAll(tmp); err != nil {
+		log.Printf("delete %s: %v", id, err)
+	}
+	return nil
 }
 
 // DeleteVersion removes one version. The previous one becomes the latest if it was the latest;
@@ -458,13 +471,15 @@ func (s *Store) Edit(id string, title, description *string, tags *[]string, proj
 	return m, writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), m)
 }
 
-// inArtifact runs f under the store lock if the artifact still exists, so
-// writes into its directory can't race Delete's RemoveAll.
-func (s *Store) inArtifact(id string, f func()) {
+// inArtifact runs f under the store lock if version v of the artifact still exists, so writes into its
+// directory can't race Delete or DeleteVersion (a thumbnail of a deleted version would stay behind).
+func (s *Store) inArtifact(id string, v int, f func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := os.Stat(filepath.Join(s.dir, id, "meta.json")); err == nil {
-		f()
+	if m, err := s.get(id); err == nil {
+		if _, ok := m.At(v); ok {
+			f()
+		}
 	}
 }
 

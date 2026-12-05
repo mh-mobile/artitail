@@ -54,7 +54,7 @@ func (a *App) askInput(ctx context.Context, m *Meta, ver VersionInfo, q string, 
 			max, typ, what = askMaxPDF, "document", "PDF"
 		}
 		if st.Size() > int64(max) {
-			fmt.Fprintf(&note, "画面に出ているのは%sですが、大きすぎるので中身は渡せませんでした（%d MB まで）。\n", what, max>>20)
+			fmt.Fprintf(&note, "画面に出ているのは%sですが、大きすぎるので中身は渡せませんでした（%.3g MB まで）。\n", what, float64(max)/(1<<20))
 			break
 		}
 		b, err := io.ReadAll(io.LimitReader(f, int64(max)))
@@ -83,6 +83,10 @@ func (a *App) askInput(ctx context.Context, m *Meta, ver VersionInfo, q string, 
 		if markup {
 			var s string
 			s, slimmed = slimMarkup(string(b))
+			if cut { // read up to askReadMarkup: a script or style whose end wasn't read isn't slimmed, and would fill the budget
+				t := openTail(s)
+				s, slimmed = t, slimmed || len(t) < len(s)
+			}
 			b = []byte(s)
 		}
 		if len(b) > askMaxText {
@@ -166,6 +170,17 @@ func (a *App) askInput(ctx context.Context, m *Meta, ver VersionInfo, q string, 
 	blocks = append(blocks, text("[今の質問]\n"+q))
 	b, err := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": blocks}})
 	return append(b, '\n'), err
+}
+
+// openTail cuts off a script or style that the read limit left open.
+func openTail(s string) string {
+	l := strings.ToLower(s)
+	for _, t := range []string{"script", "style"} {
+		if i := strings.LastIndex(l, "<"+t); i >= 0 && !strings.Contains(l[i:], "</"+t) {
+			s, l = s[:i], l[:i]
+		}
+	}
+	return s
 }
 
 func orUnknown(kind string) string {

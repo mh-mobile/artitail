@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestVideoThumb(t *testing.T) {
@@ -65,5 +66,22 @@ func TestThumbFailureRemembered(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(a.store.dir, out.Artifact.ID, "thumb-v1.failed")); err != nil {
 		t.Fatal("failure not remembered; every GET would rerun ffmpeg")
+	}
+}
+
+// A failure is tried again after thumbRetry (ffmpeg installed or upgraded, or a busy Mac ran out of time).
+func TestThumbFailureRetried(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"broken.mp4": "not a video"})
+	a.store.Thumb(context.Background(), m.ID, 1)
+	failed := filepath.Join(a.store.dir, m.ID, "thumb-v1.failed")
+	old := time.Now().Add(-thumbRetry - time.Minute)
+	os.Chtimes(failed, old, old)
+	a.store.Thumb(context.Background(), m.ID, 1)
+	if fi, err := os.Stat(failed); err != nil || !fi.ModTime().After(old.Add(time.Minute)) {
+		t.Errorf("not tried again: %v", err)
 	}
 }

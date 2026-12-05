@@ -237,8 +237,14 @@ func (n *shareNode) run(ctx context.Context, done chan struct{}) {
 		IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10} // no WriteTimeout: videos stream as long as they play
 	set(func(s *ShareStatus) { s.State, s.URL, s.AuthURL = "on", url, "" })
 	log.Printf("share: %s", url)
-	go srv.Serve(ln)
-	<-ctx.Done()
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+	select {
+	case <-ctx.Done():
+	case err := <-served: // the node or its listener went away: say so, don't show a link that answers nothing
+		log.Printf("share: %v", err)
+		set(func(s *ShareStatus) { s.State, s.URL, s.Error = "error", "", err.Error() })
+	}
 	srv.Close()
 }
 

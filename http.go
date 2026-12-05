@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -156,15 +157,22 @@ func uiOnly(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// decodeBody reads one JSON object into v and nothing after it (not null, which would change nothing).
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	var raw json.RawMessage
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	dec.DisallowUnknownFields() // a typo like "tag" would otherwise change nothing, silently
-	if err := dec.Decode(v); err != nil {
+	if err := dec.Decode(&raw); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return false
 	}
-	if dec.More() {
+	if _, err := dec.Token(); err != io.EOF || raw[0] != '{' {
 		http.Error(w, "one JSON object only", http.StatusBadRequest)
+		return false
+	}
+	dec = json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields() // a typo like "tag" would otherwise change nothing, silently
+	if err := dec.Decode(v); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return false
 	}
 	return true

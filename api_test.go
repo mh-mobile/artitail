@@ -64,3 +64,16 @@ func TestUploadErrorNamesNoPath(t *testing.T) {
 		t.Errorf("%d %s", rr.Code, rr.Body)
 	}
 }
+
+// A field over 64 KB is refused, not cut (a cut can end mid-character and drop the rest unseen).
+func TestUploadFieldTooLong(t *testing.T) {
+	_, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, map[string]string{"description": strings.Repeat("a", 64<<10+1)}, map[string]string{"a.html": "x"})
+	if rec := post(app, body, ct); rec.Code != 400 || !strings.Contains(rec.Body.String(), `field "description" is too long`) {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+	body, ct = multipartBody(t, map[string]string{"description": strings.Repeat("a", 60<<10)}, map[string]string{"a.html": "x"})
+	if rec := post(app, body, ct); rec.Code != 200 {
+		t.Errorf("60 KB: %d %s", rec.Code, rec.Body)
+	}
+}
