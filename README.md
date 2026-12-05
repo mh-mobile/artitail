@@ -47,9 +47,9 @@ The sparkle button in the viewer opens a panel where you ask about the version y
 
 - Only the owner can use it: the tailnet user that ArtiTail's node belongs to. Not other tailnet members, not share links, not agents over MCP. A tagged node has no owner, so there it's unavailable.
 - The artifact is untrusted (anyone on the tailnet can publish), so claude runs with no tools, MCP servers, plugins, hooks, CLAUDE.md or commands (`--tools "" --safe-mode --strict-mcp-config --setting-sources ""` …), in an empty folder, with only `HOME`, `USER`, `PATH` and `LANG` set. ArtiTail stops it if it starts with any tool or tries to call one. Instructions inside the artifact are treated as data.
-- What it sees: the entry file only (text up to 100 KB, an image up to 5 MB, or a PDF up to 20 MB); for a video, just its kind. Not the file name.
+- What it sees: the entry file (an image up to 5 MB or a PDF up to 20 MB; HTML and SVG without big scripts, styles and embedded files), the version's other text files (`.tsx`, `.js`, `.md`, `.json`, `.vtt` … up to 40 KB each; not HTML, SVG or CSS), sharing 100 KB of text with the entry, and the title, description, tags and file names. A video itself isn't seen: publish the code it was made from, a script or subtitles with it. All of it goes to Anthropic through your Claude Code.
 - The answer is shown as plain text: no Markdown, links or images, so nothing in it can load a URL.
-- One question at a time, 2 minutes each; closing the panel or switching artifacts stops it. Questions and answers aren't saved or logged.
+- One question at a time, 2 minutes each; closing the panel or switching artifacts stops it. Questions, answers and claude's error output aren't saved or logged.
 - `claude` is looked for on `PATH`, then `~/.local/bin` and Homebrew; `-claude /path/to/claude` sets it.
 
 ## Share links
