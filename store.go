@@ -373,7 +373,7 @@ func (s *Store) create(m *Meta, tmp string) error {
 	dir := filepath.Join(s.dir, m.ID)
 	err = os.Rename(tmp, filepath.Join(stage, fmt.Sprintf("v%d", m.Version)))
 	if err == nil {
-		err = writeJSONSynced(filepath.Join(stage, "meta.json"), m) // and stage's entries: nothing is in place yet
+		err = writeMetaSynced(filepath.Join(stage, "meta.json"), m) // and stage's entries: nothing is in place yet
 	}
 	if err == nil {
 		err = os.Rename(stage, dir) // never over another folder: one that isn't empty fails this
@@ -455,6 +455,10 @@ func writeJSONAtomic(name string, v any) error {
 	}
 	return nil
 }
+
+// writeMetaSynced writes an artifact's meta.json as writeJSONSynced does: the one place for meta writes that must
+// know they're synced (a first publish, a version delete).
+func writeMetaSynced(name string, m *Meta) error { return writeJSONSynced(name, m) }
 
 // writeJSONSynced is writeJSONAtomic that says errUnsynced when the folder's sync fails, for callers that remove
 // what the old content lists once the new one is written.
@@ -612,7 +616,7 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 	// Meta first: this write is the delete. Its files go after; what can't is unlisted (never served) and
 	// cleared at the next start (sweep), so the delete succeeded either way. They stay while the write may not
 	// survive a power loss, which would bring the version back without them.
-	if err := writeJSONSynced(filepath.Join(s.dir, id, "meta.json"), m); errors.Is(err, errUnsynced) {
+	if err := writeMetaSynced(filepath.Join(s.dir, id, "meta.json"), m); errors.Is(err, errUnsynced) {
 		return m, nil
 	} else if err != nil {
 		return nil, err
