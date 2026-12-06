@@ -131,6 +131,8 @@ func cleanNote(s string) string {
 	return string(r[:min(len(r), 200)])
 }
 
+// Remove revokes a link. It stops working even if that can't be saved (fails closed); the error says it
+// would come back at the next start.
 func (s *Shares) Remove(token string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -138,11 +140,8 @@ func (s *Shares) Remove(token string) error {
 	if len(list) == len(s.list) {
 		return errNotFound
 	}
-	if err := writeJSONAtomic(s.file, list); err != nil {
-		return err
-	}
 	s.list = list
-	return nil
+	return writeJSONAtomic(s.file, list)
 }
 
 // shareStatus is the share node's status as r may see it: its login link only for the owner (whoever opens it
@@ -166,7 +165,11 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		if !decodeBody(w, r, &in) {
 			return
 		}
-		if err := a.share.Set(in.On); err != nil {
+		if err := a.share.Set(in.On); err != nil && !in.On {
+			log.Printf("share: %v", err)
+			http.Error(w, "設定を保存できませんでした。いまは止めましたが、再起動するとまたオンになります", http.StatusInternalServerError)
+			return
+		} else if err != nil {
 			serverErr(w, "share", err)
 			return
 		}
@@ -244,8 +247,12 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		writeJSON(w, a.describeShare(sh))
 	}))
 	mux.HandleFunc("DELETE /api/shares/{token}", a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
-		if err := a.shares.Remove(r.PathValue("token")); err != nil {
+		if err := a.shares.Remove(r.PathValue("token")); errors.Is(err, errNotFound) {
 			httpErr(w, err)
+			return
+		} else if err != nil {
+			log.Printf("share: %v", err)
+			http.Error(w, "ディスクに保存できませんでした。いまは開けませんが、再起動するとまた開けるようになります", http.StatusInternalServerError)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

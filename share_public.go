@@ -215,10 +215,13 @@ func (n *shareNode) wasOn() bool {
 	return n.settings.Load().Share
 }
 
+// Set turns sharing on or off. Off happens even if it can't be saved (fails closed): the error says it would
+// come back on at the next start.
 func (n *shareNode) Set(on bool) error {
 	n.toggle.Lock()
 	defer n.toggle.Unlock()
-	if err := n.settings.Update(func(s *Settings) { s.Share = on }); err != nil {
+	err := n.settings.Update(func(s *Settings) { s.Share = on })
+	if err != nil && on {
 		return err
 	}
 	n.mu.Lock()
@@ -232,7 +235,7 @@ func (n *shareNode) Set(on bool) error {
 		<-done
 	}
 	if !on {
-		return nil
+		return err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	n.mu.Lock()

@@ -578,3 +578,41 @@ func TestShareErrorNamesNoHome(t *testing.T) {
 		t.Errorf("error: %s", e)
 	}
 }
+
+// Revoking a link or turning sharing off happens even if the disk can't be written (fails closed), and the
+// app is told it would come back at the next start.
+func TestShareOffFailsClosed(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "<p>one"})
+	o := makeShare(t, app, m.ID, `{"days":7}`)
+	a.shares.file = filepath.Join(t.TempDir(), "gone", "shares.json") // can't be written
+	if rec := do(app, "DELETE", "/api/shares/"+o.Token, ""); rec.Code != 500 || !strings.Contains(rec.Body.String(), "再起動") {
+		t.Errorf("revoke: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(sh, "GET", "/s/"+o.Token+"/index.html", ""); rec.Code != 404 {
+		t.Errorf("revoked link: %d", rec.Code)
+	}
+	if rec := do(app, "DELETE", "/api/shares/"+o.Token, ""); rec.Code != 404 {
+		t.Errorf("again: %d", rec.Code)
+	}
+
+	n := &shareNode{settings: &settingsFile{path: filepath.Join(t.TempDir(), "s.json")}, handler: func(string) http.Handler { return http.NotFoundHandler() },
+		listen: func(context.Context, func(string, string)) (net.Listener, string, func(), error) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			return ln, "http://x", func() { ln.Close() }, err
+		}}
+	a.share = n
+	if err := n.Set(true); err != nil {
+		t.Fatal(err)
+	}
+	n.settings.path = filepath.Join(t.TempDir(), "gone", "s.json")
+	if rec := do(app, "POST", "/api/share", `{"on":false}`, page...); rec.Code != 500 || !strings.Contains(rec.Body.String(), "再起動") {
+		t.Errorf("off: %d %s", rec.Code, rec.Body)
+	}
+	if st := n.Status(); st.On || st.State != "off" {
+		t.Errorf("still on: %+v", st)
+	}
+	if rec := do(app, "POST", "/api/share", `{"on":true}`, page...); rec.Code != 500 || n.Status().On {
+		t.Errorf("on without saving: %d %+v", rec.Code, n.Status())
+	}
+}
