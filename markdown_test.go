@@ -28,7 +28,7 @@ func TestMarkdownRender(t *testing.T) {
 
 	rr := get("/" + id + "/v1/notes.md?render")
 	h, csp := rr.Body.String(), rr.Header().Get("Content-Security-Policy")
-	for _, want := range []string{"<h1>Title</h1>", "<table>", `type="checkbox"`, `href="https://example.org/" target="_blank"`, `href="other.md?render#s"`, `src="pic.png"`, `name="viewport"`} {
+	for _, want := range []string{`<h1 id="title">Title</h1>`, "<table>", `type="checkbox"`, `href="https://example.org/" target="_blank"`, `href="other.md?render#s"`, `src="pic.png"`, `name="viewport"`} {
 		if !strings.Contains(h, want) {
 			t.Errorf("rendered page lacks %s", want)
 		}
@@ -49,6 +49,26 @@ func TestMarkdownRender(t *testing.T) {
 	}
 	if rr := get("/" + id + "/v1/x.html?render"); rr.Body.String() != "<script>1</script>" || !strings.Contains(rr.Header().Get("Content-Security-Policy"), "allow-scripts") {
 		t.Error("?render altered a non-markdown file")
+	}
+}
+
+// Headings get ids as GitHub makes them, Japanese ones too, so a list of contents finds them.
+func TestMarkdownHeadingIDs(t *testing.T) {
+	_, app, files := newTestApp(t)
+	src := "- [概要](#概要)\n\n# 概要\n\n## 概要\n\n## Hello, World!\n\n## API の使い方（例）\n\n## 2. **太字** と `code`\n\nSetext 見出し\n---\n"
+	body, ct := multipartBody(t, nil, map[string]string{"toc.md": src})
+	var out struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	rr, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/"+out.Artifact.ID+"/v1/toc.md?render", nil)
+	req.Host = "example.com:8081"
+	files.ServeHTTP(rr, req)
+	for _, want := range []string{`<h1 id="概要">`, `<h2 id="概要-1">`, `<h2 id="hello-world">`, `<h2 id="api-の使い方例">`, `<h2 id="2-太字-と-code">`, `<h2 id="setext-見出し">`, `href="#%E6%A6%82%E8%A6%81"`} {
+		if !strings.Contains(rr.Body.String(), want) {
+			t.Errorf("lacks %s", want)
+		}
+	}
+	if t.Failed() {
+		t.Log(rr.Body)
 	}
 }
 
@@ -114,11 +134,11 @@ func TestMarkdownPanic(t *testing.T) {
 	os.WriteFile(crash, []byte("#!/bin/sh\necho 'panic: boom' >&2\nexit 2\n"), 0o755)
 	defer func(f func() (string, error)) { mdChild = f }(mdChild)
 	mdChild = func() (string, error) { return crash, nil }
-	if rr := get(); rr.Code != 500 || strings.Contains(rr.Body.String(), "<h1>") {
+	if rr := get(); rr.Code != 500 || strings.Contains(rr.Body.String(), "<h1") {
 		t.Errorf("%d %s", rr.Code, rr.Body)
 	}
 	mdChild = os.Executable
-	if rr := get(); rr.Code != 200 || !strings.Contains(rr.Body.String(), "<h1>A</h1>") {
+	if rr := get(); rr.Code != 200 || !strings.Contains(rr.Body.String(), `<h1 id="a">A</h1>`) {
 		t.Errorf("after: %d %s", rr.Code, rr.Body)
 	}
 }
@@ -139,7 +159,7 @@ func TestMarkdownTooSlow(t *testing.T) {
 		files.ServeHTTP(rr, req)
 		return rr.Body.String(), time.Since(start)
 	}
-	if b, _ := get("ok.md?render"); !strings.Contains(b, "<h1>Fine</h1>") {
+	if b, _ := get("ok.md?render"); !strings.Contains(b, `<h1 id="fine">Fine</h1>`) {
 		t.Fatalf("ok.md: %.200s", b)
 	}
 	if b, d := get("slow.md?render"); !strings.Contains(b, "<pre>[a]([a](") || d > 2*time.Second {
@@ -151,7 +171,7 @@ func TestMarkdownTooSlow(t *testing.T) {
 	if len(mdSlot) != 0 {
 		t.Error("the slow render still holds its slot")
 	}
-	if b, _ := get("ok.md?render"); !strings.Contains(b, "<h1>Fine</h1>") {
+	if b, _ := get("ok.md?render"); !strings.Contains(b, `<h1 id="fine">Fine</h1>`) {
 		t.Errorf("ok.md after: %.200s", b)
 	}
 }

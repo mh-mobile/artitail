@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"fmt"
 	"html"
 	"io"
 	"log"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -46,7 +48,7 @@ func init() {
 	}
 	src, err := io.ReadAll(os.Stdin)
 	if err == nil {
-		err = md.Convert(src, os.Stdout)
+		err = md.Convert(src, os.Stdout, parser.WithContext(parser.NewContext(parser.WithIDs(headingIDs{}))))
 	}
 	if err != nil {
 		os.Exit(1)
@@ -93,11 +95,37 @@ func isMarkdown(name string) bool {
 }
 
 // No html.WithUnsafe: raw HTML in the source is dropped and javascript: URLs are blanked.
-// No heading IDs or footnotes, so there are no in-page anchors to break.
+// Headings have ids (headingIDs), so a list of contents works; no footnotes.
 var md = goldmark.New(
 	goldmark.WithExtensions(extension.GFM),
-	goldmark.WithParserOptions(parser.WithASTTransformers(util.Prioritized(linkFix{}, 100))),
+	goldmark.WithParserOptions(parser.WithAutoHeadingID(), parser.WithASTTransformers(util.Prioritized(linkFix{}, 100))),
 )
+
+// headingIDs makes heading ids as GitHub does, so contents written for it ([概要](#概要)) work: lowercase, a space
+// becomes "-", other punctuation and symbols go, letters of any script stay; a repeat gets -1, -2…
+// (goldmark's own keep ASCII only: every Japanese heading would be "heading").
+type headingIDs map[string]int // id → times taken; for a base id, also how many repeats it has had
+
+func (s headingIDs) Generate(v []byte, _ ast.NodeKind) []byte {
+	base := strings.Map(func(r rune) rune {
+		switch {
+		case r == ' ':
+			return '-'
+		case r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r):
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, strings.TrimSpace(string(v)))
+	id := base
+	for s[id] > 0 {
+		s[base]++
+		id = fmt.Sprintf("%s-%d", base, s[base]-1)
+	}
+	s[id]++
+	return []byte(id)
+}
+
+func (s headingIDs) Put(v []byte) { s[string(v)]++ }
 
 // linkFix opens absolute links in a new tab and points relative .md links at their rendered view.
 type linkFix struct{}
