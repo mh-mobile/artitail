@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,6 +53,51 @@ func (c *zipCounter) ReadAt(p []byte, off int64) (int, error) {
 		}
 	}
 	return n, err
+}
+
+// zipDeclared is how many files the end of a zip says it holds, found as archive/zip finds it: it sizes a slice
+// by that count (up to the zip's size / 30) before it reads any of the directory, which zipCounter then counts.
+// 0 when there's no end record (archive/zip refuses the zip).
+func zipDeclared(r io.ReaderAt, size int64) uint64 {
+	le := binary.LittleEndian
+	n := min(size, 65*1024)
+	b := make([]byte, n)
+	if _, err := r.ReadAt(b, size-n); err != nil && err != io.EOF {
+		return 0
+	}
+	// The last end record, and only if its comment fits (archive/zip looks in the last 1 KB first: the same one)
+	i := len(b) - 22
+	for i >= 0 && string(b[i:i+4]) != "PK\x05\x06" {
+		i--
+	}
+	if i < 0 || i+22+int(le.Uint16(b[i+20:])) > len(b) {
+		return 0
+	}
+	count := uint64(le.Uint16(b[i+10:]))
+	if count != 0xffff && le.Uint32(b[i+12:]) != 0xffffffff && le.Uint32(b[i+16:]) != 0xffffffff {
+		return count
+	}
+	// zip64: a locator just before the end record says where the zip64 one is, which has the count
+	end := size - n + int64(i)
+	loc := make([]byte, 20)
+	if end < 20 {
+		return count
+	}
+	if _, err := r.ReadAt(loc, end-20); err != nil {
+		return 0
+	}
+	if string(loc[:4]) != "PK\x06\x07" || le.Uint32(loc[4:]) != 0 || le.Uint32(loc[16:]) != 1 {
+		return count
+	}
+	off := int64(le.Uint64(loc[8:]))
+	if off < 0 {
+		return count
+	}
+	end64 := make([]byte, 56)
+	if _, err := r.ReadAt(end64, off); err != nil || string(end64[:4]) != "PK\x06\x06" {
+		return 0
+	}
+	return le.Uint64(end64[32:])
 }
 
 // Export writes every artifact to w as a zip and returns how many went in. It takes no lock (a slow reader
@@ -214,6 +260,9 @@ var errBadBackup = errors.New("bad backup")
 // keepComments: comments in the backup come along. Only the owner's comments may reach their agent (comments.go),
 // so a backup sent by someone else comes without them.
 func (s *Store) Import(r io.ReaderAt, size int64, keepComments bool) (*ImportResult, error) {
+	if zipDeclared(r, size) > uint64(importMaxEntries) {
+		return nil, errTooManyFiles
+	}
 	zc := &zipCounter{ReaderAt: r}
 	z, err := zip.NewReader(zc, size)
 	zc.parsed = true

@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -561,5 +563,57 @@ func TestImportCapsEntriesFirst(t *testing.T) {
 	b, _, _ := newTestApp(t)
 	if _, err := b.store.Import(r, int64(len(z)), true); !errors.Is(err, errBadBackup) || r.n > 256<<10 {
 		t.Errorf("read %d bytes of a %d-byte zip: %v", r.n, len(z), err)
+	}
+}
+
+// tailReader is a file of size bytes: zeros, then tail.
+type tailReader struct {
+	size int64
+	tail []byte
+}
+
+func (r tailReader) ReadAt(p []byte, off int64) (int, error) {
+	start := r.size - int64(len(r.tail))
+	for i := range p {
+		if o := off + int64(i); o >= start && o < r.size {
+			p[i] = r.tail[o-start]
+		} else {
+			p[i] = 0
+		}
+	}
+	if off+int64(len(p)) > r.size {
+		return int(max(r.size-off, 0)), io.EOF
+	}
+	return len(p), nil
+}
+
+// A zip64 end record declaring more files than the limit is refused before archive/zip makes room for them all
+// (8 bytes each, up to the zip's size / 30, before it reads one header).
+func TestImportRefusesDeclaredCountFirst(t *testing.T) {
+	const size, declared = 8 << 30, 100_000_000
+	le := binary.LittleEndian
+	p := uint64(size - 98) // where the zip64 end record is: then its locator, then the end record
+	end64 := append([]byte("PK\x06\x06"), make([]byte, 52)...)
+	le.PutUint64(end64[4:], 44)
+	le.PutUint64(end64[24:], declared)
+	le.PutUint64(end64[32:], declared)
+	le.PutUint64(end64[48:], p) // the directory "starts" there: inside the file
+	loc := append([]byte("PK\x06\x07"), make([]byte, 16)...)
+	le.PutUint64(loc[8:], p)
+	le.PutUint32(loc[16:], 1)
+	end := append([]byte("PK\x05\x06"), make([]byte, 18)...)
+	le.PutUint16(end[8:], 0xffff)
+	le.PutUint16(end[10:], 0xffff)
+	le.PutUint32(end[12:], 0xffffffff)
+	le.PutUint32(end[16:], 0xffffffff)
+	r := tailReader{size, slices.Concat(end64, loc, end)}
+
+	a, _, _ := newTestApp(t)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := a.store.Import(r, size, true)
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, errTooManyFiles) || after.TotalAlloc-before.TotalAlloc > 64<<20 {
+		t.Errorf("%v, after allocating %d MB", err, (after.TotalAlloc-before.TotalAlloc)>>20)
 	}
 }
