@@ -163,16 +163,17 @@ func add(z *zip.Writer, name string, mod time.Time, write func(io.Writer) error)
 // ImportResult says what a backup brought in.
 type ImportResult struct {
 	Added   []string          `json:"added"`   // ids of artifacts added
-	Skipped []string          `json:"skipped"` // ids already here (never overwritten)
+	Skipped []string          `json:"skipped"` // ids already here: left as they are, whole (none of their versions is added)
 	Failed  map[string]string `json:"failed"`  // id: why it wasn't added; the others still were
 }
 
 // errBadBackup is the whole zip's fault (not a zip, too large): nothing was added.
 var errBadBackup = errors.New("bad backup")
 
-// Import adds the artifacts of a backup that aren't here yet. Nothing is overwritten. Every artifact is checked
-// as a whole (ids, paths, the files meta lists) before any of it is written, and goes in with one rename.
-// One bad artifact is reported in Failed and the rest go on.
+// Import adds the artifacts of a backup that aren't here yet. One that is here is left whole: nothing is
+// overwritten, and its versions deleted here don't come back. Every artifact is checked as a whole (ids, paths,
+// the files meta lists) before any of it is written, and goes in with one rename. One bad artifact is reported
+// in Failed and the rest go on.
 // keepComments: comments in the backup come along. Only the owner's comments may reach their agent (comments.go),
 // so a backup sent by someone else comes without them.
 func (s *Store) Import(r io.ReaderAt, size int64, keepComments bool) (*ImportResult, error) {
@@ -416,7 +417,7 @@ func importFrom(s *Store, name string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "%d added, %d already here, %d failed\n", len(res.Added), len(res.Skipped), len(res.Failed))
+	fmt.Fprintf(os.Stderr, "%d added, %d already here (left as they are), %d failed\n", len(res.Added), len(res.Skipped), len(res.Failed))
 	for id, why := range res.Failed {
 		fmt.Fprintf(os.Stderr, "  %s: %s\n", id, why)
 	}
@@ -503,7 +504,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		}
 	})
 	// The zip as the body (Content-Type application/zip: a form can't send that cross-site, on top of csrfGuard).
-	// Adds what isn't here, never overwrites; one bad artifact is reported and the rest go in.
+	// Adds the artifacts that aren't here; one that is stays as it is. One bad artifact is reported and the rest go in.
 	mux.HandleFunc("POST /api/import", func(w http.ResponseWriter, r *http.Request) {
 		if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/zip" {
 			http.Error(w, "send the zip with Content-Type: application/zip", http.StatusUnsupportedMediaType)
