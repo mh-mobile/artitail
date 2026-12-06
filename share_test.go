@@ -498,3 +498,25 @@ func TestShareServesWhatItShows(t *testing.T) {
 		}
 	}
 }
+
+// A link asked for while the artifact is being deleted isn't made: it would outlive the artifact on disk.
+func TestShareNotMadeWhileDeleting(t *testing.T) {
+	a, app, _ := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "x"})
+	forget, code := a.store.deleted, make(chan int)
+	a.store.deleted = func(id string, v int) error {
+		err := forget(id, v)
+		go func() { code <- do(app, "POST", "/api/artifacts/"+id+"/shares", `{"days":1}`, page...).Code }()
+		time.Sleep(200 * time.Millisecond) // the delete is under way: links dropped, folder not yet moved
+		return err
+	}
+	if err := a.store.Delete(m.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if c := <-code; c != 404 {
+		t.Errorf("made: %d", c)
+	}
+	if again, _ := loadShares(a.shares.file); len(again.List("")) != 0 {
+		t.Errorf("on disk: %+v", again.List(""))
+	}
+}

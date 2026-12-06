@@ -212,18 +212,15 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		if in.Days > 0 {
 			sh.Expires = now.AddDate(0, 0, in.Days)
 		}
-		if sh, err = a.shares.Add(sh); err != nil {
+		// Under the store lock, which deleting holds while it drops the links: none is added to what is being
+		// deleted (it would outlive it, and show it again if a backup brings it back)
+		added := false
+		a.store.inArtifact(sh.ID, sh.Version, func() { sh, err = a.shares.Add(sh); added = true })
+		if !added {
+			httpErr(w, errNotFound)
+			return
+		} else if err != nil {
 			serverErr(w, "share", err)
-			return
-		}
-		// Deleted meanwhile (between Get and Add): Forget ran before the link existed, so drop it here
-		if m, err := a.store.Get(sh.ID); err != nil {
-			a.shares.Forget(sh.ID, 0)
-			httpErr(w, errNotFound)
-			return
-		} else if _, ok := m.At(sh.Version); !ok {
-			a.shares.Forget(sh.ID, sh.Version)
-			httpErr(w, errNotFound)
 			return
 		}
 		writeJSON(w, a.describeShare(sh))
