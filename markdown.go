@@ -228,7 +228,13 @@ func serveMarkdown(w http.ResponseWriter, f *os.File, title, origin string) {
 	if diagram {
 		sandbox, scripts = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox", "; script-src "+origin+"/_/"
 	}
-	w.Header().Set("Content-Security-Policy", sandbox+"; default-src 'none'"+scripts+"; style-src 'unsafe-inline'; img-src "+origin+" data: https:")
+	// Images from other sites too, but not on a share link's page (it writes through liveWriter): the internet
+	// reads those, and each image's site would learn who opened the link, and when.
+	img := origin + " data: https:"
+	if _, shared := w.(liveWriter); shared {
+		img = origin + " data:"
+	}
+	w.Header().Set("Content-Security-Policy", sandbox+"; default-src 'none'"+scripts+"; style-src 'unsafe-inline'; img-src "+img)
 	w.Write(out)
 }
 

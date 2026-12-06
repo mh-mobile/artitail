@@ -72,6 +72,24 @@ func TestMarkdownHeadingIDs(t *testing.T) {
 	}
 }
 
+// Images from other sites show on the private files host, but not on a share link's page: the internet reads it,
+// and an image's site would learn who opened the link.
+func TestMarkdownImagesOnShareLinks(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"a.md": "# hi\n\n![x](https://example.org/x.png) ![y](y.png)"})
+	o := makeShare(t, app, m.ID, `{"version":1,"days":1}`)
+	rec := do(sh, "GET", "/s/"+o.Token+"/a.md?render", "")
+	if csp := rec.Header().Get("Content-Security-Policy"); rec.Code != 200 || !strings.HasSuffix(csp, "; img-src "+shareBase+" data:") {
+		t.Errorf("share link: %d %s", rec.Code, csp)
+	}
+	rr, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/"+m.ID+"/v1/a.md?render", nil)
+	req.Host = "example.com:8081"
+	a.FilesHandler().ServeHTTP(rr, req)
+	if csp := rr.Header().Get("Content-Security-Policy"); rr.Code != 200 || !strings.HasSuffix(csp, "; img-src http://example.com:8081 data: https:") {
+		t.Errorf("files host: %d %s", rr.Code, csp)
+	}
+}
+
 func TestMermaid(t *testing.T) {
 	_, app, files := newTestApp(t)
 	get := func(p string) *httptest.ResponseRecorder {
