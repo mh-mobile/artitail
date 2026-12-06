@@ -21,7 +21,7 @@ The UI is in Japanese. The screenshots show made-up artifacts.
 - `https://artitail.<tailnet>.ts.net`: UI (two panes on wide or unfolded screens), JSON API, and MCP at `/mcp`.
 - `https://artitail-files.<tailnet>.ts.net`: artifact files on a separate origin. HTML runs sandboxed (iframe without `allow-same-origin` and a CSP `sandbox` header), so it can't reach the app. Range requests work, so video seeks on iOS.
 
-Access control is the tailnet: anyone who can reach the nodes can read and publish. Restrict it with tailnet ACLs if needed.
+Access control is the tailnet: anyone who can reach the nodes can read and publish. Restrict it with tailnet ACLs if needed. Some things are the owner's alone (the tailnet user ArtiTail's node belongs to): share links, Ask AI and comments (see below).
 Each version records who published it (`created_by`, from Tailscale WhoIs; publishing clients can't set it, but a restored backup keeps what its zip says).
 The UI page runs under a strict CSP (its one inline script pinned by hash, no framing), and both hosts answer only to their own host name.
 
@@ -79,6 +79,7 @@ The speech-bubble button in the viewer (owner only, like Ask AI) keeps notes for
 
 To show one version to someone without Tailscale, turn sharing on in the gear (設定), then choose 公開リンクを作る from the viewer's share button.
 
+- Only the owner (the tailnet user ArtiTail's node belongs to) turns sharing on or off and makes, lists, edits and revokes links, in the app or the API. Other tailnet users get 403, and their app shows no link controls. A tagged node has no owner, so there links can't be made or revoked from the app.
 - Each link shows one version only. Later versions don't appear, and other artifacts can't be reached.
 - Links expire after 1, 7 (default) or 30 days, or never. Revoke them in the share dialog or the settings list; a revoked link answers 404, an expired one 410.
 - Links are served by a third node, `https://artitail-share.<tailnet>.ts.net`, through Tailscale Funnel. That node answers only `/s/<token>/…`: no UI, API or MCP.

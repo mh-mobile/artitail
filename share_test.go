@@ -25,6 +25,7 @@ func newShareApp(t *testing.T) (*App, http.Handler, http.Handler) {
 	}
 	a.store.deleted = a.shares.Forget
 	a.share = &shareNode{st: ShareStatus{On: true, State: "on", URL: shareBase}}
+	a.owner = func(r *http.Request) bool { return r.Header.Get("X-Owner") != "no" } // links are the owner's
 	return a, a.Handler(nil), a.ShareHandler(shareBase)
 }
 
@@ -423,5 +424,39 @@ func TestShareServerStopReported(t *testing.T) {
 	}
 	if n.Status().URL != "" {
 		t.Error("a dead link still shown")
+	}
+}
+
+// Sharing is the owner's: another tailnet user (or their agent) can't turn it on or off, or make, list, change
+// or revoke links.
+func TestShareOwnerOnly(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	a.share.settings = &settingsFile{path: filepath.Join(t.TempDir(), "settings.json")}
+	m := publish(t, app, "", map[string]string{"index.html": "<p>one"})
+	o := makeShare(t, app, m.ID, `{"days":7,"note":"for B"}`)
+	other := append([]string{"X-Owner", "no"}, page...)
+	for _, c := range []struct{ method, path, body string }{
+		{"GET", "/api/shares", ""},
+		{"GET", "/api/shares?id=" + m.ID, ""},
+		{"POST", "/api/artifacts/" + m.ID + "/shares", `{"days":7}`},
+		{"PATCH", "/api/shares/" + o.Token, `{"note":"x"}`},
+		{"DELETE", "/api/shares/" + o.Token, ""},
+		{"POST", "/api/share", `{"on":false}`},
+	} {
+		if rec := do(app, c.method, c.path, c.body, other...); rec.Code != 403 || strings.Contains(rec.Body.String(), o.Token) {
+			t.Errorf("%s %s: %d %s", c.method, c.path, rec.Code, rec.Body)
+		}
+	}
+	if l := a.shares.List(""); len(l) != 1 || l[0].Note != "for B" {
+		t.Errorf("links changed: %+v", l)
+	}
+	if !a.share.Status().On {
+		t.Error("sharing turned off")
+	}
+	if rec := do(sh, "GET", "/s/"+o.Token+"/index.html", ""); rec.Code != 200 {
+		t.Errorf("link: %d", rec.Code)
+	}
+	if rec := do(app, "GET", "/api/share", "", "X-Owner", "no"); rec.Code != 200 { // the status stays open
+		t.Errorf("status: %d", rec.Code)
 	}
 }

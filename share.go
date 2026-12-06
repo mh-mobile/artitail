@@ -156,10 +156,10 @@ func (a *App) shareStatus(r *http.Request) ShareStatus {
 }
 
 // shareRoutes adds the app's share API (tailnet only, behind csrfGuard). No MCP tool makes links: publishing
-// to the internet is a person's choice, made in the UI.
+// to the internet is a person's choice, made in the UI, and the owner's: only the status is open to others.
 func (a *App) shareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/share", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.shareStatus(r)) })
-	mux.HandleFunc("POST /api/share", uiOnly(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/share", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			On bool `json:"on"`
 		}
@@ -171,16 +171,16 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, a.shareStatus(r))
-	}))
-	mux.HandleFunc("GET /api/shares", func(w http.ResponseWriter, r *http.Request) {
+	})))
+	mux.HandleFunc("GET /api/shares", a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		out := []shareOut{}
 		for _, sh := range a.shares.List(r.URL.Query().Get("id")) {
 			out = append(out, a.describeShare(sh))
 		}
 		writeJSON(w, map[string]any{"shares": out, "status": a.shareStatus(r)})
-	})
+	}))
 	// JSON {version (0: latest, pinned now), days (0: never, 1, 7, 30), note?}
-	mux.HandleFunc("POST /api/artifacts/{id}/shares", uiOnly(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/artifacts/{id}/shares", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Version int    `json:"version"`
 			Days    int    `json:"days"`
@@ -227,9 +227,9 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, a.describeShare(sh))
-	}))
+	})))
 	// JSON {note}: the only thing about a link that can change
-	mux.HandleFunc("PATCH /api/shares/{token}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PATCH /api/shares/{token}", a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Note string `json:"note"`
 		}
@@ -245,14 +245,14 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, a.describeShare(sh))
-	})
-	mux.HandleFunc("DELETE /api/shares/{token}", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.HandleFunc("DELETE /api/shares/{token}", a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		if err := a.shares.Remove(r.PathValue("token")); err != nil {
 			httpErr(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
+	}))
 }
 
 type shareOut struct {
