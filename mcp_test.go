@@ -246,14 +246,22 @@ func TestListArtifactsBounded(t *testing.T) {
 	}
 }
 
-// publish_artifact checks the disk's free space as an upload does.
+// publish_artifact checks the disk's free space, leaving less free than an upload must (it's 4 MB at most).
 func TestPublishOverMCPChecksDisk(t *testing.T) {
-	defer func(d int64) { diskSpare = d }(diskSpare)
+	defer func(d, m int64) { diskSpare, mcpSpare = d, m }(diskSpare, mcpSpare)
 	a, _, _ := newTestApp(t)
 	cs := mcpClient(t, a)
-	diskSpare = 1 << 62
-	text, isErr := call(t, cs, "publish_artifact", map[string]any{"title": "x", "project": "", "files": []map[string]any{{"path": "a.html", "content": "x"}}})
-	if l, _ := a.store.List("", "", ""); !isErr || text != errDiskFull.Error() || len(l) != 0 {
+	files := map[string]any{"title": "x", "project": "", "files": []map[string]any{{"path": "a.html", "content": "x"}}}
+	diskSpare = 1 << 62 // an upload would be refused
+	if free, _ := freeSpace(a.store.dir); free < 2*mcpSpare {
+		t.Skipf("%d MB free", free>>20)
+	}
+	if text, isErr := call(t, cs, "publish_artifact", files); isErr {
+		t.Errorf("refused with room for it: %s", text)
+	}
+	mcpSpare = 1 << 62
+	text, isErr := call(t, cs, "publish_artifact", files)
+	if l, _ := a.store.List("", "", ""); !isErr || text != errDiskFull.Error() || len(l) != 1 {
 		t.Errorf("%v %s, %d published", isErr, text, len(l))
 	}
 }

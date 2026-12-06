@@ -93,6 +93,10 @@ type GetOut struct {
 	Comments []Comment `json:"comments,omitempty" jsonschema:"open comments: what the owner wants in the next version"`
 }
 
+// Left free after an MCP publish. Less than after an upload (diskSpare): one is 4 MB at most, and macOS counts
+// space it would free on demand (purgeable) as used, so 2 GB could refuse a few KB on a Mac with room.
+var mcpSpare int64 = 256 << 20
+
 func (a *App) MCPHandler() http.Handler {
 	s := mcp.NewServer(&mcp.Implementation{Name: "artitail", Version: "0.1.0"}, nil)
 	s.AddReceivingMiddleware(toolGuard)
@@ -117,7 +121,7 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		for _, f := range in.Files {
 			size += int64(len(f.Content))
 		}
-		if free, ok := freeSpace(a.store.dir); ok && free-size < diskSpare { // as an upload
+		if free, ok := freeSpace(a.store.dir); ok && free-size < mcpSpare {
 			return nil, PublishOut{}, errDiskFull
 		}
 		meta := &Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown"}
