@@ -629,8 +629,31 @@ $("#addm-no").addEventListener("click", () => $("#addm").close());
 // Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
 let importing = false; // reopening the dialog meanwhile keeps the message and can't start a second one
 const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
-$("#gear").addEventListener("click", () => { if (!importing) impSay(""); $("#set").showModal(); aiStatus().then(refreshShares); }); // links are the owner's
+$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); $("#set").showModal(); aiStatus().then(refreshShares); }); // links are the owner's
 $("#set-no").addEventListener("click", () => $("#set").close());
+// 書き出す: the server makes the whole zip before it answers, and answers with a message instead when something can't
+// be read (the link alone would save that as a file). So it is asked first, reading only the answer's headers: nothing
+// of the zip is held (an iPhone can't keep a backup of videos in memory). Then the link saves it.
+// ponytail: a backup that works is made twice (twice the wait); a server-side copy of the last one would save that
+let exportState = ""; // "asking", or "ok": the next click on the link is the one that saves
+$("#set-export").addEventListener("click", async e => {
+  if (exportState === "ok") { exportState = ""; return; }
+  e.preventDefault();
+  if (exportState) return;
+  exportState = "asking";
+  impSay("書き出しています…（全部をまとめるので、少しかかります）", true);
+  const ctl = new AbortController();
+  const r = await fetch("/api/export", { signal: ctl.signal }).catch(() => null);
+  if (r?.ok) {
+    ctl.abort(); // the headers were all it needed
+    impSay("まとめ終わりました。もう一度まとめてから保存が始まるので、少し待ってください", true);
+    exportState = "ok";
+    $("#set-export").click();
+    return;
+  }
+  exportState = "";
+  impSay("書き出せませんでした：" + (r ? (await r.text().catch(() => "")).trim() || r.status : "接続できません"));
+});
 $("#imp").addEventListener("change", async () => {
   const f = $("#imp").files[0];
   $("#imp").value = "";
