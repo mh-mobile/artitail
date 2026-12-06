@@ -109,8 +109,8 @@ func TestAskRunsClaudeWithNothingToUse(t *testing.T) {
 	if env := read("env"); strings.Contains(env, "s3cret") || !strings.Contains(env, "HOME=") || !strings.Contains(env, "USER=") {
 		t.Errorf("env: %s", env)
 	}
-	if d, _ := filepath.EvalSymlinks(a.ask.dir); strings.TrimSpace(read("pwd")) != d {
-		t.Errorf("ran in %s, not %s", read("pwd"), d)
+	if d, _ := filepath.EvalSymlinks(a.ask.dir); filepath.Dir(strings.TrimSpace(read("pwd"))) != d {
+		t.Errorf("ran in %s, not in %s", read("pwd"), d)
 	}
 	in := read("stdin")
 	for _, want := range []string{"売上は120万円", "ARTIFACT-", "前の答え", "[今の質問]\\n要約して"} {
@@ -289,14 +289,37 @@ func TestAskFailures(t *testing.T) {
 
 // Whatever was left in the work folder is gone before the next run
 func TestAskWorkFolderStartsEmpty(t *testing.T) {
-	a, app, rec := askApp(t, "ls -A > REC/ls\n"+askInit+"\n"+fmt.Sprintf(askDelta, "ok")+"\n"+askDone)
+	a, app, rec := askApp(t, "ls -A . .. > REC/ls\n"+askInit+"\n"+fmt.Sprintf(askDelta, "ok")+"\n"+askDone)
 	os.MkdirAll(filepath.Join(a.ask.dir, ".claude"), 0o700)
 	os.WriteFile(filepath.Join(a.ask.dir, ".DS_Store"), nil, 0o600)
 	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
 	if _, lines := ask(app, fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID), `{"question":"q"}`); func() bool { _, _, d := answer(lines); return !d }() {
 		t.Fatalf("no answer: %+v", lines)
 	}
-	if ls := string(must(os.ReadFile(filepath.Join(rec, "ls")))); ls != "" {
-		t.Errorf("claude saw: %q", ls)
+	// Its own new folder, empty, and nothing else in the one around it
+	b, err := os.ReadFile(filepath.Join(rec, "ls"))
+	if ls := strings.Fields(string(b)); err != nil || len(ls) != 3 || ls[0] != ".:" || ls[1] != "..:" || !strings.HasPrefix(ls[2], "run-") {
+		t.Errorf("claude saw: %q %v", b, err)
+	}
+	if ents, _ := os.ReadDir(a.ask.dir); len(ents) != 0 {
+		t.Errorf("left behind: %v", ents)
+	}
+}
+
+// What can't be removed from the work folder stops the run: claude never sees it.
+func TestAskWorkFolderNotEmptied(t *testing.T) {
+	a, app, rec := askApp(t, askInit+"\n"+fmt.Sprintf(askDelta, "ok")+"\n"+askDone)
+	stuck := filepath.Join(a.ask.dir, "stuck")
+	os.MkdirAll(stuck, 0o700)
+	os.WriteFile(filepath.Join(stuck, "CLAUDE.md"), []byte("x"), 0o600)
+	os.Chmod(stuck, 0o500) // its file can't be removed
+	t.Cleanup(func() { os.Chmod(stuck, 0o700) })
+	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
+	_, lines := ask(app, fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID), `{"question":"q"}`)
+	if text, e, done := answer(lines); text != "" || done || !strings.Contains(e, "空にできない") {
+		t.Errorf("%q %q %v", text, e, done)
+	}
+	if _, err := os.Stat(filepath.Join(rec, "args")); err == nil {
+		t.Error("claude ran")
 	}
 }

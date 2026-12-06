@@ -48,7 +48,7 @@ const askSystem = `あなたは ArtiTail（AI エージェントが作った成�
 
 type asker struct {
 	bin     string // claude, absolute; "" = not found
-	dir     string // an empty folder claude runs in
+	dir     string // emptied before each run; claude runs in a new folder in it
 	env     []string
 	slot    chan struct{} // one run at a time: it spends the owner's plan
 	timeout time.Duration
@@ -222,16 +222,24 @@ var errAskTool = errors.New("安全のため止めました（claude が道具�
 func (k *asker) run(parent context.Context, msg []byte, out func(string) error) error {
 	ctx, cancel := context.WithTimeout(parent, k.timeout)
 	defer cancel()
-	// A fresh empty folder every time (we hold the slot, so no other run is in it)
+	// A new folder of its own every time, in one emptied first (we hold the slot, so no other run is in it).
+	// What an earlier run left that can't be removed stops it: claude looks at parent folders too.
 	if err := os.RemoveAll(k.dir); err != nil {
 		log.Printf("ask: %v", err)
+		return errors.New("作業フォルダを空にできないので止めました（理由は Mac のログにあります）")
 	}
 	if err := os.MkdirAll(k.dir, 0o700); err != nil {
 		log.Printf("ask: %v", err)
 		return errors.New("作業フォルダを作れませんでした")
 	}
+	dir, err := os.MkdirTemp(k.dir, "run-")
+	if err != nil {
+		log.Printf("ask: %v", err)
+		return errors.New("作業フォルダを作れませんでした")
+	}
+	defer os.RemoveAll(dir)
 	cmd := exec.CommandContext(ctx, k.bin, askArgs()...)
-	cmd.Dir, cmd.Env = k.dir, k.env
+	cmd.Dir, cmd.Env = dir, k.env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) } // claude and anything it started
 	cmd.WaitDelay = 2 * time.Second
