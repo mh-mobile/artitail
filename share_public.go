@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -256,7 +257,7 @@ func (n *shareNode) run(ctx context.Context, done chan struct{}) {
 		if ctx.Err() == nil {
 			log.Printf("share: %v", err)
 		}
-		set(func(s *ShareStatus) { s.State, s.Error = "error", err.Error() })
+		set(func(s *ShareStatus) { s.State, s.Error = "error", homeless(err.Error()) })
 		return
 	}
 	defer closeLn()
@@ -270,9 +271,18 @@ func (n *shareNode) run(ctx context.Context, done chan struct{}) {
 	case <-ctx.Done():
 	case err := <-served: // the node or its listener went away: say so, don't show a link that answers nothing
 		log.Printf("share: %v", err)
-		set(func(s *ShareStatus) { s.State, s.URL, s.Error = "error", "", err.Error() })
+		set(func(s *ShareStatus) { s.State, s.URL, s.Error = "error", "", homeless(err.Error()) })
 	}
 	srv.Close()
+}
+
+// homeless takes this Mac's home folder (named after the user) out of an error the app shows to anyone on
+// the tailnet. tsnet's errors can name its state folder in plain text, so it's replaced, not parsed out.
+func homeless(s string) string {
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		s = strings.ReplaceAll(s, h, "~")
+	}
+	return s
 }
 
 // funnelListener starts the share node and listens through Funnel. It needs the "funnel" node attribute in

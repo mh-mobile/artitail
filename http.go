@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"mime"
 	"net"
@@ -215,7 +216,16 @@ func (c ctxWriter) Write(p []byte) (int, error) {
 // serverErr logs the cause and answers 500 without it (it names paths on this Mac).
 func serverErr(w http.ResponseWriter, what string, err error) {
 	log.Printf("%s: %v", what, err)
-	http.Error(w, what+" failed (see the server log)", http.StatusInternalServerError)
+	http.Error(w, diskErrMsg, http.StatusInternalServerError)
+}
+
+const diskErrMsg = "この Mac での読み書きに失敗しました（くわしくはサーバーのログに）"
+
+// diskErr says whether err comes from the disk: it names a path on this Mac (the data folder is in the home
+// folder, named after the user), so it is logged and never sent.
+func diskErr(err error) bool {
+	pe, le, se := (*fs.PathError)(nil), (*os.LinkError)(nil), (*os.SyscallError)(nil)
+	return errors.As(err, &pe) || errors.As(err, &le) || errors.As(err, &se)
 }
 
 func httpErr(w http.ResponseWriter, err error) {
@@ -229,6 +239,10 @@ func httpErr(w http.ResponseWriter, err error) {
 	}
 	if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {
 		http.Error(w, fmt.Sprintf("大きすぎます（%d MB まで）", mb.Limit>>20), http.StatusRequestEntityTooLarge)
+		return
+	}
+	if diskErr(err) {
+		serverErr(w, "error", err)
 		return
 	}
 	log.Printf("error: %v", err)

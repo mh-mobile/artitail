@@ -198,7 +198,8 @@ func cleanTags(tags []string) []string {
 func foldName(p string) string { return strings.ToLower(norm.NFC.String(p)) }
 
 // pathless keeps this Mac's paths (the data folder is in the home folder, named after the user) out of an
-// error that goes back to the client; the whole error is logged.
+// error the client caused, which goes back to it; the whole error is logged. Other disk errors are the
+// server's: httpErr answers them 500 without their text.
 func pathless(err error) error {
 	if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
 		log.Printf("store: %v", err)
@@ -230,8 +231,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 			seen[k] = true
 		}
 		dst := filepath.Join(tmp, filepath.FromSlash(p))
+		// Errors here are the name's, most likely (too long, a file where a folder is wanted): said without the path
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return err
+			return pathless(err)
 		}
 		// O_EXCL: a name this disk folds onto an earlier one (σ and ς, say) that foldName missed is refused,
 		// never written over it
@@ -239,7 +241,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		if errors.Is(err, fs.ErrExist) {
 			return fmt.Errorf("duplicate file name: %s (this Mac sees it as the same name as another file)", p)
 		} else if err != nil {
-			return err
+			return pathless(err)
 		}
 		if _, err := io.Copy(f, r); err != nil {
 			f.Close()
@@ -249,14 +251,14 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		return f.Close()
 	}
 	if err := add(put); err != nil {
-		return nil, pathless(err)
+		return nil, err
 	}
 	if len(files) == 0 {
 		return nil, errors.New("no files")
 	}
 	// On the disk before any meta lists them (synced in the order they are committed)
 	if err := syncTree(tmp); err != nil {
-		return nil, pathless(err)
+		return nil, err
 	}
 	sort.Strings(files)
 	id := in.ID

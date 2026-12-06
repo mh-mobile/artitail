@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -82,6 +84,7 @@ type GetOut struct {
 
 func (a *App) MCPHandler() http.Handler {
 	s := mcp.NewServer(&mcp.Implementation{Name: "artitail", Version: "0.1.0"}, nil)
+	s.AddReceivingMiddleware(toolGuard)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "publish_artifact",
@@ -206,4 +209,23 @@ comments are the owner's open comments: what they want changed, each written whi
 	})
 
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{SessionTimeout: time.Hour})
+}
+
+// toolGuard keeps disk errors (they name paths on this Mac) from the agent, as httpErr does: logged, and
+// answered with a short message.
+func toolGuard(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		res, err := next(ctx, method, req)
+		if r, ok := res.(*mcp.CallToolResult); ok && diskErr(r.GetError()) {
+			log.Printf("mcp %s: %v", method, r.GetError())
+			res = toolErr(errors.New(diskErrMsg))
+		}
+		return res, err
+	}
+}
+
+func toolErr(err error) *mcp.CallToolResult {
+	r := &mcp.CallToolResult{}
+	r.SetError(err)
+	return r
 }

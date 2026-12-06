@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"net"
@@ -552,5 +553,28 @@ func TestDeleteCommitsOnce(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(a.store.dir, m.ID, "v1")); err == nil {
 		t.Error("v1's files are still there after a restart")
+	}
+}
+
+// The share node's error is shown to anyone on the tailnet: never with the home folder (named after the user).
+func TestShareErrorNamesNoHome(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	n := &shareNode{settings: &settingsFile{path: filepath.Join(t.TempDir(), "s.json")},
+		listen: func(context.Context, func(string, string)) (net.Listener, string, func(), error) {
+			return nil, "", nil, errors.New("tsnet: mkdir " + home + "/state: permission denied")
+		}}
+	n.Set(true)
+	defer n.Set(false)
+	for i := 0; n.Status().State != "error"; i++ {
+		if i > 200 {
+			t.Fatalf("never failed: %+v", n.Status())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if e := n.Status().Error; strings.Contains(e, home) || !strings.Contains(e, "~/state") {
+		t.Errorf("error: %s", e)
 	}
 }

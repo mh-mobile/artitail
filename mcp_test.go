@@ -1,12 +1,62 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+// mcpClient connects the SDK's own client to a's MCP endpoint, served by a test server.
+func mcpClient(t *testing.T, a *App) *mcp.ClientSession {
+	t.Helper()
+	srv := httptest.NewServer(nil)
+	t.Cleanup(srv.Close)
+	a.appURL = srv.URL
+	srv.Config.Handler = a.Handler(a.MCPHandler())
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "0"}, nil).Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: srv.URL + "/mcp"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	return cs
+}
+
+// call calls a tool and returns its text, and whether it is an error.
+func call(t *testing.T, cs *mcp.ClientSession, tool string, args map[string]any) (string, bool) {
+	t.Helper()
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: args})
+	if err != nil || len(res.Content) == 0 {
+		t.Fatalf("%s: %v %+v", tool, err, res)
+	}
+	return res.Content[0].(*mcp.TextContent).Text, res.IsError
+}
+
+// A disk error answers 500 with a short message, never its path (the data folder is in the home folder,
+// named after the user): to the page and to agents. A name the disk refuses is the client's: 400, no path.
+func TestDiskErrorsNameNoPath(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "x"})
+	dir := filepath.Join(a.store.dir, m.ID)
+	os.Chmod(dir, 0o500) // meta.json can't be written
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	if rec := do(app, "PATCH", "/api/artifacts/"+m.ID, `{"title":"y"}`); rec.Code != 500 || strings.Contains(rec.Body.String(), "/") {
+		t.Errorf("PATCH: %d %s", rec.Code, rec.Body)
+	}
+	if text, isErr := call(t, mcpClient(t, a), "update_artifact", map[string]any{"id": m.ID, "title": "y"}); !isErr || text != diskErrMsg {
+		t.Errorf("update_artifact: %v %s", isErr, text)
+	}
+	body, ct := multipartBody(t, nil, map[string]string{strings.Repeat("n", 300) + ".html": "x"}) // too long for the disk
+	if rec := post(app, body, ct); rec.Code != 400 || strings.Contains(rec.Body.String(), "/") {
+		t.Errorf("long name: %d %s", rec.Code, rec.Body)
+	}
+}
 
 // Identity comes from the server (WhoIs), per request, and can't be forged by clients.
 func TestCreatedByNotForgeable(t *testing.T) {
