@@ -36,6 +36,18 @@ type Shares struct {
 	mu   sync.Mutex
 	file string
 	list []Share
+	// dirty: the file still holds links revoked here (writing it failed). Each write saves the whole list, so the
+	// next that works drops them; until then a revoke or delete writes even when nothing is left to drop here.
+	dirty bool
+}
+
+// save writes list as the file and, once it's there, keeps it as the list.
+func (s *Shares) save(list []Share) error {
+	if err := writeJSONAtomic(s.file, list); err != nil {
+		return err
+	}
+	s.list, s.dirty = list, false
+	return nil
 }
 
 func loadShares(file string) (*Shares, error) {
@@ -62,11 +74,9 @@ func (s *Shares) Add(sh Share) (Share, error) {
 	sh.Token = base64.RawURLEncoding.EncodeToString(b)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	list := append(slices.Clip(s.list), sh)
-	if err := writeJSONAtomic(s.file, list); err != nil {
+	if err := s.save(append(slices.Clip(s.list), sh)); err != nil {
 		return Share{}, err
 	}
-	s.list = list
 	return sh, nil
 }
 
@@ -98,14 +108,10 @@ func (s *Shares) Forget(id string, v int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := slices.DeleteFunc(slices.Clone(s.list), func(sh Share) bool { return sh.ID == id && (v == 0 || sh.Version == v) })
-	if len(list) == len(s.list) {
+	if len(list) == len(s.list) && !s.dirty {
 		return nil
 	}
-	if err := writeJSONAtomic(s.file, list); err != nil {
-		return err // the links stay, and so does what they show
-	}
-	s.list = list
-	return nil
+	return s.save(list) // on an error the links stay, and so does what they show
 }
 
 // SetNote changes a link's note.
@@ -118,10 +124,9 @@ func (s *Shares) SetNote(token, note string) (Share, error) {
 	}
 	list := slices.Clone(s.list)
 	list[i].Note = note
-	if err := writeJSONAtomic(s.file, list); err != nil {
+	if err := s.save(list); err != nil {
 		return Share{}, err
 	}
-	s.list = list
 	return list[i], nil
 }
 
@@ -132,16 +137,20 @@ func cleanNote(s string) string {
 }
 
 // Remove revokes a link. It stops working even if that can't be saved (fails closed); the error says it
-// would come back at the next start.
+// would come back at the next start, and revoking it again tries to save again.
 func (s *Shares) Remove(token string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := slices.DeleteFunc(slices.Clone(s.list), func(sh Share) bool { return sh.Token == token })
-	if len(list) == len(s.list) {
+	if len(list) == len(s.list) && !s.dirty {
 		return errNotFound
 	}
 	s.list = list
-	return writeJSONAtomic(s.file, list)
+	if err := s.save(list); err != nil {
+		s.dirty = true
+		return err
+	}
+	return nil
 }
 
 // shareStatus is the share node's status as r may see it: its login link only for the owner (whoever opens it

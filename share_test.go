@@ -592,8 +592,8 @@ func TestShareOffFailsClosed(t *testing.T) {
 	if rec := do(sh, "GET", "/s/"+o.Token+"/index.html", ""); rec.Code != 404 {
 		t.Errorf("revoked link: %d", rec.Code)
 	}
-	if rec := do(app, "DELETE", "/api/shares/"+o.Token, ""); rec.Code != 404 {
-		t.Errorf("again: %d", rec.Code)
+	if rec := do(app, "DELETE", "/api/shares/"+o.Token, ""); rec.Code != 500 {
+		t.Errorf("again, still not saved: %d", rec.Code)
 	}
 
 	n := &shareNode{settings: &settingsFile{path: filepath.Join(t.TempDir(), "s.json")}, handler: func(string) http.Handler { return http.NotFoundHandler() },
@@ -614,5 +614,46 @@ func TestShareOffFailsClosed(t *testing.T) {
 	}
 	if rec := do(app, "POST", "/api/share", `{"on":true}`, page...); rec.Code != 500 || n.Status().On {
 		t.Errorf("on without saving: %d %+v", rec.Code, n.Status())
+	}
+}
+
+// A revoke that couldn't be saved is saved when it's tried again, and deleting the artifact fails until it is:
+// the link must not stay on the disk, to come back at the next start (with the artifact, from a backup).
+func TestRevokeNotSavedIsSavedLater(t *testing.T) {
+	a, app, _ := newShareApp(t)
+	block := func() { os.Mkdir(a.shares.file+".tmp", 0o700) } // the write fails
+	unblock := func() { os.Remove(a.shares.file + ".tmp") }
+	onDisk := func(token string) bool {
+		again, _ := loadShares(a.shares.file)
+		_, ok := again.Find(token)
+		return ok
+	}
+
+	m1 := publish(t, app, "", map[string]string{"index.html": "<p>one"})
+	o1 := makeShare(t, app, m1.ID, `{"days":7}`)
+	block()
+	for range 2 {
+		if rec := do(app, "DELETE", "/api/shares/"+o1.Token, ""); rec.Code != 500 {
+			t.Errorf("revoke, not saved: %d", rec.Code)
+		}
+	}
+	unblock()
+	if rec := do(app, "DELETE", "/api/shares/"+o1.Token, ""); rec.Code != 204 || onDisk(o1.Token) {
+		t.Errorf("revoke again, saved: %d, still on disk %v", rec.Code, onDisk(o1.Token))
+	}
+
+	m2 := publish(t, app, "", map[string]string{"index.html": "<p>two"})
+	o2 := makeShare(t, app, m2.ID, `{"days":7}`)
+	block()
+	do(app, "DELETE", "/api/shares/"+o2.Token, "")
+	if rec := do(app, "DELETE", "/api/artifacts/"+m2.ID+"?latest=1", ""); rec.Code < 400 {
+		t.Errorf("deleted with its revoked link still on disk: %d", rec.Code)
+	}
+	if _, err := a.store.Get(m2.ID); err != nil {
+		t.Errorf("gone: %v", err)
+	}
+	unblock()
+	if rec := do(app, "DELETE", "/api/artifacts/"+m2.ID+"?latest=1", ""); rec.Code != 204 || onDisk(o2.Token) {
+		t.Errorf("delete: %d, link still on disk %v", rec.Code, onDisk(o2.Token))
 	}
 }
