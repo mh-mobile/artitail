@@ -123,7 +123,11 @@ func (a *App) ShareHandler(base string) http.Handler {
 		live := func() bool { sh, ok := a.shares.Find(token); return ok && !sh.Expired() }
 		lw := liveWriter{w, http.NewResponseController(w), live}
 		lw.rc.SetWriteDeadline(time.Now().Add(shareStall))
-		serveStored(lw, r, f, name, base, "", "no-store", true) // only the shared pages read files here
+		title := "" // a page made of the version's entry has the artifact's title
+		if name == v.Entry {
+			title = m.Title
+		}
+		serveStored(lw, r, f, name, title, base, "", "no-store", true) // only the shared pages read files here
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()                                       // on every answer, the host guard's too

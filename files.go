@@ -54,16 +54,28 @@ func (a *App) FilesHandler() http.Handler {
 		if n > 0 {
 			cache = "public, max-age=31536000, immutable"
 		}
-		serveStored(w, r, f, name, a.filesURL, a.appURL, cache, false)
+		title := "" // a page made of the version's entry has the artifact's title
+		if q := r.URL.Query(); q.Has("render") || q.Has("source") {
+			if m, err := a.store.Get(id); err == nil {
+				if v, ok := m.At(n); ok && v.Entry == name {
+					title = m.Title
+				}
+			}
+		}
+		serveStored(w, r, f, name, title, a.filesURL, a.appURL, cache, false)
 	}))
 }
 
 // serveStored sends one stored file, from the files origin or a share link (origin: where /_/ assets are).
+// title is a page's made of it (Markdown rendered, a source view); "": the file's name.
 // app is the one site that may read it besides the artifacts ("": none).
 // cache is the file's Cache-Control; pages made from it are no-cache (they change between releases), unless no-store.
 // public: a share link's (the internet reads it).
-func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origin, app, cache string, public bool) {
+func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title, origin, app, cache string, public bool) {
 	st, _ := f.Stat()
+	if title == "" {
+		title = path.Base(name)
+	}
 	if _, ok := r.URL.Query()["download"]; ok {
 		// Saved, not shown (the viewer's "send or save" on a Mac). No filename here: the browser takes the
 		// URL's last segment, so a file's name never goes into a header.
@@ -80,15 +92,15 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origi
 		w.Header().Set("Cache-Control", cache)
 	}
 	if (render || source) && st.Size() > mdMax { // not the file as it is: HTML would run instead of showing its text
-		serveSource(w, strings.NewReader(fmt.Sprintf("このファイルは大きすぎるので（%d MB まで）、ここには表示できません。", mdMax>>20)), path.Base(name))
+		serveSource(w, strings.NewReader(fmt.Sprintf("このファイルは大きすぎるので（%d MB まで）、ここには表示できません。", mdMax>>20)), title)
 		return
 	}
 	if render {
-		serveMarkdown(w, f, path.Base(name), origin, public)
+		serveMarkdown(w, f, title, origin, public)
 		return
 	}
 	if source {
-		serveSource(w, f, path.Base(name))
+		serveSource(w, f, title)
 		return
 	}
 	// Artifacts run in an opaque origin (sandbox without allow-same-origin): their module scripts, fonts and

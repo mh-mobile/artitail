@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -56,6 +57,33 @@ func TestMarkdownRender(t *testing.T) {
 	}
 	if rr := get("/" + id + "/v1/x.html?render"); rr.Body.String() != "<script>1</script>" || !strings.Contains(rr.Header().Get("Content-Security-Policy"), "allow-scripts") {
 		t.Error("?render altered a non-markdown file")
+	}
+}
+
+// A page made of a version's entry (rendered, or its source) has the artifact's title, on the files host and a
+// share link alike; another file's page has the file's name.
+func TestMarkdownPageTitle(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	body, ct := multipartBody(t, map[string]string{"title": "設計 <メモ>", "entry": "docs/notes.md"}, map[string]string{"docs/notes.md": "# A", "other.md": "# B"})
+	m := publishOK(t, app, body, ct)
+	tok := makeShare(t, app, m.ID, `{"days":1}`).Token
+	files := a.FilesHandler()
+	for _, c := range []struct {
+		h          http.Handler
+		host, p, t string
+	}{
+		{files, "example.com:8081", "/" + m.ID + "/v1/docs/notes.md?render", "設計 &lt;メモ&gt;"},
+		{files, "example.com:8081", "/" + m.ID + "/latest/docs/notes.md?source", "設計 &lt;メモ&gt;"},
+		{files, "example.com:8081", "/" + m.ID + "/v1/other.md?render", "other.md"},
+		{sh, "example.com:8082", "/s/" + tok + "/docs/notes.md?render", "設計 &lt;メモ&gt;"},
+		{sh, "example.com:8082", "/s/" + tok + "/other.md?render", "other.md"},
+	} {
+		rr, req := httptest.NewRecorder(), httptest.NewRequest("GET", c.p, nil)
+		req.Host = c.host
+		c.h.ServeHTTP(rr, req)
+		if !strings.Contains(rr.Body.String(), "<title>"+c.t+"</title>") {
+			t.Errorf("%s: %d %.300s", c.p, rr.Code, rr.Body)
+		}
 	}
 }
 
