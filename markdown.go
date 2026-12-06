@@ -100,10 +100,10 @@ func isMarkdown(name string) bool {
 }
 
 // No html.WithUnsafe: raw HTML in the source is dropped and javascript: URLs are blanked.
-// Headings have ids (headingIDs), so a list of contents works; no footnotes.
+// Headings have ids (headingIDs, given by linkFix), so a list of contents works; no footnotes.
 var md = goldmark.New(
 	goldmark.WithExtensions(extension.GFM),
-	goldmark.WithParserOptions(parser.WithAutoHeadingID(), parser.WithASTTransformers(util.Prioritized(linkFix{}, 100))),
+	goldmark.WithParserOptions(parser.WithASTTransformers(util.Prioritized(linkFix{}, 100))),
 )
 
 // headingIDs makes heading ids as GitHub does, so contents written for it ([概要](#概要)) work: lowercase, a space
@@ -132,15 +132,19 @@ func (s headingIDs) Generate(v []byte, _ ast.NodeKind) []byte {
 
 func (s headingIDs) Put(v []byte) { s[string(v)]++ }
 
-// linkFix opens absolute links in a new tab and points relative .md links at their rendered view.
+// linkFix opens absolute links in a new tab and points relative .md links at their rendered view. It also gives
+// headings their ids, from the text a reader sees (goldmark's own come from the source line: a heading that is
+// a link got "setuphttpsexamplecomsetup").
 type linkFix struct{}
 
-func (linkFix) Transform(doc *ast.Document, _ text.Reader, _ parser.Context) {
+func (linkFix) Transform(doc *ast.Document, r text.Reader, pc parser.Context) {
 	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
 		switch l := n.(type) {
+		case *ast.Heading:
+			l.SetAttributeString("id", pc.IDs().Generate([]byte(headingText(l, r.Source())), ast.KindHeading))
 		case *ast.AutoLink:
 			l.SetAttributeString("target", "_blank")
 		case *ast.Link:
@@ -158,6 +162,34 @@ func (linkFix) Transform(doc *ast.Document, _ text.Reader, _ parser.Context) {
 		}
 		return ast.WalkContinue, nil
 	})
+}
+
+// headingText is a heading's text as shown: a link's text without its URL, entities and escapes resolved,
+// no images or raw HTML.
+func headingText(h ast.Node, src []byte) string {
+	var b bytes.Buffer
+	ast.Walk(h, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch t := n.(type) {
+		case *ast.Text:
+			v := t.Value(src)
+			if !t.IsRaw() { // a code span's text is raw: shown as typed
+				v = util.ResolveNumericReferences(util.ResolveEntityNames(util.UnescapePunctuations(v)))
+			}
+			b.Write(v)
+			if t.SoftLineBreak() {
+				b.WriteByte('\n')
+			}
+		case *ast.AutoLink:
+			b.Write(t.Label(src))
+		case *ast.Image, *ast.RawHTML:
+			return ast.WalkSkipChildren, nil
+		}
+		return ast.WalkContinue, nil
+	})
+	return b.String()
 }
 
 // Mermaid runs client-side from these two files on the files origin (/_/), only on pages that have a diagram.

@@ -57,17 +57,20 @@ func TestMarkdownRender(t *testing.T) {
 	}
 }
 
-// Headings get ids as GitHub makes them, Japanese ones too, so a list of contents finds them.
+// Headings get ids as GitHub makes them, Japanese ones too, so a list of contents finds them. The id is made of
+// the text shown: a link's text (not its URL), entities resolved, a code span as typed, no raw HTML or images.
 func TestMarkdownHeadingIDs(t *testing.T) {
 	_, app, files := newTestApp(t)
-	src := "- [概要](#概要)\n\n# 概要\n\n## 概要\n\n## Hello, World!\n\n## API の使い方（例）\n\n## 2. **太字** と `code`\n\nSetext 見出し\n---\n"
+	src := "- [概要](#概要)\n\n# 概要\n\n## 概要\n\n## Hello, World!\n\n## API の使い方（例）\n\n## 2. **太字** と `code`\n\nSetext 見出し\n---\n" +
+		"\n## [Setup](https://example.com/setup)\n\n## Setup\n\n## Q&amp;A &#x41; \\*x\\*\n\n## [手順](#手順) の `a&amp;b`\n\n## <span>raw</span> HTML ![logo](x.png)\n"
 	body, ct := multipartBody(t, nil, map[string]string{"toc.md": src})
 	var out struct{ Artifact Meta }
 	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
 	rr, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/"+out.Artifact.ID+"/v1/toc.md?render", nil)
 	req.Host = "example.com:8081"
 	files.ServeHTTP(rr, req)
-	for _, want := range []string{`<h1 id="概要">`, `<h2 id="概要-1">`, `<h2 id="hello-world">`, `<h2 id="api-の使い方例">`, `<h2 id="2-太字-と-code">`, `<h2 id="setext-見出し">`, `href="#%E6%A6%82%E8%A6%81"`} {
+	for _, want := range []string{`<h1 id="概要">`, `<h2 id="概要-1">`, `<h2 id="hello-world">`, `<h2 id="api-の使い方例">`, `<h2 id="2-太字-と-code">`, `<h2 id="setext-見出し">`, `href="#%E6%A6%82%E8%A6%81"`,
+		`<h2 id="setup"><a href="https://example.com/setup"`, `<h2 id="setup-1">Setup`, `<h2 id="qa-a-x">`, `<h2 id="手順-の-aampb">`, `<h2 id="raw-html">`} {
 		if !strings.Contains(rr.Body.String(), want) {
 			t.Errorf("lacks %s", want)
 		}
