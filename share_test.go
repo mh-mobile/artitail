@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const shareBase = "http://example.com:8082" // httptest requests go to example.com
@@ -458,5 +460,41 @@ func TestShareOwnerOnly(t *testing.T) {
 	}
 	if rec := do(app, "GET", "/api/share", "", "X-Owner", "no"); rec.Code != 200 { // the status stays open
 		t.Errorf("status: %d", rec.Code)
+	}
+}
+
+// A link serves what its page shows: an HTML or Markdown page may load any file of its version, photos go
+// together, anything else is its entry alone (not a poster, notes or source files published with it). A page's
+// own spelling of a name (case, Unicode form) finds the file as the files origin does; it can't reach others.
+func TestShareServesWhatItShows(t *testing.T) {
+	_, app, sh := newShareApp(t)
+	pic := "データ.png" // NFC in the page, NFD as a Mac browser may upload it
+	for _, c := range []struct {
+		files    []string
+		ok, gone []string
+	}{
+		{[]string{"clip.mp4", "poster.jpg", "notes.txt"}, []string{"clip.mp4", "CLIP.MP4"}, []string{"poster.jpg", "notes.txt", "Poster.JPG", "NOTES.TXT"}},
+		{[]string{"doc.pdf", "secret.txt"}, []string{"doc.pdf"}, []string{"secret.txt", "Secret.txt"}},
+		{[]string{"a.png", "notes.txt"}, []string{"a.png"}, []string{"notes.txt"}},
+		{[]string{"a.png", "b.jpg", "notes.txt"}, []string{"a.png", "b.jpg", "B.JPG"}, []string{"notes.txt", "NOTES.txt"}},
+		{[]string{"index.html", "data.json", "js/app.js"}, []string{"index.html", "data.json", "js/app.js", "DATA.json", "JS/App.js"}, []string{"nope.json"}},
+		{[]string{"a.md", norm.NFD.String(pic)}, []string{"a.md", pic}, nil},
+	} {
+		files := map[string]string{}
+		for _, f := range c.files {
+			files[f] = "x"
+		}
+		m := publish(t, app, "", files)
+		p := "/s/" + makeShare(t, app, m.ID, `{"days":1}`).Token + "/"
+		for _, f := range c.ok {
+			if rec := do(sh, "GET", p+escapePath(f), ""); rec.Code != 200 || rec.Body.String() != "x" {
+				t.Errorf("%v: %s: %d", c.files, f, rec.Code)
+			}
+		}
+		for _, f := range c.gone {
+			if rec := do(sh, "GET", p+escapePath(f), ""); rec.Code != 404 {
+				t.Errorf("%v: %s served: %d", c.files, f, rec.Code)
+			}
+		}
 	}
 }

@@ -81,6 +81,7 @@ To show one version to someone without Tailscale, turn sharing on in the gear (è
 
 - Only the owner (the tailnet user ArtiTail's node belongs to) turns sharing on or off and makes, lists, edits and revokes links, in the app or the API. Other tailnet users get 403, and their app shows no link controls. A tagged node has no owner, so there links can't be made or revoked from the app.
 - Each link shows one version only. Later versions don't appear, and other artifacts can't be reached.
+- A link serves what its page shows: an HTML or Markdown page with every file of its version (the page may load them; the share dialog says how many), photos with the version's other images, anything else (a video, PDF or single image) as that file alone. A poster, notes or source files published beside a video stay private.
 - Links expire after 1, 7 (default) or 30 days, or never. Revoke them in the share dialog or the settings list; a revoked link answers 404, an expired one 410.
 - Links are served by a third node, `https://artitail-share.<tailnet>.ts.net`, through Tailscale Funnel. That node answers only `/s/<token>/â€¦`: no UI, API or MCP.
 - Every response says `noindex`, `no-store` and `no-referrer`. There is no `/robots.txt`: one that disallows crawling would keep crawlers from ever seeing the `noindex`. Shared HTML runs under the same sandbox CSP as on the files origin.

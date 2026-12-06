@@ -6,6 +6,8 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -102,6 +104,10 @@ func (a *App) ShareHandler(base string) http.Handler {
 			http.Redirect(w, r, to, http.StatusFound)
 			return
 		}
+		if name, ok = shareFile(v, name); !ok {
+			http.NotFound(w, r)
+			return
+		}
 		f, err := a.store.Open(sh.ID, sh.Version, name)
 		if err != nil {
 			http.NotFound(w, r)
@@ -121,6 +127,27 @@ func (a *App) ShareHandler(base string) http.Handler {
 		h.Set("Cache-Control", "no-store") // a revoked link must stop working, also in caches
 		guarded.ServeHTTP(w, r)
 	})
+}
+
+// shareFile returns the stored name of file name of version v, and whether a link serves it: what its page
+// shows (the share dialog counts them by the same rule, ui/app.js). HTML and Markdown may load any file of
+// their version, photos are shown together, anything else is its entry alone. A page's spelling of a name
+// (case, Unicode form) finds the file as the disk would, and the rule applies to the file found.
+func shareFile(v VersionInfo, name string) (string, bool) {
+	i := slices.IndexFunc(v.Files, func(f string) bool { return foldName(f) == foldName(name) })
+	if i < 0 {
+		return "", false
+	}
+	f := v.Files[i]
+	ext := func(f string) string { return strings.ToLower(path.Ext(f)) }
+	image := func(f string) bool {
+		return slices.Contains([]string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}, ext(f))
+	}
+	switch {
+	case f == v.Entry, isMarkdown(v.Entry), ext(v.Entry) == ".html", ext(v.Entry) == ".htm":
+		return f, true
+	}
+	return f, image(v.Entry) && image(f)
 }
 
 // liveWriter ends a transfer once its link is revoked or expires, or once the reader stops taking data

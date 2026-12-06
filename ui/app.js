@@ -723,7 +723,7 @@ $("#share").addEventListener("click", () => {
   const zip = ver.files.length > 1 && /\.(html?|md|markdown)$/i.test(ver.entry) || ver.files.some(f => f.includes("/"));
   job = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files, zip, ctl: new AbortController(),
     sheet: matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.({ files: [new File([""], "a.txt", { type: "text/plain" })] }) };
-  shareFor = { id: a.id, v, title: a.title };
+  shareFor = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files };
   $("#shm-what").textContent = `「${a.title}」 v${v}`;
   $("#shm-err").textContent = "";
   $("#shm-send").disabled = false;
@@ -786,6 +786,12 @@ $("#shm-no").addEventListener("click", () => $("#shm").close());
 $("#shm-link").addEventListener("click", () => {
   $("#shm").close();
   $("#sh-what").textContent = `「${shareFor.title}」 v${shareFor.v}`;
+  // What a link opens: what its page shows, as the server decides (shareShows in share_public.go)
+  const { entry, files } = shareFor, page = ["HTML", "Markdown"].includes(kind(entry));
+  const reach = page ? files : kind(entry) === "画像" ? files.filter(f => kind(f) === "画像") : [entry];
+  $("#sh-reach").textContent = reach.length === 1 ? `リンクから開けるのは ${entry} だけです。`
+    : page ? `リンクからは、この版のファイル ${reach.length} 個すべてが開けます（ページがほかのファイルを読み込むことがあるため）。`
+    : `リンクから開けるのは、この版の画像 ${reach.length} 枚です。`;
   $("#sh-err").textContent = "";
   $("#sh-note").value = "";
   $("#sh-list").replaceChildren();
