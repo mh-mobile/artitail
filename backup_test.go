@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBackupRoundTrip(t *testing.T) {
@@ -266,6 +267,12 @@ func TestBackupHTTPGuards(t *testing.T) {
 	if c := do("GET", "/api/export", "Sec-Fetch-Site", "same-origin"); c != 200 {
 		t.Errorf("export from the app: %d", c)
 	}
+	if c := do("POST", "/api/export", "Origin", "http://example.org"); c != 403 {
+		t.Errorf("export asked by another site: %d", c)
+	}
+	if c := do("GET", "/api/export?t=x", "Sec-Fetch-Site", "same-origin"); c != 404 {
+		t.Errorf("export that wasn't made: %d", c)
+	}
 	if c := do("POST", "/api/import"); c != 415 {
 		t.Errorf("import without the zip type: %d", c)
 	}
@@ -514,10 +521,12 @@ func TestBackupSaysWhatItLacks(t *testing.T) {
 	f := filepath.Join(a.store.dir, locked.ID, "v1", "a.html")
 	os.Chmod(f, 0)
 	defer os.Chmod(f, 0o644)
-	rec := do(app, "GET", "/api/export", "", "Sec-Fetch-Site", "same-origin")
-	if rec.Code != 500 || !strings.Contains(rec.Body.String(), bad.ID) || !strings.Contains(rec.Body.String(), locked.ID+" v1") ||
-		strings.Contains(rec.Body.String(), a.store.dir) || rec.Header().Get("Content-Disposition") != "" {
-		t.Errorf("export: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	for _, method := range []string{"POST", "GET"} {
+		rec := do(app, method, "/api/export", "", "Sec-Fetch-Site", "same-origin")
+		if rec.Code != 500 || !strings.Contains(rec.Body.String(), bad.ID) || !strings.Contains(rec.Body.String(), locked.ID+" v1") ||
+			strings.Contains(rec.Body.String(), a.store.dir) || rec.Header().Get("Content-Disposition") != "" {
+			t.Errorf("export (%s): %d %v %s", method, rec.Code, rec.Header(), rec.Body)
+		}
 	}
 	if left, _ := os.ReadDir(filepath.Join(a.store.dir, ".tmp")); len(left) != 0 {
 		t.Errorf("left in .tmp: %v", left)
@@ -615,5 +624,57 @@ func TestImportRefusesDeclaredCountFirst(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	if !errors.Is(err, errTooManyFiles) || after.TotalAlloc-before.TotalAlloc > 64<<20 {
 		t.Errorf("%v, after allocating %d MB", err, (after.TotalAlloc-before.TotalAlloc)>>20)
+	}
+}
+
+// The page's export is made once: POST makes it and answers where to save it from, and that GET sends what was
+// made (asked for again too, until it expires) instead of making another. A new one replaces it. Not made when
+// the disk can't hold it.
+func TestExportMadeOnce(t *testing.T) {
+	defer func(d time.Duration, s, m int64) { exportKeep, diskSpare, mcpSpare = d, s, m }(exportKeep, diskSpare, mcpSpare)
+	logs := captureLog(t)
+	a, app, _ := newTestApp(t)
+	first := publish(t, app, "", map[string]string{"a.html": "1"})
+	export := func() string {
+		t.Helper()
+		rec := do(app, "POST", "/api/export", "", "Sec-Fetch-Site", "same-origin")
+		var out struct{ URL string }
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil || !strings.HasPrefix(out.URL, "/api/export?t=") {
+			t.Fatalf("POST: %d %s", rec.Code, rec.Body)
+		}
+		return out.URL
+	}
+	exports := func() int { m, _ := filepath.Glob(filepath.Join(a.store.dir, ".tmp", "export-*")); return len(m) }
+	u := export()
+	publish(t, app, "", map[string]string{"b.html": "2"}) // after it was made
+	for range 2 {
+		rec := do(app, "GET", u, "", "Sec-Fetch-Site", "none")
+		z, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+		if rec.Code != 200 || err != nil || len(z.File) != 2 || z.File[0].Name != first.ID+"/v1/a.html" ||
+			!strings.HasPrefix(rec.Header().Get("Content-Disposition"), "attachment") {
+			t.Fatalf("GET: %d %v %s", rec.Code, err, rec.Body.String()[:min(rec.Body.Len(), 200)])
+		}
+	}
+	if n := strings.Count(logs.String(), "exported a backup"); n != 1 {
+		t.Errorf("made %d times", n)
+	}
+
+	u2 := export()
+	if rec := do(app, "GET", u, ""); rec.Code != 404 || exports() != 1 {
+		t.Errorf("the one it replaced: %d, %d in .tmp", rec.Code, exports())
+	}
+	exportKeep = 50 * time.Millisecond
+	export()
+	time.Sleep(300 * time.Millisecond)
+	if rec := do(app, "GET", u2, ""); rec.Code != 404 || exports() != 0 {
+		t.Errorf("expired: %d, %d in .tmp", rec.Code, exports())
+	}
+
+	diskSpare = 1 << 62 // what an upload must leave; a backup is gone within minutes, so it needs less
+	export()
+	time.Sleep(300 * time.Millisecond) // expired
+	mcpSpare = 1 << 62
+	if rec := do(app, "POST", "/api/export", "", "Sec-Fetch-Site", "same-origin"); rec.Code != 507 || !strings.Contains(rec.Body.String(), "空き") || exports() != 0 {
+		t.Errorf("no room: %d %s", rec.Code, rec.Body)
 	}
 }

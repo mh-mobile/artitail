@@ -654,10 +654,9 @@ let importing = false; // reopening the dialog meanwhile keeps the message and c
 const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
 $("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); $("#set").showModal(); aiStatus().then(refreshShares); }); // links are the owner's
 $("#set-no").addEventListener("click", () => $("#set").close());
-// 書き出す: the server makes the whole zip before it answers, and answers with a message instead when something can't
-// be read (the link alone would save that as a file). So it is asked first, reading only the answer's headers: nothing
-// of the zip is held (an iPhone can't keep a backup of videos in memory). Then the link saves it.
-// ponytail: a backup that works is made twice (twice the wait); a server-side copy of the last one would save that
+// 書き出す: the server makes the whole zip, then answers where to save it from, or with a message when something
+// can't be read (the link alone would save that as a file). The link then saves that zip: nothing of it is held
+// in the page (an iPhone can't keep a backup of videos in memory), and it is made once.
 let exportState = ""; // "asking", or "ok": the next click on the link is the one that saves
 $("#set-export").addEventListener("click", async e => {
   if (exportState === "ok") { exportState = ""; return; }
@@ -665,13 +664,15 @@ $("#set-export").addEventListener("click", async e => {
   if (exportState) return;
   exportState = "asking";
   impSay("書き出しています…（全部をまとめるので、少しかかります）", true);
-  const ctl = new AbortController();
-  const r = await fetch("/api/export", { signal: ctl.signal }).catch(() => null);
-  if (r?.ok) {
-    ctl.abort(); // the headers were all it needed
-    impSay("まとめ終わりました。もう一度まとめてから保存が始まるので、少し待ってください", true);
+  const r = await fetch("/api/export", { method: "POST" }).catch(() => null);
+  const url = r?.ok && (await r.json().catch(() => ({}))).url;
+  if (url) {
+    impSay("まとめ終わりました。保存します", true);
     exportState = "ok";
-    $("#set-export").click();
+    const link = $("#set-export");
+    link.href = url;
+    link.click();
+    link.href = "/api/export";
     return;
   }
   exportState = "";

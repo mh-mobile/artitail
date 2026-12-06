@@ -3,6 +3,9 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -17,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -529,49 +533,136 @@ func importFrom(s *Store, name string) error {
 
 var exportSem, importSem = make(chan struct{}, 1), make(chan struct{}, 1)
 
+// A backup POST /api/export made, waiting to be saved from GET /api/export?t=<token>: one at a time (a new one
+// replaces it), for exportKeep, as often as it's asked for meanwhile (a download may be asked for again).
+var (
+	exportKeep  = 5 * time.Minute
+	exportMu    sync.Mutex
+	exportReady struct{ token, file string }
+)
+
+// buildExport makes a backup in a temp file; the caller removes it. One at a time: a client that gives up while
+// waiting doesn't start one, and one nobody waits for any more stops. Not when the disk can't hold it.
+func (a *App) buildExport(ctx context.Context) (*os.File, int, error) {
+	select {
+	case exportSem <- struct{}{}:
+		defer func() { <-exportSem }()
+	case <-ctx.Done():
+		return nil, 0, ctx.Err()
+	}
+	// Left free as after an MCP publish, not an upload: the zip goes within minutes, and macOS undercounts (mcpSpare)
+	if free, ok := freeSpace(a.store.dir); ok && free-a.store.size() < mcpSpare {
+		return nil, 0, errDiskFull
+	}
+	f, err := os.CreateTemp(filepath.Join(a.store.dir, ".tmp"), "export-*.zip")
+	if err != nil {
+		return nil, 0, err
+	}
+	n, err := a.store.Export(ctxWriter{ctx, f})
+	if err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return nil, 0, err
+	}
+	return f, n, nil
+}
+
+// exportFailed answers why a backup wasn't made: what couldn't be read, or the disk; nothing to a client gone.
+func exportFailed(w http.ResponseWriter, r *http.Request, err error) {
+	if left := errLeftOut(nil); errors.As(err, &left) {
+		http.Error(w, left.Error(), http.StatusInternalServerError)
+	} else if errors.Is(err, errDiskFull) {
+		http.Error(w, err.Error()+"（書き出すには、成果物と同じくらいの空きが要ります）", http.StatusInsufficientStorage)
+	} else if r.Context().Err() == nil {
+		serverErr(w, "export", err)
+	}
+}
+
+func sendExport(w http.ResponseWriter, r *http.Request, f *os.File) {
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="artitail-backup-`+time.Now().Format("20060102")+`.zip"`)
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(idleWriter{w, http.NewResponseController(w)}, r, "", time.Time{}, f) // sets the length
+}
+
+// size is about what a backup of the artifacts takes: what their folders hold (files, metas and thumbnails).
+func (s *Store) size() int64 {
+	var n int64
+	filepath.WalkDir(s.dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() && p != s.dir && strings.HasPrefix(d.Name(), ".") {
+			return filepath.SkipDir // .tmp: uploads and backups being made
+		}
+		if fi, err := d.Info(); err == nil && fi.Mode().IsRegular() {
+			n += fi.Size()
+		}
+		return nil
+	})
+	return n
+}
+
 // backupRoutes make and restore backups, and zip one version.
 func (a *App) backupRoutes(mux *http.ServeMux) {
-	// Backup: every artifact as one zip. Made in a temp file first, so a failure is an error, not a
-	// download that looks complete; and a slow phone holds up nothing but its own download.
-	mux.HandleFunc("GET /api/export", func(w http.ResponseWriter, r *http.Request) {
-		// Another site can't make the server build it again and again: csrfGuard. One build at a time; a client
-		// that gives up while waiting doesn't start one. Only the build holds it: a client that stops reading the
-		// download mustn't keep the next backup from being made.
-		n := 0
-		f, err := func() (*os.File, error) {
-			select {
-			case exportSem <- struct{}{}:
-				defer func() { <-exportSem }()
-			case <-r.Context().Done():
-				return nil, r.Context().Err()
-			}
-			f, err := os.CreateTemp(filepath.Join(a.store.dir, ".tmp"), "export-*.zip")
-			if err != nil {
-				return nil, err
-			}
-			if n, err = a.store.Export(ctxWriter{r.Context(), f}); err != nil {
-				f.Close()
-				os.Remove(f.Name())
-				return nil, err
-			}
-			return f, nil
-		}()
-		if left := errLeftOut(nil); errors.As(err, &left) {
-			http.Error(w, left.Error(), http.StatusInternalServerError)
+	// Backup: every artifact as one zip. Made in a temp file first, so a failure is an error, not a download that
+	// looks complete; and a slow phone holds up nothing but its own download. Another site can't make the server
+	// build it again and again: csrfGuard.
+	// The page asks with POST, which answers where to save the zip from once it's made (or why it wasn't), so the
+	// page holds none of it (an iPhone can't keep a backup of videos in memory) and it's made once.
+	mux.HandleFunc("POST /api/export", func(w http.ResponseWriter, r *http.Request) {
+		f, n, err := a.buildExport(r.Context())
+		if err != nil {
+			exportFailed(w, r, err)
 			return
-		} else if err != nil {
-			if r.Context().Err() == nil {
-				serverErr(w, "export", err)
+		}
+		f.Close()
+		b := make([]byte, 16)
+		rand.Read(b)
+		token, file := base64.RawURLEncoding.EncodeToString(b), f.Name()
+		exportMu.Lock()
+		if exportReady.file != "" {
+			os.Remove(exportReady.file) // a save of it under way goes on: it has it open
+		}
+		exportReady.token, exportReady.file = token, file
+		exportMu.Unlock()
+		time.AfterFunc(exportKeep, func() {
+			exportMu.Lock()
+			defer exportMu.Unlock()
+			if exportReady.file == file {
+				exportReady.token, exportReady.file = "", ""
 			}
+			os.Remove(file)
+		})
+		audit(a.whoami(r), "exported a backup of %d artifacts", n)
+		writeJSON(w, map[string]string{"url": "/api/export?t=" + token})
+	})
+	// ?t=: the one POST made. Without: made now and sent (curl).
+	mux.HandleFunc("GET /api/export", func(w http.ResponseWriter, r *http.Request) {
+		if t := r.URL.Query().Get("t"); t != "" {
+			var f *os.File
+			exportMu.Lock()
+			if t == exportReady.token {
+				f, _ = os.Open(exportReady.file)
+			}
+			exportMu.Unlock()
+			if f == nil {
+				http.Error(w, "この書き出しは期限が切れました。もう一度書き出してください", http.StatusNotFound)
+				return
+			}
+			defer f.Close()
+			sendExport(w, r, f)
+			return
+		}
+		f, n, err := a.buildExport(r.Context())
+		if err != nil {
+			exportFailed(w, r, err)
 			return
 		}
 		defer os.Remove(f.Name())
 		defer f.Close()
 		audit(a.whoami(r), "exported a backup of %d artifacts", n)
-		w.Header().Set("Content-Type", "application/zip")
-		w.Header().Set("Content-Disposition", `attachment; filename="artitail-backup-`+time.Now().Format("20060102")+`.zip"`)
-		w.Header().Set("Cache-Control", "no-store")
-		http.ServeContent(idleWriter{w, http.NewResponseController(w)}, r, "", time.Time{}, f) // sets the length
+		sendExport(w, r, f)
 	})
 	// One version as a zip of plain files in a folder named after the title: for sending to someone, so
 	// it opens as it is (not the backup layout, and no device names). Streamed: a failure midway breaks the
