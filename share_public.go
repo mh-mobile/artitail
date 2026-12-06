@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"html"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -57,7 +58,7 @@ func (a *App) ShareHandler(base string) http.Handler {
 		token, name, _ := strings.Cut(rest, "/")
 		sh, found := a.shares.Find(token)
 		if !ok || !found {
-			http.NotFound(w, r)
+			linkGone(w, http.StatusNotFound)
 			return
 		}
 		select {
@@ -83,18 +84,18 @@ func (a *App) ShareHandler(base string) http.Handler {
 			mu.Unlock()
 		}()
 		if sh.Expired() {
-			http.Error(w, "this link has expired", http.StatusGone)
+			linkGone(w, http.StatusGone)
 			return
 		}
 		// What is served comes from the record only; the path names a file within that version
 		m, err := a.store.Get(sh.ID)
 		if err != nil {
-			http.NotFound(w, r)
+			linkGone(w, http.StatusNotFound)
 			return
 		}
 		v, ok := m.At(sh.Version)
 		if !ok {
-			http.NotFound(w, r)
+			linkGone(w, http.StatusNotFound)
 			return
 		}
 		if name == "" {
@@ -110,12 +111,12 @@ func (a *App) ShareHandler(base string) http.Handler {
 			return
 		}
 		if name, ok = shareFile(v, name); !ok {
-			http.NotFound(w, r)
+			linkGone(w, http.StatusNotFound)
 			return
 		}
 		f, err := a.store.Open(sh.ID, sh.Version, name)
 		if err != nil {
-			http.NotFound(w, r)
+			linkGone(w, http.StatusNotFound)
 			return
 		}
 		defer f.Close()
@@ -133,6 +134,22 @@ func (a *App) ShareHandler(base string) http.Handler {
 		guarded.ServeHTTP(w, r)
 	})
 }
+
+// linkGone answers a link that shows nothing: unknown or revoked, expired, what it showed deleted, or a file it
+// doesn't serve. One page for all, so it never tells whether a token was made.
+func linkGone(w http.ResponseWriter, code int) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+	w.WriteHeader(code)
+	io.WriteString(w, goneHTML)
+}
+
+const goneHTML = `<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+	`<meta name="color-scheme" content="light dark"><title>このリンクは使えません</title>
+<style>body{margin:0;padding:64px 20px;text-align:center;background:#fff;color:#1d1d1f;font:17px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif}
+p{margin:0 0 4px}p+p{color:#6e6e73;font-size:15px}@media(prefers-color-scheme:dark){body{background:#161618;color:#e8e8ea}p+p{color:#9a9aa1}}</style>
+<p>このリンクは使えません</p><p lang="en">This link is no longer available</p>
+`
 
 // shareFile returns the stored name of file name of version v, and whether a link serves it: what its page
 // shows (the share dialog counts them by the same rule, ui/app.js). HTML and Markdown may load any file of

@@ -2,8 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A link to several photos opens a page of all of them (the share dialog says この版の画像 N 枚), in the viewer's
@@ -40,6 +43,37 @@ func TestShareGallery(t *testing.T) {
 		q := "/s/" + makeShare(t, app, m.ID, `{"days":1}`).Token + "/"
 		if rec := do(sh, "GET", q, ""); rec.Code != 302 || rec.Header().Get("Location") != q+m.Entry {
 			t.Errorf("%v: %d %s", files, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+}
+
+// A link that shows nothing (unknown or revoked, expired, its artifact deleted) answers one small page for a
+// phone, the same words for all, so it doesn't tell whether a token was made; with every share header.
+func TestShareLinkGonePage(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "x"})
+	expired := makeShare(t, app, m.ID, `{"days":1}`).Token
+	a.shares.list[len(a.shares.list)-1].Expires = time.Now().Add(-time.Second)
+	other := publish(t, app, "", map[string]string{"index.html": "x"})
+	deleted := makeShare(t, app, other.ID, `{"days":1}`).Token
+	a.store.mu.Lock() // the record stays (as if dropping it had failed): only the artifact is gone
+	os.RemoveAll(filepath.Join(a.store.dir, other.ID))
+	a.store.mu.Unlock()
+	var first string
+	for p, code := range map[string]int{"/s/AAAAAAAAAAAAAAAAAAAAAA/": 404, "/s/" + expired + "/index.html": 410, "/s/" + deleted + "/": 404, "/": 404} {
+		rec := do(sh, "GET", p, "")
+		h, body := rec.Header(), rec.Body.String()
+		if rec.Code != code || h.Get("Content-Type") != "text/html; charset=utf-8" || !strings.HasPrefix(h.Get("Content-Security-Policy"), "sandbox;") ||
+			h.Get("X-Robots-Tag") == "" || h.Get("Referrer-Policy") != "no-referrer" || h.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %d %v", p, rec.Code, h)
+		}
+		if !strings.Contains(body, "このリンクは使えません") || !strings.Contains(body, "This link is no longer available") || !strings.Contains(body, `name="viewport"`) {
+			t.Errorf("%s: %s", p, body)
+		}
+		if first == "" {
+			first = body
+		} else if body != first {
+			t.Errorf("%s: another page", p)
 		}
 	}
 }
