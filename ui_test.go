@@ -31,6 +31,10 @@ func TestUINotCached(t *testing.T) {
 	if rr.Header().Get("Cache-Control") != "no-store" { // no-cache let iPhone Safari reopen an old page
 		t.Fatalf("UI must never be kept: %v", rr.Header())
 	}
+	// An artifact that opens the app in a tab gets no handle on it
+	if rr.Header().Get("Cross-Origin-Opener-Policy") != "same-origin" {
+		t.Errorf("no COOP: %v", rr.Header())
+	}
 }
 
 func TestUICSPFetchesFiles(t *testing.T) {

@@ -50,6 +50,9 @@ func (a *App) uiRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", csp)
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		// An artifact may open the app in a new tab (its links escape the viewer's sandbox): that tab is cut off
+		// from it, so it can't steer the app afterwards
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
 		// no-store: with no-cache, Safari on the iPhone still reopened the old page after an upgrade
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(indexHTML)
