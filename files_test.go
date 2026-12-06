@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -26,5 +27,31 @@ func TestSourceView(t *testing.T) {
 	}
 	if rec := get("x.bin"); rec.Code != 415 {
 		t.Fatalf("binary: %d", rec.Code)
+	}
+}
+
+// Files are readable by the artifacts (sandboxed: origin "null") and the app, not by any other site.
+func TestFilesCORS(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	files := a.FilesHandler()
+	m := publish(t, app, "", map[string]string{"index.html": "x", "data.json": "{}"})
+	link := "/s/" + makeShare(t, app, m.ID, `{"days":1}`).Token + "/data.json"
+	for _, c := range []struct {
+		h            http.Handler
+		path, origin string
+		want         string
+	}{
+		{files, "/" + m.ID + "/v1/data.json", "null", "null"},
+		{files, "/" + m.ID + "/v1/data.json", a.appURL, a.appURL},
+		{files, "/" + m.ID + "/v1/data.json", "http://evil.example", ""},
+		{files, "/" + m.ID + "/v1/data.json", "", ""},
+		{sh, link, "null", "null"},
+		{sh, link, a.appURL, ""},
+		{sh, link, "http://evil.example", ""},
+	} {
+		rec := do(c.h, "GET", c.path, "", "Origin", c.origin)
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); rec.Code != 200 || got != c.want || !strings.Contains(rec.Header().Get("Vary"), "Origin") {
+			t.Errorf("%s from %q: %d, allowed %q, Vary %q", c.path, c.origin, rec.Code, got, rec.Header().Get("Vary"))
+		}
 	}
 }

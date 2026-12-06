@@ -50,15 +50,14 @@ func (a *App) FilesHandler() http.Handler {
 		if n > 0 {
 			cache = "public, max-age=31536000, immutable"
 		}
-		serveStored(w, r, f, name, a.filesURL, cache)
+		serveStored(w, r, f, name, a.filesURL, a.appURL, cache)
 	}))
 }
 
 // serveStored sends one stored file, from the files origin or a share link (origin: where /_/ assets are).
-// Artifacts run in an opaque origin (sandbox without allow-same-origin), so module scripts and fetch() of
-// sibling files need CORS. Paths hold unguessable ids or tokens, so * is acceptable.
+// app is the one site that may read it besides the artifacts ("": none).
 // cache is the file's Cache-Control; pages made from it are no-cache (they change between releases), unless no-store.
-func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origin, cache string) {
+func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origin, app, cache string) {
 	st, _ := f.Stat()
 	if _, ok := r.URL.Query()["download"]; ok {
 		// Saved, not shown (the viewer's "send or save" on a Mac). No filename here: the browser takes the
@@ -83,7 +82,13 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origi
 		serveSource(w, f, path.Base(name))
 		return
 	}
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	// Artifacts run in an opaque origin (sandbox without allow-same-origin): their module scripts, fonts and
+	// fetch() of sibling files come from "null". The app reads files to send them (the share sheet). Not *:
+	// another site's page can't read a file, though one that sandboxes itself is "null" too (the id stays the key).
+	w.Header().Add("Vary", "Origin")
+	if o := r.Header.Get("Origin"); o == "null" || o == app && app != "" {
+		w.Header().Set("Access-Control-Allow-Origin", o)
+	}
 	// Type by extension only (no sniffing), so HTML can't slip past the sandbox header.
 	ct := mime.TypeByExtension(path.Ext(name))
 	if ct == "" {

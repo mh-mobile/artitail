@@ -117,7 +117,7 @@ func (a *App) ShareHandler(base string) http.Handler {
 		live := func() bool { sh, ok := a.shares.Find(token); return ok && !sh.Expired() }
 		lw := liveWriter{w, http.NewResponseController(w), live}
 		lw.rc.SetWriteDeadline(time.Now().Add(shareStall))
-		serveStored(lw, r, f, name, base, "no-store")
+		serveStored(lw, r, f, name, base, "", "no-store") // only the shared pages read files here
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()                                       // on every answer, the host guard's too
