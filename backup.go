@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,9 +26,33 @@ import (
 // size (a library of videos grows past any): each artifact must leave diskSpare free.
 const (
 	importMaxBytes   = 8 << 30 // a backup sent over HTTP (bigger ones: artitail -import)
-	importMaxEntries = 1_000_000
 	importMaxVersion = 1 << 20 // far above any real count; keeps version arithmetic from overflowing
 )
+
+var importMaxEntries = 1_000_000
+
+// zipCounter stops archive/zip's parse of a zip's central directory once it has read more headers than
+// importMaxEntries. archive/zip reads headers until a bad one, whatever count the zip declares, so len(z.File)
+// can be checked only after the whole directory is in memory (~4x the zip, for a zip of empty entries).
+// It counts header signatures in what is read: one split between two reads is missed (it reads 4 KB at a
+// time, so ~1% more at most), and len(z.File) is checked after.
+type zipCounter struct {
+	io.ReaderAt
+	headers int
+	parsed  bool // what's read now is files
+}
+
+var errTooManyFiles = fmt.Errorf("%w: too many files", errBadBackup)
+
+func (c *zipCounter) ReadAt(p []byte, off int64) (int, error) {
+	n, err := c.ReaderAt.ReadAt(p, off)
+	if !c.parsed {
+		if c.headers += bytes.Count(p[:n], []byte("PK\x01\x02")); c.headers > importMaxEntries {
+			return 0, errTooManyFiles
+		}
+	}
+	return n, err
+}
 
 // Export writes every artifact to w as a zip and returns how many went in. It takes no lock (a slow reader
 // must not hold up publishing): the store writes meta and versions with renames, so each read sees whole
@@ -177,14 +202,13 @@ var errBadBackup = errors.New("bad backup")
 // keepComments: comments in the backup come along. Only the owner's comments may reach their agent (comments.go),
 // so a backup sent by someone else comes without them.
 func (s *Store) Import(r io.ReaderAt, size int64, keepComments bool) (*ImportResult, error) {
-	z, err := zip.NewReader(r, size)
-	if err != nil {
+	zc := &zipCounter{ReaderAt: r}
+	z, err := zip.NewReader(zc, size)
+	zc.parsed = true
+	if errors.Is(err, errTooManyFiles) || err == nil && len(z.File) > importMaxEntries {
+		return nil, errTooManyFiles
+	} else if err != nil {
 		return nil, fmt.Errorf("%w: not a zip", errBadBackup)
-	}
-	// ponytail: the entry count is known only after NewReader parsed the whole directory (memory ~4x the
-	// upload for a zip of empty entries). Tailnet-only; read the end record first if that ever matters.
-	if len(z.File) > importMaxEntries {
-		return nil, fmt.Errorf("%w: too many files", errBadBackup)
 	}
 	// Only names meta asks for are ever read, so paths in the zip itself (../x, absolute) are never used.
 	byName := map[string]*zip.File{}

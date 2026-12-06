@@ -519,3 +519,36 @@ func TestBackupSaysWhatItLacks(t *testing.T) {
 		t.Error("artitail -import succeeded with an artifact left out")
 	}
 }
+
+type readCount struct {
+	io.ReaderAt
+	n int64
+}
+
+func (r *readCount) ReadAt(p []byte, off int64) (int, error) {
+	n, err := r.ReaderAt.ReadAt(p, off)
+	r.n += int64(n)
+	return n, err
+}
+
+// A zip with too many entries is refused before its whole directory is read (and held in memory); one with
+// more than a 16-bit count (zip64) still goes in.
+func TestImportCapsEntriesFirst(t *testing.T) {
+	entries := map[string]string{badID + "/meta.json": backupMeta(badID, nil, "index.html"), badID + "/v1/index.html": "x"}
+	for i := range 70_000 {
+		entries[fmt.Sprintf("junk/%d", i)] = ""
+	}
+	z := buildZip(entries)
+	a, _, _ := newTestApp(t)
+	if res, err := a.store.Import(bytes.NewReader(z), int64(len(z)), true); err != nil || len(res.Added) != 1 {
+		t.Fatalf("70,000 entries: %v %+v", err, res)
+	}
+
+	defer func(n int) { importMaxEntries = n }(importMaxEntries)
+	importMaxEntries = 10
+	r := &readCount{ReaderAt: bytes.NewReader(z)}
+	b, _, _ := newTestApp(t)
+	if _, err := b.store.Import(r, int64(len(z)), true); !errors.Is(err, errBadBackup) || r.n > 256<<10 {
+		t.Errorf("read %d bytes of a %d-byte zip: %v", r.n, len(z), err)
+	}
+}
