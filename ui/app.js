@@ -294,13 +294,17 @@ function show() {
   if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
     el("option", { value: x.version, selected: x === ver, textContent: `v${x.version}${x.version === a.version ? "（最新）" : ""} · ${new Date(x.created).toLocaleDateString("ja", { month: "short", day: "numeric" })}` })));
   if (!ver) {
-    shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href");
+    shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = true;
     $("#vt").textContent = a || gone === id ? "" : all.find(x => x.id === id)?.title || ""; // its row's title while it comes
     // Not found only once the server said so (or the version asked for isn't among the artifact's)
     emptyViewer(!id ? "左の一覧から選んでください" : a || gone === id ? "見つかりません" : "読み込み中…");
     return;
   }
   $("#vt").textContent = a.title;
+  const desc = (a.description || "").trim();
+  if ($("#vdesc").textContent !== desc) { $("#vdesc").textContent = desc; $("#vdesc").removeAttribute("aria-expanded"); } // text only
+  $("#vdesc").hidden = !desc;
+  descFit();
   const pics = ver.files.filter(f => kind(f) === "画像").length;
   $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? `画像 ${pics} 枚` : kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
   // The files origin comes with the list: nothing is built before it (a frame of "" is refused, and shown would keep it)
@@ -350,6 +354,19 @@ function show() {
 }
 
 $("#retry").addEventListener("click", load);
+// The description under the title: a tap unfolds it only when it runs past its two lines (at this width)
+function descFit() {
+  const d = $("#vdesc");
+  if (d.hidden || d.getAttribute("aria-expanded") === "true") return;
+  const long = d.scrollHeight > d.clientHeight + 1;
+  d.tabIndex = long ? 0 : -1;
+  if (long) { d.setAttribute("role", "button"); d.setAttribute("aria-expanded", "false"); }
+  else { d.removeAttribute("role"); d.removeAttribute("aria-expanded"); }
+}
+const descToggle = () => { const d = $("#vdesc"); if (d.hasAttribute("role")) d.setAttribute("aria-expanded", String(d.getAttribute("aria-expanded") !== "true")); };
+$("#vdesc").addEventListener("click", descToggle);
+$("#vdesc").addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); descToggle(); } });
+addEventListener("resize", descFit);
 $("#src").addEventListener("click", () => { srcFor = srcFor === cur?.id ? "" : cur?.id || ""; show(); });
 // Several photos, one under another. Tap one: the viewer opens on it.
 function gallery(srcs, names) {
