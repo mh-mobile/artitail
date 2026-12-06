@@ -68,15 +68,17 @@ let cur = null;
 let aiSt = null, aiFor = "", aiHist = [], aiCtl = null;
 let gone = ""; // an artifact found deleted elsewhere (fetchOne): not asked for again
 
-// ==== List: projects, search, tags, rows ====
+// ==== List: projects, devices, search, tags, rows ====
 // all: every artifact's row (listRow in api.go); items: all narrowed by the search text and picked tags (client-side, one fetch).
 let loadSeq = 0, all = [], sugs = [];
 const picked = new Set();
-// Project filter: "" all, NONE no project (a name can't hold a newline), else that project. Remembered on this device.
+// Project filter: "" all, NONE no project (a name can't hold a newline), else that project. Device filter: "" all, else
+// the device that first published it (a row's device). Both remembered on this device.
 const NONE = "\n";
-let proj = "", loaded = false;
-try { proj = localStorage.getItem("artitail.project") || ""; } catch {}
+let proj = "", dev = "", loaded = false;
+try { proj = localStorage.getItem("artitail.project") || ""; dev = localStorage.getItem("artitail.device") || ""; } catch {}
 function setProj(p) { proj = p; try { localStorage.setItem("artitail.project", p); } catch {} apply(); }
+function setDev(d) { dev = d; try { localStorage.setItem("artitail.device", d); } catch {} apply(); }
 // "tailscale_archifact" → TA, "sharp-vision" → SV, "artitail" → AR, "図解" → 図
 function projBadge(p) {
   const w = p.split(/[-_.\s]+/).filter(Boolean);
@@ -89,42 +91,61 @@ function projBadge(p) {
   return b;
 }
 const inProj = a => !proj || (proj === NONE ? !a.project : a.project === proj);
-// After an upload or a move, keep the artifact in sight: switch to its project if the filter hides it
-const follow = a => { if (a && !inProj(a)) setProj(a.project || NONE); };
-// The menu opens under the button (fixed: the popover is in the top layer, outside the list's layout)
-$("#projm").addEventListener("beforetoggle", e => {
+const inDev = a => !dev || a.device === dev;
+// After an upload or a move, keep the artifact in sight: switch to its project and device if the filters hide it
+const follow = a => {
+  const r = a && brief(a);
+  if (r && !inDev(r)) setDev(r.device || "");
+  if (r && !inProj(r)) setProj(r.project || NONE);
+};
+// A menu opens under its button (fixed: the popover is in the top layer, outside the list's layout)
+for (const [btn, pop] of [["#proj", "#projm"], ["#dev", "#devm"]]) $(pop).addEventListener("beforetoggle", e => {
   if (e.newState !== "open") return;
-  const b = $("#proj").getBoundingClientRect();
-  Object.assign($("#projm").style, { left: b.left + "px", top: b.bottom + 4 + "px", minWidth: b.width + "px" });
+  const b = $(btn).getBoundingClientRect();
+  Object.assign($(pop).style, { left: b.left + "px", top: b.bottom + 4 + "px", minWidth: b.width + "px" });
 });
+// A filter menu (project, device): the button shows the choice cur with its count; the menu "" (all) and keys, with
+// their counts (n), and set picks one
+function menu(btn, pop, cur, keys, n, badge, label, set) {
+  const count = k => k ? n.get(k) || 0 : all.length;
+  pop.replaceChildren(...["", ...keys].map(k => {
+    const b = el("button", { type: "button", onclick: () => { pop.hidePopover(); set(k); } },
+      badge(k), el("span", { textContent: label(k) }), el("span", { className: "n", textContent: count(k) }));
+    b.setAttribute("aria-pressed", String(k === cur));
+    if (k === cur) b.setAttribute("aria-current", "true");
+    return b;
+  }));
+  btn.replaceChildren(badge(cur), el("span", { className: "pl", textContent: `${label(cur)}（${count(cur)}）` }), icon("down"));
+}
 function clearTags() { picked.clear(); apply(); }
 function pickTag(t) { picked.add(t); $("#q").value = ""; apply(); }
 function apply() {
   const raw = $("#q").value.trim().toLowerCase();
-  // "#foo" looks for tags only; plain text also searches titles, descriptions, the kind (PDF, 画像…) and the entry's file name.
-  const tagOnly = raw.startsWith("#"), q = raw.replace(/^#/, "");
-  const pn = new Map();
-  for (const a of all) pn.set(a.project || NONE, (pn.get(a.project || NONE) || 0) + 1);
+  // "#foo" looks for tags only, "@foo" for the device that first published it; plain text also searches titles,
+  // descriptions, the kind (PDF, 画像…) and the entry's file name.
+  const by = /^[#@]/.test(raw) ? raw[0] : "", q = by ? raw.slice(1) : raw;
+  const pn = new Map(), dn = new Map();
+  for (const a of all) {
+    pn.set(a.project || NONE, (pn.get(a.project || NONE) || 0) + 1);
+    if (a.device) dn.set(a.device, (dn.get(a.device) || 0) + 1);
+  }
   if (loaded && proj && !pn.has(proj)) { proj = ""; try { localStorage.setItem("artitail.project", ""); } catch {} } // its last artifact went
+  if (loaded && dev && !dn.has(dev)) { dev = ""; try { localStorage.setItem("artitail.device", ""); } catch {} }
   const names = [...pn.keys()].filter(p => p !== NONE).sort((x, y) => x.localeCompare(y, "ja"));
   $("#proj").hidden = !names.length && !proj;
-  const badge = p => p === NONE ? el("span", { className: "proj none" }) : p ? projBadge(p) : el("span", { className: "proj blank" }, icon("all"));
-  const label = p => p === NONE ? "プロジェクトなし" : p || "すべてのプロジェクト";
-  const count = p => p ? pn.get(p) || 0 : all.length;
-  $("#projm").replaceChildren(...["", ...names, NONE].map(p => {
-    const b = el("button", { type: "button", onclick: () => { $("#projm").hidePopover(); setProj(p); } },
-      badge(p), el("span", { textContent: label(p) }), el("span", { className: "n", textContent: count(p) }));
-    b.setAttribute("aria-pressed", String(p === proj));
-    if (p === proj) b.setAttribute("aria-current", "true");
-    return b;
-  }));
-  $("#proj").replaceChildren(badge(proj), el("span", { className: "pl", textContent: `${label(proj)}（${count(proj)}）` }), icon("down"));
-  items = all.filter(a => inProj(a) && [...picked].every(t => (a.tags || []).includes(t)) &&
-    (!q || (tagOnly ? (a.tags || []).some(t => t.toLowerCase().includes(q))
+  const allBadge = () => el("span", { className: "proj blank" }, icon("all"));
+  menu($("#proj"), $("#projm"), proj, [...names, NONE], pn, p => p === NONE ? el("span", { className: "proj none" }) : p ? projBadge(p) : allBadge(),
+    p => p === NONE ? "プロジェクトなし" : p || "すべてのプロジェクト", setProj);
+  // Under it, the devices: only with two or more to pick from (all from one Mac: nothing to narrow)
+  const devs = [...dn.keys()].sort((x, y) => x.localeCompare(y, "ja"));
+  $("#dev").hidden = devs.length < 2 && !dev;
+  menu($("#dev"), $("#devm"), dev, devs, dn, d => d ? projBadge(d) : allBadge(), d => d || "すべての端末", setDev);
+  items = all.filter(a => inProj(a) && inDev(a) && [...picked].every(t => (a.tags || []).includes(t)) &&
+    (!q || (by === "#" ? (a.tags || []).some(t => t.toLowerCase().includes(q)) : by === "@" ? (a.device || "").toLowerCase().includes(q)
       : [a.title, a.description || "", (a.tags || []).join(" "), kind(a.entry), a.entry, a.project || ""].join("\n").toLowerCase().includes(q))));
   const n = new Map();
   for (const a of all) for (const t of a.tags || []) n.set(t, (n.get(t) || 0) + 1);
-  sugs = raw ? [...n.keys()].filter(t => !picked.has(t) && t.toLowerCase().includes(q))
+  sugs = raw && by !== "@" ? [...n.keys()].filter(t => !picked.has(t) && t.toLowerCase().includes(q))
     .sort((x, y) => n.get(y) - n.get(x) || x.localeCompare(y, "ja")).map(t => [t, n.get(t)]) : [];
   $("#tags").hidden = !picked.size;
   $("#tags").replaceChildren(...[...picked].map(t => {
@@ -155,7 +176,8 @@ async function load() {
   apply();
 }
 // A whole artifact as a list row (what listRowOf in api.go makes of it)
-const brief = m => ({ id: m.id, title: m.title, description: m.description || undefined, tags: m.tags, project: m.project || undefined, entry: m.entry,
+const brief = m => ({ id: m.id, title: m.title, description: m.description || undefined, tags: m.tags, project: m.project || undefined,
+  device: m.versions[0].created_by || undefined, entry: m.entry,
   version: m.version, updated: m.updated, image: m.files.find(f => kind(f) === "画像"), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined });
 // A write's answer is the artifact as it is now: shown at once, even if the list refresh after it fails
 let puts = 0; // writes answered: a read sent before one may be older than it (fetchOne)
@@ -237,7 +259,8 @@ function render() {
       el("span", { className: "when", textContent: ago(a.updated) }))));
   }
   if (!items.length && !sugs.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
-    el("div", { textContent: $("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません" : proj ? "このプロジェクトの成果物はありません" : "エージェントに publish_artifact を頼むと、ここに並びます" })));
+    el("div", { textContent: $("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません"
+      : proj && dev ? "このプロジェクトにこの端末の成果物はありません" : proj ? "このプロジェクトの成果物はありません" : "エージェントに publish_artifact を頼むと、ここに並びます" })));
   $("#items").replaceChildren(...rows);
 }
 

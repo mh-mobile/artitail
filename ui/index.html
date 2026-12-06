@@ -17,9 +17,11 @@
 <body>
 <section id="list" aria-label="成果物一覧">
   <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="add" class="iconbtn" aria-label="追加" title="追加（ファイルやフォルダのドロップでも）"></button><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button><button id="gear" class="iconbtn" aria-label="設定" title="設定"></button></div>
-  <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="検索（#でタグ）" aria-label="検索（タイトル・説明・タグ）"></div>
+  <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="検索（#でタグ、@で端末）" aria-label="検索（タイトル・説明・タグ。#でタグ、@で端末）"></div>
   <button id="proj" type="button" popovertarget="projm" title="プロジェクトで絞り込み" hidden></button>
   <div id="projm" popover role="group" aria-label="プロジェクト"></div>
+  <button id="dev" type="button" popovertarget="devm" title="最初の版を追加した端末で絞り込み" hidden></button>
+  <div id="devm" popover role="group" aria-label="端末"></div>
   <div id="tags" role="group" aria-label="絞り込み中のタグ" hidden></div>
   <ul id="items"></ul>
 </section>

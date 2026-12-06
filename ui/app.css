@@ -52,16 +52,16 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 #q { width:100%; height:36px; padding:0 12px 0 32px; border:0; border-radius:10px; background:var(--fill); color:var(--fg); font:inherit; outline:none; transition:box-shadow .15s var(--ease); }
 #q:focus { box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
 #q::placeholder { color:var(--muted); }
-/* Project picker: a menu of our own, since a native select can't show the badges */
-#proj { display:flex; align-items:center; gap:8px; margin:0 12px 8px; height:32px; padding:0 8px; border-radius:8px; background:var(--fill); color:var(--fg); font-size:13px; text-align:left; flex-shrink:0; cursor:pointer; }
-#proj[hidden] { display:none; }
-#proj .pl { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#proj .ic svg { width:14px; height:14px; color:var(--muted); }
-#projm { position:fixed; inset:auto; margin:0; padding:6px; max-height:60vh; overflow:auto; border:0; border-radius:12px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
-#projm button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:6px 10px; border-radius:8px; font-size:14px; text-align:left; cursor:pointer; }
-#projm button:hover, #projm button[aria-current] { background:var(--fill); }
-#projm .n { margin-left:auto; padding-left:12px; color:var(--muted); font-size:12px; }
-#proj .proj, #projm .proj { width:22px; padding:0; flex:none; }
+/* Project and device pickers: menus of our own, since a native select can't show the badges */
+#proj, #dev { display:flex; align-items:center; gap:8px; margin:0 12px 8px; height:32px; padding:0 8px; border-radius:8px; background:var(--fill); color:var(--fg); font-size:13px; text-align:left; flex-shrink:0; cursor:pointer; }
+#proj[hidden], #dev[hidden] { display:none; }
+#proj .pl, #dev .pl { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#proj .ic svg, #dev .ic svg { width:14px; height:14px; color:var(--muted); }
+#projm, #devm { position:fixed; inset:auto; margin:0; padding:6px; max-height:60vh; overflow:auto; border:0; border-radius:12px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
+#projm button, #devm button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:6px 10px; border-radius:8px; font-size:14px; text-align:left; cursor:pointer; }
+#projm button:hover, #projm button[aria-current], #devm button:hover, #devm button[aria-current] { background:var(--fill); }
+#projm .n, #devm .n { margin-left:auto; padding-left:12px; color:var(--muted); font-size:12px; }
+#proj .proj, #projm .proj, #dev .proj, #devm .proj { width:22px; padding:0; flex:none; }
 .proj.blank { background:none; color:var(--muted); }
 .proj.blank svg { width:14px; height:14px; }
 .proj.none { background:none; box-shadow:inset 0 0 0 1.5px var(--fill); }
