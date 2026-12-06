@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSourceView(t *testing.T) {
@@ -52,6 +53,30 @@ func TestFilesCORS(t *testing.T) {
 		rec := do(c.h, "GET", c.path, "", "Origin", c.origin)
 		if got := rec.Header().Get("Access-Control-Allow-Origin"); rec.Code != 200 || got != c.want || !strings.Contains(rec.Header().Get("Vary"), "Origin") {
 			t.Errorf("%s from %q: %d, allowed %q, Vary %q", c.path, c.origin, rec.Code, got, rec.Header().Get("Vary"))
+		}
+	}
+}
+
+// latest/ is checked with the server every time, and what it checks by changes with the version: after the
+// latest is deleted, a browser holding it gets the older version, not a 304.
+func TestLatestRevalidates(t *testing.T) {
+	_, app, files := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "one"})
+	publish(t, app, m.ID, map[string]string{"index.html": "two"})
+	rec := do(files, "GET", "/"+m.ID+"/latest/index.html", "")
+	etag := rec.Header().Get("ETag")
+	if rec.Body.String() != "two" || rec.Header().Get("Cache-Control") != "no-cache" || etag == "" {
+		t.Fatalf("latest: %q %v", rec.Body, rec.Header())
+	}
+	if rec := do(files, "GET", "/"+m.ID+"/latest/index.html", "", "If-None-Match", etag); rec.Code != 304 {
+		t.Errorf("unchanged: %d", rec.Code)
+	}
+	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID+"/versions/2", ""); rec.Code != 200 {
+		t.Fatalf("delete: %d", rec.Code)
+	}
+	for _, h := range [][]string{{"If-None-Match", etag}, {"If-Modified-Since", time.Now().Add(time.Hour).UTC().Format(http.TimeFormat)}} {
+		if rec := do(files, "GET", "/"+m.ID+"/latest/index.html", "", h...); rec.Code != 200 || rec.Body.String() != "one" {
+			t.Errorf("%s after the delete: %d %q", h[0], rec.Code, rec.Body)
 		}
 	}
 }

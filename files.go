@@ -11,6 +11,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -46,7 +47,7 @@ func (a *App) FilesHandler() http.Handler {
 			return
 		}
 		defer f.Close()
-		cache := "" // latest: changes on publish
+		cache := "no-cache" // latest: changes on publish and when the latest is deleted
 		if n > 0 {
 			cache = "public, max-age=31536000, immutable"
 		}
@@ -102,7 +103,10 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origi
 		strings.HasPrefix(ct, "image/") && !strings.HasPrefix(ct, "image/svg")) {
 		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads")
 	}
-	http.ServeContent(w, r, name, st.ModTime(), f) // handles Range (needed for AVPlayer seeking)
+	// The validator is the stored file itself, not a time: when the latest is deleted, latest/ goes back to an
+	// older version's file, whose mtime is earlier, and If-Modified-Since would keep the deleted one.
+	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, st.ModTime().UnixNano(), st.Size()))
+	http.ServeContent(w, r, name, time.Time{}, f) // handles Range (needed for AVPlayer seeking)
 }
 
 // serveSource shows a text file's source as a script-free page (the text escaped, never run).
