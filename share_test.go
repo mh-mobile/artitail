@@ -207,17 +207,7 @@ func TestShareRefuses(t *testing.T) {
 // Turning sharing on and off starts and stops the server, and is remembered.
 func TestShareToggle(t *testing.T) {
 	dir := t.TempDir()
-	n := &shareNode{settings: &settingsFile{path: filepath.Join(dir, "settings.json")},
-		handler: func(string) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("hi")) })
-		},
-		listen: func(context.Context, func(string, string)) (net.Listener, string, func(), error) {
-			ln, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				return nil, "", nil, err
-			}
-			return ln, "http://" + ln.Addr().String(), func() { ln.Close() }, nil
-		}}
+	n := testShareNode(filepath.Join(dir, "settings.json"))
 	wait := func(state string) ShareStatus {
 		for range 200 {
 			if st := n.Status(); st.State == state {
@@ -238,11 +228,11 @@ func TestShareToggle(t *testing.T) {
 	if res, err := http.Get(url); err != nil || res.StatusCode != 200 {
 		t.Fatalf("on: %v", err)
 	}
-	if !n.wasOn() {
+	if !n.settings.Load().Share {
 		t.Error("not remembered")
 	}
 	n.Set(false)
-	if st := n.Status(); st.State != "off" || n.URL() != "" || n.wasOn() {
+	if st := n.Status(); st.State != "off" || n.URL() != "" || n.settings.Load().Share {
 		t.Errorf("off: %+v", st)
 	}
 	if _, err := http.Get(url); err == nil {
@@ -655,6 +645,46 @@ func TestRevokeNotSavedIsSavedLater(t *testing.T) {
 	unblock()
 	if rec := do(app, "DELETE", "/api/artifacts/"+m2.ID+"?latest=1", ""); rec.Code != 204 || onDisk(o2.Token) {
 		t.Errorf("delete: %d, link still on disk %v", rec.Code, onDisk(o2.Token))
+	}
+}
+
+// testShareNode is a share node with its settings in file, serving "hi" on localhost.
+func testShareNode(file string) *shareNode {
+	return &shareNode{settings: &settingsFile{path: file},
+		handler: func(string) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("hi")) })
+		},
+		listen: func(context.Context, func(string, string)) (net.Listener, string, func(), error) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				return nil, "", nil, err
+			}
+			return ln, "http://" + ln.Addr().String(), func() { ln.Close() }, nil
+		}}
+}
+
+// Sharing saved as on starts again at the next start, even when the settings can't be written (they aren't
+// then). Settings that can't be read are logged and shown in the status, not silently taken as off.
+func TestShareResumes(t *testing.T) {
+	file := filepath.Join(t.TempDir(), ".settings.json")
+	os.WriteFile(file, []byte(`{"share":true}`), 0o600)
+	os.Mkdir(file+".tmp", 0o700) // writing them fails
+	n := testShareNode(file)
+	n.Resume()
+	defer n.Set(false)
+	for start := time.Now(); n.Status().State != "on"; time.Sleep(10 * time.Millisecond) {
+		if time.Since(start) > 2*time.Second {
+			t.Fatalf("not on: %+v", n.Status())
+		}
+	}
+
+	os.Remove(file)
+	os.Mkdir(file, 0o700) // can't be read
+	buf := captureLog(t)
+	n = testShareNode(file)
+	n.Resume()
+	if st := n.Status(); st.State != "error" || !strings.Contains(st.Error, ".settings.json") || !strings.Contains(buf.String(), "share: ") {
+		t.Errorf("unreadable: %+v, log: %s", st, buf)
 	}
 }
 

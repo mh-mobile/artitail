@@ -142,9 +142,7 @@ func main() {
 		return (&http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).Serve(ln)
 	}
 	go func() { log.Fatal(serve(filesLn, app.FilesHandler())) }()
-	if app.share.wasOn() {
-		app.share.Set(true) // in the background; the app doesn't wait for it
-	}
+	app.share.Resume() // in the background; the app doesn't wait for it
 	log.Fatal(serve(appLn, app.Handler(app.MCPHandler())))
 }
 
