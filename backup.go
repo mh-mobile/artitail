@@ -279,6 +279,9 @@ type ImportResult struct {
 // errBadBackup is the whole zip's fault (not a zip, too large): nothing was added.
 var errBadBackup = errors.New("bad backup")
 
+// errMetaless: an artifact's folder here has files but no meta.json; import leaves it for a person to look at.
+var errMetaless = errors.New("its folder here has files but no meta.json: move that folder out of the data folder, then import again")
+
 var errNotZip, errNoArtifacts = fmt.Errorf("%w: not a zip", errBadBackup), fmt.Errorf("%w: no artifacts in it", errBadBackup)
 
 // Import adds the artifacts of a backup that aren't here yet. One that is here is left whole: nothing is
@@ -433,10 +436,10 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 		m.LastVersion = max(m.LastVersion, gone)
 	}
 	m.Version, m.Entry, m.Files, m.CreatedBy = l.Version, l.Entry, l.Files, l.CreatedBy
-	// As Publish would: an empty title becomes the first file's name. created_by and times are kept:
+	// As Publish would: an empty title becomes the entry's name. created_by and times are kept:
 	// this restores your own backup (anyone on the tailnet can import, as anyone can publish).
 	if m.Title = strings.TrimSpace(m.Title); m.Title == "" {
-		m.Title = l.Files[0]
+		m.Title = l.Entry
 	}
 	if err := writeJSONAtomic(filepath.Join(tmp, "meta.json"), &m); err != nil {
 		return err
@@ -462,7 +465,16 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 			return err
 		}
 	}
-	// A folder without meta is what a crash mid-publish leaves; nothing lists it
+	// A folder without meta and without files is what a crash mid-publish once left. One with files is left for a
+	// person (sweep says so at the start): it may hold versions newer than the backup's.
+	files := false
+	filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		files = files || err != nil && !errors.Is(err, fs.ErrNotExist) || err == nil && !d.IsDir()
+		return nil
+	})
+	if files {
+		return errMetaless
+	}
 	if err := os.RemoveAll(dir); err != nil {
 		return err
 	}

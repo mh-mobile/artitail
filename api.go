@@ -5,7 +5,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -164,7 +163,7 @@ type listRow struct {
 func listRowOf(m *Meta) listRow {
 	row := listRow{ID: m.ID, Title: m.Title, Description: m.Description, Tags: m.Tags, Project: m.Project, Device: m.Versions[0].CreatedBy, Bot: m.Versions[0].Bot, Entry: m.Entry,
 		Version: m.Version, Updated: m.Updated, OpenComments: len(openComments(m))}
-	if i := slices.IndexFunc(m.Files, func(f string) bool { _, ok := thumbImage[strings.ToLower(path.Ext(f))]; return ok }); i >= 0 {
+	if i := leadImage(m.Entry, m.Files); i >= 0 {
 		row.Image = m.Files[i]
 	}
 	return row

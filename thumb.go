@@ -108,7 +108,7 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 		return "", errNotFound
 	}
 	ext := func(f string) string { return strings.ToLower(path.Ext(f)) }
-	pic := slices.IndexFunc(ver.Files, func(f string) bool { _, ok := thumbImage[ext(f)]; return ok })
+	pic := leadImage(ver.Entry, ver.Files)
 	demux := videoDemux(ver.Entry)
 	if pic >= 0 && !thumbImage[ext(ver.Files[pic])] || pic < 0 && demux == "" {
 		return "", errNotFound
@@ -352,4 +352,14 @@ func jpegOrientation(b []byte) int {
 		return 1
 	}
 	return 1
+}
+
+// leadImage is the image a version's row and thumbnail lead with: its entry if that is one (the photo the
+// viewer opens on), else the first. -1: none.
+func leadImage(entry string, files []string) int {
+	isImage := func(f string) bool { _, ok := thumbImage[strings.ToLower(path.Ext(f))]; return ok }
+	if i := slices.Index(files, entry); i >= 0 && isImage(entry) {
+		return i
+	}
+	return slices.IndexFunc(files, isImage)
 }

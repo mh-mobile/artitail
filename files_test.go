@@ -82,6 +82,22 @@ func TestLatestRevalidates(t *testing.T) {
 	}
 }
 
+// A numbered version's media are kept a year; a document isn't, with its sandbox policy: a later fix of the
+// policy reaches pages already seen (revalidated by ETag, 304 while unchanged).
+func TestDocumentsRevalidate(t *testing.T) {
+	_, app, files := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "x", "a.svg": "<svg/>", "b.png": "png", "c.mp4": "mp4"})
+	for name, want := range map[string]string{"index.html": "no-cache", "a.svg": "no-cache", "b.png": "immutable", "c.mp4": "immutable"} {
+		rec := do(files, "GET", "/"+m.ID+"/v1/"+name, "")
+		if !strings.Contains(rec.Header().Get("Cache-Control"), want) {
+			t.Errorf("%s: %q", name, rec.Header().Get("Cache-Control"))
+		}
+		if rec := do(files, "GET", "/"+m.ID+"/v1/"+name, "", "If-None-Match", rec.Header().Get("ETag")); rec.Code != 304 {
+			t.Errorf("%s unchanged: %d", name, rec.Code)
+		}
+	}
+}
+
 // Over the size shown as source or rendered, a short page says so: never the file itself, whose HTML would run.
 func TestTooLargeToShow(t *testing.T) {
 	_, app, files := newTestApp(t)

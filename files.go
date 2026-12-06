@@ -30,7 +30,9 @@ func (a *App) FilesHandler() http.Handler {
 		ver, name, _ := strings.Cut(rest, "/")
 		// A bot reads only what it made, here as on the app host: not found, as of an id not in use
 		if a.filesNode != nil {
-			if node, bot := a.filesNode(r); bot {
+			if node, bot := a.filesNode(r); unknownDevice(w, r, node, bot) {
+				return
+			} else if bot {
 				if m, err := a.store.Get(id); err != nil || !botMay(m, node, bot) {
 					if err == nil {
 						refused(a.whoami(r), "files %s (a bot's: not its own)", id)
@@ -135,13 +137,19 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 	// top-level). Exempt only types whose native viewers break under it and that can't script.
 	if !(ct == "application/pdf" || strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "audio/") ||
 		strings.HasPrefix(ct, "image/") && !strings.HasPrefix(ct, "image/svg")) {
-		// A link opens a working tab; any file it opens here is sandboxed again by this header. A shared page's
-		// script reads its own files, and sends nothing (its link, say) to other sites.
+		// A link opens a working tab; any file it opens here is sandboxed again by this header. A shared page
+		// loads and sends to its own origin only (default-src, form-action: not just connect-src, else an image or
+		// a stylesheet carries its link, token and all, to another site). Inline code, data: and blob: still work.
+		// The origin is named: 'self' means nothing in a sandbox's opaque origin.
 		csp := "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
 		if public {
-			csp += "; connect-src " + origin
+			csp += "; default-src " + origin + " 'unsafe-inline' 'unsafe-eval' data: blob:; form-action " + origin
 		}
 		w.Header().Set("Content-Security-Policy", csp)
+		// Not kept for a year with its header: a later fix of this policy has to reach pages already seen (ETag)
+		if strings.Contains(cache, "immutable") {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 	}
 	// The validator is the stored file itself, not a time: when the latest is deleted, latest/ goes back to an
 	// older version's file, whose mtime is earlier, and If-Modified-Since would keep the deleted one. The inode

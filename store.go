@@ -119,10 +119,12 @@ var botQuota int64 = 4 << 30
 
 var errBotFull = words{"このボットの成果物が上限（4 GB）に達しました。いくつか削除するまで、このボットは公開できません", "This bot's artifacts have reached their limit (4 GB): it can't publish until some are deleted"}
 
-// usedBy sums the size on disk of the artifacts node made.
+// usedBy sums the size on disk of the artifacts node made: a file kept into later versions (keep_files, a
+// hard link) once, as it takes the room once.
 func (s *Store) usedBy(node string) int64 {
 	ents, _ := os.ReadDir(s.dir)
 	var n int64
+	seen := map[[2]uint64]bool{}
 	for _, e := range ents {
 		if m, err := s.get(e.Name()); err != nil || m.Creator != node {
 			continue
@@ -130,6 +132,13 @@ func (s *Store) usedBy(node string) int64 {
 		filepath.WalkDir(filepath.Join(s.dir, e.Name()), func(_ string, d fs.DirEntry, err error) error {
 			if err == nil && !d.IsDir() {
 				if i, err := d.Info(); err == nil {
+					if st, ok := i.Sys().(*syscall.Stat_t); ok {
+						k := [2]uint64{uint64(st.Dev), st.Ino}
+						if seen[k] {
+							return nil
+						}
+						seen[k] = true
+					}
 					n += i.Size()
 				}
 			}
@@ -196,10 +205,16 @@ var (
 var errStale = errors.New("a newer version was published meanwhile; nothing was deleted")
 
 func NewStore(dir string) (*Store, error) {
-	dir = filepath.Clean(dir)                // error paths are clean; redacting them (import) compares against this
-	os.RemoveAll(filepath.Join(dir, ".tmp")) // leftovers from a crash mid-upload or mid-thumbnail
-	if err := os.MkdirAll(filepath.Join(dir, ".tmp"), 0o700); err != nil {
+	dir = filepath.Clean(dir) // error paths are clean; redacting them (import) compares against this
+	// Leftovers from a crash mid-upload or mid-thumbnail go; the folder stays: on a full disk it couldn't be made
+	// again, and the service wouldn't start to delete anything
+	tmp := filepath.Join(dir, ".tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return nil, err
+	}
+	ents, _ := os.ReadDir(tmp)
+	for _, e := range ents {
+		os.RemoveAll(filepath.Join(tmp, e.Name()))
 	}
 	s := &Store{dir: dir}
 	s.sweep()
@@ -280,19 +295,29 @@ func cleanProject(p string) (string, error) {
 
 // projectSpelling returns p as an existing project spells it, ignoring case, so "ArtiTail" joins "artitail"
 // (there is no rename screen to merge them later). Not as self spells it: then its own case can change.
-// Only the projects of artifacts d may touch: a bot doesn't learn how the owner spells theirs.
+// p itself wins when some artifact already spells it so: else one other spelling would take over the project.
+// Only the projects of artifacts d may touch: a bot doesn't learn how the owner spells theirs. And a person's
+// don't join a bot's spelling (a bot spells as it likes; the owner's stays the owner's).
 // Called under s.mu, with the write that stores it: two first publishes spelled differently get one spelling.
 func (s *Store) projectSpelling(p, self string, d device) string {
 	if p == "" {
 		return ""
 	}
+	found := p
 	ents, _ := os.ReadDir(s.dir)
 	for _, e := range ents {
-		if m, err := s.get(e.Name()); err == nil && d.may(m) && m.ID != self && m.Project != p && strings.EqualFold(m.Project, p) {
-			return m.Project
+		m, err := s.get(e.Name())
+		if err != nil || !d.may(m) || m.ID == self || !strings.EqualFold(m.Project, p) || !d.bot && m.Versions[0].Bot {
+			continue
+		}
+		if m.Project == p {
+			return p
+		}
+		if found == p {
+			found = m.Project
 		}
 	}
-	return p
+	return found
 }
 
 // Limits of a meta, the same for publishing, editing and importing a backup: what's published can be restored.
@@ -343,6 +368,9 @@ func pathless(err error) error {
 // add is called with put to stream files in; in is read after add returns so
 // callers may fill metadata while parsing (multipart field order is arbitrary).
 func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) error) error) (*Meta, error) {
+	if in.Bot && in.Creator == "" { // botGuard answers first; never count the artifacts with no creator as its
+		return nil, errWhoIs
+	}
 	if in.Bot && s.usedBy(in.Creator) >= botQuota {
 		return nil, errBotFull
 	}
@@ -417,6 +445,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		if m, err = s.get(id); err != nil {
 			return nil, err
 		}
+		if m.ID != id { // a folder copied by hand: its meta names the original, whose files the new version would replace
+			return nil, fmt.Errorf("the folder of %s holds the meta.json of %s (a copy?): move it out of the data folder", id, m.ID)
+		}
 		if !botMay(m, in.Creator, in.Bot) { // here, under the lock: a multipart id arrives with the files
 			return nil, errNotYours
 		}
@@ -437,9 +468,6 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if t := strings.TrimSpace(in.Title); t != "" {
 		m.Title = t
 	}
-	if m.Title == "" {
-		m.Title = files[0]
-	}
 	// A new version keeps them unless they are sent (the owner may have edited them): empty is not sent
 	if d := strings.TrimSpace(in.Description); d != "" {
 		m.Description = d
@@ -450,6 +478,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	m.Entry = pickEntry(in.Entry, files)
 	if m.Entry == "" {
 		return nil, fmt.Errorf("entry %q is not among uploaded files", in.Entry)
+	}
+	if m.Title == "" { // what opens: image.jpg of image.jpg and image-2.jpg, not the first by name
+		m.Title = m.Entry
 	}
 	m.Version = max(m.Version, m.LastVersion) + 1
 	m.Files = files
@@ -526,8 +557,13 @@ func (s *Store) keep(m *Meta, tmp string, seen map[string]bool, files *[]string)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return pathless(err)
 		}
-		if err := os.Link(filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version), filepath.FromSlash(f)), dst); err != nil {
+		src := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version), filepath.FromSlash(f))
+		if err := hardLink(src, dst); errors.Is(err, fs.ErrExist) {
 			return err
+		} else if err != nil { // a disk without hard links (exFAT, FAT): a copy, which takes the room again
+			if err := copyNew(src, dst); err != nil {
+				return err
+			}
 		}
 		*files = append(*files, f)
 	}
@@ -536,6 +572,24 @@ func (s *Store) keep(m *Meta, tmp string, seen map[string]bool, files *[]string)
 	}
 	sort.Strings(*files)
 	return syncTree(tmp) // the new names, before a meta lists them
+}
+
+// copyNew copies file src to a new file dst, never over another.
+func copyNew(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 func pickEntry(want string, files []string) string {
@@ -736,6 +790,10 @@ func (s *Store) Delete(id string, latest int) error {
 	if err := os.Rename(filepath.Join(s.dir, id), filepath.Join(tmp, id)); err != nil {
 		os.Remove(tmp)
 		return err
+	}
+	// The move, for a power loss: else the artifact could come back without its links, which are gone for good
+	if err := syncDir(s.dir); err != nil { // it's out of the list, so not an error
+		log.Printf("delete %s: sync: %v", id, err)
 	}
 	if err := os.RemoveAll(tmp); err != nil {
 		log.Printf("delete %s: %q", id, err)

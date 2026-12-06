@@ -472,7 +472,7 @@ func TestBotIsPublishOnly(t *testing.T) {
 		{bot1, "GET", "/api/artifacts/" + own, "", 200},
 		{bot1, "GET", "/api/artifacts/" + other, "", 404}, // not found, as an id not in use: 404 below
 		{bot2, "GET", "/api/artifacts/" + own, "", 404},
-		{nobody, "GET", "/api/artifacts/" + other, "", 404},
+		{nobody, "GET", "/api/artifacts/" + other, "", 503}, // a lookup that failed: try again
 		{bot1, "GET", "/api/artifacts/000000000000", "", 404},
 		{bot1, "PATCH", "/api/artifacts/" + own, `{"title":"mine"}`, 200},
 		{bot1, "PATCH", "/api/artifacts/" + other, `{"title":"x"}`, 404},
@@ -487,7 +487,7 @@ func TestBotIsPublishOnly(t *testing.T) {
 		{bot1, "GET", "/", "", 200}, // the page; what it asks for is refused
 	} {
 		rec := req(c.method, c.path, c.body, c.hdr...)
-		if rec.Code != c.code || c.code == 403 && !strings.Contains(rec.Body.String(), "bot") || c.code == 404 && rec.Body.String() != "見つかりません\n" {
+		if rec.Code != c.code || c.code == 403 && !strings.Contains(rec.Body.String(), "bot") || c.code == 404 && rec.Body.String() != "見つかりません\n" || c.code == 503 && !strings.Contains(rec.Body.String(), "もう一度") {
 			t.Errorf("%v %s %s: %d %s", c.hdr, c.method, c.path, rec.Code, rec.Body)
 		}
 	}
@@ -569,7 +569,7 @@ func TestBotOnFilesHost(t *testing.T) {
 		{bot1, "/" + other + "/latest/", 404}, // no redirect naming its entry
 		{bot1, "/000000000000/v1/a.html", 404},
 		{bot2, "/" + own + "/v1/a.html", 404},
-		{[]string{"X-Bot", "1"}, "/" + own + "/v1/a.html", 404}, // a lookup that failed
+		{[]string{"X-Bot", "1"}, "/" + own + "/v1/a.html", 503}, // a lookup that failed: try again
 		{nil, "/" + other + "/v1/a.html", 200},
 		{nil, "/" + own + "/v1/a.html", 200},
 	} {
@@ -577,7 +577,7 @@ func TestBotOnFilesHost(t *testing.T) {
 			t.Errorf("%v %s: %d %s", c.hdr, c.path, rec.Code, rec.Body)
 		}
 	}
-	if n := strings.Count(buf.String(), "refused files"); n != 4 { // the three of existing ids; none for the unused one
+	if n := strings.Count(buf.String(), "refused files"); n != 3 { // the three of existing ids; none for the unused one
 		t.Errorf("refusals logged: %d\n%s", n, buf)
 	}
 }
@@ -611,8 +611,13 @@ func TestBotEditAndProjectInStore(t *testing.T) {
 	}
 	body, ct = multipartBody(t, map[string]string{"title": "t3", "project": "secretproj"}, map[string]string{"a.html": "x"})
 	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
-	if out.Artifact.Project != "SecretProj" && out.Artifact.Project != "SECRETPROJ" {
-		t.Errorf("a person's project didn't join an existing one: %q", out.Artifact.Project)
+	if out.Artifact.Project != "SecretProj" {
+		t.Errorf("a person's project didn't join the people's spelling (a bot's took over): %q", out.Artifact.Project)
+	}
+	// The spelling asked for stays when some artifact already has it, after a bot spelled it otherwise.
+	p = "SecretProj"
+	if m, err := a.store.Edit(out.Artifact.ID, device{}, nil, nil, nil, &p); err != nil || m.Project != "SecretProj" {
+		t.Errorf("a person couldn't move an artifact back to the project: %v %+v", err, m)
 	}
 }
 
@@ -629,5 +634,24 @@ func TestLogLimited(t *testing.T) {
 	}
 	if strings.Count(buf.String(), "audit: y") < refusalsPerMinute {
 		t.Error("one caller's lines limited another's")
+	}
+	// A caller's own bad requests leave its refusals their room
+	buf.Reset()
+	refused("bot", "z")
+	if !strings.Contains(buf.String(), `audit: "bot" refused z`) {
+		t.Errorf("a refusal was left out after bad requests:\n%s", buf)
+	}
+}
+
+// A bot's MCP tool name is the client's: logged quoted, it can't write a line of its own into the audit log.
+func TestBotCantForgeALogLine(t *testing.T) {
+	a, _ := botApp(t)
+	mcp := a.Handler(a.MCPHandler())
+	buf := captureLog(t)
+	name := "x\\n2026/01/01 00:00:00 audit: \\\"owner\\\" deleted 0123456789ab"
+	do(mcp, "POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+name+`","arguments":{}}}`,
+		append(bot1, "Content-Type", "application/json", "Accept", "application/json, text/event-stream")...)
+	if lines := strings.Split(strings.TrimSpace(buf.String()), "\n"); len(lines) != 1 || !strings.Contains(lines[0], "refused MCP") {
+		t.Errorf("%d lines:\n%s", len(lines), buf)
 	}
 }

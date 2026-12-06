@@ -69,9 +69,11 @@ func TestTmpCleanedOnStart(t *testing.T) {
 // Uppercase ids must not alias the real (lowercase) artifact on case-insensitive disks.
 func TestIDCaseAlias(t *testing.T) {
 	a, app, _ := newTestApp(t)
-	body, ct := multipartBody(t, nil, map[string]string{"x.html": "x"})
 	var out struct{ Artifact Meta }
-	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	for i := 0; i < 50 && out.Artifact.ID == strings.ToUpper(out.Artifact.ID); i++ { // an id of digits only has no other case
+		body, ct := multipartBody(t, nil, map[string]string{"x.html": "x"})
+		json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	}
 	if _, err := a.store.Get(strings.ToUpper(out.Artifact.ID)); err == nil {
 		t.Error("uppercase id resolved to an artifact")
 	}
@@ -608,5 +610,113 @@ func TestWritesArePrivate(t *testing.T) {
 	}
 	for p, want := range map[string]fs.FileMode{".shares.json": 0o600, ".deleted": 0o700, ".deleted/" + other.ID: 0o600} {
 		check(a.store.dir, p, want)
+	}
+}
+
+func storePub(t *testing.T, s *Store, id, body string) (*Meta, error) {
+	t.Helper()
+	return s.Publish(&Meta{ID: id, Title: "t"}, func(put func(string, io.Reader) error) error {
+		return put("index.html", strings.NewReader(body))
+	})
+}
+
+// A folder copied by hand in the data folder keeps the original's meta: a version sent to the copy's id is
+// refused, never written over the original's latest.
+func TestPublishToACopiedFolder(t *testing.T) {
+	s, _ := NewStore(t.TempDir())
+	a, _ := storePub(t, s, "", "one")
+	storePub(t, s, a.ID, "two")
+	copyID := "aaaaaaaaaaaa"
+	if err := os.CopyFS(filepath.Join(s.dir, copyID), os.DirFS(filepath.Join(s.dir, a.ID))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storePub(t, s, copyID, "to the copy"); err == nil || !strings.Contains(err.Error(), "copy") {
+		t.Errorf("published to a copy: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(s.dir, a.ID, "v2", "index.html")); string(b) != "two" {
+		t.Errorf("the original's v2: %q", b)
+	}
+	if m, _ := s.Get(a.ID); m.Version != 2 {
+		t.Errorf("the original's version: %d", m.Version)
+	}
+}
+
+// Import leaves a folder that has files but lost its meta.json (start says it's kept for a person): it may
+// hold versions newer than the backup. An empty one (a crashed first publish) is replaced.
+func TestImportLeavesAMetalessFolder(t *testing.T) {
+	s, _ := NewStore(t.TempDir())
+	m, _ := storePub(t, s, "", "one")
+	var z bytes.Buffer
+	if _, err := s.Export(&z); err != nil {
+		t.Fatal(err)
+	}
+	storePub(t, s, m.ID, "two, in no backup")
+	os.Remove(filepath.Join(s.dir, m.ID, "meta.json"))
+	res, err := s.Import(bytes.NewReader(z.Bytes()), int64(z.Len()), true)
+	if err != nil || res.Failed[m.ID] == "" {
+		t.Errorf("import: %+v %v", res, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(s.dir, m.ID, "v2", "index.html")); string(b) != "two, in no backup" {
+		t.Errorf("v2 after the import: %q", b)
+	}
+	os.RemoveAll(filepath.Join(s.dir, m.ID))
+	os.Mkdir(filepath.Join(s.dir, m.ID), 0o700)
+	if res, err := s.Import(bytes.NewReader(z.Bytes()), int64(z.Len()), true); err != nil || len(res.Added) != 1 {
+		t.Errorf("into an empty folder: %+v %v", res, err)
+	}
+}
+
+// A delete makes its move durable (the data folder synced), as publish and import do: after a power loss
+// the artifact doesn't come back without its links.
+func TestDeleteSyncs(t *testing.T) {
+	s, _ := NewStore(t.TempDir())
+	m, _ := storePub(t, s, "", "one")
+	var synced []string
+	defer func(f func(string) error) { syncDir = f }(syncDir)
+	syncDir = func(d string) error { synced = append(synced, d); return nil }
+	if err := s.Delete(m.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(synced, s.dir) {
+		t.Errorf("synced: %q", synced)
+	}
+}
+
+// A start empties .tmp but keeps the folder: on a full disk it couldn't be made again, and the service
+// wouldn't start (to let anything be deleted).
+func TestStartKeepsTmp(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := NewStore(dir)
+	os.WriteFile(filepath.Join(s.dir, ".tmp", "left"), []byte("x"), 0o600)
+	before, _ := os.Stat(filepath.Join(dir, ".tmp"))
+	if _, err := NewStore(dir); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(filepath.Join(dir, ".tmp"))
+	if ents, _ := os.ReadDir(filepath.Join(dir, ".tmp")); err != nil || !os.SameFile(before, after) || len(ents) != 0 {
+		t.Errorf("same folder %v, %d left: %v", err == nil && os.SameFile(before, after), len(ents), err)
+	}
+}
+
+// Photos sent without a title: the artifact is named after its entry, the photo the viewer opens on (image.jpg,
+// not image-2.jpg, first by name), and its row and thumbnail lead with it.
+func TestPhotosTitleAndLead(t *testing.T) {
+	s, _ := NewStore(t.TempDir())
+	m, err := s.Publish(&Meta{}, func(put func(string, io.Reader) error) error {
+		for _, f := range []string{"image-10.jpg", "image-2.jpg", "image.jpg", "notes.txt"} {
+			if err := put(f, strings.NewReader("x")); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Entry != "image.jpg" || m.Title != "image.jpg" || listRowOf(m).Image != "image.jpg" {
+		t.Errorf("entry %q, title %q, row image %q", m.Entry, m.Title, listRowOf(m).Image)
+	}
+	if i := leadImage("notes.txt", m.Files); i < 0 || m.Files[i] != "image-10.jpg" { // no image entry: the first
+		t.Errorf("lead without an image entry: %d", i)
 	}
 }

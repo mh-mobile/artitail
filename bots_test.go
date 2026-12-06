@@ -3,10 +3,12 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -136,5 +138,82 @@ func TestBotMCPStreamHoldsNoTurn(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode < 300 || len(botMCPSem) != 0 {
 		t.Errorf("%d, %d turns held", res.StatusCode, len(botMCPSem))
+	}
+}
+
+// A failed device lookup (no node) gets 503 "try again" on the app and files hosts, MCP included: not a bot's
+// empty list, quota or mark, which a person would get.
+func TestUnknownDeviceTriesAgain(t *testing.T) {
+	a, app := botApp(t)
+	a.filesNode = a.node
+	m := publish(t, app, "", map[string]string{"a.html": "x"})
+	lost := []string{"X-Bot", "1"} // a bot's header with no node: what botOf gives for no WhoIs answer
+	body, ct := multipartBody(t, nil, map[string]string{"b.html": "y"})
+	for _, rec := range []*httptest.ResponseRecorder{
+		do(app, "GET", "/api/artifacts", "", lost...),
+		post(app, body, ct, lost...),
+		do(a.FilesHandler(), "GET", "/"+m.ID+"/v1/a.html", "", lost...),
+	} {
+		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "もう一度") || rec.Header().Get("Retry-After") == "" {
+			t.Errorf("%d %q", rec.Code, rec.Body.String())
+		}
+	}
+	mcp := do(a.Handler(a.MCPHandler()), "POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, append(lost, "Content-Type", "application/json", "Accept", "application/json, text/event-stream")...)
+	if mcp.Code != http.StatusServiceUnavailable {
+		t.Errorf("mcp: %d", mcp.Code)
+	}
+	if _, err := a.store.Publish(&Meta{Title: "t", Bot: true}, func(put func(string, io.Reader) error) error {
+		return put("a.html", strings.NewReader("x"))
+	}); err != errWhoIs {
+		t.Errorf("the store took a bot's publish with no creator: %v", err)
+	}
+	if rec := do(app, "GET", "/api/artifacts", "", bot1...); rec.Code != http.StatusOK {
+		t.Errorf("a bot: %d", rec.Code)
+	}
+}
+
+// A file kept into later versions (keep_files) counts once toward a bot's quota, as it takes the disk once;
+// on a disk without hard links it is copied, and counts each time.
+func TestKeptFilesCountOnce(t *testing.T) {
+	for _, links := range []bool{true, false} {
+		if !links {
+			defer func(f func(string, string) error) { hardLink = f }(hardLink)
+			hardLink = func(string, string) error { return syscall.ENOTSUP }
+		}
+		s, err := NewStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		pub := func(id string, files map[string]string) *Meta {
+			m, err := s.Publish(&Meta{ID: id, Title: "t", Bot: true, Creator: "n-bot1", KeepFiles: id != ""}, func(put func(string, io.Reader) error) error {
+				for name, body := range files {
+					if err := put(name, strings.NewReader(body)); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return m
+		}
+		big := strings.Repeat("v", 10000)
+		m := pub("", map[string]string{"video.mp4": big, "index.html": "1"})
+		for range 3 {
+			m = pub(m.ID, map[string]string{"index.html": "2"})
+		}
+		got, want := s.usedBy("n-bot1"), int64(10000)
+		if !links {
+			want = 40000
+		}
+		if got < want || got > want+2000 { // and meta.json
+			t.Errorf("hard links %v: %d bytes counted, want about %d", links, got, want)
+		}
+		if f, err := s.Open(m.ID, 4, "video.mp4"); err != nil {
+			t.Errorf("hard links %v: the kept file: %v", links, err)
+		} else {
+			f.Close()
+		}
 	}
 }

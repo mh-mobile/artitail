@@ -81,25 +81,28 @@ var refusals = struct {
 const refusalsPerMinute = 20
 
 // logLimited logs a line for who: the first refusalsPerMinute of a minute, then one line saying more are left out.
-func logLimited(who, format string, args ...any) {
+func logLimited(who, format string, args ...any) { limitedLog("", who, format, args...) }
+
+// refused audits what a caller was refused (a bot reaching past what it made, or a route it can't use). Its
+// lines are counted apart from logLimited's: a caller's own bad requests can't use up the room of its refusals.
+func refused(who, format string, args ...any) {
+	limitedLog("refusals ", who, "audit: %q refused "+format, append([]any{who}, args...)...)
+}
+
+func limitedLog(kind, who, format string, args ...any) {
 	refusals.Lock()
 	if m := time.Now().Unix() / 60; m != refusals.minute {
 		refusals.minute, refusals.n = m, map[string]int{}
 	}
-	refusals.n[who]++
-	n := refusals.n[who]
+	refusals.n[kind+who]++
+	n := refusals.n[kind+who]
 	refusals.Unlock()
 	switch {
 	case n <= refusalsPerMinute:
 		log.Printf(format, args...)
 	case n == refusalsPerMinute+1:
-		log.Printf("%q: more this minute left out of the log", who)
+		log.Printf("%q: more %sthis minute left out of the log", who, kind)
 	}
-}
-
-// refused audits what a caller was refused (a bot reaching past what it made, or a route it can't use).
-func refused(who, format string, args ...any) {
-	logLimited(who, "audit: %q refused "+format, append([]any{who}, args...)...)
 }
 
 // visibleTo leaves a bot only what it made, of a list (GET /api/artifacts calls it).
@@ -111,11 +114,27 @@ func (a *App) visibleTo(r *http.Request, list []*Meta) []*Meta {
 // botRoutes are all a bot may reach of the app host's API and MCP; the handlers keep it to what it made.
 var botRoutes = []string{"GET /api/artifacts", "GET /api/artifacts/{id}", "POST /api/artifacts", "PATCH /api/artifacts/{id}", "/mcp"}
 
+// errWhoIs is the answer while the tailnet can't say which device asks (botOf: no node). It would count as a
+// bot, and a person would get an empty list, a bot's quota and their uploads marked as a bot's: ask again.
+var errWhoIs = words{"この端末を確かめられませんでした（tailnet から応答がありません）。少し待ってから、もう一度試してください", "Couldn't tell which device this is (no answer from the tailnet): try again in a moment"}
+
+// unknownDevice answers 503 when the lookup failed: a real device, bot or person, always has a node id.
+func unknownDevice(w http.ResponseWriter, r *http.Request, node string, bot bool) bool {
+	if !bot || node != "" {
+		return false
+	}
+	w.Header().Set("Retry-After", "5")
+	http.Error(w, pageText(r, errWhoIs), http.StatusServiceUnavailable)
+	return true
+}
+
 // botGuard refuses a bot every other route, including any added later; the page itself (GET, outside /api/)
-// still loads, so a person whose lookup failed sees why.
+// still loads.
 func (a *App) botGuard(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, bot := a.device(r); bot {
+		if node, bot := a.device(r); unknownDevice(w, r, node, bot) {
+			return
+		} else if bot {
 			_, p := mux.Handler(r)
 			if !slices.Contains(botRoutes, p) && (!strings.HasPrefix(p, "GET /") || strings.Contains(p, "/api/")) {
 				refused(a.whoami(r), "%s (bot)", p)
@@ -461,7 +480,7 @@ func pageText(r *http.Request, err error) string {
 func (a *App) httpErr(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, errNotFound) {
 		if errors.Is(err, errNotYours) {
-			refused(a.whoami(r), "%s %s (a bot's: not its own)", r.Method, r.URL.Path)
+			refused(a.whoami(r), "%s %q (a bot's: not its own)", r.Method, r.URL.Path)
 		}
 		http.Error(w, pageText(r, err), http.StatusNotFound)
 		return

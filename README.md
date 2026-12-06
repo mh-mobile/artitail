@@ -75,7 +75,7 @@ Projects: an agent files each new artifact under the repository it works in (the
 
 Devices: under the project picker, a device picker (all, or each tailnet device that first published something, with counts) keeps the list to one device's artifacts, such as Grok Bot's. It shows once there are two or more devices and remembers your choice on that device, like the project picker.
 
-Search: plain text looks in titles, descriptions, tags, the kind and the file name. `#text` lists only artifacts with a tag containing it, and `@text` only those first published from a device whose name contains it (`@grok`), in any case. Both suggest what matches above the rows: tap a tag to add it, or a device to pick it in the device menu (which names it `@name`). Nothing matching means no rows.
+Search: plain text looks in titles, descriptions, tags, the project, the kind and the file name. `#text` lists only artifacts with a tag containing it, and `@text` only those first published from a device whose name contains it (`@grok`), in any case. Both suggest what matches above the rows: tap a tag to add it, or a device to pick it in the device menu (which names it `@name`). Nothing matching means no rows.
 
 ### Over HTTP
 
@@ -88,17 +88,17 @@ curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F 
 ```
 
 - An upload is 8 GB at most and must leave 2 GB of disk free. At most two write at once; another waits up to 10 s, then gets 503 (send it again). One sending under 1 KB/s over 2 minutes is dropped.
-- `GET /api/artifacts` (`?q=`, `tag=`, `project=`, `device=`) returns list rows (`id`, `title`, `description`, `tags`, `project`, `device`, `entry`, `version`, `updated`, `image`, `open_comments`) plus `files_url` and `version` (ArtiTail's). Versions, files and comments come from `GET /api/artifacts/{id}`. `PATCH /api/artifacts/{id}` with JSON edits as `update_artifact` does.
+- `GET /api/artifacts` (`?q=`, `tag=`, `project=`, `device=`) returns list rows (`id`, `title`, `description`, `tags`, `project`, `device`, `bot`, `entry`, `version`, `updated`, `image`, `open_comments`) plus `files_url` and `version` (ArtiTail's). Versions, files and comments come from `GET /api/artifacts/{id}`. `PATCH /api/artifacts/{id}` with JSON edits as `update_artifact` does.
 
 ## Bots
 
-A tailnet device that joined with a tag is a bot: Grok Bot as `tag:grokbot`, say, or Muse once you tag it in the admin console. Both join as your own device unless tagged, and an untagged one counts as the owner (another member's untagged device is neither a bot nor the owner). A device ArtiTail can't look up counts as a bot.
+A tailnet device that joined with a tag is a bot: Grok Bot as `tag:grokbot`, say, or Muse once you tag it in the admin console. Both join as your own device unless tagged, and an untagged one counts as the owner (another member's untagged device is neither a bot nor the owner). When the tailnet can't say which device asks (no WhoIs answer), every request is answered 503 "try again": it counts neither as a bot nor as a person.
 
 - A bot may publish new artifacts, and list, read, edit and publish new versions of the ones it made, over MCP or the HTTP API. The creator is recorded by node identity (the device's stable ID, which outlives renames). Artifacts from before this, and ones restored from a backup, belong to no bot.
 - A bot may not delete, comment, share, use Ask AI, or import or export backups.
 - What a bot made stays its own to read, also the versions you publish of it later and your open comments on it. A bot is told no device names but its own: those of your versions and comments are left out.
 - A version a bot published is marked "bot" in the list and the viewer: the device name next to it is whatever the bot calls itself.
-- Bots are bounded. All of them together make one upload and two MCP calls at a time (more wait up to 10 s, then get 503). A bot's upload is 1 GB at most, and each bot's artifacts take 4 GB of disk at most, every version counted: past that, it publishes nothing until you delete some.
+- Bots are bounded. All of them together make one upload and two MCP calls at a time (more wait up to 10 s, then get 503). A bot's upload is 1 GB at most, and each bot's artifacts take 4 GB of disk at most, every version counted (a file kept into a later version with `keep_files` counts once, as it takes the room once): past that, it publishes nothing until you delete some.
 - In the tailnet ACL, allow bots only the app host on port 443. The files host keeps a bot to its own artifacts too, but has nothing a bot needs.
   ```json
   "acls": [
@@ -121,7 +121,7 @@ The gear (Settings) exports every artifact and version as a zip, and imports one
 
 - Importing adds the artifacts that aren't here and leaves the ones that are as they are, whole: a version deleted here doesn't come back from the zip (to restore the zip's copy instead, delete the artifact here first; versions published since go with it). Each artifact goes in only if it leaves 2 GB of disk free.
 - If an artifact or version can't be read, or an artifact's folder has files but no `meta.json`, the export fails and names it. The log at start names such a folder too.
-- `artitail -export x.zip` in a terminal works even while the service runs (`-` for stdout). It writes `x.zip.<n>.part` beside the target and puts it in place only once whole. It never overwrites, and an interrupted run leaves only the `.part` file. The zip holds no tailnet keys.
+- `artitail -export x.zip` in a terminal works even while the service runs (`-` for stdout). It writes `x.zip.<n>.part` beside the target and puts it in place only once whole. It never overwrites, and an interrupted run leaves only the `.part` file. With `-`, what was written is already out when something can't be read: the exit code is 1 and stderr says what is missing, so don't keep that zip. The zip holds no tailnet keys.
 - A zip over 8 GB can't be sent to the app: stop the service (`brew services stop artitail`) and run `artitail -import x.zip` (it exits with an error if an artifact wasn't added).
 - Over HTTP, one import runs at a time: one that can't get its turn within 10 s gets 503 and is asked to send again. An import stops when the client goes away; artifacts already added stay.
 
@@ -154,7 +154,7 @@ To show one version to someone without Tailscale, turn on Share links in the gea
 - A link serves what its page shows: an HTML or Markdown page with every file of its version (the page may load them; the share dialog says how many), photos with the version's other images (several open as one page, under the title the artifact had when the link was made), anything else (a video, PDF or single image) as that file alone. A poster, notes or source files published beside a video stay private. A shared Markdown page has that title too, and loads no images from other sites (a viewer's visit can't be tracked through them).
 - Links expire after 1, 7 (default) or 30 days, or never. Revoke them in the share dialog or the settings list. A revoked or unknown link (404) and an expired one (410) show the same small page, "This link is no longer available" (in Japanese and English).
 - Links are served by a third node, `https://artitail-share.<tailnet>.ts.net`, through Tailscale Funnel. That node answers only `/s/<token>/…`: no UI, API or MCP.
-- Every response says `noindex`, `no-store` and `no-referrer`. There is no `/robots.txt`: one that disallows crawling would keep crawlers from ever seeing the `noindex`. Shared HTML runs under the same sandbox CSP as on the files origin, and may fetch only from the share origin: its script can't quietly send the link, or what it shows, to another site. It still runs in the viewer's browser and can link anywhere, so share only HTML you trust.
+- Every response says `noindex`, `no-store` and `no-referrer`. There is no `/robots.txt`: one that disallows crawling would keep crawlers from ever seeing the `noindex`. Shared HTML runs under the same sandbox CSP as on the files origin, and loads and sends only to the share origin (`default-src`, `form-action`; inline code, `data:` and `blob:` still work): an image, a script or a form can't carry the link, or what the page shows, to another site. So a shared page must be self-contained: one that loads a library from a CDN works in the tailnet but not through a link. It still runs in the viewer's browser and can open or link to any site, which the viewer sees, so share only HTML you trust.
 - Tokens are 128-bit random and kept in `data/.shares.json`, so a link can be copied again. A link can have a note (who it is for), editable later; only the app shows it. Backups leave them out. No MCP tool makes links.
 - Turning sharing off stops the node; links come back when it's turned on again.
 

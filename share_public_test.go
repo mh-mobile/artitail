@@ -107,10 +107,14 @@ func TestSharedPageConnectsOnlyHome(t *testing.T) {
 	a, app, sh := newShareApp(t)
 	m := publish(t, app, "", map[string]string{"index.html": "<script>fetch('https://example.org/?'+location)</script>"})
 	tok := makeShare(t, app, m.ID, `{"days":1}`).Token
-	if csp := do(sh, "GET", "/s/"+tok+"/index.html", "").Header().Get("Content-Security-Policy"); !strings.HasSuffix(csp, "; connect-src "+shareBase) {
+	// Every fetch directive falls back to default-src; none is set apart, and nothing but the share origin
+	// (and the page's own inline, data: and blob: content) is allowed. A browser check is in the commit message.
+	csp := do(sh, "GET", "/s/"+tok+"/index.html", "").Header().Get("Content-Security-Policy")
+	want := "; default-src " + shareBase + " 'unsafe-inline' 'unsafe-eval' data: blob:; form-action " + shareBase
+	if !strings.HasPrefix(csp, "sandbox allow-scripts") || !strings.HasSuffix(csp, want) || strings.Count(csp, "-src") != 1 || strings.Contains(csp, "*") {
 		t.Errorf("shared: %q", csp)
 	}
-	if csp := do(a.FilesHandler(), "GET", "/"+m.ID+"/v1/index.html", "").Header().Get("Content-Security-Policy"); !strings.HasPrefix(csp, "sandbox allow-scripts") || strings.Contains(csp, "connect-src") {
+	if csp := do(a.FilesHandler(), "GET", "/"+m.ID+"/v1/index.html", "").Header().Get("Content-Security-Policy"); !strings.HasPrefix(csp, "sandbox allow-scripts") || strings.Contains(csp, "-src") {
 		t.Errorf("in the tailnet: %q", csp) // its pages may fetch what they like
 	}
 }

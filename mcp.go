@@ -30,7 +30,7 @@ type PublishIn struct {
 	Description string   `json:"description,omitempty" jsonschema:"one or two sentences: what it is, which project or task produced it. With id: omit to keep the current one"`
 	Tags        []string `json:"tags,omitempty" jsonschema:"tags such as the kind (slides, video, report, diagram). With id: omit to keep the current ones"`
 	Project     string   `json:"project" jsonschema:"the git repository you are working in (how to get it: see the tool description); empty string outside a repository. Ignored when id is given"`
-	Entry       string   `json:"entry,omitempty" jsonschema:"file opened by the viewer; defaults to index.html, else the first file (with keep_files: the previous version's)"`
+	Entry       string   `json:"entry,omitempty" jsonschema:"file opened by the viewer; defaults to index.html, else a page, a video, a PDF, Markdown or the first photo, in that order (with keep_files: the previous version's)"`
 	Files       []FileIn `json:"files" jsonschema:"the files of this version. With id, a new version has only these: the previous version's files left out are dropped, unless keep_files"`
 	KeepFiles   bool     `json:"keep_files,omitempty" jsonschema:"with id: also keep the previous version's files not in files (send only what changed; a file sent replaces the one of the same name)"`
 	Resolves    []string `json:"resolves,omitempty" jsonschema:"with id: the ids of the open comments (get_artifact's comments) this version addresses"`
@@ -359,18 +359,18 @@ func toolGuard(next mcp.MethodHandler) mcp.MethodHandler {
 				name = c.Params.Name
 			}
 			if _, bot := caller(c); bot && !slices.Contains(botTools, name) {
-				refused(who, "MCP %s (bot)", name)
+				refused(who, "MCP %q (bot)", name)
 				return toolErr(errBot), nil
 			}
 			defer func() {
 				if r, ok := res.(*mcp.CallToolResult); ok && errors.Is(r.GetError(), errNotYours) {
-					refused(who, "MCP %s (a bot's: not its own)", name)
+					refused(who, "MCP %q (a bot's: not its own)", name)
 				}
 			}()
 		}
 		defer func() {
 			if p := recover(); p != nil {
-				log.Printf("mcp %s: panic: %q\n%s", method, fmt.Sprint(p), debug.Stack())
+				log.Printf("mcp %q: panic: %q\n%s", method, fmt.Sprint(p), debug.Stack())
 				if res, err = nil, errors.New("internal error (the Mac's log says why)"); method == "tools/call" {
 					res, err = toolErr(err), nil
 				}
@@ -378,7 +378,7 @@ func toolGuard(next mcp.MethodHandler) mcp.MethodHandler {
 		}()
 		res, err = next(ctx, method, req)
 		if r, ok := res.(*mcp.CallToolResult); ok && diskErr(r.GetError()) {
-			log.Printf("mcp %s: %q", method, r.GetError())
+			log.Printf("mcp %q: %q", method, r.GetError())
 			res = toolErr(diskErrMsg)
 		}
 		return res, err
