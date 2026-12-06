@@ -346,3 +346,37 @@ func TestPublishRefusesNamesTheDiskFolds(t *testing.T) {
 		t.Errorf("left in .tmp: %v", left)
 	}
 }
+
+// A publish whose meta can't be written leaves no version folder; what a crash or a failed removal left is
+// cleared at the next start, and listed versions are kept.
+func TestUnlistedVersionsCleared(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "1"})
+	publish(t, app, m.ID, map[string]string{"a.html": "2"})
+	dir := filepath.Join(a.store.dir, m.ID)
+	os.Mkdir(filepath.Join(dir, "meta.json.tmp"), 0o755) // the meta write fails
+	body, ct := multipartBody(t, map[string]string{"id": m.ID}, map[string]string{"a.html": "3"})
+	if rec := post(app, body, ct); rec.Code < 400 {
+		t.Fatalf("published: %d", rec.Code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "v3")); err == nil {
+		t.Error("the failed version's folder stayed")
+	}
+	os.Remove(filepath.Join(dir, "meta.json.tmp"))
+
+	for _, f := range []string{"v7/a.html", "thumb-v7.jpg", "thumb-v7.failed", "thumb-v2.jpg"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755)
+		os.WriteFile(filepath.Join(dir, f), nil, 0o644)
+	}
+	if _, err := NewStore(a.store.dir); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		left = append(left, e.Name())
+	}
+	if strings.Join(left, " ") != "meta.json thumb-v2.jpg v1 v2" {
+		t.Errorf("left: %v", left)
+	}
+}

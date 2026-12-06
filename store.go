@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -92,7 +93,31 @@ func NewStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Join(dir, ".tmp"), 0o755); err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir}, nil
+	s := &Store{dir: dir}
+	s.sweep()
+	return s, nil
+}
+
+// sweep removes the version folders and thumbnails of versions no meta lists: a publish that crashed before its
+// meta was written, or a deleted version whose files couldn't be removed. Numbers are never reused, so none of
+// them can become listed. An artifact whose meta can't be read is left alone.
+func (s *Store) sweep() {
+	ents, _ := os.ReadDir(s.dir)
+	for _, e := range ents {
+		m, err := s.get(e.Name())
+		if err != nil {
+			continue
+		}
+		files, _ := os.ReadDir(filepath.Join(s.dir, m.ID))
+		for _, f := range files {
+			rest, ok := strings.CutPrefix(strings.TrimPrefix(f.Name(), "thumb-"), "v") // v<N>, thumb-v<N>.jpg
+			n, err := strconv.Atoi(strings.SplitN(rest, ".", 2)[0])
+			if _, listed := m.At(n); ok && err == nil && n > 0 && !listed {
+				log.Printf("start: removing %s/%s (no such version)", m.ID, f.Name())
+				os.RemoveAll(filepath.Join(s.dir, m.ID, f.Name()))
+			}
+		}
+	}
 }
 
 func validID(id string) bool {
@@ -298,6 +323,11 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		return nil, err
 	}
 	if err := writeJSONAtomic(filepath.Join(s.dir, m.ID, "meta.json"), m); err != nil {
+		gone := vdir // not published: nothing lists it
+		if id == "" {
+			gone = filepath.Dir(vdir)
+		}
+		os.RemoveAll(gone)
 		return nil, err
 	}
 	return m, nil
