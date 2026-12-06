@@ -94,3 +94,15 @@ func TestTooLargeToShow(t *testing.T) {
 		}
 	}
 }
+
+// A page on the files origin can't send its URL (with the artifact's id, the key to it) to the sites it links
+// to or loads from; the share origin says the same on every answer (TestShareLinks).
+func TestFilesNoReferrer(t *testing.T) {
+	_, app, files := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "<a href=https://example.org>x</a>", "a.md": "![](https://example.org/x.png)"})
+	for _, p := range []string{"/" + m.ID + "/v1/index.html", "/" + m.ID + "/latest/a.md?render", "/" + m.ID + "/v1/nope"} {
+		if rec := do(files, "GET", p, ""); rec.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("%s: %d %v", p, rec.Code, rec.Header())
+		}
+	}
+}
