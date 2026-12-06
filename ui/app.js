@@ -1014,13 +1014,16 @@ function aiPlace() {
 }
 for (const ev of ["timeupdate", "seeked", "loadedmetadata", "emptied"]) $("#body").addEventListener(ev, aiPlace, true); // they don't bubble
 for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("focus", () => { $("#body video")?.pause(); aiPlace(); });
-// Unsent text belongs to the version it was typed on: kept for it, never sent about another one
+// Unsent text belongs to the artifact it was typed on: kept for it, never sent about another one. A new version
+// keeps it (a comment is for the next version anyway).
 const drafts = new Map();
+const idOf = key => key.split("/")[0];
 function aiReset(key) {
   aiCtl?.abort();
-  for (const q of ["#ai-q", "#cm-q"]) {
-    if ($(q).value) drafts.set(aiFor + q, $(q).value); else drafts.delete(aiFor + q);
-    $(q).value = drafts.get(key + q) || "";
+  // Same artifact: the fields are left alone (setting them moves the caret and ends a Japanese conversion)
+  if (idOf(key) !== idOf(aiFor)) for (const q of ["#ai-q", "#cm-q"]) {
+    if ($(q).value) drafts.set(idOf(aiFor) + q, $(q).value); else drafts.delete(idOf(aiFor) + q);
+    $(q).value = drafts.get(idOf(key) + q) || "";
   }
   aiCtl = null; aiFor = key; aiHist = [];
   $("#ai-log").replaceChildren();
@@ -1166,7 +1169,7 @@ async function cmAdd() {
   $("#cm-go").disabled = true;
   try {
     if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }) })) {
-      if (aiFor === key) $("#cm-q").value = ""; else drafts.delete(key + "#cm-q"); // sent: not kept as a draft
+      if (idOf(aiFor) === idOf(key)) $("#cm-q").value = ""; else drafts.delete(idOf(key) + "#cm-q"); // sent: not kept as a draft
     }
   } finally { $("#cm-go").disabled = false; }
 }
