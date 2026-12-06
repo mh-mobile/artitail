@@ -36,7 +36,7 @@ const ICONS = {
   comment: `<svg ${P}><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>`,
 };
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
-for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#addv", "newver"], ["#reload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#del", "trash"], ["#ask", "sparkle"], ["#cmt", "comment"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
+for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#addv", "newver"], ["#reload", "reload"], ["#vreload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#del", "trash"], ["#ask", "sparkle"], ["#cmt", "comment"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
 $("[data-icon=search]").innerHTML = ICONS.search;
 
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
@@ -438,9 +438,15 @@ function setCollapsed(on) {
 try { setCollapsed(localStorage.getItem("artitail.collapsed") === "1"); } catch { setCollapsed(false); }
 $("#side").addEventListener("click", () => setCollapsed(!document.body.classList.contains("collapsed")));
 addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key === "\\") { e.preventDefault(); setCollapsed(!document.body.classList.contains("collapsed")); } });
-$("#reload").addEventListener("click", async () => { $("#reload").classList.add("spin"); try { await load(); } finally { $("#reload").classList.remove("spin"); } });
+for (const b of ["#reload", "#vreload"]) $(b).addEventListener("click", async () => {
+  const id = parseHash().id;
+  $(b).classList.add("spin");
+  try { await Promise.all([load(), id && fetchOne(id)]); } finally { $(b).classList.remove("spin"); }
+});
 // Standalone PWAs have no reload button; refresh whenever the app comes back to the foreground.
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
+// A version published while the viewer stays open shows up: the open artifact is read again now and then (one small GET)
+setInterval(() => { const id = parseHash().id; if (id && id !== gone && document.visibilityState === "visible") fetchOne(id); }, 30000);
 addEventListener("hashchange", show);
 // ↑/↓ or j/k move through the list (not while typing).
 addEventListener("keydown", e => {
