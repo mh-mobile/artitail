@@ -182,3 +182,26 @@ func TestGetArtifactSaysItIsData(t *testing.T) {
 		t.Errorf("%s", b)
 	}
 }
+
+// A binary file isn't returned as text, even when it is valid UTF-8 (NULs are): the agent is told why.
+func TestGetArtifactBinary(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "<p>hi", "x.bin": "PK\x00\x01ab"})
+	cs := mcpClient(t, a)
+	get := func(path string) GetOut {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_artifact", Arguments: map[string]any{"id": m.ID, "path": path}})
+		if err != nil || res.IsError {
+			t.Fatalf("%s: %v %+v", path, err, res)
+		}
+		var out GetOut
+		b, _ := json.Marshal(res.StructuredContent)
+		json.Unmarshal(b, &out)
+		return out
+	}
+	if out := get("x.bin"); out.Text != "" || !strings.Contains(out.NoText, "binary") {
+		t.Errorf("binary: %+v", out)
+	}
+	if out := get("a.html"); out.Text != "<p>hi" || out.NoText != "" {
+		t.Errorf("text: %+v", out)
+	}
+}

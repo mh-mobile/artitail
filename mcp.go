@@ -80,6 +80,7 @@ type GetOut struct {
 	FilesURL string    `json:"files_url" jsonschema:"base URL of this version; append a file path"`
 	Path     string    `json:"path"`
 	Text     string    `json:"text,omitempty" jsonschema:"content of path when it is UTF-8 text under 1 MB"`
+	NoText   string    `json:"no_text,omitempty" jsonschema:"why text is left out (a binary file, or over 1 MB); fetch the file from files_url + path"`
 	Comments []Comment `json:"comments,omitempty" jsonschema:"open comments: what the owner wants in the next version"`
 }
 
@@ -206,7 +207,12 @@ comments are the owner's open comments: what they want changed, each written whi
 		if err != nil {
 			return nil, GetOut{}, err
 		}
-		if len(b) <= 1<<20 && utf8.Valid(b) {
+		switch { // a NUL is valid UTF-8, but no text file holds one (as serveSource)
+		case len(b) > 1<<20:
+			out.NoText = "over 1 MB: fetch it from files_url + path"
+		case !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0:
+			out.NoText = "a binary file: fetch it from files_url + path"
+		default:
 			out.Text = string(b)
 		}
 		return nil, out, nil
