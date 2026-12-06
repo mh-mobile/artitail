@@ -110,16 +110,33 @@ func (a *App) describe(m *Meta) map[string]any {
 
 var uploadIdle = 2 * time.Minute
 
-// idleBody drops an upload that stops sending (it would hold its half-written files).
+// The least an upload sends a second, over each uploadIdle: one byte now and then would hold a slot for ever.
+const uploadMinRate = 1 << 10
+
+// idleBody drops an upload that stops sending, or sends less than uploadMinRate (it would hold its half-written
+// files, and one of the few slots).
 type idleBody struct {
 	r       io.ReadCloser
 	rc      *http.ResponseController
 	stalled bool
+	since   time.Time // start of this uploadIdle
+	got     int64     // read since then
 }
 
 func (b *idleBody) Read(p []byte) (int, error) {
-	b.rc.SetReadDeadline(time.Now().Add(uploadIdle))
+	now := time.Now()
+	if b.since.IsZero() {
+		b.since = now
+	} else if d := now.Sub(b.since); d >= uploadIdle {
+		if float64(b.got) < uploadMinRate*d.Seconds() {
+			b.stalled = true
+			return 0, errors.New("upload too slow")
+		}
+		b.since, b.got = now, 0
+	}
+	b.rc.SetReadDeadline(now.Add(uploadIdle))
 	n, err := b.r.Read(p)
+	b.got += int64(n)
 	if errors.Is(err, os.ErrDeadlineExceeded) {
 		b.stalled = true
 	}

@@ -710,6 +710,9 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		select { // one at a time: each can take gigabytes of disk while it's checked
 		case importSem <- struct{}{}:
 			defer func() { <-importSem }()
+		case <-time.After(uploadWait): // as an upload: not a silent wait behind one that takes minutes
+			http.Error(w, "ほかの送信が終わっていません。少し待ってから、もう一度送ってください", http.StatusServiceUnavailable)
+			return
 		case <-r.Context().Done():
 			return
 		}

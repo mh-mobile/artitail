@@ -281,6 +281,67 @@ func TestBackupHTTPGuards(t *testing.T) {
 	}
 }
 
+// drip sends one byte every 50 ms, n bytes in all, unless stop is closed first.
+type drip struct {
+	n    int
+	stop chan struct{}
+}
+
+func (d *drip) Read(p []byte) (int, error) {
+	if d.n == 0 {
+		return 0, io.EOF
+	}
+	select {
+	case <-d.stop:
+		return 0, io.ErrUnexpectedEOF
+	case <-time.After(50 * time.Millisecond):
+	}
+	d.n--
+	p[0] = 'P'
+	return 1, nil
+}
+
+// A backup sent a byte now and then is dropped once an uploadIdle goes by with less than uploadMinRate a second
+// (it held the one import slot, and the uploads' slots alike, for as long as it went on). One that can't get
+// the slot soon is told to try again, as an upload is.
+func TestImportBounded(t *testing.T) {
+	defer func(i, w time.Duration) { uploadIdle, uploadWait = i, w }(uploadIdle, uploadWait)
+	uploadIdle, uploadWait = 300*time.Millisecond, 100*time.Millisecond
+	_, app, _ := newTestApp(t)
+	send := func(body io.Reader) chan *httptest.ResponseRecorder {
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			r := httptest.NewRequest("POST", "/api/import", body)
+			r.Header.Set("Content-Type", "application/zip")
+			rec := httptest.NewRecorder()
+			app.ServeHTTP(rec, r)
+			done <- rec
+		}()
+		return done
+	}
+	stop := make(chan struct{})
+	defer close(stop)
+	select {
+	case rec := <-send(&drip{n: 1000, stop: stop}): // 50 s
+		if rec.Code != 400 {
+			t.Errorf("trickled: %d %s", rec.Code, rec.Body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a backup sent a byte at a time is still read")
+	}
+
+	importSem <- struct{}{}
+	defer func() { <-importSem }()
+	select {
+	case rec := <-send(strings.NewReader("PK")):
+		if rec.Code != 503 || !strings.Contains(rec.Body.String(), "もう一度") {
+			t.Errorf("busy: %d %s", rec.Code, rec.Body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("an import waits for its turn without saying so")
+	}
+}
+
 // What publishing and editing allow is what a backup restores: the same limits on both sides.
 func TestPublishedCanBeRestored(t *testing.T) {
 	a, _, _ := newTestApp(t)
