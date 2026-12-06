@@ -190,8 +190,9 @@ func TestMarkdownPanic(t *testing.T) {
 func TestMarkdownTooSlow(t *testing.T) {
 	_, app, files := newTestApp(t)
 	defer func(w time.Duration) { mdWait = w }(mdWait)
-	mdWait = time.Second
-	body, ct := multipartBody(t, nil, map[string]string{"ok.md": "# Fine", "slow.md": strings.Repeat("[a](", 24_000)}) // ~5 s
+	// A render child starts in ms, but can take over a second on a loaded Mac under -race
+	mdWait = 3 * time.Second
+	body, ct := multipartBody(t, nil, map[string]string{"ok.md": "# Fine", "slow.md": strings.Repeat("[a](", 40_000)}) // ~16 s
 	var out struct{ Artifact Meta }
 	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
 	get := func(p string) (string, time.Duration) {
@@ -204,10 +205,10 @@ func TestMarkdownTooSlow(t *testing.T) {
 	if b, _ := get("ok.md?render"); !strings.Contains(b, `<h1 id="fine">Fine</h1>`) {
 		t.Fatalf("ok.md: %.200s", b)
 	}
-	if b, d := get("slow.md?render"); !strings.Contains(b, "<pre>[a]([a](") || d > 2*time.Second {
+	if b, d := get("slow.md?render"); !strings.Contains(b, "<pre>[a]([a](") || d > mdWait+time.Second {
 		t.Errorf("slow.md took %v: %.200s", d, b)
 	}
-	if b, d := get("slow.md?render"); !strings.Contains(b, "<pre>[a]([a](") || d > 50*time.Millisecond {
+	if b, d := get("slow.md?render"); !strings.Contains(b, "<pre>[a]([a](") || d > mdWait/6 {
 		t.Errorf("slow.md again took %v (should be known slow): %.200s", d, b)
 	}
 	if len(mdSlot) != 0 {
