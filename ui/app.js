@@ -856,9 +856,7 @@ $("#shm-link").addEventListener("click", () => {
   $("#sh-what").textContent = `「${shareFor.title}」 v${shareFor.v}`;
   // What a link opens: what its page shows, as the server decides (shareShows in share_public.go)
   const { entry, files } = shareFor, page = ["HTML", "Markdown"].includes(kind(entry));
-  // The server's photos for this (share_public.go) are fewer than the viewer's: not HEIC, HEIF or AVIF
-  const shareImg = f => /\.(png|jpe?g|gif|webp|svg)$/i.test(f);
-  const reach = page ? files : shareImg(entry) ? files.filter(shareImg) : [entry];
+  const reach = page ? files : kind(entry) === "画像" ? files.filter(f => kind(f) === "画像") : [entry];
   $("#sh-reach").textContent = reach.length === 1 ? `リンクから開けるのは ${entry} だけです。`
     : page ? `リンクからは、この版のファイル ${reach.length} 個すべてが開けます（ページがほかのファイルを読み込むことがあるため）。`
     : `リンクから開けるのは、この版の画像 ${reach.length} 枚です。`;

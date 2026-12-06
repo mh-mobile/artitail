@@ -478,6 +478,7 @@ func TestShareServesWhatItShows(t *testing.T) {
 		{[]string{"doc.pdf", "secret.txt"}, []string{"doc.pdf"}, []string{"secret.txt", "Secret.txt"}},
 		{[]string{"a.png", "notes.txt"}, []string{"a.png"}, []string{"notes.txt"}},
 		{[]string{"a.png", "b.jpg", "notes.txt"}, []string{"a.png", "b.jpg", "B.JPG"}, []string{"notes.txt", "NOTES.txt"}},
+		{[]string{"a.heic", "b.avif", "c.heif", "notes.txt"}, []string{"a.heic", "b.avif", "c.heif"}, []string{"notes.txt"}},
 		{[]string{"index.html", "data.json", "js/app.js"}, []string{"index.html", "data.json", "js/app.js", "DATA.json", "JS/App.js"}, []string{"nope.json"}},
 		{[]string{"a.md", norm.NFD.String(pic)}, []string{"a.md", pic}, nil},
 	} {

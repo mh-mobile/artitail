@@ -141,7 +141,7 @@ func shareFile(v VersionInfo, name string) (string, bool) {
 	f := v.Files[i]
 	ext := func(f string) string { return strings.ToLower(path.Ext(f)) }
 	image := func(f string) bool {
-		return slices.Contains([]string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}, ext(f))
+		return slices.Contains([]string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".heif", ".avif"}, ext(f))
 	}
 	switch {
 	case f == v.Entry, isMarkdown(v.Entry), ext(v.Entry) == ".html", ext(v.Entry) == ".htm":
