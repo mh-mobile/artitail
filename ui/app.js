@@ -186,11 +186,19 @@ function makeLead(a) {
 // Row tags: the first two, then "+N" that unfolds the rest in place (rows keep one height).
 // Pills sit inside the row's link: stop both the bubbling and the navigation.
 const stop = f => e => { e.preventDefault(); e.stopPropagation(); f(e); };
-const tagPill = t => el("span", { className: "pill tag", textContent: t, title: `#${t} で絞り込み`, onclick: stop(() => pickTag(t)) });
+// Tapped things that aren't buttons (a pill in a row's link, a photo): Tab reaches them, Enter or Space works them
+// (and not the link around them)
+const pressable = (e, f) => {
+  e.tabIndex = 0;
+  e.setAttribute("role", "button");
+  e.addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); k.stopPropagation(); f(); } });
+  return e;
+};
+const tagPill = t => pressable(el("span", { className: "pill tag", textContent: t, title: `#${t} で絞り込み`, onclick: stop(() => pickTag(t)) }), () => pickTag(t));
 function tagPills(tags) {
   if (tags.length <= 2) return tags.map(tagPill);
-  const more = el("span", { className: "pill tag more", textContent: "+" + (tags.length - 2), title: "残りのタグを表示",
-    onclick: stop(() => { more.parentElement.classList.add("open"); more.replaceWith(...tags.slice(2).map(tagPill)); }) });
+  const unfold = () => { more.parentElement.classList.add("open"); more.replaceWith(...tags.slice(2).map(tagPill)); };
+  const more = pressable(el("span", { className: "pill tag more", textContent: "+" + (tags.length - 2), title: "残りのタグを表示", onclick: stop(unfold) }), unfold);
   return [...tags.slice(0, 2).map(tagPill), more];
 }
 
@@ -323,7 +331,7 @@ $("#src").addEventListener("click", () => { srcFor = srcFor === cur?.id ? "" : c
 // Several photos, one under another. Tap one: the viewer opens on it.
 function gallery(srcs, names) {
   const g = el("div", { className: "gallery" }, ...srcs.map((src, i) =>
-    el("img", { src, alt: names[i], loading: "lazy", onclick: () => viewPhotos(i) })));
+    pressable(el("img", { src, alt: names[i], loading: "lazy", onclick: () => viewPhotos(i) }), () => viewPhotos(i))));
   const go = dir => {
     // where each photo starts (8px above it: the list's padding); the next start below the view's top, or the last above it
     const top = g.scrollTop, at = [...g.children].map(p => p.offsetTop - 8);

@@ -29,8 +29,9 @@ button { font:inherit; color:inherit; background:none; border:0; cursor:pointer;
 
 /* Panes: floating cards */
 #list, #viewer { border-radius:var(--r-card); box-shadow:var(--card-shadow); display:flex; flex-direction:column; min-width:0; overflow:hidden; }
-#list { width:clamp(270px, 36%, 380px); flex:none; background:var(--side); transition:width .22s var(--ease), margin .22s var(--ease), opacity .18s var(--ease); }
-body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; box-shadow:none; pointer-events:none; }
+#list { width:clamp(270px, 36%, 380px); flex:none; background:var(--side); transition:width .22s var(--ease), margin .22s var(--ease), opacity .18s var(--ease), visibility .22s; }
+/* hidden once it has slid shut: Tab no longer goes into it */
+body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; box-shadow:none; pointer-events:none; visibility:hidden; }
 #list > * { min-width:270px; } /* content keeps its width while the card slides shut */
 #viewer { flex:1; contain:inline-size; /* its width never comes from its content: on the iPhone it pushed the buttons off the edge */ background:var(--card); isolation:isolate; /* WebKit: keep iframe/video clipped to the rounded corners */ }
 
@@ -176,7 +177,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
   #vh { gap:0; padding-left:4px; }
   #vh .iconbtn { width:36px; }
   #src { padding:0 9px; margin:0 2px; }
-  body.collapsed #list { width:100%; margin:0; opacity:1; pointer-events:auto; } /* collapsing only applies to two panes */
+  body.collapsed #list { width:100%; margin:0; opacity:1; pointer-events:auto; visibility:visible; } /* collapsing only applies to two panes */
 }
 /* Manual upload */
 #drop { position:fixed; inset:0; z-index:10; display:grid; place-items:center; background:color-mix(in srgb, var(--bg) 70%, transparent);
@@ -193,6 +194,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg h2.sub { margin-top:18px; font-size:13px; color:var(--muted); }
 .dlg .choices a { color:inherit; text-decoration:none; }
 #pick, #imp { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; } /* tapped through its label */
+.dlg .choices label:has(input:focus-visible) { outline:2px solid var(--link); outline-offset:2px; } /* which shows its focus */
 .dlg .choices button, .dlg .choices a, .dlg .choices label { margin:0; color:inherit; text-align:left; padding:12px 14px; border-radius:10px; background:var(--fill); font-size:15px; font-weight:600; cursor:pointer; }
 .dlg .choices small { display:block; margin-top:2px; font-size:12px; font-weight:400; color:var(--muted); }
 .dlg textarea { display:block; width:100%; height:min(40vh, 280px); margin-top:4px; font:12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; resize:vertical; }
