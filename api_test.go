@@ -149,3 +149,31 @@ func TestUploadsTakeTurns(t *testing.T) {
 		t.Errorf("%d published", len(l))
 	}
 }
+
+// An upload that can't get a turn soon is told to try again later, instead of waiting silently.
+func TestUploadWaitsAWhileOnly(t *testing.T) {
+	defer func(d time.Duration) { uploadWait = d }(uploadWait)
+	uploadWait = 100 * time.Millisecond
+	_, app, _ := newTestApp(t)
+	for range cap(uploadSem) {
+		uploadSem <- struct{}{}
+	}
+	defer func() {
+		for len(uploadSem) > 0 {
+			<-uploadSem
+		}
+	}()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		body, ct := multipartBody(t, nil, map[string]string{"a.html": "x"})
+		done <- post(app, body, ct)
+	}()
+	select {
+	case rec := <-done:
+		if rec.Code != 503 || !strings.Contains(rec.Body.String(), "もう一度") {
+			t.Errorf("%d %s", rec.Code, rec.Body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("still waiting")
+	}
+}

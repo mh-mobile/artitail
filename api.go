@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var uploadMax int64 = 8 << 30 // one upload (a long video fits)
@@ -15,6 +16,10 @@ var uploadMax int64 = 8 << 30 // one upload (a long video fits)
 // ponytail: a few uploads at once, each checked against the free space as it starts; one of unknown length can
 // still write up to uploadMax past diskSpare (each of them). Check the free space while writing if that bites.
 var uploadSem = make(chan struct{}, 2)
+
+// How long an upload waits for its turn before it's told to try again (a person or an agent's curl would
+// otherwise wait, silently, behind uploads that take minutes or stopped sending)
+var uploadWait = 10 * time.Second
 
 var errDiskFull = errors.New("この Mac のディスクの空きが足りません")
 
@@ -27,6 +32,9 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	select { // the free space is checked once it's this one's turn: the ones before it have written
 	case uploadSem <- struct{}{}:
 		defer func() { <-uploadSem }()
+	case <-time.After(uploadWait):
+		http.Error(w, "ほかの送信が終わっていません。少し待ってから、もう一度送ってください", http.StatusServiceUnavailable)
+		return
 	case <-r.Context().Done():
 		return
 	}
