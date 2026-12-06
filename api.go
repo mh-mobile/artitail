@@ -45,7 +45,10 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				}
 				continue
 			}
-			v, _ := io.ReadAll(io.LimitReader(p, 64<<10+1))
+			v, err := io.ReadAll(io.LimitReader(p, 64<<10+1))
+			if err != nil { // what was read is cut short: never saved as if whole
+				return fmt.Errorf("field %q: %w", p.FormName(), err)
+			}
 			if len(v) > 64<<10 { // cut, it could end mid-character and drop the rest unseen
 				return fmt.Errorf("field %q is too long (64 KB at most)", p.FormName())
 			}

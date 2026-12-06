@@ -2,10 +2,14 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
+	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,5 +98,23 @@ func TestDeleteRefusesUnseenVersion(t *testing.T) {
 	}
 	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID+"?latest=2", ""); rec.Code != 204 {
 		t.Fatalf("delete: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// A form field that can't be read whole is an error, never saved cut short.
+func TestUploadFieldReadError(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	p, _ := w.CreatePart(textproto.MIMEHeader{"Content-Disposition": []string{`form-data; name="title"`}, "Content-Transfer-Encoding": []string{"quoted-printable"}})
+	io.WriteString(p, "Full title\x01 and more") // a control byte isn't quoted-printable: reading fails there
+	p, _ = w.CreateFormFile("file", "index.html")
+	io.WriteString(p, "x")
+	w.Close()
+	if rec := post(app, &b, w.FormDataContentType()); rec.Code != 400 {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+	if l, _ := a.store.List("", "", ""); len(l) != 0 {
+		t.Errorf("published as %q", l[0].Title)
 	}
 }
