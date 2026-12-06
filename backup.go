@@ -467,14 +467,9 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 	// Backup: every artifact as one zip. Made in a temp file first, so a failure is an error, not a
 	// download that looks complete; and a slow phone holds up nothing but its own download.
 	mux.HandleFunc("GET /api/export", func(w http.ResponseWriter, r *http.Request) {
-		// A page can't read this cross-site (no CORS), but could make the server build it again and again.
-		// Browsers say where a request came from; the button here is same-origin, a typed URL is "none".
-		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-			http.Error(w, "cross-site request refused", http.StatusForbidden)
-			return
-		}
-		// One build at a time; a client that gives up while waiting doesn't start one. Only the build holds it:
-		// a client that stops reading the download mustn't keep the next backup from being made.
+		// Another site can't make the server build it again and again: csrfGuard. One build at a time; a client
+		// that gives up while waiting doesn't start one. Only the build holds it: a client that stops reading the
+		// download mustn't keep the next backup from being made.
 		f, err := func() (*os.File, error) {
 			select {
 			case exportSem <- struct{}{}:
@@ -513,10 +508,6 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 	// it opens as it is (not the backup layout, and no device names). Streamed: a failure midway breaks the
 	// connection instead of ending a zip that looks complete.
 	mux.HandleFunc("GET /api/artifacts/{id}/versions/{v}/zip", func(w http.ResponseWriter, r *http.Request) {
-		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-			http.Error(w, "cross-site request refused", http.StatusForbidden)
-			return
-		}
 		v, _ := strconv.Atoi(r.PathValue("v"))
 		m, err := a.store.Get(r.PathValue("id"))
 		if err != nil {

@@ -123,6 +123,25 @@ func TestHSTS(t *testing.T) {
 	}
 }
 
+// The API answers only the app's own page and non-browser clients, also for reads: not another site (an artifact,
+// or another device's site on the tailnet, which is same-site). Links into the app still open it.
+func TestAPIReadsRefuseOtherSites(t *testing.T) {
+	_, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "x"})
+	for _, p := range []string{"/api/artifacts", "/api/artifacts/" + m.ID, "/api/artifacts/" + m.ID + "/versions/1/zip", "/api/export"} {
+		for site, want := range map[string]int{"cross-site": 403, "same-site": 403, "same-origin": 200, "none": 200, "": 200} {
+			for _, method := range []string{"GET", "HEAD"} {
+				if rec := do(app, method, p, "", "Sec-Fetch-Site", site); rec.Code != want {
+					t.Errorf("%s %s from %q: %d", method, p, site, rec.Code)
+				}
+			}
+		}
+	}
+	if rec := do(app, "GET", "/", "", "Sec-Fetch-Site", "cross-site"); rec.Code != 200 {
+		t.Errorf("a link into the app: %d", rec.Code)
+	}
+}
+
 func TestRejects(t *testing.T) {
 	_, app, files := newTestApp(t)
 	for _, name := range []string{"../evil.html", "/etc/passwd", "a/../../b", ".git/config"} {

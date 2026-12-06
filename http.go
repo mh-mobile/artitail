@@ -131,13 +131,20 @@ func (b *idleBody) Close() error { return b.r.Close() }
 // csrfGuard rejects browser-originated cross-site writes. Auth is network
 // identity (tailnet), so an artifact page must not be able to POST here.
 // Non-browser clients (curl, MCP clients) send neither header.
+// API reads too: another site can't read them (no CORS), but could make the server work (a backup, a thumbnail).
+// Browsers say where a request came from: the app's page is same-origin, a typed URL "none". same-site is
+// refused too: under <tailnet>.ts.net that's any other device's site (and artifacts are sandboxed, cross-site).
 func csrfGuard(appURL string, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		site := r.Header.Get("Sec-Fetch-Site")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			if o := r.Header.Get("Origin"); (o != "" && o != appURL) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			if o := r.Header.Get("Origin"); (o != "" && o != appURL) || site == "cross-site" {
 				http.Error(w, "cross-origin request rejected", http.StatusForbidden)
 				return
 			}
+		} else if strings.HasPrefix(r.URL.Path, "/api/") && site != "" && site != "same-origin" && site != "none" {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return
 		}
 		h.ServeHTTP(w, r)
 	})
