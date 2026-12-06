@@ -32,7 +32,8 @@ const (
 // Export writes every artifact to w as a zip and returns how many went in. It takes no lock (a slow reader
 // must not hold up publishing): the store writes meta and versions with renames, so each read sees whole
 // files. A version whose files vanish meanwhile (deleted) is left out; its meta lists only what was copied.
-// An artifact that can't be read at all is logged and left out, so one bad artifact doesn't stop the backup.
+// Anything else that can't be read is logged and the zip finished without it, but the error is errLeftOut:
+// a backup that lacks something without saying so is found out only when it's needed.
 func (s *Store) Export(w io.Writer) (int, error) {
 	ents, err := os.ReadDir(s.dir)
 	if err != nil {
@@ -40,6 +41,7 @@ func (s *Store) Export(w io.Writer) (int, error) {
 	}
 	z := zip.NewWriter(w)
 	n := 0
+	var left errLeftOut
 	for _, e := range ents {
 		if !validID(e.Name()) {
 			continue // .tmp
@@ -48,17 +50,21 @@ func (s *Store) Export(w io.Writer) (int, error) {
 		if err != nil {
 			if !errors.Is(err, errNotFound) { // errNotFound: a folder left by a crash before its meta
 				log.Printf("export: %s left out: %v", e.Name(), err)
+				left = append(left, e.Name())
 			}
 			continue
 		}
 		var kept []VersionInfo
 		for _, v := range m.Versions {
-			ok, err := s.exportVersion(z, m.ID, v)
+			missing, err := s.exportVersion(z, m.ID, v)
 			if err != nil {
 				return n, err // the zip itself failed (the writer): it can't be finished
 			}
-			if ok {
+			if missing == nil {
 				kept = append(kept, v)
+			} else if !errors.Is(missing, fs.ErrNotExist) { // not a delete
+				log.Printf("export: %s v%d left out: %v", m.ID, v.Version, missing)
+				left = append(left, fmt.Sprintf("%s v%d", m.ID, v.Version))
 			}
 		}
 		if len(kept) == 0 {
@@ -74,27 +80,37 @@ func (s *Store) Export(w io.Writer) (int, error) {
 		}
 		n++
 	}
-	return n, z.Close()
+	if err := z.Close(); err != nil {
+		return n, err
+	}
+	if left != nil {
+		return n, left
+	}
+	return n, nil
 }
 
-// exportVersion adds one version's files. ok is false if one of them can't be read (deleted meanwhile);
-// the ones already added stay in the zip unlisted, and import never reads what meta doesn't list.
-func (s *Store) exportVersion(z *zip.Writer, id string, v VersionInfo) (ok bool, err error) {
+// errLeftOut names what Export couldn't read (ids, or "id vN"); why is in the log, as it names paths here.
+type errLeftOut []string
+
+func (e errLeftOut) Error() string {
+	return "読めないものがあったので、バックアップを作りませんでした（理由はサーバーのログにあります）：" + strings.Join(e, "、")
+}
+
+// exportVersion adds one version's files. missing is why one of them can't be opened (fs.ErrNotExist: deleted
+// meanwhile); the ones already added stay in the zip unlisted, and import never reads what meta doesn't list.
+func (s *Store) exportVersion(z *zip.Writer, id string, v VersionInfo) (missing, err error) {
 	for _, f := range v.Files {
 		src, oerr := os.Open(filepath.Join(s.dir, id, fmt.Sprintf("v%d", v.Version), filepath.FromSlash(f)))
 		if oerr != nil {
-			if !errors.Is(oerr, fs.ErrNotExist) { // not a delete: say so, or every backup lacks it quietly
-				log.Printf("export: %s v%d left out: %v", id, v.Version, oerr)
-			}
-			return false, nil
+			return oerr, nil
 		}
 		err = add(z, fmt.Sprintf("%s/v%d/%s", id, v.Version, f), v.Created, func(w io.Writer) error { _, err := io.Copy(w, src); return err })
 		src.Close()
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 	}
-	return true, nil
+	return nil, nil
 }
 
 // ZipVersion writes one version's files under a folder named after the title, for opening as they are.
@@ -404,6 +420,9 @@ func importFrom(s *Store, name string) error {
 	for id, why := range res.Failed {
 		fmt.Fprintf(os.Stderr, "  %s: %s\n", id, why)
 	}
+	if len(res.Failed) > 0 { // a script restoring a backup must not take this for done
+		return fmt.Errorf("%d artifacts were not imported", len(res.Failed))
+	}
 	return nil
 }
 
@@ -440,7 +459,10 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 			}
 			return f, nil
 		}()
-		if err != nil {
+		if left := errLeftOut(nil); errors.As(err, &left) {
+			http.Error(w, left.Error(), http.StatusInternalServerError)
+			return
+		} else if err != nil {
 			if r.Context().Err() == nil {
 				serverErr(w, "export", err)
 			}

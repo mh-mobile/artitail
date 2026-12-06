@@ -489,3 +489,33 @@ func TestRestoredCommentsNameVersionsThatExist(t *testing.T) {
 		t.Errorf("exported: %+v", out.Comments)
 	}
 }
+
+// What can't be read (not deleted meanwhile) fails the backup and is named, instead of a download that looks
+// complete; artitail -import fails when an artifact wasn't added.
+func TestBackupSaysWhatItLacks(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	bad := publish(t, app, "", map[string]string{"a.html": "x"})
+	os.WriteFile(filepath.Join(a.store.dir, bad.ID, "meta.json"), []byte("{"), 0o644)
+	locked := publish(t, app, "", map[string]string{"a.html": "x"})
+	publish(t, app, locked.ID, map[string]string{"a.html": "y"})
+	f := filepath.Join(a.store.dir, locked.ID, "v1", "a.html")
+	os.Chmod(f, 0)
+	defer os.Chmod(f, 0o644)
+	rec := do(app, "GET", "/api/export", "", "Sec-Fetch-Site", "same-origin")
+	if rec.Code != 500 || !strings.Contains(rec.Body.String(), bad.ID) || !strings.Contains(rec.Body.String(), locked.ID+" v1") ||
+		strings.Contains(rec.Body.String(), a.store.dir) || rec.Header().Get("Content-Disposition") != "" {
+		t.Errorf("export: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+	if left, _ := os.ReadDir(filepath.Join(a.store.dir, ".tmp")); len(left) != 0 {
+		t.Errorf("left in .tmp: %v", left)
+	}
+	if err := exportTo(a.store, filepath.Join(t.TempDir(), "b.zip")); err == nil {
+		t.Error("artitail -export succeeded")
+	}
+
+	zipFile := filepath.Join(t.TempDir(), "bad.zip")
+	os.WriteFile(zipFile, buildZip(map[string]string{badID + "/meta.json": backupMeta(badID, nil, "index.html")}), 0o644)
+	if err := importFrom(a.store, zipFile); err == nil {
+		t.Error("artitail -import succeeded with an artifact left out")
+	}
+}
