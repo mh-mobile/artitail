@@ -124,6 +124,31 @@ func TestImageThumb(t *testing.T) {
 	}
 }
 
+// What thumbnails leave on disk is this Mac user's only, and ffmpeg's error (which names the file, and can hold a
+// newline) is logged as one line.
+func TestThumbFilesPrivateLogQuoted(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\nprintf 'bad\\n2026/01/01 00:00:00 audit: forged\\n' >&2\nexit 1\n"), 0o755)
+	t.Setenv("PATH", dir)
+	buf := captureLog(t)
+	a, app, _ := newTestApp(t)
+	var png1 bytes.Buffer
+	png.Encode(&png1, image.NewGray(image.Rect(0, 0, 8, 8)))
+	for name, files := range map[string]map[string]string{"thumb-v1.jpg": {"p.png": png1.String()}, "thumb-v1.failed": {"broken.mp4": "x"}} {
+		m := publish(t, app, "", files)
+		a.store.Thumb(context.Background(), m.ID, 1)
+		if st, err := os.Stat(filepath.Join(a.store.dir, m.ID, name)); err != nil || st.Mode().Perm() != 0o600 {
+			t.Errorf("%s: %v", name, err)
+			if err == nil {
+				t.Errorf("%s: %v", name, st.Mode().Perm())
+			}
+		}
+	}
+	if l := buf.String(); !strings.Contains(l, "audit: forged") || strings.Contains(l, "\n2026/01/01") {
+		t.Errorf("log:\n%s", l)
+	}
+}
+
 // Requests that ask at once for a thumbnail ffmpeg can't make run ffmpeg once, not once each.
 func TestThumbFailureOnceForConcurrentRequests(t *testing.T) {
 	dir := t.TempDir()

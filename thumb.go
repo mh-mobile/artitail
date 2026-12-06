@@ -86,7 +86,7 @@ func (s *Store) Frame(ctx context.Context, id string, ver VersionInfo, sec float
 		return nil, ctx.Err()
 	}
 	if err != nil {
-		log.Printf("frame %s v%d at %.3f: %v", id, ver.Version, sec, err)
+		log.Printf("frame %s v%d at %.3f: %q", id, ver.Version, sec, err) // quoted: it can carry file names
 		return nil, nil
 	}
 	return b, nil
@@ -144,9 +144,10 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 		return "", errNotFound
 	}
 	if err != nil {
-		log.Printf("thumb %s v%d: %v", id, v, err)
-		if ctx.Err() == nil { // the file's fault (bad file, no frame or 20s timeout), not a client that went away
-			s.inArtifact(id, v, func() { os.WriteFile(failed, nil, 0o644) })
+		log.Printf("thumb %s v%d: %q", id, v, err) // quoted: it can carry file names
+		// The file's fault (bad file, no frame or 20s timeout), not a client that went away
+		if ctx.Err() == nil {
+			s.inArtifact(id, v, func() { os.WriteFile(failed, nil, 0o600) })
 		}
 		return "", errNotFound
 	}
