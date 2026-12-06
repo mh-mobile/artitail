@@ -1064,27 +1064,30 @@ function seekTo(id, v, at) {
 async function cmSend(method, path, body) {
   const id = cur?.id;
   if (!id) return false;
-  const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/comments${path}`, { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }).catch(() => null);
-  // The answer is about this artifact: the panel shows it only if that is still the one open (put → show)
-  if (!r?.ok) {
-    const why = r ? (await r.text()).trim() || `エラー ${r.status}` : "送れませんでした";
-    if (cur?.id === id) $("#ai-st").textContent = why;
-    return false;
+  let r = null, a = null, why = "";
+  try {
+    r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/comments${path}`, { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    if (r.ok) a = (await r.json()).artifact;
+    else why = (await r.text()).trim() || `エラー ${r.status}`;
+  } catch {
+    // Cut off after the server answered OK: it may have done it, so the reload below shows what is there
+    why = r?.ok ? "返事が途中で切れました。表示を更新したので、届いたか確かめてください" : "送れませんでした";
   }
-  const a = (await r.json()).artifact;
-  if (cur?.id === id) $("#ai-st").textContent = "";
-  put(a);
-  load();
-  return true;
+  // The answer is about this artifact: the panel shows it only if that is still the one open (put → show)
+  if (cur?.id === id) $("#ai-st").textContent = why;
+  if (a) put(a);
+  if (a || r?.ok) load();
+  return !!a;
 }
 async function cmAdd() {
   const text = $("#cm-q").value.trim(), key = aiFor, v = +key.split("/")[1], at = videoAt();
   if (!text || !v || $("#cm-go").disabled) return;
   $("#cm-go").disabled = true;
-  if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }) })) {
-    if (aiFor === key) $("#cm-q").value = ""; else drafts.delete(key + "#cm-q"); // sent: not kept as a draft
-  }
-  $("#cm-go").disabled = false;
+  try {
+    if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }) })) {
+      if (aiFor === key) $("#cm-q").value = ""; else drafts.delete(key + "#cm-q"); // sent: not kept as a draft
+    }
+  } finally { $("#cm-go").disabled = false; }
 }
 $("#cm-go").addEventListener("click", cmAdd);
 $("#cm-q").addEventListener("keydown", e => { if (enter(e) && !e.shiftKey) { e.preventDefault(); cmAdd(); } });
