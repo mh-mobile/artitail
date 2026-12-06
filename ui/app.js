@@ -40,7 +40,9 @@ for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#addv", "newver
 $("[data-icon=search]").innerHTML = ICONS.search;
 
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
-const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.pdf$/i.test(f) ? "PDF" : /\.(md|markdown)$/i.test(f) ? "Markdown" : /\.(png|jpe?g|gif|webp|svg)$/i.test(f) ? "画像" : "ファイル";
+const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.pdf$/i.test(f) ? "PDF" : /\.(md|markdown)$/i.test(f) ? "Markdown" : /\.(png|jpe?g|gif|webp|svg|heic|heif|avif)$/i.test(f) ? "画像" : "ファイル";
+// A file as a link to open it (a kind the viewer doesn't show, or a photo this browser can't draw, such as HEIC off Apple)
+const fileLink = (url, name, k = "ファイル") => el("div", { className: "empty" }, capsule(k), el("a", { href: url, textContent: name, target: "_blank", style: "color:var(--link)" }));
 const capsule = k => { const c = el("div", { className: "lead cap" }, icon(KINDS[k][0])); c.style.setProperty("--k", KINDS[k][1]); return c; };
 
 const rtf = new Intl.RelativeTimeFormat("ja", { numeric: "auto" });
@@ -171,7 +173,7 @@ function lead(a) {
 }
 function makeLead(a) {
   const img = a.files.find(f => kind(f) === "画像");
-  if (img) return el("div", { className: "lead" }, el("img", { src: fileURL(a.id, a.version, img), alt: "", loading: "lazy" }));
+  if (img) return el("div", { className: "lead" }, el("img", { src: fileURL(a.id, a.version, img), alt: "", loading: "lazy", onerror: e => e.target.remove() }));
   if (kind(a.entry) === "動画") {
     // Server-rendered still (cached forever per version). Without ffmpeg on the server it 404s; fall back to the video's first frame.
     const box = el("div", { className: "lead" });
@@ -308,7 +310,8 @@ function show() {
       // in upload order: image, image-2, … (the server sorts image-2.jpg before image.jpg)
       const stem = f => f.replace(/\.[^./]*$/, "");
       const imgs = ver.files.filter(f => kind(f) === "画像").sort((x, y) => stem(x).localeCompare(stem(y), undefined, { numeric: true }));
-      v = imgs.length < 2 ? el("img", { src: url, alt: a.title }) : gallery(imgs.map(f => fileURL(a.id, ver.version, f)), imgs);
+      v = imgs.length < 2 ? el("img", { src: url, alt: a.title, onerror: e => e.target.replaceWith(fileLink(url, ver.entry, "画像")) })
+        : gallery(imgs.map(f => fileURL(a.id, ver.version, f)), imgs);
       break;
     }
     // iPhone Safari shows a PDF in a frame as one still page (or nothing): on touch screens, open it in the
@@ -321,7 +324,7 @@ function show() {
           el("div", { textContent: ver.entry }),
           el("a", { className: "openbtn", href: url, target: "_blank", rel: "noopener", textContent: "PDF を開く" }))
       : el("iframe", { src: url, title: a.title }); break;
-    default: v = el("div", { className: "empty" }, capsule("ファイル"), el("a", { href: url, textContent: ver.entry, target: "_blank", style: "color:var(--link)" }));
+    default: v = fileLink(url, ver.entry);
   }
   $("#body").replaceChildren(v);
 }
@@ -330,8 +333,14 @@ $("#retry").addEventListener("click", load);
 $("#src").addEventListener("click", () => { srcFor = srcFor === cur?.id ? "" : cur?.id || ""; show(); });
 // Several photos, one under another. Tap one: the viewer opens on it.
 function gallery(srcs, names) {
-  const g = el("div", { className: "gallery" }, ...srcs.map((src, i) =>
-    pressable(el("img", { src, alt: names[i], loading: "lazy", onclick: () => viewPhotos(i) }), () => viewPhotos(i))));
+  // one this browser can't draw becomes a link; the photo viewer counts only the photos shown
+  const photo = (src, name) => {
+    const view = () => viewPhotos([...g.querySelectorAll("img")].indexOf(img));
+    const img = pressable(el("img", { src, alt: name, loading: "lazy", onclick: view,
+      onerror: () => img.replaceWith(el("a", { href: src, textContent: name, target: "_blank", style: "color:var(--link); padding:8px" })) }), view);
+    return img;
+  };
+  const g = el("div", { className: "gallery" }, ...srcs.map((src, i) => photo(src, names[i])));
   const go = dir => {
     // where each photo starts (8px above it: the list's padding); the next start below the view's top, or the last above it
     const top = g.scrollTop, at = [...g.children].map(p => p.offsetTop - 8);
@@ -389,7 +398,7 @@ $("#full").addEventListener("click", e => {
   if (!g) return;
   e.preventDefault();
   const top = g.getBoundingClientRect().top;
-  const i = [...g.children].findIndex(x => { const r = x.getBoundingClientRect(); return (r.top + r.bottom) / 2 > top; });
+  const i = [...g.querySelectorAll("img")].findIndex(x => { const r = x.getBoundingClientRect(); return (r.top + r.bottom) / 2 > top; });
   viewPhotos(Math.max(i, 0));
 });
 // ==== Keys, sidebar, refresh ====
@@ -847,7 +856,9 @@ $("#shm-link").addEventListener("click", () => {
   $("#sh-what").textContent = `「${shareFor.title}」 v${shareFor.v}`;
   // What a link opens: what its page shows, as the server decides (shareShows in share_public.go)
   const { entry, files } = shareFor, page = ["HTML", "Markdown"].includes(kind(entry));
-  const reach = page ? files : kind(entry) === "画像" ? files.filter(f => kind(f) === "画像") : [entry];
+  // The server's photos for this (share_public.go) are fewer than the viewer's: not HEIC, HEIF or AVIF
+  const shareImg = f => /\.(png|jpe?g|gif|webp|svg)$/i.test(f);
+  const reach = page ? files : shareImg(entry) ? files.filter(shareImg) : [entry];
   $("#sh-reach").textContent = reach.length === 1 ? `リンクから開けるのは ${entry} だけです。`
     : page ? `リンクからは、この版のファイル ${reach.length} 個すべてが開けます（ページがほかのファイルを読み込むことがあるため）。`
     : `リンクから開けるのは、この版の画像 ${reach.length} 枚です。`;
