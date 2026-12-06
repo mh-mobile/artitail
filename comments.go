@@ -195,12 +195,16 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 	})))
 	mux.HandleFunc("PATCH /api/artifacts/{id}/comments/{cid}", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Done bool `json:"done"`
+			Done *bool `json:"done"`
 		}
 		if !decodeBody(w, r, &in) {
 			return
 		}
-		m, err := a.store.SetCommentDone(r.PathValue("id"), r.PathValue("cid"), in.Done)
+		if in.Done == nil { // {} would otherwise open a done comment again
+			http.Error(w, "done（true か false）がありません", http.StatusBadRequest)
+			return
+		}
+		m, err := a.store.SetCommentDone(r.PathValue("id"), r.PathValue("cid"), *in.Done)
 		if err != nil {
 			httpErr(w, err)
 			return

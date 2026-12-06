@@ -70,6 +70,11 @@ func TestComments(t *testing.T) {
 	if do(app, "PATCH", cp, `{"done":true}`, page...); comments(t, a, m.ID)[0].DoneIn != 2 {
 		t.Error("not done in the latest version")
 	}
+	for _, body := range []string{`{}`, `{"done":null}`} { // nothing said: nothing changes
+		if rec := do(app, "PATCH", cp, body, page...); rec.Code != 400 || comments(t, a, m.ID)[0].DoneIn != 2 {
+			t.Errorf("%s: %d, done in %d", body, rec.Code, comments(t, a, m.ID)[0].DoneIn)
+		}
+	}
 	if do(app, "PATCH", cp, `{"done":false}`, page...); comments(t, a, m.ID)[0].DoneIn != 0 {
 		t.Error("not open again")
 	}
