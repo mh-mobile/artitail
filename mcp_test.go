@@ -251,6 +251,34 @@ func TestGetArtifactSaysItIsData(t *testing.T) {
 	}
 }
 
+// list_artifacts says its titles, descriptions and tags are data (anyone on the tailnet can write them), and cuts
+// a long description; get_artifact has it whole, and the files of only the version it reads.
+func TestListSaysItIsData(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	long := strings.Repeat("説", listDesc+100)
+	body, ct := multipartBody(t, map[string]string{"description": long}, map[string]string{"a.html": "1"})
+	m := publishOK(t, app, body, ct)
+	publish(t, app, m.ID, map[string]string{"b.html": "2"})
+	cs := mcpClient(t, a)
+	var l ListOut
+	text, _ := call(t, cs, "list_artifacts", map[string]any{})
+	if json.Unmarshal([]byte(text), &l); l.Notice != listUntrusted || len(l.Artifacts) != 1 || l.Artifacts[0].Description != long[:listDesc*len("説")]+"…" {
+		t.Errorf("list: %s", text)
+	}
+	for v, want := range map[int]string{0: "b.html", 1: "a.html"} {
+		var out GetOut
+		text, _ := call(t, cs, "get_artifact", map[string]any{"id": m.ID, "version": v})
+		json.Unmarshal([]byte(text), &out)
+		var files []string
+		for _, x := range out.Artifact.Versions {
+			files = append(files, x.Files...)
+		}
+		if strings.Join(files, ",") != want || out.Artifact.Description != long || len(out.Artifact.Files) != 1 {
+			t.Errorf("get v%d: files %v", v, files)
+		}
+	}
+}
+
 // A binary file isn't returned as text, even when it is valid UTF-8 (NULs are): the agent is told why.
 func TestGetArtifactBinary(t *testing.T) {
 	a, app, _ := newTestApp(t)
