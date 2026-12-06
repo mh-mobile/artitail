@@ -52,14 +52,15 @@ func (a *App) FilesHandler() http.Handler {
 		if n > 0 {
 			cache = "public, max-age=31536000, immutable"
 		}
-		serveStored(w, r, f, name, a.filesURL, a.appURL, cache)
+		serveStored(w, r, f, name, a.filesURL, a.appURL, cache, false)
 	}))
 }
 
 // serveStored sends one stored file, from the files origin or a share link (origin: where /_/ assets are).
 // app is the one site that may read it besides the artifacts ("": none).
 // cache is the file's Cache-Control; pages made from it are no-cache (they change between releases), unless no-store.
-func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origin, app, cache string) {
+// public: a share link's (the internet reads it).
+func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origin, app, cache string, public bool) {
 	st, _ := f.Stat()
 	if _, ok := r.URL.Query()["download"]; ok {
 		// Saved, not shown (the viewer's "send or save" on a Mac). No filename here: the browser takes the
@@ -81,7 +82,7 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origi
 		return
 	}
 	if render {
-		serveMarkdown(w, f, path.Base(name), origin)
+		serveMarkdown(w, f, path.Base(name), origin, public)
 		return
 	}
 	if source {

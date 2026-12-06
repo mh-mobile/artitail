@@ -210,8 +210,8 @@ li > input[type=checkbox] { margin:0 .4em 0 -1.3em; }
 ul:has(> li > input[type=checkbox]) { list-style:none; }
 `
 
-// serveMarkdown sends a .md file as a script-free HTML page.
-func serveMarkdown(w http.ResponseWriter, f *os.File, title, origin string) {
+// serveMarkdown sends a .md file as a script-free HTML page. public: a share link's, which the internet reads.
+func serveMarkdown(w http.ResponseWriter, f *os.File, title, origin string, public bool) {
 	src, err := io.ReadAll(f)
 	var out []byte
 	var diagram, ok bool
@@ -233,10 +233,10 @@ func serveMarkdown(w http.ResponseWriter, f *os.File, title, origin string) {
 	if diagram {
 		sandbox, scripts = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox", "; script-src "+origin+"/_/"
 	}
-	// Images from other sites too, but not on a share link's page (it writes through liveWriter): the internet
-	// reads those, and each image's site would learn who opened the link, and when.
+	// Images from other sites too, but not on a share link's page: each image's site would learn who opened
+	// the link, and when.
 	img := origin + " data: https:"
-	if _, shared := w.(liveWriter); shared {
+	if public {
 		img = origin + " data:"
 	}
 	w.Header().Set("Content-Security-Policy", sandbox+"; default-src 'none'"+scripts+"; style-src 'unsafe-inline'; img-src "+img)
