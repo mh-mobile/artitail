@@ -133,6 +133,14 @@ func main() {
 			st, err := lc.StatusWithoutPeers(r.Context())
 			return err == nil && isOwnerOf(w, st.Self)
 		}
+		// A tagged device (Grok Bot) is a bot: it may only publish, and see and change what it made (botOf)
+		app.node = func(r *http.Request) (string, bool) {
+			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
+			if err != nil {
+				w = nil // can't tell: as a bot
+			}
+			return botOf(w)
+		}
 	}
 
 	log.Printf("app:   %s  (MCP: %s/mcp)", app.appURL, app.appURL)

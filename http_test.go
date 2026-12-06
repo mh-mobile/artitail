@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -367,6 +368,125 @@ func TestIsOwnerOf(t *testing.T) {
 		if got := isOwnerOf(c.w, c.self); got != c.want {
 			t.Errorf("%s: %v", name, got)
 		}
+	}
+}
+
+func TestBotOf(t *testing.T) {
+	who := func(n *tailcfg.Node) *apitype.WhoIsResponse { return &apitype.WhoIsResponse{Node: n} }
+	for name, c := range map[string]struct {
+		w    *apitype.WhoIsResponse
+		id   string
+		want bool
+	}{
+		"a tagged device (Grok Bot)": {who(&tailcfg.Node{StableID: "nBOT", Tags: []string{"tag:grokbot"}}), "nBOT", true},
+		"a person's device":          {who(&tailcfg.Node{StableID: "nME", User: 7}), "nME", false},
+		"unknown device":             {&apitype.WhoIsResponse{}, "", true},
+		"no answer from WhoIs":       {nil, "", true},
+	} {
+		if id, bot := botOf(c.w); id != c.id || bot != c.want {
+			t.Errorf("%s: %q %v", name, id, bot)
+		}
+	}
+}
+
+// botApp: the device is X-Node, a bot (tagged) when X-Bot is set; a bot is never the owner (isOwnerOf).
+func botApp(t *testing.T) (*App, http.Handler) {
+	a, _, _ := newTestApp(t)
+	a.node = func(r *http.Request) (string, bool) { return r.Header.Get("X-Node"), r.Header.Get("X-Bot") != "" }
+	a.owner = func(r *http.Request) bool { return r.Header.Get("X-Bot") == "" }
+	return a, a.Handler(nil)
+}
+
+var bot1, bot2 = []string{"X-Node", "n-bot1", "X-Bot", "1"}, []string{"X-Node", "n-bot2", "X-Bot", "1"}
+
+// A bot (a tagged device) may publish new artifacts, and read, list, edit and publish new versions of the ones
+// it made; nothing else. A person's device keeps all it could do. The creator is kept, and never sent.
+func TestBotIsPublishOnly(t *testing.T) {
+	a, app := botApp(t)
+	var sent strings.Builder // every response: none may name the creator
+	req := func(method, path, body string, hdr ...string) *httptest.ResponseRecorder {
+		rec := do(app, method, path, body, hdr...)
+		sent.WriteString(rec.Body.String())
+		return rec
+	}
+	pub := func(id string, hdr ...string) *httptest.ResponseRecorder {
+		body, ct := multipartBody(t, map[string]string{"id": id}, map[string]string{"a.html": "x"})
+		rec := post(app, body, ct, hdr...)
+		sent.WriteString(rec.Body.String())
+		return rec
+	}
+	other := publish(t, app, "", map[string]string{"a.html": "x"}).ID // a person's; no creator, as before this change
+	rec := pub("", bot1...)
+	var out struct{ Artifact *Meta }
+	if json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != 200 || out.Artifact == nil {
+		t.Fatalf("a bot's new artifact: %d %s", rec.Code, rec.Body)
+	}
+	own := out.Artifact.ID
+	nobody := []string{"X-Bot", "1"} // a bot whose id the lookup didn't give: matches no creator, not even none
+	ownPage := append(slices.Clone(page), bot1...)
+	for _, c := range []struct {
+		hdr                []string
+		method, path, body string
+		code               int
+	}{
+		{bot1, "GET", "/api/artifacts/" + own, "", 200},
+		{bot1, "GET", "/api/artifacts/" + other, "", 403},
+		{bot2, "GET", "/api/artifacts/" + own, "", 403},
+		{nobody, "GET", "/api/artifacts/" + other, "", 403},
+		{bot1, "PATCH", "/api/artifacts/" + own, `{"title":"mine"}`, 200},
+		{bot1, "PATCH", "/api/artifacts/" + other, `{"title":"x"}`, 403},
+		{bot1, "DELETE", "/api/artifacts/" + own + "/versions/1", "", 403},
+		{bot1, "DELETE", "/api/artifacts/" + own + "?latest=1", "", 403},
+		{ownPage, "POST", "/api/artifacts/" + own + "/comments", `{"version":1,"text":"x"}`, 403},
+		{bot1, "GET", "/api/export", "", 403},
+		{append([]string{"Content-Type", "application/zip"}, bot1...), "POST", "/api/import", "PK", 403},
+		{bot1, "GET", "/api/artifacts/" + own + "/versions/1/zip", "", 403},
+		{bot1, "GET", "/api/artifacts/" + own + "/thumb?v=1", "", 403},
+		{bot1, "GET", "/api/shares", "", 403},
+		{bot1, "GET", "/", "", 200}, // the page; what it asks for is refused
+	} {
+		if rec := req(c.method, c.path, c.body, c.hdr...); rec.Code != c.code || c.code == 403 && !strings.Contains(rec.Body.String(), "bot") {
+			t.Errorf("%v %s %s: %d %s", c.hdr, c.method, c.path, rec.Code, rec.Body)
+		}
+	}
+	if rec := pub(own, bot1...); rec.Code != 200 {
+		t.Errorf("a new version of its own: %d %s", rec.Code, rec.Body)
+	}
+	if rec := pub(other, bot1...); rec.Code != 403 {
+		t.Errorf("a new version of another's: %d %s", rec.Code, rec.Body)
+	}
+	if m, _ := a.store.Get(other); m.Version != 1 || m.Title != "a.html" {
+		t.Errorf("another's changed: %+v", m)
+	}
+	list := func(hdr ...string) (ids []string) {
+		var l struct{ Artifacts []*Meta }
+		json.Unmarshal(req("GET", "/api/artifacts", "", hdr...).Body.Bytes(), &l)
+		for _, m := range l.Artifacts {
+			ids = append(ids, m.ID)
+		}
+		return ids
+	}
+	if got := list(bot1...); !slices.Equal(got, []string{own}) || len(list()) != 2 || len(list(nobody...)) != 0 || len(list(bot2...)) != 0 {
+		t.Errorf("lists: bot %v, person %v", got, list())
+	}
+	// A person may do all of it to a bot's artifact; its creator stays through each change
+	if rec := req("POST", "/api/artifacts/"+own+"/comments", `{"version":1,"text":"x"}`, page...); rec.Code != 200 {
+		t.Errorf("a person's comment: %d %s", rec.Code, rec.Body)
+	}
+	if rec := req("PATCH", "/api/artifacts/"+own, `{"title":"edited"}`); rec.Code != 200 {
+		t.Errorf("a person's edit: %d %s", rec.Code, rec.Body)
+	}
+	if rec := req("DELETE", "/api/artifacts/"+own+"/versions/1", ""); rec.Code != 200 {
+		t.Errorf("a person's delete: %d %s", rec.Code, rec.Body)
+	}
+	if m, _ := a.store.Get(own); m.Creator != "n-bot1" || m.Title != "edited" {
+		t.Errorf("creator after changes: %q (%s)", m.Creator, m.Title)
+	}
+	if b, _ := os.ReadFile(filepath.Join(a.store.dir, own, "meta.json")); !strings.Contains(string(b), `"creator_node": "n-bot1"`) {
+		t.Errorf("meta.json: %s", b)
+	}
+	if strings.Contains(sent.String(), "n-bot1") || strings.Contains(sent.String(), "creator_node") {
+		t.Errorf("the creator was sent")
 	}
 }
 

@@ -49,7 +49,30 @@ type Meta struct {
 	Resolves []string `json:"-"`
 	// OpenComments counts the open comments, in what MCP's list_artifacts returns (instead of them)
 	OpenComments int `json:"open_comments,omitempty"`
+	// Creator: the stable id (WhoIs) of the device that made it, so a bot is held to its own. Kept in meta.json
+	// (metaFile), never in a response or a backup. In a publish: the device publishing.
+	Creator string `json:"-"`
+	// Bot: a publish from a bot (a tagged device): a new version only of what it made; never stored
+	Bot bool `json:"-"`
 }
+
+// metaFile is a meta as meta.json holds it: with its creator, which Meta leaves out of everything sent.
+type metaFile struct {
+	*Meta
+	Creator string `json:"creator_node,omitempty"`
+}
+
+// writeMeta writes m as the meta of artifact id (its folder's name: a copied folder's meta holds another).
+func (s *Store) writeMeta(id string, m *Meta) error {
+	return writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), metaFile{m, m.Creator})
+}
+
+// errBot: what a bot may do, said when it tries anything else.
+var errBot = errors.New("this device is a bot (a tagged tailnet device): it may publish new artifacts, and list, read, edit and publish new versions of the ones it published itself; nothing else (no deleting, comments, sharing, Ask or backups)")
+
+// botMay says whether a caller (node: its device's stable id) may touch m: anyone but a bot may, a bot only
+// what it made. An artifact from before creators were kept has none: no bot's.
+func botMay(m *Meta, node string, bot bool) bool { return !bot || node != "" && node == m.Creator }
 
 type VersionInfo struct {
 	Version   int       `json:"version"`
@@ -297,10 +320,13 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	defer s.mu.Unlock()
 
 	now := time.Now().UTC()
-	m := &Meta{Created: now}
+	m := &Meta{Created: now, Creator: in.Creator}
 	if id != "" {
 		if m, err = s.get(id); err != nil {
 			return nil, err
+		}
+		if !botMay(m, in.Creator, in.Bot) { // here, under the lock: a multipart id arrives with the files
+			return nil, errBot
 		}
 	} else {
 		b := make([]byte, 6)
@@ -352,7 +378,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	}
 	err = syncDir(filepath.Dir(vdir))
 	if err == nil {
-		err = writeJSONAtomic(filepath.Join(s.dir, m.ID, "meta.json"), m)
+		err = s.writeMeta(m.ID, m)
 	}
 	if err != nil {
 		os.RemoveAll(vdir) // not published: nothing lists it
@@ -458,7 +484,9 @@ func writeJSONAtomic(name string, v any) error {
 
 // writeMetaSynced writes an artifact's meta.json as writeJSONSynced does: the one place for meta writes that must
 // know they're synced (a first publish, a version delete).
-func writeMetaSynced(name string, m *Meta) error { return writeJSONSynced(name, m) }
+func writeMetaSynced(name string, m *Meta) error {
+	return writeJSONSynced(name, metaFile{m, m.Creator})
+}
 
 // writeJSONSynced is writeJSONAtomic that says errUnsynced when the folder's sync fails, for callers that remove
 // what the old content lists once the new one is written.
@@ -538,9 +566,11 @@ func (s *Store) get(id string) (*Meta, error) {
 		return nil, err
 	}
 	var m Meta
-	if err := json.Unmarshal(b, &m); err != nil {
+	f := metaFile{Meta: &m}
+	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, err
 	}
+	m.Creator = f.Creator
 	m.OpenComments = 0        // counted for list_artifacts only; one in a meta.json (a backup's) isn't believed
 	if len(m.Versions) == 0 { // written before version history existed (all were v1)
 		m.Versions = []VersionInfo{{Version: m.Version, Entry: m.Entry, Files: m.Files, Created: m.Updated}}
@@ -675,7 +705,7 @@ func (s *Store) Edit(id string, title, description *string, tags *[]string, proj
 	if err := checkMeta(m); err != nil {
 		return nil, err
 	}
-	return m, writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), m)
+	return m, s.writeMeta(id, m)
 }
 
 // inArtifact runs f under the store lock if version v of the artifact still exists, so writes into its

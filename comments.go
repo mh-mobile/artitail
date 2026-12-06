@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -101,7 +100,7 @@ func (s *Store) change(id string, f func(*Meta) error) (*Meta, error) {
 	if err := checkMeta(m); err != nil {
 		return nil, err
 	}
-	return m, writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), m)
+	return m, s.writeMeta(id, m)
 }
 
 // AddComment adds a comment on version v; at (seconds) is kept only when that version is a video.

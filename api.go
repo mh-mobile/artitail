@@ -49,7 +49,8 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	in := Meta{CreatedBy: a.whoami(r)} // multipart fields can't override this
+	in := Meta{CreatedBy: a.whoami(r)} // multipart fields can't override these
+	in.Creator, in.Bot = a.device(r)
 	owner, asked := a.isOwner(r), []string(nil)
 	m, err := a.store.Publish(&in, func(put func(string, io.Reader) error) error {
 		for {
@@ -127,10 +128,12 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			httpErr(w, err)
 			return
 		}
+		list = a.visibleTo(r, list) // a bot sees only what it made
 		writeJSON(w, map[string]any{"files_url": a.filesURL, "artifacts": list, "version": version})
 	})
 	mux.HandleFunc("GET /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
-		m, err := a.store.Get(r.PathValue("id"))
+		node, bot := a.device(r)
+		m, err := a.mayTouch(r.PathValue("id"), node, bot)
 		if err != nil {
 			httpErr(w, err)
 			return
@@ -157,6 +160,11 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var in EditIn
 		if !decodeBody(w, r, &in) {
+			return
+		}
+		node, bot := a.device(r)
+		if _, err := a.mayTouch(r.PathValue("id"), node, bot); err != nil { // its creator never changes
+			httpErr(w, err)
 			return
 		}
 		m, err := a.store.Edit(r.PathValue("id"), in.Title, in.Description, in.Tags, in.Project)

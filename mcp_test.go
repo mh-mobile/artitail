@@ -15,19 +15,86 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// mcpClient connects the SDK's own client to a's MCP endpoint, served by a test server.
-func mcpClient(t *testing.T, a *App) *mcp.ClientSession {
+// mcpClient connects the SDK's own client to a's MCP endpoint, served by a test server. hdr (name, value, …)
+// goes on every request: who the caller is, for a fake WhoIs (botApp).
+func mcpClient(t *testing.T, a *App, hdr ...string) *mcp.ClientSession {
 	t.Helper()
 	srv := httptest.NewServer(nil)
 	t.Cleanup(srv.Close)
 	a.appURL = srv.URL
 	srv.Config.Handler = a.Handler(a.MCPHandler())
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "0"}, nil).Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: srv.URL + "/mcp"}, nil)
+	tr := &mcp.StreamableClientTransport{Endpoint: srv.URL + "/mcp", HTTPClient: &http.Client{Transport: withHeaders(hdr)}}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "0"}, nil).Connect(context.Background(), tr, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cs.Close() })
 	return cs
+}
+
+type withHeaders []string
+
+func (h withHeaders) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	for i := 0; i+1 < len(h); i += 2 {
+		r.Header.Set(h[i], h[i+1])
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// Over MCP a bot may publish new artifacts, and list, read, edit and publish new versions of its own; it may
+// not delete. Its identity is the server's (WhoIs): headers a client sends can't make it another device, and
+// a person's device isn't made a bot by them either.
+func TestBotOverMCP(t *testing.T) {
+	a, app := botApp(t)
+	other := publish(t, app, "", map[string]string{"a.html": "x"}).ID // a person's
+	bot := mcpClient(t, a, bot1...)
+	var said strings.Builder
+	try := func(cs *mcp.ClientSession, tool string, args map[string]any) (string, bool) {
+		text, isErr := call(t, cs, tool, args)
+		said.WriteString(text)
+		return text, isErr
+	}
+	files := []map[string]any{{"path": "index.html", "content": "1"}}
+	text, isErr := try(bot, "publish_artifact", map[string]any{"title": "t", "project": "", "files": files})
+	var out PublishOut
+	if json.Unmarshal([]byte(text), &out); isErr || out.ID == "" {
+		t.Fatalf("a new artifact: %s", text)
+	}
+	own := out.ID
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		ok   bool
+	}{
+		{"publish_artifact", map[string]any{"id": own, "project": "", "files": files}, true},
+		{"publish_artifact", map[string]any{"id": other, "project": "", "files": files}, false},
+		{"update_artifact", map[string]any{"id": own, "title": "mine"}, true},
+		{"update_artifact", map[string]any{"id": other, "title": "x"}, false},
+		{"get_artifact", map[string]any{"id": own}, true},
+		{"get_artifact", map[string]any{"id": other}, false},
+		{"delete_version", map[string]any{"id": own, "version": 1}, false},
+	} {
+		if text, isErr := try(bot, c.tool, c.args); isErr == c.ok || !c.ok && text != errBot.Error() {
+			t.Errorf("%s %v: %v %s", c.tool, c.args, isErr, text)
+		}
+	}
+	text, _ = try(bot, "list_artifacts", map[string]any{})
+	var l ListOut
+	if json.Unmarshal([]byte(text), &l); l.Total != 1 || len(l.Artifacts) != 1 || l.Artifacts[0].ID != own {
+		t.Errorf("list: %s", text)
+	}
+	forger := mcpClient(t, a, "X-Node", "n-bot2", "X-Bot", "1", nodeHeader, "n-bot1")
+	if _, isErr := try(forger, "get_artifact", map[string]any{"id": own}); !isErr {
+		t.Error("another bot read it, claiming its id")
+	}
+	person := mcpClient(t, a, botHeader, "1")
+	if text, isErr := try(person, "delete_version", map[string]any{"id": own, "version": 1}); isErr {
+		t.Errorf("a person, sending the bot header: %s", text)
+	}
+	if strings.Contains(said.String(), "n-bot1") || strings.Contains(said.String(), "creator_node") {
+		t.Error("the creator was sent")
+	}
 }
 
 // call calls a tool and returns its text, and whether it is an error.

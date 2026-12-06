@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,9 +34,61 @@ type App struct {
 	ask      *asker // AI questions about an artifact; nil: off (tests)
 	// owner says whether a request comes from the person who owns this ArtiTail (its tailnet node). nil: no one.
 	owner func(*http.Request) bool
+	// node gives the device behind a request: its stable id, and whether it is a bot (botOf). nil: this Mac.
+	node func(*http.Request) (id string, bot bool)
 }
 
-const whoHeader, ownerHeader = "Artitail-Who", "Artitail-Owner"
+const whoHeader, ownerHeader, nodeHeader, botHeader = "Artitail-Who", "Artitail-Owner", "Artitail-Node", "Artitail-Bot"
+
+func (a *App) device(r *http.Request) (id string, bot bool) {
+	if a.node == nil {
+		return "", false
+	}
+	return a.node(r)
+}
+
+// botOf reads a WhoIs answer: the device's stable id (it outlives renames), and whether it is a bot, a tagged
+// device (Grok Bot joins as tag:grokbot). No answer counts as a bot: a failed lookup never opens more.
+func botOf(w *apitype.WhoIsResponse) (id string, bot bool) {
+	if w == nil || w.Node == nil {
+		return "", true
+	}
+	return string(w.Node.StableID), w.Node.IsTagged()
+}
+
+// mayTouch gets artifact id for a caller: errBot if it is a bot's and not one it made.
+func (a *App) mayTouch(id, node string, bot bool) (*Meta, error) {
+	m, err := a.store.Get(id)
+	if err == nil && !botMay(m, node, bot) {
+		return nil, errBot
+	}
+	return m, err
+}
+
+// visibleTo leaves a bot only what it made, of a list (GET /api/artifacts calls it).
+func (a *App) visibleTo(r *http.Request, list []*Meta) []*Meta {
+	node, bot := a.device(r)
+	return slices.DeleteFunc(list, func(m *Meta) bool { return !botMay(m, node, bot) })
+}
+
+// botRoutes are all a bot may reach of the app host's API and MCP; the handlers keep it to what it made.
+var botRoutes = []string{"GET /api/artifacts", "GET /api/artifacts/{id}", "POST /api/artifacts", "PATCH /api/artifacts/{id}", "/mcp"}
+
+// botGuard refuses a bot every other route, including any added later; the page itself (GET, outside /api/)
+// still loads, so a person whose lookup failed sees why.
+func (a *App) botGuard(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, bot := a.device(r); bot {
+			_, p := mux.Handler(r)
+			if !slices.Contains(botRoutes, p) && (!strings.HasPrefix(p, "GET /") || strings.Contains(p, "/api/")) {
+				audit(a.whoami(r), "refused %s (bot)", p)
+				http.Error(w, errBot.Error(), http.StatusForbidden)
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
 
 func (a *App) whoami(r *http.Request) string {
 	if a.who == nil {
@@ -98,10 +151,16 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 			if a.isOwner(r) {
 				r.Header.Set(ownerHeader, "1")
 			}
+			node, bot := a.device(r)
+			r.Header.Set(nodeHeader, node)
+			r.Header.Del(botHeader)
+			if bot {
+				r.Header.Set(botHeader, "1")
+			}
 			mcpHandler.ServeHTTP(w, r)
 		}))
 	}
-	return hostGuard(a.appURL, csrfGuard(a.appURL, mux))
+	return hostGuard(a.appURL, csrfGuard(a.appURL, a.botGuard(mux)))
 }
 
 func (a *App) describe(m *Meta) map[string]any {
@@ -263,6 +322,10 @@ func httpErr(w http.ResponseWriter, err error) {
 	}
 	if errors.Is(err, errStale) {
 		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if errors.Is(err, errBot) {
+		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
 	if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {

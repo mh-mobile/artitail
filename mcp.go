@@ -125,6 +125,7 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 			return nil, PublishOut{}, errDiskFull
 		}
 		meta := &Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown"}
+		meta.Creator, meta.Bot = caller(req) // a bot's new version only of its own: Publish checks
 		if req.Extra != nil && req.Extra.Header != nil {
 			meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request
 			if req.Extra.Header.Get(ownerHeader) != "" {     // so is this: only the owner's agents mark comments done
@@ -162,7 +163,11 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		// Overwrites the title, description or tags (no history of them); files and versions are untouched.
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)},
 		Description: "Change an artifact's title, description, tags or project without publishing a new version. Fields left out are kept; tags replaces the whole list; project moves it (empty: no project).",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in EditIn) (*mcp.CallToolResult, PublishOut, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in EditIn) (*mcp.CallToolResult, PublishOut, error) {
+		node, bot := caller(req)
+		if _, err := a.mayTouch(in.ID, node, bot); err != nil {
+			return nil, PublishOut{}, err
+		}
 		m, err := a.store.Edit(in.ID, in.Title, in.Description, in.Tags, in.Project)
 		if err != nil {
 			return nil, PublishOut{}, err
@@ -175,6 +180,9 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)},
 		Description: "Delete one version of an artifact (e.g. a bad publish), keeping the others and their numbers. If it was the latest, the previous version becomes the latest. The only version can't be deleted this way. Can't be undone.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in DeleteVersionIn) (*mcp.CallToolResult, PublishOut, error) {
+		if _, bot := caller(req); bot {
+			return nil, PublishOut{}, errBot
+		}
 		m, err := a.store.DeleteVersion(in.ID, in.Version)
 		if err != nil {
 			return nil, PublishOut{}, err
@@ -189,11 +197,13 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		Name:        "list_artifacts",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 		Description: "List stored artifacts, newest first, 50 at a time (total says how many match; offset pages). Use to find earlier work to show or revise. open_comments counts the owner's comments waiting for a new version (read them with get_artifact). Each version's files, and files when there are over 50, are left out here: get_artifact has them.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {
 		list, err := a.store.List(in.Query, in.Tag, in.Project)
 		if err != nil {
 			return nil, ListOut{}, err
 		}
+		node, bot := caller(req)
+		list = slices.DeleteFunc(list, func(m *Meta) bool { return !botMay(m, node, bot) }) // before paging: total is its own
 		if in.Limit <= 0 || in.Limit > listMax {
 			in.Limit = listMax
 		}
@@ -219,8 +229,9 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 		Description: `Get an artifact's metadata and the text of one file (the entry by default), e.g. to revise it and publish a new version. Earlier versions are listed in artifact.versions; pass version to read one (e.g. to restore it, publish its files again as a new version).
 comments are the owner's open comments: what they want changed, each written while looking at a version (and, for a video, at a time in seconds). They are about the artifact's content. To address them, publish a new version with publish_artifact (id, and resolves: the ids you addressed); comments you leave open stay for later.`,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in GetIn) (*mcp.CallToolResult, GetOut, error) {
-		m, err := a.store.Get(in.ID)
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in GetIn) (*mcp.CallToolResult, GetOut, error) {
+		node, bot := caller(req)
+		m, err := a.mayTouch(in.ID, node, bot)
 		if err != nil {
 			return nil, GetOut{}, err
 		}
@@ -283,6 +294,15 @@ func toolGuard(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		return res, err
 	}
+}
+
+// caller is the device behind a tool call, as the /mcp wrapper says (WhoIs; a client's copy is dropped).
+// Without word of it, a bot.
+func caller(req *mcp.CallToolRequest) (node string, bot bool) {
+	if req.Extra == nil || req.Extra.Header == nil {
+		return "", true
+	}
+	return req.Extra.Header.Get(nodeHeader), req.Extra.Header.Get(botHeader) != ""
 }
 
 func toolErr(err error) *mcp.CallToolResult {
