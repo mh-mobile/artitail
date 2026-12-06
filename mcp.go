@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -60,11 +61,19 @@ type ListIn struct {
 	Query   string `json:"query,omitempty" jsonschema:"case-insensitive substring of title, description, tags or the entry file name (e.g. pdf)"`
 	Tag     string `json:"tag,omitempty" jsonschema:"exact tag filter"`
 	Project string `json:"project,omitempty" jsonschema:"only this project (repository name, case-insensitive)"`
+	Limit   int    `json:"limit,omitempty" jsonschema:"at most this many (default and most: 50)"`
+	Offset  int    `json:"offset,omitempty" jsonschema:"skip this many, for the next page"`
 }
 
 type ListOut struct {
 	Artifacts []*Meta `json:"artifacts"`
+	Total     int     `json:"total" jsonschema:"how many match; when more than artifacts holds, ask again with offset"`
 }
+
+// A page of list_artifacts, and the most file names an artifact in it lists: an agent's context is bounded.
+var listMax = 50
+
+const listFiles = 50
 
 type GetIn struct {
 	ID      string `json:"id"`
@@ -168,15 +177,30 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_artifacts",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
-		Description: "List stored artifacts, newest first. Use to find earlier work to show or revise. open_comments counts the owner's comments waiting for a new version (read them with get_artifact).",
+		Description: "List stored artifacts, newest first, 50 at a time (total says how many match; offset pages). Use to find earlier work to show or revise. open_comments counts the owner's comments waiting for a new version (read them with get_artifact). Each version's files, and files when there are over 50, are left out here: get_artifact has them.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {
 		list, err := a.store.List(in.Query, in.Tag, in.Project)
-		for i, m := range list {
+		if err != nil {
+			return nil, ListOut{}, err
+		}
+		if in.Limit <= 0 || in.Limit > listMax {
+			in.Limit = listMax
+		}
+		start := min(max(in.Offset, 0), len(list))
+		page := list[start:min(start+in.Limit, len(list))]
+		for i, m := range page {
 			c := *m
 			c.OpenComments, c.Comments = len(openComments(m)), nil
-			list[i] = &c
+			c.Versions = slices.Clone(m.Versions)
+			for j := range c.Versions {
+				c.Versions[j].Files = nil
+			}
+			if len(c.Files) > listFiles {
+				c.Files = nil
+			}
+			page[i] = &c
 		}
-		return nil, ListOut{Artifacts: list}, err
+		return nil, ListOut{Artifacts: page, Total: len(list)}, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

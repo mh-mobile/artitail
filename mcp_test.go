@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -203,5 +204,44 @@ func TestGetArtifactBinary(t *testing.T) {
 	}
 	if out := get("a.html"); out.Text != "<p>hi" || out.NoText != "" {
 		t.Errorf("text: %+v", out)
+	}
+}
+
+// list_artifacts is bounded: a page at a time, and no file lists that grow without end (each version's).
+func TestListArtifactsBounded(t *testing.T) {
+	defer func(n int) { listMax = n }(listMax)
+	listMax = 2
+	a, app, _ := newTestApp(t)
+	many := map[string]string{}
+	for i := range listFiles + 1 {
+		many[fmt.Sprintf("f%d.txt", i)] = "x"
+	}
+	big := publish(t, app, "", many)
+	m := publish(t, app, "", map[string]string{"a.html": "1"})
+	publish(t, app, m.ID, map[string]string{"a.html": "2"})
+	publish(t, app, "", map[string]string{"b.html": "1"})
+	cs := mcpClient(t, a)
+	list := func(args map[string]any) ListOut {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_artifacts", Arguments: args})
+		if err != nil || res.IsError {
+			t.Fatalf("%v %+v", err, res)
+		}
+		var out ListOut
+		b, _ := json.Marshal(res.StructuredContent)
+		json.Unmarshal(b, &out)
+		return out
+	}
+	first, rest := list(map[string]any{"limit": 100}), list(map[string]any{"offset": 2})
+	if len(first.Artifacts) != 2 || first.Total != 3 || len(rest.Artifacts) != 1 || rest.Artifacts[0].ID != big.ID {
+		t.Fatalf("pages: %+v / %+v", first, rest)
+	}
+	if got := first.Artifacts[1]; got.ID != m.ID || len(got.Versions) != 2 || got.Versions[0].Files != nil || len(got.Files) != 1 {
+		t.Errorf("versions: %+v", got)
+	}
+	if got := rest.Artifacts[0]; got.Files != nil || len(got.Versions) != 1 {
+		t.Errorf("many files: %d listed", len(got.Files))
+	}
+	if out := list(map[string]any{"offset": 9}); len(out.Artifacts) != 0 || out.Total != 3 {
+		t.Errorf("past the end: %+v", out)
 	}
 }
