@@ -152,10 +152,13 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		Name:        "delete_version",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)},
 		Description: "Delete one version of an artifact (e.g. a bad publish), keeping the others and their numbers. If it was the latest, the previous version becomes the latest. The only version can't be deleted this way. Can't be undone.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in DeleteVersionIn) (*mcp.CallToolResult, PublishOut, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in DeleteVersionIn) (*mcp.CallToolResult, PublishOut, error) {
 		m, err := a.store.DeleteVersion(in.ID, in.Version)
 		if err != nil {
 			return nil, PublishOut{}, err
+		}
+		if req.Extra != nil && req.Extra.Header != nil {
+			audit(req.Extra.Header.Get(whoHeader), "deleted %s v%d (MCP)", m.ID, in.Version)
 		}
 		return nil, PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}, nil
 	})

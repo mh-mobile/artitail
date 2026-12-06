@@ -166,6 +166,7 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 			return
 		}
 		if err := a.share.Set(in.On); err != nil && !in.On {
+			audit(a.whoami(r), "turned sharing off (not saved: on again at the next start)")
 			log.Printf("share: %v", err)
 			http.Error(w, "設定を保存できませんでした。いまは止めましたが、再起動するとまたオンになります", http.StatusInternalServerError)
 			return
@@ -173,6 +174,7 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 			serverErr(w, "share", err)
 			return
 		}
+		audit(a.whoami(r), "turned sharing %s", map[bool]string{true: "on", false: "off"}[in.On])
 		writeJSON(w, a.shareStatus(r))
 	})))
 	mux.HandleFunc("GET /api/shares", a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
@@ -226,6 +228,7 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 			serverErr(w, "share", err)
 			return
 		}
+		audit(a.whoami(r), "made share link %s… to %s v%d", sh.Token[:4], sh.ID, sh.Version)
 		writeJSON(w, a.describeShare(sh))
 	})))
 	// JSON {note}: the only thing about a link that can change
@@ -247,10 +250,13 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		writeJSON(w, a.describeShare(sh))
 	}))
 	mux.HandleFunc("DELETE /api/shares/{token}", a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
-		if err := a.shares.Remove(r.PathValue("token")); errors.Is(err, errNotFound) {
+		err := a.shares.Remove(r.PathValue("token"))
+		if errors.Is(err, errNotFound) {
 			httpErr(w, err)
 			return
-		} else if err != nil {
+		}
+		audit(a.whoami(r), "revoked share link %s…", r.PathValue("token")[:min(4, len(r.PathValue("token")))])
+		if err != nil {
 			log.Printf("share: %v", err)
 			http.Error(w, "ディスクに保存できませんでした。いまは開けませんが、再起動するとまた開けるようになります", http.StatusInternalServerError)
 			return

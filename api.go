@@ -154,6 +154,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			httpErr(w, err)
 			return
 		}
+		audit(a.whoami(r), "deleted %s v%d", m.ID, v)
 		writeJSON(w, a.describe(m))
 	})
 	// ?latest=<n>: the newest version the person saw. One published meanwhile would go unseen: 409.
@@ -167,6 +168,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			httpErr(w, err)
 			return
 		}
+		audit(a.whoami(r), "deleted %s", r.PathValue("id"))
 		w.WriteHeader(http.StatusNoContent)
 	})
 }

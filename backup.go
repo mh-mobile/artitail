@@ -470,6 +470,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		// Another site can't make the server build it again and again: csrfGuard. One build at a time; a client
 		// that gives up while waiting doesn't start one. Only the build holds it: a client that stops reading the
 		// download mustn't keep the next backup from being made.
+		n := 0
 		f, err := func() (*os.File, error) {
 			select {
 			case exportSem <- struct{}{}:
@@ -481,7 +482,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 			if err != nil {
 				return nil, err
 			}
-			if _, err := a.store.Export(ctxWriter{r.Context(), f}); err != nil {
+			if n, err = a.store.Export(ctxWriter{r.Context(), f}); err != nil {
 				f.Close()
 				os.Remove(f.Name())
 				return nil, err
@@ -499,6 +500,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		}
 		defer os.Remove(f.Name())
 		defer f.Close()
+		audit(a.whoami(r), "exported a backup of %d artifacts", n)
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Content-Disposition", `attachment; filename="artitail-backup-`+time.Now().Format("20060102")+`.zip"`)
 		w.Header().Set("Cache-Control", "no-store")
@@ -567,6 +569,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 			serverErr(w, "import", err)
 			return
 		}
+		audit(a.whoami(r), "imported a backup: %d added, %d already here, %d failed", len(res.Added), len(res.Skipped), len(res.Failed))
 		writeJSON(w, res)
 	})
 }

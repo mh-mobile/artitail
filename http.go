@@ -265,11 +265,18 @@ func httpErr(w http.ResponseWriter, err error) {
 func (a *App) ownerOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !a.isOwner(r) {
+			audit(a.whoami(r), "refused %s (owner only)", r.Pattern) // the pattern: a path can hold a link's token
 			http.Error(w, "これは、この ArtiTail の持ち主だけができます", http.StatusForbidden)
 			return
 		}
 		h(w, r)
 	}
+}
+
+// audit logs who deleted, exported, imported or shared something, or was refused as not the owner, as one
+// line starting "audit:". The log stays on this Mac.
+func audit(who, format string, args ...any) {
+	log.Printf("audit: %q "+format, append([]any{who}, args...)...)
 }
 
 func (a *App) isOwner(r *http.Request) bool { return a.owner != nil && a.owner(r) }

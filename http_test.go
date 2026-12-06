@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -146,12 +148,27 @@ func TestAPIReadsRefuseOtherSites(t *testing.T) {
 	}
 }
 
+// logBuf holds what a test logs (other goroutines may log meanwhile).
+type logBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logBuf) Write(p []byte) (int, error) { l.mu.Lock(); defer l.mu.Unlock(); return l.b.Write(p) }
+func (l *logBuf) String() string              { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+func (l *logBuf) Reset()                      { l.mu.Lock(); defer l.mu.Unlock(); l.b.Reset() }
+
+func captureLog(t *testing.T) *logBuf {
+	l := &logBuf{}
+	log.SetOutput(l)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	return l
+}
+
 // A file name with a newline can't forge a log line: errors that may carry one are logged quoted. Opening a
 // share link logs nothing (the internet can open them without end).
 func TestLogLinesQuoted(t *testing.T) {
-	var buf bytes.Buffer
-	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	buf := captureLog(t)
 	forged := "a.html\n2026/01/01 00:00:00 audit: forged"
 	httpErr(httptest.NewRecorder(), fmt.Errorf("duplicate file name: %s", forged))
 	serverErr(httptest.NewRecorder(), "x", &fs.PathError{Op: "open", Path: "/d/" + forged, Err: fs.ErrPermission})
@@ -166,6 +183,57 @@ func TestLogLinesQuoted(t *testing.T) {
 	buf.Reset()
 	if rec := do(sh, "GET", "/s/"+o.Token+"/", ""); rec.Code != 302 || strings.Contains(buf.String(), m.ID) {
 		t.Errorf("open: %d, logged %q", rec.Code, buf.String())
+	}
+}
+
+// Deleting, backups, sharing and owner-only refusals each leave one "audit:" line saying who.
+func TestAuditLog(t *testing.T) {
+	buf := captureLog(t)
+	a, app, _ := newShareApp(t)
+	a.who = func(r *http.Request) string { return "dev-" + r.Header.Get("X-Owner") }
+	a.share = &shareNode{st: a.share.st, settings: &settingsFile{path: filepath.Join(t.TempDir(), "s.json")}, handler: func(string) http.Handler { return http.NotFoundHandler() },
+		listen: func(context.Context, func(string, string)) (net.Listener, string, func(), error) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			return ln, "http://x", func() { ln.Close() }, err
+		}}
+	m := publish(t, app, "", map[string]string{"a.html": "1"})
+	publish(t, app, m.ID, map[string]string{"a.html": "2"})
+	publish(t, app, m.ID, map[string]string{"a.html": "3"})
+	o := makeShare(t, app, m.ID, `{"days":1}`)
+	steps := []struct {
+		method, path, body string
+		hdr                []string
+		line               string
+	}{
+		{"DELETE", "/api/shares/" + o.Token, "", nil, `audit: "dev-" revoked share link ` + o.Token[:4] + "…"},
+		{"DELETE", "/api/shares/" + o.Token, "", []string{"X-Owner", "no"}, `audit: "dev-no" refused DELETE /api/shares/{token} (owner only)`},
+		{"POST", "/api/share", `{"on":true}`, page, `audit: "dev-" turned sharing on`},
+		{"POST", "/api/share", `{"on":false}`, page, `audit: "dev-" turned sharing off`},
+		{"DELETE", "/api/artifacts/" + m.ID + "/versions/1", "", nil, `audit: "dev-" deleted ` + m.ID + " v1"},
+		{"GET", "/api/export", "", nil, `audit: "dev-" exported a backup of 1 artifacts`},
+		{"POST", "/api/import", "", []string{"Content-Type", "application/zip"}, ""}, // junk: nothing imported
+		{"DELETE", "/api/artifacts/" + m.ID + "?latest=3", "", nil, `audit: "dev-" deleted ` + m.ID},
+	}
+	var zip []byte
+	for _, s := range steps {
+		buf.Reset()
+		rec := do(app, s.method, s.path, s.body, s.hdr...)
+		if s.path == "/api/export" {
+			zip = rec.Body.Bytes()
+		}
+		if got := buf.String(); s.line != "" && !strings.Contains(got, s.line+"\n") || s.line == "" && strings.Contains(got, "audit:") {
+			t.Errorf("%s %s: %d, logged %q", s.method, s.path, rec.Code, got)
+		}
+	}
+	buf.Reset()
+	if rec := do(app, "POST", "/api/import", string(zip), "Content-Type", "application/zip"); !strings.Contains(buf.String(), `audit: "dev-" imported a backup: 1 added, 0 already here, 0 failed`) {
+		t.Errorf("import: %d, logged %q", rec.Code, buf.String())
+	}
+	m = publish(t, app, "", map[string]string{"a.html": "1"})
+	publish(t, app, m.ID, map[string]string{"a.html": "2"})
+	buf.Reset()
+	if _, isErr := call(t, mcpClient(t, a), "delete_version", map[string]any{"id": m.ID, "version": 1}); isErr || !strings.Contains(buf.String(), `audit: "dev-" deleted `+m.ID+" v1 (MCP)") {
+		t.Errorf("MCP delete_version: logged %q", buf.String())
 	}
 }
 
