@@ -450,3 +450,42 @@ func TestBackupNearMetaLimit(t *testing.T) {
 		}
 	}
 }
+
+// A restored comment is never addressed by a version that isn't there: it moves to the next one, or opens again.
+func TestRestoredCommentsNameVersionsThatExist(t *testing.T) {
+	// A backup made before export reconciled them: done in v2 and v4, of which only v1 and v3 are in it
+	z := buildZip(map[string]string{
+		badID + "/meta.json": backupMeta(badID, func(m *Meta) {
+			m.Version, m.LastVersion = 3, 4
+			m.Versions = []VersionInfo{{Version: 1, Entry: "a.html", Files: []string{"a.html"}}, {Version: 3, Entry: "a.html", Files: []string{"a.html"}}}
+			m.Comments = []Comment{{ID: "0000000a", Version: 1, Text: "x", DoneIn: 2}, {ID: "0000000b", Version: 1, Text: "y", DoneIn: 4}}
+		}, "a.html"),
+		badID + "/v1/a.html": "1", badID + "/v3/a.html": "3",
+	})
+	a, app, _ := newTestApp(t)
+	if res, err := a.store.Import(bytes.NewReader(z), int64(len(z)), true); err != nil || len(res.Added) != 1 {
+		t.Fatalf("import: %v %+v", err, res)
+	}
+	if m, _ := a.store.Get(badID); m.Comments[0].DoneIn != 3 || m.Comments[1].DoneIn != 0 {
+		t.Errorf("restored: %+v", m.Comments)
+	}
+
+	// Export leaves out a version whose files are gone: what it addressed isn't addressed in the backup
+	m := publish(t, app, "", map[string]string{"a.html": "1"})
+	publish(t, app, m.ID, map[string]string{"a.html": "2"})
+	c, _ := a.store.AddComment(m.ID, 1, nil, "fix", "me")
+	a.store.SetCommentDone(m.ID, c.Comments[0].ID, true)
+	os.RemoveAll(filepath.Join(a.store.dir, m.ID, "v2"))
+	var buf bytes.Buffer
+	a.store.Export(&buf)
+	zr, _ := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	var out Meta
+	for _, f := range zr.File {
+		if f.Name == m.ID+"/meta.json" {
+			readJSON(f, &out)
+		}
+	}
+	if len(out.Comments) != 1 || out.Comments[0].DoneIn != 0 {
+		t.Errorf("exported: %+v", out.Comments)
+	}
+}

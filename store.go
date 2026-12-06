@@ -438,15 +438,7 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 	}
 	m.LastVersion = max(m.LastVersion, m.Version)
 	m.Versions = slices.Delete(m.Versions, i, i+1)
-	for j := range m.Comments { // what that version addressed is in the next one, made from it; or open again
-		if m.Comments[j].DoneIn == v {
-			next := slices.IndexFunc(m.Versions, func(x VersionInfo) bool { return x.Version > v })
-			m.Comments[j].DoneIn = 0
-			if next >= 0 {
-				m.Comments[j].DoneIn = m.Versions[next].Version
-			}
-		}
-	}
+	reconcileDone(m)
 	if v == m.Version {
 		l := m.Versions[len(m.Versions)-1]
 		m.Version, m.Entry, m.Files, m.CreatedBy = l.Version, l.Entry, l.Files, l.CreatedBy

@@ -66,6 +66,7 @@ func (s *Store) Export(w io.Writer) (int, error) {
 			continue
 		}
 		m.Versions = kept
+		reconcileDone(m)
 		// After its files, so it lists only versions that are in the zip. Compact: what checkMeta measures.
 		b, _ := json.Marshal(m)
 		if err := add(z, m.ID+"/meta.json", m.Updated, func(w io.Writer) error { _, err := w.Write(b); return err }); err != nil {
@@ -272,6 +273,7 @@ func (s *Store) importOne(id string, byName map[string]*zip.File, keepComments b
 			}
 		}
 	}
+	reconcileDone(&m) // a backup made before export did this
 	// The latest is the last version listed; numbers are never reused (see LastVersion)
 	l := m.Versions[len(m.Versions)-1]
 	if m.Version > l.Version { // the latest was deleted: its number stays used

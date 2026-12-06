@@ -71,6 +71,21 @@ func openComments(m *Meta) []Comment {
 	return out
 }
 
+// reconcileDone keeps comments addressed only by versions that exist: what a gone version (deleted, or left
+// out of a backup) addressed is in the next one, made from it; or the comment is open again.
+func reconcileDone(m *Meta) {
+	for i, c := range m.Comments {
+		if c.DoneIn == 0 || slices.ContainsFunc(m.Versions, func(x VersionInfo) bool { return x.Version == c.DoneIn }) {
+			continue
+		}
+		next := slices.IndexFunc(m.Versions, func(x VersionInfo) bool { return x.Version > c.DoneIn })
+		m.Comments[i].DoneIn = 0
+		if next >= 0 {
+			m.Comments[i].DoneIn = m.Versions[next].Version
+		}
+	}
+}
+
 // change reads, changes and writes an artifact's meta under the store lock (the one every meta write takes).
 // It doesn't touch Updated: the list is ordered by new versions, not by edits or comments.
 func (s *Store) change(id string, f func(*Meta) error) (*Meta, error) {
