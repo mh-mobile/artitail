@@ -13,6 +13,7 @@ import (
 	_ "image/png"
 	"io"
 	"log"
+	"math"
 	"os"
 	"os/exec"
 	"path"
@@ -180,11 +181,11 @@ func imageThumb(in string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	cfg, _, err := image.DecodeConfig(f)
+	cfg, format, err := image.DecodeConfig(f)
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Width*cfg.Height > videoMaxPixels {
+	if cfg.Width*cfg.Height > videoMaxPixels || decodeBytes(cfg, format, f) > thumbMaxBytes {
 		return nil, fmt.Errorf("%dx%d is too big", cfg.Width, cfg.Height)
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
@@ -242,6 +243,59 @@ func imageThumb(in string) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// The most memory decoding one photo for its thumbnail may take: 64M pixels of RGBA. One that needs more (16-bit
+// or progressive, and large) gets none: the list shows the file itself. (Thumb decodes one at a time.)
+var thumbMaxBytes int64 = 256 << 20
+
+// decodeBytes estimates the memory Go's decoder takes for the image in f: its pixels times the bytes each takes,
+// by its color model (YCbCr as if not subsampled), plus a progressive JPEG's coefficients, all kept until the
+// end (4 bytes a pixel for each component). A model it doesn't know: too much.
+func decodeBytes(cfg image.Config, format string, f io.ReaderAt) int64 {
+	var px, comps int64
+	if _, ok := cfg.ColorModel.(color.Palette); ok {
+		px = 1
+	} else {
+		switch cfg.ColorModel {
+		case color.GrayModel, color.AlphaModel:
+			px, comps = 1, 1
+		case color.Gray16Model, color.Alpha16Model:
+			px = 2
+		case color.YCbCrModel:
+			px, comps = 3, 3
+		case color.CMYKModel:
+			px, comps = 4, 4
+		case color.RGBAModel, color.NRGBAModel:
+			px = 4
+		case color.RGBA64Model, color.NRGBA64Model:
+			px = 8
+		default:
+			return math.MaxInt64
+		}
+	}
+	if format == "jpeg" && !jpegBaseline(f) {
+		px += 4 * comps
+	}
+	return int64(cfg.Width) * int64(cfg.Height) * px
+}
+
+// jpegBaseline says whether the JPEG in f is a baseline one (SOF0 or SOF1), walking its segments as Go's decoder
+// does. Anything else, or anything unusual before the frame header (fill bytes, say), counts as progressive.
+func jpegBaseline(f io.ReaderAt) bool {
+	var h [4]byte
+	for off := int64(2); ; {
+		if _, err := f.ReadAt(h[:], off); err != nil || h[0] != 0xFF {
+			return false
+		}
+		switch m := h[1]; {
+		case m == 0xC0 || m == 0xC1:
+			return true
+		case m >= 0xC2 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC, m == 0xDA, m == 0xFF, m == 0, m == 1, m >= 0xD0 && m <= 0xD9:
+			return false // another frame, the image data, or a marker without a length
+		}
+		off += 2 + int64(binary.BigEndian.Uint16(h[2:]))
+	}
 }
 
 // jpegOrientation returns the EXIF orientation (1–8) in b, the start of a JPEG file: 1 (show as stored) when it

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -280,5 +281,41 @@ func TestThumbDecoders(t *testing.T) {
 	videoMaxPixels = 64*36 - 1
 	if h264 != "" && thumb("big.mp4", h264) != 404 {
 		t.Error("a frame over the pixel limit was decoded")
+	}
+}
+
+// A photo whose decoding would take more memory than thumbMaxBytes (bytes per pixel by its kind) gets no
+// thumbnail: the list shows the file itself. 16-bit takes twice what 8-bit does, a progressive JPEG more still.
+func TestImageThumbMemoryBound(t *testing.T) {
+	_, app, _ := newTestApp(t)
+	defer func(n int64) { thumbMaxBytes = n }(thumbMaxBytes)
+	thumbMaxBytes = 60_000 // 100×100: 40,000 bytes in 8 bits, 80,000 in 16
+	enc := func(img image.Image) string { var b bytes.Buffer; png.Encode(&b, img); return b.String() }
+	eight, sixteen := image.NewNRGBA(image.Rect(0, 0, 100, 100)), image.NewRGBA64(image.Rect(0, 0, 100, 100))
+	for name, c := range map[string]struct {
+		data string
+		want int
+	}{"8-bit.png": {enc(eight), 200}, "16-bit.png": {enc(sixteen), 404}} {
+		m := publish(t, app, "", map[string]string{name: c.data})
+		if got := do(app, "GET", "/api/artifacts/"+m.ID+"/thumb?v=1", "").Code; got != c.want {
+			t.Errorf("%s: %d, want %d", name, got, c.want)
+		}
+	}
+
+	var j bytes.Buffer
+	jpeg.Encode(&j, image.NewGray(image.Rect(0, 0, 100, 100)), nil)
+	base := j.Bytes()
+	sof := bytes.Index(base, []byte{0xFF, 0xC0})
+	prog := bytes.Clone(base)
+	prog[sof+1] = 0xC2
+	fill := slices.Concat(base[:sof], []byte{0xFF}, base[sof:]) // a fill byte before the frame header
+	cfg := image.Config{ColorModel: color.GrayModel, Width: 100, Height: 100}
+	for name, c := range map[string]struct {
+		b    []byte
+		want int64
+	}{"baseline": {base, 10_000}, "progressive": {prog, 50_000}, "fill byte": {fill, 50_000}} {
+		if got := decodeBytes(cfg, "jpeg", bytes.NewReader(c.b)); got != c.want {
+			t.Errorf("%s: %d bytes, want %d", name, got, c.want)
+		}
 	}
 }
