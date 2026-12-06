@@ -3,15 +3,11 @@ package main
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/text"
-	"github.com/yuin/goldmark/util"
 )
 
 func TestMarkdownRender(t *testing.T) {
@@ -102,7 +98,7 @@ func TestMermaid(t *testing.T) {
 	}
 }
 
-// A panic in goldmark answers 500 for that page; the server stays up and the next page renders.
+// A crash in a render (a panic in goldmark) answers 500 for that page; the server stays up and the next page renders.
 func TestMarkdownPanic(t *testing.T) {
 	_, app, files := newTestApp(t)
 	body, ct := multipartBody(t, nil, map[string]string{"a.md": "# A"})
@@ -114,27 +110,26 @@ func TestMarkdownPanic(t *testing.T) {
 		files.ServeHTTP(rr, req)
 		return rr
 	}
-	defer func(m goldmark.Markdown) { md = m }(md)
-	md = goldmark.New(goldmark.WithParserOptions(parser.WithASTTransformers(util.Prioritized(panicky{}, 1))))
+	crash := filepath.Join(t.TempDir(), "crash")
+	os.WriteFile(crash, []byte("#!/bin/sh\necho 'panic: boom' >&2\nexit 2\n"), 0o755)
+	defer func(f func() (string, error)) { mdChild = f }(mdChild)
+	mdChild = func() (string, error) { return crash, nil }
 	if rr := get(); rr.Code != 500 || strings.Contains(rr.Body.String(), "<h1>") {
 		t.Errorf("%d %s", rr.Code, rr.Body)
 	}
-	md = goldmark.New()
+	mdChild = os.Executable
 	if rr := get(); rr.Code != 200 || !strings.Contains(rr.Body.String(), "<h1>A</h1>") {
 		t.Errorf("after: %d %s", rr.Code, rr.Body)
 	}
 }
 
-type panicky struct{}
-
-func (panicky) Transform(*ast.Document, text.Reader, parser.Context) { panic("boom") }
-
-// A Markdown file that takes too long to render is shown as source, at once from then on; others still render.
+// A Markdown file that takes too long to render is shown as source, at once from then on; its render is stopped,
+// so others render right away.
 func TestMarkdownTooSlow(t *testing.T) {
 	_, app, files := newTestApp(t)
 	defer func(w time.Duration) { mdWait = w }(mdWait)
-	mdWait = 100 * time.Millisecond
-	body, ct := multipartBody(t, nil, map[string]string{"ok.md": "# Fine", "slow.md": strings.Repeat("[a](", 12_000)})
+	mdWait = time.Second
+	body, ct := multipartBody(t, nil, map[string]string{"ok.md": "# Fine", "slow.md": strings.Repeat("[a](", 24_000)}) // ~5 s
 	var out struct{ Artifact Meta }
 	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
 	get := func(p string) (string, time.Duration) {
@@ -147,14 +142,14 @@ func TestMarkdownTooSlow(t *testing.T) {
 	if b, _ := get("ok.md?render"); !strings.Contains(b, "<h1>Fine</h1>") {
 		t.Fatalf("ok.md: %.200s", b)
 	}
-	if b, d := get("slow.md?render"); !strings.Contains(b, "<pre>[a]([a](") || d > time.Second {
+	if b, d := get("slow.md?render"); !strings.Contains(b, "<pre>[a]([a](") || d > 2*time.Second {
 		t.Errorf("slow.md took %v: %.200s", d, b)
 	}
 	if b, d := get("slow.md?render"); !strings.Contains(b, "<pre>[a]([a](") || d > 50*time.Millisecond {
 		t.Errorf("slow.md again took %v (should be known slow): %.200s", d, b)
 	}
-	for len(mdSlot) > 0 { // the first render still runs; then it's free for the others
-		time.Sleep(50 * time.Millisecond)
+	if len(mdSlot) != 0 {
+		t.Error("the slow render still holds its slot")
 	}
 	if b, _ := get("ok.md?render"); !strings.Contains(b, "<h1>Fine</h1>") {
 		t.Errorf("ok.md after: %.200s", b)

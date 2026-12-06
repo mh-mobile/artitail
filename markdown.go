@@ -2,14 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
-	"errors"
 	"html"
 	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"strings"
 	"sync"
@@ -26,50 +27,64 @@ import (
 // ponytail: rendered on every request, no cache; cache per version if it shows up in profiles.
 const mdMax = 2 << 20 // of a file shown rendered or as source
 
-// goldmark takes time quadratic in some inputs: a crafted 2 MB file runs for many minutes, and can't be stopped.
-// So one render runs at a time, and a file that isn't done in mdWait is shown as source, then and from then on.
+// goldmark takes time quadratic (or worse) in some inputs: a crafted 128 KB file runs for 20 s, 2 MB for hours,
+// and a goroutine can't be stopped. So each render runs in a child process (this program: see init) that is
+// stopped after mdWait; that file is then shown as source, then and from then on. A crash there is its own.
 var (
-	mdSlot = make(chan struct{}, 1)
-	mdWait = 5 * time.Second
-	mdSlow sync.Map // files (by path on disk) too slow to render
+	mdSlot  = make(chan struct{}, 2) // renders at once
+	mdWait  = 5 * time.Second        // for a slot, then for the render
+	mdSlow  sync.Map                 // files (by path on disk) too slow to render
+	mdChild = os.Executable          // the program renders run in
 )
 
-// renderBounded renders src as renderMarkdown does; ok is false when the source is to be shown instead.
+const mdChildEnv = "ARTITAIL_RENDER_MARKDOWN"
+
+// A render child: Markdown on stdin, its HTML on stdout. Before main, so nothing of the server starts.
+func init() {
+	if os.Getenv(mdChildEnv) != "1" {
+		return
+	}
+	src, err := io.ReadAll(os.Stdin)
+	if err == nil {
+		err = md.Convert(src, os.Stdout)
+	}
+	if err != nil {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// renderBounded renders src as a page (mdPage); ok is false when the source is to be shown instead.
 func renderBounded(key string, src []byte, title, assets string) (out []byte, diagram, ok bool, err error) {
 	if _, slow := mdSlow.Load(key); slow {
 		return nil, false, false, nil
 	}
-	timeout := time.After(mdWait)
 	select {
 	case mdSlot <- struct{}{}:
-	case <-timeout: // another render is taking long: this one shows its source this time
+		defer func() { <-mdSlot }()
+	case <-time.After(mdWait): // others are taking long: this one shows its source this time
 		return nil, false, false, nil
 	}
-	type result struct {
-		out     []byte
-		diagram bool
-		err     error
+	exe, err := mdChild()
+	if err != nil {
+		return nil, false, false, err
 	}
-	done := make(chan result, 1)
-	go func() {
-		defer func() { <-mdSlot }() // when it's done, however long it takes
-		defer func() {
-			// A bug in goldmark must not stop the server: net/http recovers its own goroutines, not this one
-			if p := recover(); p != nil {
-				log.Printf("markdown %s: panic: %v", key, p)
-				done <- result{err: errors.New("render panicked")}
-			}
-		}()
-		out, diagram, err := renderMarkdown(src, title, assets)
-		done <- result{out, diagram, err}
-	}()
-	select {
-	case r := <-done:
-		return r.out, r.diagram, true, r.err
-	case <-timeout:
+	ctx, cancel := context.WithTimeout(context.Background(), mdWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe)
+	cmd.Env = []string{mdChildEnv + "=1"}
+	cmd.Stdin = bytes.NewReader(src)
+	body, err := cmd.Output()
+	if ctx.Err() != nil {
 		mdSlow.Store(key, true)
 		return nil, false, false, nil
 	}
+	if err != nil {
+		log.Printf("markdown %s: %v", key, err)
+		return nil, false, false, err
+	}
+	out, diagram = mdPage(body, title, assets)
+	return out, diagram, true, nil
 }
 
 func isMarkdown(name string) bool {
@@ -121,25 +136,23 @@ var mermaidGz []byte
 //go:embed ui/mermaid-init.js
 var mermaidInit []byte
 
-// renderMarkdown returns the page and whether it loads the mermaid scripts.
+// mdPage makes the page of a render's HTML, and says whether it loads the mermaid scripts.
 // assets is the files-origin URL prefix for them, ending in "/_/".
-func renderMarkdown(src []byte, title, assets string) ([]byte, bool, error) {
+func mdPage(body []byte, title, assets string) ([]byte, bool) {
 	var b bytes.Buffer
 	b.WriteString(`<!doctype html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
 <title>` + html.EscapeString(title) + `</title><style>` + mdCSS + `</style></head><body><main>`)
-	if err := md.Convert(src, &b); err != nil {
-		return nil, false, err
-	}
+	b.Write(body)
 	b.WriteString("</main>")
 	// Can't be forged: raw HTML is dropped and text is escaped, so only a ```mermaid fence yields this.
-	diagram := bytes.Contains(b.Bytes(), []byte(`<code class="language-mermaid">`))
+	diagram := bytes.Contains(body, []byte(`<code class="language-mermaid">`))
 	if diagram {
 		// defer: run after parsing; mermaid.run() during "loading" finds nothing to draw.
 		b.WriteString(`<script defer src="` + assets + mermaidJS + `"></script><script defer src="` + assets + `mermaid-init.js"></script>`)
 	}
 	b.WriteString("</body></html>")
-	return b.Bytes(), diagram, nil
+	return b.Bytes(), diagram
 }
 
 const mdCSS = `
