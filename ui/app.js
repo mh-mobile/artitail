@@ -1053,10 +1053,11 @@ function aiReset(key) {
     if ($(q).value) drafts.set(idOf(aiFor) + q, $(q).value); else drafts.delete(idOf(aiFor) + q);
     $(q).value = drafts.get(idOf(key) + q) || "";
   }
+  // Comments are the artifact's: what the panel said about them stays when only the version changes (a deleted one)
+  if (!($("#ai").dataset.mode === "cm" && idOf(key) === idOf(aiFor))) $("#ai-st").textContent = "";
   aiCtl = null; aiFor = key; aiHist = [];
   $("#ai-log").replaceChildren();
   $("#ai-go").textContent = "送る";
-  $("#ai-st").textContent = "";
 }
 // For the styles: where the viewer's header ends (the panel stays below it) and how tall the panel is (a video ends above it)
 const panelVars = () => {
@@ -1180,6 +1181,8 @@ async function cmSend(method, path, body) {
   try {
     r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/comments${path}`, { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
     if (r.ok) a = (await r.json()).artifact;
+    // Deleted meanwhile (elsewhere, or by an agent): the reload below shows what is left
+    else if (r.status === 404) why = path ? "このコメントはもうありません" : "この版はもうありません";
     else why = (await r.text()).trim() || `エラー ${r.status}`;
   } catch {
     // Cut off after the server answered OK: it may have done it, so the reload below shows what is there
@@ -1188,7 +1191,7 @@ async function cmSend(method, path, body) {
   // The answer is about this artifact: the panel shows it only if that is still the one open (put → show)
   if (cur?.id === id) $("#ai-st").textContent = why;
   if (a) put(a);
-  if (a || r?.ok) load();
+  if (a || r?.ok || r?.status === 404) load();
   return !!a;
 }
 async function cmAdd() {
