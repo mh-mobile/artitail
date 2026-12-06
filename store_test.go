@@ -489,6 +489,56 @@ func TestFolderWithoutMeta(t *testing.T) {
 	}
 }
 
+// failSync makes syncDir fail for the folders fails picks, until stop or the end of the test.
+func failSync(t *testing.T, fails func(dir string) bool) (stop func()) {
+	sync := syncDir
+	stop = func() { syncDir = sync }
+	t.Cleanup(stop)
+	syncDir = func(d string) error {
+		if fails(d) {
+			return errors.New("sync failed")
+		}
+		return sync(d)
+	}
+	return stop
+}
+
+// A new artifact whose folder couldn't be synced isn't put in place: it could come back without its meta.
+func TestNewArtifactNotPlacedUnsynced(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	failSync(t, func(d string) bool { return strings.HasPrefix(filepath.Base(d), "new-") })
+	body, ct := multipartBody(t, nil, map[string]string{"a.html": "x"})
+	if rec := post(app, body, ct); rec.Code < 400 {
+		t.Errorf("published: %d", rec.Code)
+	}
+	if ents, _ := os.ReadDir(a.store.dir); len(ents) != 1 { // .tmp
+		t.Errorf("in the data folder: %v", ents)
+	}
+}
+
+// A deleted version's files stay while the meta that unlists it may not survive a power loss (its folder's sync
+// failed): the version would come back without them. The next start removes them.
+func TestDeleteVersionKeepsFilesUntilSynced(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "1"})
+	publish(t, app, m.ID, map[string]string{"a.html": "2"})
+	dir := filepath.Join(a.store.dir, m.ID)
+	stop := failSync(t, func(d string) bool { return d == dir })
+	if got, err := a.store.DeleteVersion(m.ID, 2); err != nil || got.Version != 1 {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "v2", "a.html")); err != nil {
+		t.Errorf("removed before its delete was synced: %v", err)
+	}
+	stop()
+	if _, err := NewStore(a.store.dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "v2")); err == nil {
+		t.Error("still there after a start")
+	}
+}
+
 // Every file and folder of a version is on the disk before the meta that lists it, so a power loss can't
 // leave a listed version with missing or empty files. Publishing and importing.
 func TestSyncedBeforeListed(t *testing.T) {

@@ -36,17 +36,20 @@ type Shares struct {
 	mu   sync.Mutex
 	file string
 	list []Share
-	// dirty: the file still holds links revoked here (writing it failed). Each write saves the whole list, so the
-	// next that works drops them; until then a revoke or delete writes even when nothing is left to drop here.
+	// dirty: the file still holds links revoked here (writing it failed), or may again after a power loss (its
+	// sync failed). Each write saves the whole list, so the next that works drops them; until then a revoke or
+	// delete writes even when nothing is left to drop here.
 	dirty bool
 }
 
-// save writes list as the file and, once it's there, keeps it as the list.
+// save writes list as the file and, once it's there, keeps it as the list. One written but not synced (a power
+// loss may bring back the old file, with links revoked since) is written again with the next change: dirty.
 func (s *Shares) save(list []Share) error {
-	if err := writeJSONAtomic(s.file, list); err != nil {
+	err := writeJSONSynced(s.file, list)
+	if err != nil && !errors.Is(err, errUnsynced) {
 		return err
 	}
-	s.list, s.dirty = list, false
+	s.list, s.dirty = list, err != nil
 	return nil
 }
 

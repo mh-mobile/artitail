@@ -657,3 +657,19 @@ func TestRevokeNotSavedIsSavedLater(t *testing.T) {
 		t.Errorf("delete: %d, link still on disk %v", rec.Code, onDisk(o2.Token))
 	}
 }
+
+// A revoke written but not synced (a power loss may bring the old file back) stays pending: the next change
+// writes the list again, even one with nothing to drop.
+func TestRevokeNotSyncedIsWrittenAgain(t *testing.T) {
+	a, app, _ := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "<p>one"})
+	o := makeShare(t, app, m.ID, `{"days":7}`)
+	stop := failSync(t, func(d string) bool { return d == a.store.dir })
+	if rec := do(app, "DELETE", "/api/shares/"+o.Token, ""); rec.Code != 204 || !a.shares.dirty {
+		t.Errorf("revoke, not synced: %d, dirty %v", rec.Code, a.shares.dirty)
+	}
+	stop()
+	if err := a.shares.Forget("ffffffffffff", 0); err != nil || a.shares.dirty {
+		t.Errorf("written again: %v, dirty %v", err, a.shares.dirty)
+	}
+}

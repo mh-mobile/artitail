@@ -373,7 +373,7 @@ func (s *Store) create(m *Meta, tmp string) error {
 	dir := filepath.Join(s.dir, m.ID)
 	err = os.Rename(tmp, filepath.Join(stage, fmt.Sprintf("v%d", m.Version)))
 	if err == nil {
-		err = writeJSONAtomic(filepath.Join(stage, "meta.json"), m) // and syncs stage's entries
+		err = writeJSONSynced(filepath.Join(stage, "meta.json"), m) // and stage's entries: nothing is in place yet
 	}
 	if err == nil {
 		err = os.Rename(stage, dir) // never over another folder: one that isn't empty fails this
@@ -444,8 +444,21 @@ func digits(s string) int {
 	return len(s)
 }
 
-// writeJSONAtomic writes v to name, readable by this user only (share tokens, comments).
+// errUnsynced: written and in place, but its folder couldn't be synced: a power loss may bring back what it replaced.
+var errUnsynced = errors.New("written, but not synced")
+
+// writeJSONAtomic writes v to name, readable by this user only (share tokens, comments). A failed sync of the
+// folder after the rename is logged, not an error: the new content is in place, and callers undo on errors.
 func writeJSONAtomic(name string, v any) error {
+	if err := writeJSONSynced(name, v); !errors.Is(err, errUnsynced) {
+		return err
+	}
+	return nil
+}
+
+// writeJSONSynced is writeJSONAtomic that says errUnsynced when the folder's sync fails, for callers that remove
+// what the old content lists once the new one is written.
+func writeJSONSynced(name string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
@@ -469,9 +482,9 @@ func writeJSONAtomic(name string, v any) error {
 	if err := os.Rename(tmp, name); err != nil {
 		return err
 	}
-	// The rename itself, for a power loss. Not an error: the new content is in place, and callers undo on errors.
-	if err := syncDir(filepath.Dir(name)); err != nil {
+	if err := syncDir(filepath.Dir(name)); err != nil { // the rename itself, for a power loss
 		log.Printf("sync %s: %v", filepath.Base(name), err)
+		return fmt.Errorf("%w: %w", errUnsynced, err)
 	}
 	return nil
 }
@@ -500,8 +513,8 @@ func syncTree(dir string) error {
 	return syncDir(dir)
 }
 
-// syncDir makes a folder's entries (what was renamed into it) durable.
-func syncDir(dir string) error {
+// syncDir makes a folder's entries (what was renamed into it) durable. A variable for a test to fail.
+var syncDir = func(dir string) error {
 	f, err := os.Open(dir)
 	if err != nil {
 		return err
@@ -597,8 +610,11 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 		m.Version, m.Entry, m.Files, m.CreatedBy = l.Version, l.Entry, l.Files, l.CreatedBy
 	}
 	// Meta first: this write is the delete. Its files go after; what can't is unlisted (never served) and
-	// cleared at the next start (sweep), so the delete succeeded either way.
-	if err := writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), m); err != nil {
+	// cleared at the next start (sweep), so the delete succeeded either way. They stay while the write may not
+	// survive a power loss, which would bring the version back without them.
+	if err := writeJSONSynced(filepath.Join(s.dir, id, "meta.json"), m); errors.Is(err, errUnsynced) {
+		return m, nil
+	} else if err != nil {
 		return nil, err
 	}
 	dir := filepath.Join(s.dir, id)
