@@ -275,6 +275,8 @@ type ImportResult struct {
 // errBadBackup is the whole zip's fault (not a zip, too large): nothing was added.
 var errBadBackup = errors.New("bad backup")
 
+var errNotZip, errNoArtifacts = fmt.Errorf("%w: not a zip", errBadBackup), fmt.Errorf("%w: no artifacts in it", errBadBackup)
+
 // Import adds the artifacts of a backup that aren't here yet. One that is here is left whole: nothing is
 // overwritten, and its versions deleted here don't come back. Every artifact is checked as a whole (ids, paths,
 // the files meta lists) before any of it is written, and goes in with one rename. One bad artifact is reported
@@ -297,7 +299,7 @@ func (s *Store) ImportContext(ctx context.Context, r io.ReaderAt, size int64, ke
 	if errors.Is(err, errBadBackup) { // zipCounter's
 		return nil, err
 	} else if err != nil {
-		return nil, fmt.Errorf("%w: not a zip", errBadBackup)
+		return nil, errNotZip
 	} else if len(z.File) > importMaxEntries {
 		return nil, errTooManyFiles
 	}
@@ -311,7 +313,7 @@ func (s *Store) ImportContext(ctx context.Context, r io.ReaderAt, size int64, ke
 		}
 	}
 	if len(ids) == 0 {
-		return nil, fmt.Errorf("%w: no artifacts in it", errBadBackup)
+		return nil, errNoArtifacts
 	}
 	slices.Sort(ids)
 	ids = slices.Compact(ids) // a zip can hold one name twice
@@ -780,7 +782,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 			return
 		}
 		if errors.Is(err, errBadBackup) {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			httpErr(w, err) // 400, in Japanese
 			return
 		} else if err != nil {
 			serverErr(w, "import", err)

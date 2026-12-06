@@ -315,13 +315,44 @@ func diskErr(err error) bool {
 	return errors.As(err, &pe) || errors.As(err, &le) || errors.As(err, &se)
 }
 
+// jaErrs are what the page says for errors a person can cause there, in plain Japanese. MCP agents get the
+// English (err.Error()), and so does an error not listed (an agent's curl causes those).
+var jaErrs = []struct {
+	err  error
+	text string
+}{
+	{errNotFound, "見つかりません"},
+	{errStale, "新しい版が出ていたので、削除していません"},
+	{errNoFiles, "ファイルがありません"},
+	{errNoTitle, "タイトルを空にはできません"},
+	{errBadProject, "プロジェクト名は 64 文字までで、改行などは使えません"},
+	{errMetaText, fmt.Sprintf("タイトル、説明、タグが長すぎます（合わせて %d KB まで）", metaMaxText>>10)},
+	{errMetaSize, "版とファイルが多すぎます。古い版を削除してください"},
+	{errOnlyVersion, "ただ一つの版は削除できません。成果物ごと削除してください"},
+	{errTooManyComments, fmt.Sprintf("コメントは %d 件までです。いくつか削除してから付けてください", commentsMax)},
+	{errCommentText, fmt.Sprintf("コメントが空か、%d 文字を超えています", commentMaxText)},
+	{errNotZip, "zip ファイルではありません"},
+	{errNoArtifacts, "ArtiTail のバックアップではありません（成果物が入っていません）"},
+	{errTooManyFiles, "ファイルが多すぎて読み込めません"},
+	{errBadBackup, "バックアップとして読めません"},
+}
+
+func jaText(err error) string {
+	for _, e := range jaErrs {
+		if errors.Is(err, e.err) {
+			return e.text
+		}
+	}
+	return err.Error()
+}
+
 func httpErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, errNotFound) {
-		http.Error(w, "not found", http.StatusNotFound)
+		http.Error(w, jaText(err), http.StatusNotFound)
 		return
 	}
 	if errors.Is(err, errStale) {
-		http.Error(w, err.Error(), http.StatusConflict)
+		http.Error(w, jaText(err), http.StatusConflict)
 		return
 	}
 	if errors.Is(err, errBot) {
@@ -337,7 +368,7 @@ func httpErr(w http.ResponseWriter, err error) {
 		return
 	}
 	log.Printf("error: %q", err)
-	http.Error(w, err.Error(), http.StatusBadRequest)
+	http.Error(w, jaText(err), http.StatusBadRequest)
 }
 
 // ownerOnly lets through only the person who owns this ArtiTail (AI に聞く spends their plan; comments steer

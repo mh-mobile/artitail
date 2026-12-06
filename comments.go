@@ -34,10 +34,15 @@ const (
 
 var commentID = regexp.MustCompile(`^[0-9a-f]{8}$`)
 
+var (
+	errTooManyComments = fmt.Errorf("%d comments at most: delete some first", commentsMax)
+	errCommentText     = fmt.Errorf("a comment is empty or over %d characters", commentMaxText)
+)
+
 // checkComments: the same limits for writing them here and for a backup that brings them.
 func checkComments(m *Meta) error {
 	if len(m.Comments) > commentsMax {
-		return fmt.Errorf("%d comments at most: delete some first", commentsMax)
+		return errTooManyComments
 	}
 	top := max(m.Version, m.LastVersion)
 	ids := map[string]bool{}
@@ -46,7 +51,7 @@ func checkComments(m *Meta) error {
 		case !commentID.MatchString(c.ID) || ids[c.ID]:
 			return fmt.Errorf("comment id %q is malformed or repeated", c.ID)
 		case strings.TrimSpace(c.Text) == "" || !utf8.ValidString(c.Text) || utf8.RuneCountInString(c.Text) > commentMaxText:
-			return fmt.Errorf("a comment is empty or over %d characters", commentMaxText)
+			return errCommentText
 		case c.Version < 1 || c.Version > top || c.DoneIn < 0 || c.DoneIn > top:
 			return errors.New("a comment names a version that never was")
 		case c.At != nil && (*c.At < 0 || *c.At > videoMaxSec):

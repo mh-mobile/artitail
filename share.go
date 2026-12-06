@@ -207,7 +207,7 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 			return
 		}
 		if !a.share.Status().On { // a link made now would have no URL to give
-			http.Error(w, "sharing is off: turn it on in settings first", http.StatusConflict)
+			http.Error(w, "共有がオフです。設定でオンにしてから作ってください", http.StatusConflict)
 			return
 		}
 		if !slices.Contains([]int{0, 1, 7, 30}, in.Days) {

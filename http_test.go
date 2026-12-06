@@ -371,6 +371,42 @@ func TestIsOwnerOf(t *testing.T) {
 	}
 }
 
+// What the page can be refused for is said in Japanese; an agent over MCP still gets the English.
+func TestRefusalsInJapanese(t *testing.T) {
+	a, app, _ := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "x"})
+	for i := range commentsMax {
+		if _, err := a.store.AddComment(m.ID, 1, nil, fmt.Sprint(i), "me"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		method, path, body string
+		hdr                []string
+		code               int
+		text               string
+	}{
+		{"PATCH", "/api/artifacts/" + m.ID, `{"title":" "}`, nil, 400, "タイトルを空にはできません"},
+		{"PATCH", "/api/artifacts/" + m.ID, `{"project":"a\nb"}`, nil, 400, "プロジェクト名は"},
+		{"GET", "/api/artifacts/000000000000", "", nil, 404, "見つかりません"},
+		{"DELETE", "/api/artifacts/" + m.ID + "/versions/x", "", nil, 404, "見つかりません"},
+		{"DELETE", "/api/artifacts/" + m.ID + "/versions/1", "", nil, 400, "ただ一つの版は"},
+		{"POST", "/api/import", "junk", []string{"Content-Type", "application/zip"}, 400, "zip ファイルではありません"},
+		{"POST", "/api/artifacts/" + m.ID + "/comments", `{"version":1,"text":"x"}`, page, 400, "コメントは 100 件まで"},
+	} {
+		if rec := do(app, c.method, c.path, c.body, c.hdr...); rec.Code != c.code || !strings.Contains(rec.Body.String(), c.text) {
+			t.Errorf("%s %s: %d %s", c.method, c.path, rec.Code, rec.Body)
+		}
+	}
+	a.share.st.On = false
+	if rec := do(app, "POST", "/api/artifacts/"+m.ID+"/shares", `{"days":1}`, page...); rec.Code != 409 || !strings.Contains(rec.Body.String(), "共有がオフです") {
+		t.Errorf("sharing off: %d %s", rec.Code, rec.Body)
+	}
+	if text, _ := call(t, mcpClient(t, a), "update_artifact", map[string]any{"id": m.ID, "title": " "}); text != "title can't be empty" {
+		t.Errorf("MCP: %s", text)
+	}
+}
+
 func TestBotOf(t *testing.T) {
 	who := func(n *tailcfg.Node) *apitype.WhoIsResponse { return &apitype.WhoIsResponse{Node: n} }
 	for name, c := range map[string]struct {

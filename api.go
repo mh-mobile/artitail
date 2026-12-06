@@ -177,7 +177,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/artifacts/{id}/versions/{v}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.Atoi(r.PathValue("v"))
 		if err != nil || v < 1 {
-			http.Error(w, "not found", http.StatusNotFound)
+			httpErr(w, errNotFound)
 			return
 		}
 		m, err := a.store.DeleteVersion(r.PathValue("id"), v)

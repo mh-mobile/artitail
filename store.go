@@ -109,6 +109,16 @@ type Store struct {
 
 var errNotFound = errors.New("not found")
 
+// Errors a person can cause from the page; httpErr says them in Japanese (jaErrs), agents get these.
+var (
+	errNoFiles     = errors.New("no files")
+	errNoTitle     = errors.New("title can't be empty")
+	errBadProject  = errors.New("invalid project name")
+	errMetaText    = fmt.Errorf("title, description and tags are too long (%d KB together at most)", metaMaxText>>10)
+	errMetaSize    = errors.New("too many versions and files: delete old versions first")
+	errOnlyVersion = errors.New("it is the only version: delete the artifact instead")
+)
+
 // errStale: a version was published since the one the request names (nothing was changed).
 var errStale = errors.New("a newer version was published meanwhile; nothing was deleted")
 
@@ -187,7 +197,7 @@ func cleanPath(p string) (string, error) {
 func cleanProject(p string) (string, error) {
 	p = strings.TrimSpace(p)
 	if utf8.RuneCountInString(p) > 64 || strings.ContainsFunc(p, unicode.IsControl) {
-		return "", fmt.Errorf("invalid project name %q (at most 64 characters, no control characters)", p)
+		return "", fmt.Errorf("%w %q (at most 64 characters, no control characters)", errBadProject, p)
 	}
 	return p, nil
 }
@@ -215,13 +225,13 @@ var metaMax = 8 << 20 // meta.json as compact JSON, which grows with versions ×
 
 func checkMeta(m *Meta) error {
 	if len(m.Title)+len(m.Description)+len(strings.Join(m.Tags, "")) > metaMaxText {
-		return fmt.Errorf("title, description and tags are too long (%d KB together at most)", metaMaxText>>10)
+		return errMetaText
 	}
 	if err := checkComments(m); err != nil {
 		return fmt.Errorf("comments: %w", err)
 	}
 	if b, _ := json.Marshal(m); len(b) > metaMax {
-		return errors.New("too many versions and files: delete old versions first")
+		return errMetaSize
 	}
 	return nil
 }
@@ -298,7 +308,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		return nil, err
 	}
 	if len(files) == 0 {
-		return nil, errors.New("no files")
+		return nil, errNoFiles
 	}
 	// On the disk before any meta lists them (synced in the order they are committed)
 	if err := syncTree(tmp); err != nil {
@@ -667,7 +677,7 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 		return nil, errNotFound
 	}
 	if len(m.Versions) == 1 {
-		return nil, errors.New("it is the only version: delete the artifact instead")
+		return nil, errOnlyVersion
 	}
 	if err := s.forget(id, v); err != nil {
 		return nil, err
@@ -726,7 +736,7 @@ func (s *Store) Edit(id string, title, description *string, tags *[]string, proj
 	}
 	if title != nil {
 		if m.Title = strings.TrimSpace(*title); m.Title == "" {
-			return nil, errors.New("title can't be empty")
+			return nil, errNoTitle
 		}
 	}
 	if description != nil {
