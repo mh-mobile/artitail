@@ -85,3 +85,54 @@ func TestThumbFailureRetried(t *testing.T) {
 		t.Errorf("not tried again: %v", err)
 	}
 }
+
+// Only the decoders phones and common tools need run, on frames of a sane size: anything else gets no
+// thumbnail (the list then shows the video itself). An audio track (not decoded) doesn't get in the way.
+func TestThumbDecoders(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	// clip encodes a 1 s 64×36 video with sound, with the first of these encoder settings this ffmpeg has
+	clip := func(name string, tries ...[]string) string {
+		out := filepath.Join(dir, name)
+		for _, enc := range tries {
+			args := append([]string{"-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x36:d=1",
+				"-f", "lavfi", "-i", "sine=d=1", "-shortest"}, enc...)
+			if exec.Command(ffmpeg, append(args, out)...).Run() == nil {
+				b, _ := os.ReadFile(out)
+				return string(b)
+			}
+		}
+		return ""
+	}
+	_, app, _ := newTestApp(t)
+	thumb := func(name, data string) int {
+		m := publish(t, app, "", map[string]string{name: data})
+		return do(app, "GET", "/api/artifacts/"+m.ID+"/thumb?v=1", "").Code
+	}
+	h264 := clip("h264.mp4", []string{"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"})
+	for _, c := range []struct {
+		name, data string
+		want       int
+	}{
+		{"phone.mp4", h264, 200},
+		{"phone.mov", clip("hevc.mov", []string{"-c:v", "libx265", "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-c:a", "aac"},
+			[]string{"-c:v", "hevc_videotoolbox", "-tag:v", "hvc1", "-c:a", "aac"}), 200},
+		{"anim.mov", clip("qtrle.mov", []string{"-c:v", "qtrle", "-c:a", "aac"}), 404}, // QuickTime Animation: not listed
+	} {
+		if c.data == "" {
+			t.Logf("%s: this ffmpeg can't make one", c.name)
+			continue
+		}
+		if got := thumb(c.name, c.data); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
+	defer func(n int) { videoMaxPixels = n }(videoMaxPixels)
+	videoMaxPixels = 64*36 - 1
+	if h264 != "" && thumb("big.mp4", h264) != 404 {
+		t.Error("a frame over the pixel limit was decoded")
+	}
+}

@@ -26,6 +26,14 @@ func videoDemux(name string) string {
 	return map[string]string{".mp4": "mov", ".mov": "mov", ".m4v": "mov", ".webm": "matroska"}[strings.ToLower(path.Ext(name))]
 }
 
+// The decoders ffmpeg may run: what phones, browsers and common tools record. Anyone on the tailnet can upload,
+// and every other decoder ffmpeg has is attack surface (a video in another codec gets no thumbnail).
+// Decoder names, not codecs: AV1 is decoded by libdav1d, VP8/VP9 maybe by libvpx.
+const videoDecoders = "h264,hevc,vp8,libvpx,vp9,libvpx-vp9,av1,libdav1d,mpeg4,prores,mjpeg"
+
+// The largest frame decoded, in pixels (8K video is 7680×4320); ffmpeg's own limit is none.
+var videoMaxPixels = 8192 * 8192
+
 // videoFrame returns one JPEG frame of the video at ss seconds, filtered by vf. The demuxer is pinned to the
 // container the extension claims and only local files may be opened, so a playlist disguised as .mp4 can't make
 // ffmpeg read other files or URLs. exec.ErrNotFound: no ffmpeg. An error also when there's no frame there
@@ -39,7 +47,7 @@ func videoFrame(ctx context.Context, in, demux string, ss float64, vf string) ([
 	defer cancel()
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(run, ffmpeg, "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file",
-		"-ss", strconv.FormatFloat(ss, 'f', 3, 64), "-f", demux, "-i", in, "-frames:v", "1",
+		"-codec_whitelist", videoDecoders, "-max_pixels", strconv.Itoa(videoMaxPixels), "-ss", strconv.FormatFloat(ss, 'f', 3, 64), "-f", demux, "-i", in, "-frames:v", "1",
 		"-vf", vf, "-q:v", "4", "-f", "mjpeg", "-")
 	cmd.Stderr = &stderr
 	b, err := cmd.Output()
