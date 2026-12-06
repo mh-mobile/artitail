@@ -175,14 +175,15 @@ function makeLead(a) {
   const img = a.files.find(f => kind(f) === "画像");
   if (img) {
     // The server's small still of it (thumb.go), not a photo of several MB; a kind it can't read (WebP, HEIC…) 404s: the file itself
-    const i = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}`, alt: "", loading: "lazy" });
+    // k=2: not the URL a browser kept an old still (of the video) under, from before photos had them
+    const i = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=2`, alt: "", loading: "lazy" });
     i.onerror = () => { i.onerror = () => i.remove(); i.src = fileURL(a.id, a.version, img); };
     return el("div", { className: "lead" }, i);
   }
   if (kind(a.entry) === "動画") {
     // Server-rendered still (cached forever per version). Without ffmpeg on the server it 404s; fall back to the video's first frame.
     const box = el("div", { className: "lead" });
-    const img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}`, alt: "", loading: "lazy" });
+    const img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=2`, alt: "", loading: "lazy" });
     img.onerror = () => img.replaceWith(el("video", { src: fileURL(a.id, a.version, a.entry) + "#t=0.1", muted: true, playsInline: true, preload: "metadata" }));
     box.append(img);
     return box;

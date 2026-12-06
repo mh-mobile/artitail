@@ -113,11 +113,11 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	if pic >= 0 && !thumbImage[ext(ver.Files[pic])] || pic < 0 && demux == "" {
 		return "", errNotFound
 	}
-	out := filepath.Join(s.dir, id, fmt.Sprintf("thumb-v%d.jpg", v))
+	out := filepath.Join(s.dir, id, fmt.Sprintf(thumbFile, v))
 	if _, err := os.Stat(out); err == nil {
 		return out, nil
 	}
-	failed := strings.TrimSuffix(out, ".jpg") + ".failed"
+	failed := filepath.Join(s.dir, id, fmt.Sprintf(thumbFailed, v))
 	failedLately := func() bool { fi, err := os.Stat(failed); return err == nil && time.Since(fi.ModTime()) < thumbRetry }
 	if failedLately() { // not ffmpeg on every GET for a video it can't do
 		return "", errNotFound
@@ -167,6 +167,11 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	s.inArtifact(id, v, func() { rerr = os.Rename(tmp.Name(), out) })
 	return out, rerr
 }
+
+// A version's thumbnail in its artifact's folder, and the mark that making it failed. "thumb2" since a photo
+// leads before a video (0.29): a thumb-v<N> one can be of the video, made when only videos had them (sweep removes
+// them). The page asks with k=2 (ui/app.js), so browsers don't show their old copies either.
+const thumbFile, thumbFailed = "thumb2-v%d.jpg", "thumb2-v%d.failed"
 
 // The image files the list may lead with (kind() in ui/app.js): true for those Go reads for a thumbnail
 var thumbImage = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true,

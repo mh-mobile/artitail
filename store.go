@@ -111,9 +111,9 @@ func (s *Store) sweep() {
 		}
 		files, _ := os.ReadDir(filepath.Join(s.dir, m.ID))
 		for _, f := range files {
-			if n := versionOf(f.Name()); n > 0 {
-				if _, listed := m.At(n); !listed {
-					log.Printf("start: removing %s/%q (no such version)", m.ID, f.Name())
+			if n, old := versionOf(f.Name()); n > 0 {
+				if _, listed := m.At(n); old || !listed {
+					log.Printf("start: removing %s/%q (no such version, or an old thumbnail)", m.ID, f.Name())
 					os.RemoveAll(filepath.Join(s.dir, m.ID, f.Name()))
 				}
 			}
@@ -122,15 +122,14 @@ func (s *Store) sweep() {
 }
 
 // versionOf is the version a name in an artifact's folder belongs to, exactly as the store writes it: v<N> (its
-// files) or its thumbnail. 0 for any other name.
-func versionOf(name string) int {
-	for _, f := range []string{"v%d", "thumb-v%d.jpg", "thumb-v%d.failed"} {
-		var n int
+// files) or its thumbnail; old: a thumbnail of a kind no longer used. 0 for any other name.
+func versionOf(name string) (n int, old bool) {
+	for i, f := range []string{"v%d", thumbFile, thumbFailed, "thumb-v%d.jpg", "thumb-v%d.failed"} {
 		if _, err := fmt.Sscanf(name, f, &n); err == nil && n > 0 && fmt.Sprintf(f, n) == name {
-			return n
+			return n, i >= 3
 		}
 	}
-	return 0
+	return 0, false
 }
 
 func validID(id string) bool {
@@ -574,7 +573,7 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 		return nil, err
 	}
 	dir := filepath.Join(s.dir, id)
-	for _, f := range []string{fmt.Sprintf("thumb-v%d.jpg", v), fmt.Sprintf("thumb-v%d.failed", v)} {
+	for _, f := range []string{fmt.Sprintf(thumbFile, v), fmt.Sprintf(thumbFailed, v)} {
 		os.Remove(filepath.Join(dir, f))
 	}
 	if err := os.RemoveAll(filepath.Join(dir, fmt.Sprintf("v%d", v))); err != nil {

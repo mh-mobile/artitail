@@ -139,6 +139,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/artifacts/{id}/thumb", func(w http.ResponseWriter, r *http.Request) {
 		// v is required: an unversioned URL would be cached as immutable and go stale on the next publish.
+		// The page adds k=2 (thumb.go thumbFile), which isn't read here: only the browser's cache tells them apart.
 		v, _ := strconv.Atoi(r.URL.Query().Get("v"))
 		p, err := a.store.Thumb(r.Context(), r.PathValue("id"), v)
 		if err != nil {

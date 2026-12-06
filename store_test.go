@@ -391,7 +391,7 @@ func TestPublishRefusesNamesTheDiskFolds(t *testing.T) {
 }
 
 // A publish whose meta can't be written leaves no version folder; what a crash or a failed removal left is
-// cleared at the next start, and listed versions are kept.
+// cleared at the next start, and so are thumbnails of the old kind (thumb-v<N>); listed versions are kept.
 func TestUnlistedVersionsCleared(t *testing.T) {
 	a, app, _ := newTestApp(t)
 	m := publish(t, app, "", map[string]string{"a.html": "1"})
@@ -407,7 +407,7 @@ func TestUnlistedVersionsCleared(t *testing.T) {
 	}
 	os.Remove(filepath.Join(dir, "meta.json.tmp"))
 
-	for _, f := range []string{"v7/a.html", "thumb-v7.jpg", "thumb-v7.failed", "thumb-v2.jpg", "v3.bak/a.html", "v07/a.html", "thumb-v7.jpg.keep"} {
+	for _, f := range []string{"v7/a.html", "thumb2-v7.jpg", "thumb2-v7.failed", "thumb2-v2.jpg", "thumb-v2.jpg", "thumb-v7.failed", "v3.bak/a.html", "v07/a.html", "thumb2-v7.jpg.keep"} {
 		os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755)
 		os.WriteFile(filepath.Join(dir, f), nil, 0o644)
 	}
@@ -423,7 +423,7 @@ func TestUnlistedVersionsCleared(t *testing.T) {
 	for _, e := range ents {
 		left = append(left, e.Name())
 	}
-	if strings.Join(left, " ") != "meta.json thumb-v2.jpg thumb-v7.jpg.keep v07 v1 v2 v3.bak" {
+	if strings.Join(left, " ") != "meta.json thumb2-v2.jpg thumb2-v7.jpg.keep v07 v1 v2 v3.bak" {
 		t.Errorf("left: %v", left)
 	}
 }
