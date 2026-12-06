@@ -1,5 +1,5 @@
 // English for the page's Japanese texts (its t()), used when the device's language isn't Japanese. Keys are the
-// Japanese as the page has it; {0}, {1}… are filled in. ui_test.go checks that every Japanese text has one here.
+// Japanese as the page has it; {0}, {1}… are filled in. i18n_test.go checks that every Japanese text has one here.
 const EN = {
   "動画": "Video",
   "画像": "Image",
@@ -49,6 +49,7 @@ const EN = {
   " ほか": " and more",
   "「{0}」の新しい版（ファイルは全部入れ替わる）": "A new version of “{0}” (all its files are replaced)",
   "追加できませんでした：": "Couldn't add: ",
+  "追加できるファイルがありません（. で始まる名前は送りません）": "No files to add (names starting with . aren't sent)",
   "送れませんでした。Tailscale の接続を確認してください。": "Couldn't send. Check the Tailscale connection.",
   "「{0}」の新しい版": "New version of “{0}”",
   "追加": "Add",
@@ -124,6 +125,7 @@ const EN = {
   "答えがありませんでした": "No answer came",
   "答えられませんでした": "Couldn't answer",
   "答えました": "Answered",
+  "新しい版 v{0} が届きました。ここまでの会話は v{1} についてです": "New version v{0} came in. The conversation so far is about v{1}",
   "（{0} の場面）": "(at {0}) ",
   "（削除した版）": " (deleted)",
   "この場面を見る": "Go to this moment",
@@ -131,6 +133,7 @@ const EN = {
   "未対応に戻す": "Reopen",
   "対応済みにする": "Mark done",
   "削除": "Delete",
+  "このコメントを削除しますか？ 元に戻せません。": "Delete this comment? This can't be undone.",
   "まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。": "None yet. Write down what you notice; ask your agent, and the next version fixes it.",
   "このコメントはもうありません": "This comment is gone",
   "この版はもうありません": "This version is gone",

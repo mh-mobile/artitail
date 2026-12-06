@@ -73,6 +73,7 @@ function group(iso) {
 }
 
 let filesURL = "", items = [], shown = "", srcFor = "";
+let seenHash = ""; // the hash show() last saw: a version that changes under the same one came with a refresh
 // The artifact being viewed, whole (versions, files, comments: fetchOne). The list holds only rows of them.
 let cur = null;
 // AI に聞く (see aiAsk): status from the server (null: not known yet, false: asking failed), the version the talk
@@ -178,22 +179,34 @@ async function load() {
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
     filesURL = j.files_url; all = j.artifacts; loaded = true; $("#ver-app").textContent = j.version || "";
+    if (all.some(x => x.id === gone)) gone = ""; // back (a backup read in): it opens again
+    for (const k of failedLeads) leads.delete(k); // thumbnails that failed get another try
+    failedLeads.clear();
     const open = parseHash().id;
     if (open && gone !== open) fetchOne(open); // the one open as it is now (or deleted elsewhere)
     if (aiSt === false) aiStatus(); // the first try failed: until then no comments, AI に聞く or share links
-    $("#offline").hidden = true;
+    offline(false);
   } catch {
     if (seq !== loadSeq) return;
     // Keep showing what we had; the usual cause is Tailscale being off on this device.
-    $("#offline").hidden = false;
+    offline(true);
     return;
   }
   apply();
 }
-// A whole artifact as a list row (what listRowOf in api.go makes of it)
+// While the banner shows, the list is read again every 5 s and when the device says it is online, until that works:
+// the 30 s refresh runs only with an artifact open, and coming back to the app reads it only once
+let retry = 0;
+function offline(on) {
+  $("#offline").hidden = !on;
+  clearTimeout(retry);
+  if (on) retry = setTimeout(load, 5000);
+}
+addEventListener("online", () => { if (!$("#offline").hidden) load(); });
+// A whole artifact as a list row (what listRowOf in api.go makes of it: the image it leads with is leadImage's)
 const brief = m => ({ id: m.id, title: m.title, description: m.description || undefined, tags: m.tags, project: m.project || undefined,
   device: m.versions[0].created_by || undefined, bot: m.versions[0].bot || undefined, entry: m.entry,
-  version: m.version, updated: m.updated, image: m.files.find(f => kind(f) === "画像"), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined });
+  version: m.version, updated: m.updated, image: kind(m.entry) === "画像" ? m.entry : m.files.find(f => kind(f) === "画像"), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined });
 // A write's answer is the artifact as it is now: shown at once, even if the list refresh after it fails
 let puts = 0; // writes answered: a read sent before one may be older than it (fetchOne)
 function put(a) {
@@ -209,7 +222,7 @@ const fileURL =(id, version, f) => `${filesURL}/${id}/v${version}/${f.split("/")
 // Leading visual: an image file in the artifact (e.g. a poster), else the video's first frame, else a kind capsule.
 // ponytail: no previews of HTML pages; add generated ones (headless) if they matter.
 // Reuse leading visuals across refreshes: recreating a <video> thumbnail makes iOS reload it and sometimes paint nothing.
-const leads = new Map();
+const leads = new Map(), failedLeads = new Set();
 function lead(a) {
   const key = a.id + "/" + a.version;
   if (!leads.has(key)) leads.set(key, makeLead(a));
@@ -217,18 +230,20 @@ function lead(a) {
 }
 function makeLead(a) {
   const img = a.image;
+  // Neither drew (offline, say): made again after the next list read (back online), not at every render (a keystroke)
+  const forget = () => failedLeads.add(a.id + "/" + a.version);
   if (img) {
     // The server's small still of it (thumb.go), not a photo of several MB; a kind it can't read (WebP, HEIC…) 404s: the file itself
     // k=2: not the URL a browser kept an old still (of the video) under, from before photos had them
     const i = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=2`, alt: "", loading: "lazy" });
-    i.onerror = () => { i.onerror = () => i.remove(); i.src = fileURL(a.id, a.version, img); };
+    i.onerror = () => { i.onerror = () => { i.remove(); forget(); }; i.src = fileURL(a.id, a.version, img); };
     return el("div", { className: "lead" }, i);
   }
   if (kind(a.entry) === "動画") {
     // Server-rendered still (cached forever per version). Without ffmpeg on the server it 404s; fall back to the video's first frame.
     const box = el("div", { className: "lead" });
     const img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=2`, alt: "", loading: "lazy" });
-    img.onerror = () => img.replaceWith(el("video", { src: fileURL(a.id, a.version, a.entry) + "#t=0.1", muted: true, playsInline: true, preload: "metadata" }));
+    img.onerror = () => img.replaceWith(el("video", { src: fileURL(a.id, a.version, a.entry) + "#t=0.1", muted: true, playsInline: true, preload: "metadata", onerror: forget }));
     box.append(img);
     return box;
   }
@@ -311,13 +326,20 @@ function show() {
   const a = cur;
   if (id && !a && gone !== id) fetchOne(id);
   const ver = a && a.versions.find(x => x.version === (want || a.version));
+  // The version asked for is gone (deleted elsewhere): the latest, in place of it in the history
+  if (a && want && !ver) { history.replaceState(null, "", "#" + a.id); return show(); }
+  const moved = location.hash !== seenHash; // not a refresh: another artifact or version was picked
+  seenHash = location.hash;
   $("#del").hidden = $("#edit").hidden = $("#addv").hidden = $("#share").hidden = $("#full").hidden = !ver;
   const aiKey = ver ? `${a.id}/${ver.version}` : "";
   const cm = $("#ai").dataset.mode === "cm";
   if (aiKey !== aiFor) { // the talk belongs to one version; comments to the artifact (a new version is when they matter)
     const same = aiFor.split("/")[0] === a?.id;
-    aiReset(aiKey);
-    if (!(cm && same && ver)) $("#ai").close();
+    if (same && ver && !moved && ver.version > +aiFor.split("/")[1]) aiNewer(aiKey); // a refresh brought a newer one
+    else {
+      aiReset(aiKey);
+      if (!(cm && same && ver)) $("#ai").close();
+    }
   }
   $("#ask").hidden = !ver || !(aiSt?.on && aiSt.available && aiSt.owner);
   $("#cmt").hidden = !ver || !aiSt?.owner; // only the owner's comments reach their agent
@@ -340,7 +362,7 @@ function show() {
   if (!ver) {
     shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = true;
     $("#vt").textContent = a || gone === id ? "" : all.find(x => x.id === id)?.title || ""; // its row's title while it comes
-    // Not found only once the server said so (or the version asked for isn't among the artifact's)
+    // Not found only once the server said so
     emptyViewer(t(!id ? "左の一覧から選んでください" : a || gone === id ? "見つかりません" : "読み込み中…"));
     return;
   }
@@ -531,7 +553,10 @@ async function fetchOne(id) {
   if (fetching === id) fetching = "";
   if (parseHash().id !== id) return;
   if (r?.status === 404) { gone = id; cur = null; show(); return; } // deleted elsewhere
-  if (!m) { $("#offline").hidden = false; return; } // the viewer still says 読み込み中: say why
+  // The viewer still says 読み込み中: say why. Retried only with no answer at all: the list would read fine, hide the
+  // banner and ask for this again, every 5 s
+  if (!m) { if (r) $("#offline").hidden = false; else offline(true); return; }
+  if (gone === id) gone = ""; // back (a backup read in): refreshed again
   if (seen !== puts && cur?.id === id) return; // a write's answer came meanwhile: newer than this
   if (!$("#offline").hidden) load(); // back after a failed read: the list says whether all is well again (and hides it)
   cur = m;
@@ -679,8 +704,9 @@ async function dropped(dt) {
 }
 // forV: the artifact the viewer's 新しい版 was for (the new version is then the choice made)
 function ask(list, title, forV) {
+  const n = list.length;
   list = unique(list.filter(visible));
-  if (!list.length) return;
+  if (!list.length) return void (n && alert(t("追加できるファイルがありません（. で始まる名前は送りません）"))); // else nothing at all would happen
   upFiles = list;
   upTarget = forV || (cur && parseHash().id === cur.id ? { id: cur.id, title: cur.title } : null);
   $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
@@ -960,7 +986,7 @@ $("#shm-link").addEventListener("click", () => {
   // What a link opens: what its page shows, as the server decides (shareShows in share_public.go)
   const { entry, files } = shareFor, page = ["HTML", "Markdown"].includes(kind(entry));
   const reach = page ? files : kind(entry) === "画像" ? files.filter(f => kind(f) === "画像") : [entry];
-  $("#sh-js").hidden = !reach.some(f => /\.(x?html?|svg)$/i.test(f)); // only pages that can run script
+  $("#sh-js").hidden = !reach.some(f => /\.(x?html?|svg|xml)$/i.test(f)); // only pages that can run script
   $("#sh-reach").textContent = reach.length === 1 ? t("リンクから開けるのは {0} だけです。", entry)
     : t(page ? "リンクからは、この版のファイル {0} 個すべてが開けます（ページがほかのファイルを読み込むことがあるため）。"
       : "リンクから開けるのは、この版の画像 {0} 枚です。", reach.length);
@@ -1123,6 +1149,16 @@ function aiReset(key) {
   $("#ai-log").replaceChildren();
   $("#ai-go").textContent = t("送る");
 }
+// A newer version came while following the latest (#id, a refresh): the talk stays, and says from where on it is
+// about that one. Its questions go without the turns about the last one; an answer under way finishes (and isn't one).
+function aiNewer(key) {
+  const log = $("#ai-log");
+  if (log.childElementCount) {
+    log.append(el("p", { className: "sys", textContent: t("新しい版 v{0} が届きました。ここまでの会話は v{1} についてです", key.split("/")[1], aiFor.split("/")[1]) }));
+    log.scrollTop = log.scrollHeight;
+  }
+  aiFor = key; aiHist = [];
+}
 // For the styles: where the viewer's header ends (the panel stays below it) and how tall the panel is (a video ends above it)
 const panelVars = () => {
   const s = document.documentElement.style;
@@ -1226,9 +1262,18 @@ function renderCm() {
       el("span", { className: "when", textContent: ago(c.created) })),
     el("p", { className: "cm-t", textContent: c.text }),
     el("div", { className: "cm-a" },
-      el("button", { type: "button", textContent: t(c.done_in ? "未対応に戻す" : "対応済みにする"), onclick: () => cmSend("PATCH", "/" + c.id, { done: !c.done_in }) }),
-      el("button", { type: "button", className: "danger", textContent: t("削除"), onclick: () => cmSend("DELETE", "/" + c.id) }))))
+      el("button", { type: "button", disabled: cmBusy.has(c.id), textContent: t(c.done_in ? "未対応に戻す" : "対応済みにする"), onclick: () => cmAct(c, "PATCH", { done: !c.done_in }) }),
+      el("button", { type: "button", className: "danger", disabled: cmBusy.has(c.id), textContent: t("削除"), onclick: () => cmAct(c, "DELETE") }))))
     : [el("p", { className: "cm-empty", textContent: t("まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。") })]));
+}
+// A comment's buttons are off while its request runs: a double tap would send two (the second finding it gone).
+// A set, not the buttons: every show() draws them anew, and the old ones still take a tap.
+const cmBusy = new Set();
+function cmAct(c, method, body) {
+  if (cmBusy.has(c.id) || method === "DELETE" && !confirm(t("このコメントを削除しますか？ 元に戻せません。"))) return;
+  cmBusy.add(c.id);
+  renderCm();
+  cmSend(method, "/" + c.id, body).finally(() => { cmBusy.delete(c.id); renderCm(); });
 }
 // The version and moment a comment is about: open that version, then jump once its video is ready.
 function seekTo(id, v, at) {

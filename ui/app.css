@@ -70,13 +70,15 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 ul { list-style:none; margin:0; padding:0 0 12px; overflow-y:auto; flex:1; -webkit-overflow-scrolling:touch; }
 /* Picked tags (several = must have all); tap one to drop it. Tags are found by typing in the search box, as in Bear. */
 #tags { display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 8px; flex-shrink:0; }
-#tags button, .tagbox button { display:flex; align-items:center; gap:6px; height:30px; padding:0 12px; border-radius:999px; font-size:12px; font-weight:600; cursor:pointer;
+#tags button, .tagbox button { display:flex; align-items:center; gap:6px; height:30px; max-width:100%; padding:0 12px; border-radius:999px; font-size:12px; font-weight:600; cursor:pointer;
   color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, transparent); }
-#tags b, .tagbox b { font-size:14px; font-weight:500; }
+/* A long tag (a file name, a URL) ends in …: the chip and its × stay in view */
+#tags button span, .tagbox button span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#tags b, .tagbox b { flex:none; font-size:14px; font-weight:500; }
 .tagbox { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:4px; padding:6px; min-height:44px; background:var(--fill); border-radius:8px; cursor:text; }
 .tagsug { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
 .tagsug:empty { display:none; }
-.tagsug button { height:28px; padding:0 10px; border-radius:999px; font-size:12px; color:var(--muted); background:none; border:1px solid var(--fill); cursor:pointer; }
+.tagsug button { height:28px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 10px; border-radius:999px; font-size:12px; color:var(--muted); background:none; border:1px solid var(--fill); cursor:pointer; }
 .dlg .tagbox input[type=text] { flex:1; min-width:8em; width:auto; display:inline; margin:0; padding:4px; background:none; outline:none; }
 li.sug button { display:flex; align-items:center; gap:10px; width:calc(100% - 16px); margin:1px 8px; padding:8px 12px; border-radius:var(--r-row); color:var(--fg); text-align:left; cursor:pointer; }
 li.sug button:hover, li.sug button:focus-visible { background:var(--fill); }
@@ -197,7 +199,7 @@ html.ptr #vdesc:focus { outline:none; }
 /* A tap or click leaves no focus ring behind (the iPhone draws one on buttons); the keyboard still shows it. */
 html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg::backdrop { background:rgba(0,0,0,.35); }
-.dlg h2 { margin:0 0 6px; font-size:16px; }
+.dlg h2 { margin:0 0 6px; font-size:16px; overflow-wrap:anywhere; } /* a title with no spaces (a URL, a file name) */
 .dlg .files { margin:0 0 12px; color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
 .dlg label { display:block; margin:10px 0 0; font-size:12.5px; color:var(--muted); }
 .dlg .choices { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
@@ -215,6 +217,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg input[type=text] { display:block; width:100%; margin-top:4px; font:inherit; font-size:16px; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; }
 .dlg .mode + .files { margin-top:12px; }
 .dlg .mode label { display:flex; gap:6px; align-items:center; color:var(--fg); font-size:13.5px; }
+.dlg .mode label span { min-width:0; overflow-wrap:anywhere; }
 .dlg progress { width:100%; margin-top:12px; }
 .dlg .err { color:var(--danger); font-size:12.5px; margin:10px 0 0; overflow-wrap:anywhere; }
 .dlg .row { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:16px; }
@@ -225,6 +228,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg .sw { display:flex; gap:8px; align-items:center; color:var(--fg); font-size:14px; }
 .dlg .shl { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:8px; max-height:36vh; overflow:auto; }
 .dlg .shl li { padding:10px 12px; border-radius:10px; background:var(--fill); font-size:13px; }
+.dlg .shl li > div { overflow-wrap:anywhere; }
 .dlg .shl .u { margin-top:2px; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
 .dlg .shl .b { display:flex; gap:6px; margin-top:8px; }
 .dlg .shl button { padding:5px 10px; border-radius:7px; background:var(--card); font-size:12.5px; }
@@ -260,6 +264,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #ai-log .a:empty::after { content:"考えています…"; color:var(--muted); }
 :lang(en) #ai-log .a:empty::after { content:"Thinking…"; }
 #ai-log .err { display:block; color:var(--danger); font-size:12.5px; }
+#ai-log .sys { margin:16px 0 0; color:var(--muted); font-size:12px; text-align:center; } /* a new version came */
 /* Comments: open ones first; each with its version, its moment in a video, and what addressed it */
 .linkbtn { padding:0; color:var(--link); font-size:inherit; text-decoration:underline; }
 #cm-log .cmt { margin:10px 0; padding:10px 12px; border-radius:12px; background:var(--fill); }
@@ -273,6 +278,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #cm-log .cm-a { display:flex; gap:14px; }
 #cm-log .cm-a button { padding:2px 0; color:var(--link); font-size:12.5px; }
 #cm-log .cm-a .danger { color:var(--danger); }
+#cm-log .cm-a button:disabled { opacity:.5; cursor:default; } /* its request is under way */
 #cm-log .cm-empty { color:var(--muted); font-size:13px; }
 #cmt { position:relative; }
 #cmt .n { position:absolute; top:5px; right:2px; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--accent); color:#fff; font-size:10px; font-weight:600; line-height:16px; text-align:center; }
