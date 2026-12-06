@@ -80,7 +80,7 @@ var listMax = 50
 const listFiles, listDesc = 50, 300
 
 type GetIn struct {
-	ID      string `json:"id"`
+	ID      string `json:"id" jsonschema:"artifact id (from list_artifacts)"`
 	Version int    `json:"version,omitempty" jsonschema:"version number to read (see artifact.versions); defaults to the latest"`
 	Path    string `json:"path,omitempty" jsonschema:"file to return as text; defaults to that version's entry file"`
 }
@@ -105,7 +105,7 @@ var mcpSpare int64 = 256 << 20
 const mcpMaxBody = 4 << 20
 
 func (a *App) MCPHandler() http.Handler {
-	s := mcp.NewServer(&mcp.Implementation{Name: "artitail", Version: "0.1.0"}, nil)
+	s := mcp.NewServer(&mcp.Implementation{Name: "artitail", Version: version}, nil)
 	s.AddReceivingMiddleware(toolGuard)
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -156,7 +156,7 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 			return nil
 		})
 		if err != nil {
-			return nil, PublishOut{}, err
+			return nil, PublishOut{}, noArtifact(in.ID, err)
 		}
 		out := PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}
 		if in.ID != "" {
@@ -180,11 +180,11 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in EditIn) (*mcp.CallToolResult, PublishOut, error) {
 		node, bot := caller(req)
 		if _, err := a.mayTouch(in.ID, node, bot); err != nil {
-			return nil, PublishOut{}, err
+			return nil, PublishOut{}, noArtifact(in.ID, err)
 		}
 		m, err := a.store.Edit(in.ID, in.Title, in.Description, in.Tags, in.Project)
 		if err != nil {
-			return nil, PublishOut{}, err
+			return nil, PublishOut{}, noArtifact(in.ID, err)
 		}
 		return nil, PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}, nil
 	})
@@ -198,8 +198,13 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 			return nil, PublishOut{}, errBot
 		}
 		m, err := a.store.DeleteVersion(in.ID, in.Version)
+		if errors.Is(err, errNotFound) {
+			if _, e := a.store.Get(in.ID); e == nil {
+				err = fmt.Errorf("artifact %s has no version %d (see artifact.versions)", in.ID, in.Version)
+			}
+		}
 		if err != nil {
-			return nil, PublishOut{}, err
+			return nil, PublishOut{}, noArtifact(in.ID, err)
 		}
 		if req.Extra != nil && req.Extra.Header != nil {
 			audit(req.Extra.Header.Get(whoHeader), "deleted %s v%d (MCP)", m.ID, in.Version)
@@ -250,7 +255,7 @@ comments are the owner's open comments: what they want changed, each written whi
 		node, bot := caller(req)
 		m, err := a.mayTouch(in.ID, node, bot)
 		if err != nil {
-			return nil, GetOut{}, err
+			return nil, GetOut{}, noArtifact(in.ID, err)
 		}
 		v, ok := m.At(in.Version)
 		if !ok {
@@ -268,7 +273,9 @@ comments are the owner's open comments: what they want changed, each written whi
 			out.Path = v.Entry
 		}
 		f, err := a.store.Open(m.ID, v.Version, out.Path)
-		if err != nil {
+		if errors.Is(err, errNotFound) {
+			return nil, GetOut{}, fmt.Errorf("no file %q in version %d", out.Path, v.Version)
+		} else if err != nil {
 			return nil, GetOut{}, err
 		}
 		defer f.Close()
@@ -339,6 +346,14 @@ func caller(req *mcp.CallToolRequest) (node string, bot bool) {
 		return "", true
 	}
 	return req.Extra.Header.Get(nodeHeader), req.Extra.Header.Get(botHeader) != ""
+}
+
+// noArtifact says which artifact wasn't found: "not found" alone doesn't tell an agent what was wrong.
+func noArtifact(id string, err error) error {
+	if errors.Is(err, errNotFound) {
+		return fmt.Errorf("no artifact with id %q", id)
+	}
+	return err
 }
 
 func toolErr(err error) *mcp.CallToolResult {

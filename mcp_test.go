@@ -380,6 +380,44 @@ func TestMCPTooLargeSaysUploadOverHTTP(t *testing.T) {
 	}
 }
 
+// An agent is told what was missing or wrong (which id, version or file; a dot-name), and the server's version.
+func TestMCPSaysWhatIsWrong(t *testing.T) {
+	defer func(v string) { version = v }(version)
+	version = "1.2.3"
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "x"})
+	cs := mcpClient(t, a)
+	if got := cs.InitializeResult().ServerInfo.Version; got != "1.2.3" {
+		t.Errorf("serverInfo version %q", got)
+	}
+	tools, _ := cs.ListTools(context.Background(), nil)
+	for _, x := range tools.Tools {
+		if b, _ := json.Marshal(x.InputSchema); x.Name == "get_artifact" && !strings.Contains(string(b), `"id":{"description":"artifact id`) {
+			t.Errorf("get_artifact's id: %s", b)
+		}
+	}
+	none := "000000000000"
+	files := []map[string]any{{"path": "a.html", "content": "1"}}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"get_artifact", map[string]any{"id": none}, `no artifact with id "000000000000"`},
+		{"publish_artifact", map[string]any{"id": none, "project": "", "files": files}, `no artifact with id "000000000000"`},
+		{"update_artifact", map[string]any{"id": none, "title": "x"}, `no artifact with id "000000000000"`},
+		{"delete_version", map[string]any{"id": none, "version": 1}, `no artifact with id "000000000000"`},
+		{"delete_version", map[string]any{"id": m.ID, "version": 9}, "artifact " + m.ID + " has no version 9 (see artifact.versions)"},
+		{"get_artifact", map[string]any{"id": m.ID, "path": "b.html"}, `no file "b.html" in version 1`},
+		{"publish_artifact", map[string]any{"project": "", "files": []map[string]any{{"path": "x/.env", "content": "1"}}}, `invalid file path "x/.env": names starting with a dot are not accepted`},
+		{"publish_artifact", map[string]any{"project": "", "files": []map[string]any{{"path": "../x", "content": "1"}}}, `invalid file path "../x"`},
+	} {
+		if text, isErr := call(t, cs, c.tool, c.args); !isErr || text != c.want {
+			t.Errorf("%s %v: %s", c.tool, c.args, text)
+		}
+	}
+}
+
 // A binary file isn't returned as text, even when it is valid UTF-8 (NULs are): the agent is told why.
 func TestGetArtifactBinary(t *testing.T) {
 	a, app, _ := newTestApp(t)

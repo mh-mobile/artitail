@@ -187,8 +187,11 @@ func validID(id string) bool {
 // cleanPath validates an artifact-relative file path (slash separated).
 func cleanPath(p string) (string, error) {
 	p = path.Clean(strings.TrimPrefix(strings.ReplaceAll(p, "\\", "/"), "./"))
-	if p == "." || !filepath.IsLocal(filepath.FromSlash(p)) || strings.HasPrefix(p, ".") || strings.Contains(p, "/.") {
+	if p == "." || !filepath.IsLocal(filepath.FromSlash(p)) {
 		return "", fmt.Errorf("invalid file path %q", p)
+	}
+	if strings.HasPrefix(p, ".") || strings.Contains(p, "/.") {
+		return "", fmt.Errorf("invalid file path %q: names starting with a dot are not accepted", p)
 	}
 	return p, nil
 }
