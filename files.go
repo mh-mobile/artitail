@@ -106,7 +106,7 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origi
 	// top-level). Exempt only types whose native viewers break under it and that can't script.
 	if !(ct == "application/pdf" || strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "audio/") ||
 		strings.HasPrefix(ct, "image/") && !strings.HasPrefix(ct, "image/svg")) {
-		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads")
+		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads") // a link opens a working tab; any file it opens here is sandboxed again by this header
 	}
 	// The validator is the stored file itself, not a time: when the latest is deleted, latest/ goes back to an
 	// older version's file, whose mtime is earlier, and If-Modified-Since would keep the deleted one. The inode

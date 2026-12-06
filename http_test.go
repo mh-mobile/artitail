@@ -42,8 +42,8 @@ func TestPublishServeAndVersion(t *testing.T) {
 	}
 	rr = httptest.NewRecorder()
 	files.ServeHTTP(rr, httptest.NewRequest("GET", "/"+m.ID+"/latest/index.html", nil))
-	if !strings.HasPrefix(rr.Header().Get("Content-Security-Policy"), "sandbox") {
-		t.Fatalf("html must be sandboxed: %v", rr.Header())
+	if csp := rr.Header().Get("Content-Security-Policy"); !strings.HasPrefix(csp, "sandbox") || !strings.Contains(csp, "allow-popups-to-escape-sandbox") {
+		t.Fatalf("html must be sandboxed, its links opening working tabs: %v", rr.Header())
 	}
 
 	// New version replaces the file set; history keeps each version's own entry.
