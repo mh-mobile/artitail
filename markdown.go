@@ -83,7 +83,7 @@ func renderBounded(key string, src []byte, title, assets string) (out []byte, di
 		return nil, false, false, nil
 	}
 	if err != nil {
-		log.Printf("markdown %s: %v", key, err)
+		log.Printf("markdown %q: %q", key, err) // quoted: the path ends in a name the publisher chose
 		var crashed *exec.ExitError
 		if errors.As(err, &crashed) {
 			return nil, false, false, err

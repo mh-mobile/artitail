@@ -369,15 +369,19 @@ func TestAskWorkFolderNotEmptied(t *testing.T) {
 	a, app, rec := askApp(t, askInit+"\n"+fmt.Sprintf(askDelta, "ok")+"\n"+askDone)
 	stuck := filepath.Join(a.ask.dir, "stuck")
 	os.MkdirAll(stuck, 0o700)
-	os.WriteFile(filepath.Join(stuck, "CLAUDE.md"), []byte("x"), 0o600)
+	os.WriteFile(filepath.Join(stuck, "CLAUDE.md\n2026-01-01 audit: forged"), []byte("x"), 0o600)
 	os.Chmod(stuck, 0o500) // its file can't be removed
 	t.Cleanup(func() { os.Chmod(stuck, 0o700) })
 	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
+	buf := captureLog(t)
 	_, lines := ask(app, fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID), `{"question":"q"}`)
 	if text, e, done := answer(lines); text != "" || done || !strings.Contains(e, "空にできない") {
 		t.Errorf("%q %q %v", text, e, done)
 	}
 	if _, err := os.Stat(filepath.Join(rec, "args")); err == nil {
 		t.Error("claude ran")
+	}
+	if l := buf.String(); !strings.Contains(l, "audit: forged") || strings.Contains(l, "\n2026-01-01") { // the name, quoted on one line
+		t.Errorf("log:\n%s", l)
 	}
 }

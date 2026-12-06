@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -138,7 +139,7 @@ func TestMermaid(t *testing.T) {
 
 // A crash in a render (a panic in goldmark) answers 500 for that page; the server stays up and the next page renders.
 func TestMarkdownPanic(t *testing.T) {
-	_, app, files := newTestApp(t)
+	a, app, files := newTestApp(t)
 	body, ct := multipartBody(t, nil, map[string]string{"a.md": "# A"})
 	var out struct{ Artifact Meta }
 	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
@@ -154,6 +155,20 @@ func TestMarkdownPanic(t *testing.T) {
 	mdChild = func() (string, error) { return crash, nil }
 	if rr := get(); rr.Code != 500 || strings.Contains(rr.Body.String(), "<h1") {
 		t.Errorf("%d %s", rr.Code, rr.Body)
+	}
+	// Its log line names the file quoted: a newline in the name can't forge a line
+	buf := captureLog(t)
+	forged, err := a.store.Publish(&Meta{Title: "t"}, func(put func(string, io.Reader) error) error {
+		return put("x\n2026-01-01 audit: forged.md", strings.NewReader("# B"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/"+forged.ID+"/v1/x%0A2026-01-01%20audit:%20forged.md?render", nil)
+	req.Host = "example.com:8081"
+	files.ServeHTTP(rr, req)
+	if l := buf.String(); rr.Code != 500 || !strings.Contains(l, "audit: forged") || strings.Contains(l, "\n2026-01-01") {
+		t.Errorf("%d, log:\n%s", rr.Code, l)
 	}
 	// The renderer can't start (an upgrade removed this program's file while it runs): the source, not an error
 	mdChild = func() (string, error) { return filepath.Join(t.TempDir(), "gone"), nil }

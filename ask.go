@@ -147,8 +147,7 @@ func (a *App) askRoutes(mux *http.ServeMux) {
 			return
 		}
 		if err := a.settings.Update(func(s *Settings) { s.Ask = in.On }); err != nil {
-			log.Printf("ask: settings: %v", err)
-			http.Error(w, "設定ファイルを読み書きできませんでした（理由は Mac のログにあります）", http.StatusInternalServerError)
+			serverErr(w, "ask", err)
 			return
 		}
 		writeJSON(w, map[string]any{"on": in.On, "available": a.ask.bin != "", "owner": true, "claude": a.ask.bin})
@@ -246,16 +245,16 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 	// A new folder of its own every time, in one emptied first (we hold the slot, so no other run is in it).
 	// What an earlier run left that can't be removed stops it: claude looks at parent folders too.
 	if err := os.RemoveAll(k.dir); err != nil {
-		log.Printf("ask: %v", err)
+		log.Printf("ask: %q", err)
 		return errors.New("作業フォルダを空にできないので止めました（理由は Mac のログにあります）")
 	}
 	if err := os.MkdirAll(k.dir, 0o700); err != nil {
-		log.Printf("ask: %v", err)
+		log.Printf("ask: %q", err)
 		return errors.New("作業フォルダを作れませんでした")
 	}
 	dir, err := os.MkdirTemp(k.dir, "run-")
 	if err != nil {
-		log.Printf("ask: %v", err)
+		log.Printf("ask: %q", err)
 		return errors.New("作業フォルダを作れませんでした")
 	}
 	defer os.RemoveAll(dir)
@@ -264,13 +263,16 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) } // claude and anything it started
 	cmd.WaitDelay = 2 * time.Second
+	// Every error from here to the page is a fixed text: details go to the log only (quoted: paths)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return err
+		log.Printf("ask: %q", err)
+		return errors.New("claude を起動できませんでした")
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return err
+		log.Printf("ask: %q", err)
+		return errors.New("claude を起動できませんでした")
 	}
 	k.mu.Lock() // held while it starts, so stopAll either comes first or sees its group
 	if k.closed {
@@ -279,7 +281,7 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 	}
 	if err := cmd.Start(); err != nil {
 		k.mu.Unlock()
-		log.Printf("ask: start %s: %v", k.bin, err)
+		log.Printf("ask: start %q: %q", k.bin, err)
 		return errors.New("claude を起動できませんでした")
 	}
 	k.pgid = cmd.Process.Pid

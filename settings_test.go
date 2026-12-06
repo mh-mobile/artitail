@@ -24,7 +24,7 @@ func TestSettingsUnreadable(t *testing.T) {
 	a.settings.Update(func(s *Settings) { s.Share, s.Ask = true, false })
 	os.Chmod(a.settings.path, 0o200) // can't be read
 	t.Cleanup(func() { os.Chmod(a.settings.path, 0o600) })
-	if res, _ := ask(app, "/api/ask", `{"on":true}`); res.Code != 500 || !strings.Contains(res.Body.String(), "設定ファイルを読み書きできません") {
+	if res, _ := ask(app, "/api/ask", `{"on":true}`); res.Code != 500 || strings.TrimSpace(res.Body.String()) != diskErrMsg {
 		t.Errorf("%d %s", res.Code, res.Body)
 	}
 	os.Chmod(a.settings.path, 0o600)
