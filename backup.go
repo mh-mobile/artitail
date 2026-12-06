@@ -390,7 +390,7 @@ func extract(f *zip.File, dst string) error {
 	if f.FileInfo().IsDir() {
 		return fmt.Errorf("%s is not a file", f.Name)
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
 	}
 	r, err := f.Open()
@@ -398,7 +398,7 @@ func extract(f *zip.File, dst string) error {
 		return err
 	}
 	defer r.Close()
-	w, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	w, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}

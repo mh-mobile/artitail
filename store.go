@@ -91,7 +91,7 @@ var errStale = errors.New("a newer version was published meanwhile; nothing was 
 func NewStore(dir string) (*Store, error) {
 	dir = filepath.Clean(dir)                // error paths are clean; redacting them (import) compares against this
 	os.RemoveAll(filepath.Join(dir, ".tmp")) // leftovers from a crash mid-upload or mid-thumbnail
-	if err := os.MkdirAll(filepath.Join(dir, ".tmp"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".tmp"), 0o700); err != nil {
 		return nil, err
 	}
 	s := &Store{dir: dir}
@@ -232,12 +232,12 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		}
 		dst := filepath.Join(tmp, filepath.FromSlash(p))
 		// Errors here are the name's, most likely (too long, a file where a folder is wanted): said without the path
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 			return pathless(err)
 		}
 		// O_EXCL: a name this disk folds onto an earlier one (σ and ς, say) that foldName missed is refused,
 		// never written over it
-		f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if errors.Is(err, fs.ErrExist) {
 			return fmt.Errorf("duplicate file name: %s (this Mac sees it as the same name as another file)", p)
 		} else if err != nil {
@@ -319,7 +319,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	}
 
 	vdir := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version))
-	if err := os.MkdirAll(filepath.Dir(vdir), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(vdir), 0o700); err != nil {
 		return nil, err
 	}
 	// A crash between this rename and the meta write leaves an orphan v<N> that meta doesn't know; clear it.
@@ -405,13 +405,14 @@ func digits(s string) int {
 	return len(s)
 }
 
+// writeJSONAtomic writes v to name, readable by this user only (share tokens, comments).
 func writeJSONAtomic(name string, v any) error {
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
 	tmp := name + ".tmp"
-	f, err := os.Create(tmp)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
@@ -503,7 +504,7 @@ func (s *Store) Delete(id string, latest int) error {
 		return errStale
 	}
 	// Its numbers stay used: a backup restored later must not serve other files under them
-	if err := os.MkdirAll(filepath.Join(s.dir, ".deleted"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(s.dir, ".deleted"), 0o700); err != nil {
 		return err
 	}
 	if err := writeJSONAtomic(filepath.Join(s.dir, ".deleted", id), max(m.Version, m.LastVersion)); err != nil {

@@ -162,9 +162,12 @@ func must[T any](v T, err error) T {
 }
 
 // lockDir makes sure no other artitail uses dir: two would clear each other's uploads and overwrite each
-// other's lists of share links.
+// other's lists of share links. dir is made this user's only (files written before were readable by all).
 func lockDir(dir string) (*os.File, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
 		return nil, err
 	}
 	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)

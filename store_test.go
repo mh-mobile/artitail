@@ -423,3 +423,40 @@ func TestSyncedBeforeListed(t *testing.T) {
 	}
 	check("import", "v1", "v1/sub", "v1/sub/b.txt", "meta.json")
 }
+
+// What the service writes is for this user only: metas and the share links (their tokens) 0600, folders 0700.
+// Published, deleted and imported alike.
+func TestWritesArePrivate(t *testing.T) {
+	a, app, _ := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"sub/a.html": "x"})
+	makeShare(t, app, m.ID, `{"days":1}`)
+	var zip bytes.Buffer
+	if _, err := a.store.Export(&zip); err != nil {
+		t.Fatal(err)
+	}
+	other := publish(t, app, "", map[string]string{"b.html": "x"})
+	if err := a.store.Delete(other.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	b, _, _ := newTestApp(t)
+	if _, err := b.store.Import(bytes.NewReader(zip.Bytes()), int64(zip.Len()), true); err != nil {
+		t.Fatal(err)
+	}
+	check := func(d, p string, want fs.FileMode) {
+		if st, err := os.Stat(filepath.Join(d, p)); err != nil {
+			t.Error(err)
+		} else if st.Mode().Perm() != want {
+			t.Errorf("%s: %v, want %v", p, st.Mode().Perm(), want)
+		}
+	}
+	for _, d := range []string{a.store.dir, b.store.dir} {
+		for p, want := range map[string]fs.FileMode{
+			m.ID: 0o700, m.ID + "/v1": 0o700, m.ID + "/v1/sub": 0o700, m.ID + "/v1/sub/a.html": 0o600, m.ID + "/meta.json": 0o600, ".tmp": 0o700,
+		} {
+			check(d, p, want)
+		}
+	}
+	for p, want := range map[string]fs.FileMode{".shares.json": 0o600, ".deleted": 0o700, ".deleted/" + other.ID: 0o600} {
+		check(a.store.dir, p, want)
+	}
+}
