@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -53,6 +54,21 @@ type asker struct {
 	slot    chan struct{} // one run at a time: it spends the owner's plan
 	timeout time.Duration
 	wait    time.Duration // for the slot, so asking again right after stopping isn't refused
+
+	mu     sync.Mutex
+	pgid   int  // the running claude's process group; 0: none
+	closed bool // the service is stopping (stopAll): no more runs
+}
+
+// stopAll kills the running claude and everything in its group, and refuses runs from now on. For the
+// service's exit: claude has a process group of its own, so it wouldn't go with it.
+func (k *asker) stopAll() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.closed = true
+	if k.pgid != 0 {
+		syscall.Kill(-k.pgid, syscall.SIGKILL)
+	}
 }
 
 func newAsker(claude, dir string) *asker {
@@ -251,10 +267,18 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 	if err != nil {
 		return err
 	}
+	k.mu.Lock() // held while it starts, so stopAll either comes first or sees its group
+	if k.closed {
+		k.mu.Unlock()
+		return errors.New("ArtiTail が止まるところなので答えられません")
+	}
 	if err := cmd.Start(); err != nil {
+		k.mu.Unlock()
 		log.Printf("ask: start %s: %v", k.bin, err)
 		return errors.New("claude を起動できませんでした")
 	}
+	k.pgid = cmd.Process.Pid
+	k.mu.Unlock()
 	go func() { stdin.Write(msg); stdin.Close() }()
 	// Out of time or stopped: stop reading too. Killing the group ends the output, unless something claude
 	// started left the group still holding it open; the slot would then wait on it for ever.
@@ -266,7 +290,10 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 		cancel() // stop it now: it misbehaved, the page left, or the answer can't be delivered
 	}
 	werr := cmd.Wait()
+	k.mu.Lock()
 	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // anything it left behind in its group
+	k.pgid = 0
+	k.mu.Unlock()
 	switch {
 	case parent.Err() != nil:
 		return parent.Err()

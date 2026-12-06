@@ -194,6 +194,41 @@ func TestAskTimeoutWithOutputHeldOpen(t *testing.T) {
 	}
 }
 
+// The service stopping (stopAll) ends a running claude and what it started, and no new one starts.
+func TestAskStopAll(t *testing.T) {
+	a, app, rec := askApp(t, "sleep 30 &\necho $! > REC/child\n"+askInit+"\nwait")
+	a.ask.timeout = 20 * time.Second
+	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
+	p := fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID)
+	child := filepath.Join(rec, "child")
+	done := make(chan string)
+	go func() { _, lines := ask(app, p, `{"question":"q"}`); _, e, _ := answer(lines); done <- e }()
+	var pid string
+	for start := time.Now(); pid == ""; time.Sleep(20 * time.Millisecond) {
+		b, _ := os.ReadFile(child)
+		if pid = strings.TrimSpace(string(b)); pid == "" && time.Since(start) > 5*time.Second {
+			t.Fatal("claude didn't start")
+		}
+	}
+	a.ask.stopAll()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("still running")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if out, err := exec.Command("ps", "-p", pid, "-o", "stat=").Output(); err == nil && !strings.HasPrefix(strings.TrimSpace(string(out)), "Z") {
+		t.Errorf("%s still running", pid)
+	}
+	os.Remove(filepath.Join(rec, "args"))
+	if _, lines := ask(app, p, `{"question":"q"}`); func() bool { _, e, _ := answer(lines); return !strings.Contains(e, "止まる") }() {
+		t.Errorf("after stopAll: %+v", lines)
+	}
+	if _, err := os.Stat(filepath.Join(rec, "args")); err == nil {
+		t.Error("claude ran after stopAll")
+	}
+}
+
 func TestAskGuards(t *testing.T) {
 	a, app, _ := askApp(t, askInit+"\n"+askDone)
 	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
