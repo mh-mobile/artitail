@@ -144,3 +144,24 @@ func TestToolPanicIsAnError(t *testing.T) {
 		t.Errorf("another method: %v %v", res, err)
 	}
 }
+
+// MCP keeps no sessions: none piles up in memory, and none can be carried on by another device. A standard
+// client works without one (mcpClient), and each call is its own caller's.
+func TestMCPKeepsNoSessions(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	srv := httptest.NewServer(nil)
+	defer srv.Close()
+	a.appURL = srv.URL
+	srv.Config.Handler = a.Handler(a.MCPHandler())
+	r, _ := http.NewRequest("POST", srv.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Accept", "application/json, text/event-stream")
+	res, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 || res.Header.Get("Mcp-Session-Id") != "" {
+		t.Errorf("initialize: %d, session %q", res.StatusCode, res.Header.Get("Mcp-Session-Id"))
+	}
+}

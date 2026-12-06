@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -212,7 +211,9 @@ comments are the owner's open comments: what they want changed, each written whi
 		return nil, out, nil
 	})
 
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{SessionTimeout: time.Hour})
+	// Stateless: the tools need no session, so none is kept. Nothing piles up in memory, and there is no session
+	// one device could carry on as another: each request is its caller's (WhoIs, set by the /mcp wrapper).
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true})
 }
 
 // toolGuard runs every MCP request. A panic in a tool becomes its error: the SDK runs tools on goroutines of
