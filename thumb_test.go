@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -315,6 +317,30 @@ func TestImageThumbMemoryBound(t *testing.T) {
 		want int64
 	}{"baseline": {base, 10_000}, "progressive": {prog, 50_000}, "fill byte": {fill, 50_000}} {
 		if got := decodeBytes(cfg, "jpeg", bytes.NewReader(c.b)); got != c.want {
+			t.Errorf("%s: %d bytes, want %d", name, got, c.want)
+		}
+	}
+
+	// A gray PNG with a tRNS chunk (one shade see-through) decodes as NRGBA, though DecodeConfig says gray
+	var g, g16 bytes.Buffer
+	png.Encode(&g, image.NewGray(image.Rect(0, 0, 100, 100)))
+	png.Encode(&g16, image.NewGray16(image.Rect(0, 0, 100, 100)))
+	idat := bytes.Index(g.Bytes(), []byte("IDAT")) - 4
+	trns := []byte{0, 0, 0, 2, 't', 'R', 'N', 'S', 0, 0}
+	trns = binary.BigEndian.AppendUint32(trns, crc32.ChecksumIEEE(trns[4:]))
+	if img, _, err := image.Decode(bytes.NewReader(slices.Concat(g.Bytes()[:idat], trns, g.Bytes()[idat:]))); err != nil {
+		t.Error(err)
+	} else if _, ok := img.(*image.NRGBA); !ok {
+		t.Errorf("gray with tRNS decoded as %T", img)
+	}
+	interlaced := bytes.Clone(g.Bytes())
+	interlaced[28] = 1
+	for name, c := range map[string]struct {
+		b    []byte
+		cm   color.Model
+		want int64
+	}{"gray": {g.Bytes(), color.GrayModel, 40_000}, "gray16": {g16.Bytes(), color.Gray16Model, 80_000}, "interlaced gray": {interlaced, color.GrayModel, 80_000}} {
+		if got := decodeBytes(image.Config{ColorModel: c.cm, Width: 100, Height: 100}, "png", bytes.NewReader(c.b)); got != c.want {
 			t.Errorf("%s: %d bytes, want %d", name, got, c.want)
 		}
 	}

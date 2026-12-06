@@ -256,7 +256,8 @@ var thumbMaxBytes int64 = 256 << 20
 
 // decodeBytes estimates the memory Go's decoder takes for the image in f: its pixels times the bytes each takes,
 // by its color model (YCbCr as if not subsampled), plus a progressive JPEG's coefficients, all kept until the
-// end (4 bytes a pixel for each component). A model it doesn't know: too much.
+// end (4 bytes a pixel for each component). A gray PNG as if a tRNS chunk made it NRGBA (the header doesn't
+// say), and an interlaced one twice (each pass is decoded on its own first). A model it doesn't know: too much.
 func decodeBytes(cfg image.Config, format string, f io.ReaderAt) int64 {
 	var px, comps int64
 	if _, ok := cfg.ColorModel.(color.Palette); ok {
@@ -281,6 +282,18 @@ func decodeBytes(cfg image.Config, format string, f io.ReaderAt) int64 {
 	}
 	if format == "jpeg" && !jpegBaseline(f) {
 		px += 4 * comps
+	}
+	if format == "png" {
+		var h [29]byte // signature, then the IHDR chunk
+		if _, err := f.ReadAt(h[:], 0); err != nil {
+			return math.MaxInt64
+		}
+		if h[25] == 0 { // gray: NRGBA (16-bit: NRGBA64) with a tRNS chunk
+			px *= 4
+		}
+		if h[28] != 0 {
+			px *= 2
+		}
 	}
 	return int64(cfg.Width) * int64(cfg.Height) * px
 }
