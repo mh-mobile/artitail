@@ -246,6 +246,10 @@ function mark() {
   for (const a of document.querySelectorAll("#items a")) a.getAttribute("href") === cur ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current");
 }
 
+// Files in upload order: image, image-2, … (the server sorts image-2.jpg before image.jpg)
+const stem = f => f.replace(/\.[^./]*$/, "");
+const byName = (x, y) => stem(x).localeCompare(stem(y), undefined, { numeric: true });
+
 function emptyViewer(text) {
   $("#body").replaceChildren(el("div", { className: "empty" }, capsule("ファイル"), el("div", { textContent: text })));
 }
@@ -313,9 +317,7 @@ function show() {
     case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
     case "画像": {
       // Several photos uploaded together: show them all, in order, not only the entry
-      // in upload order: image, image-2, … (the server sorts image-2.jpg before image.jpg)
-      const stem = f => f.replace(/\.[^./]*$/, "");
-      const imgs = ver.files.filter(f => kind(f) === "画像").sort((x, y) => stem(x).localeCompare(stem(y), undefined, { numeric: true }));
+      const imgs = ver.files.filter(f => kind(f) === "画像").sort(byName);
       v = imgs.length < 2 ? el("img", { src: url, alt: a.title, onerror: e => e.target.replaceWith(fileLink(url, ver.entry, "画像")) })
         : gallery(imgs.map(f => fileURL(a.id, ver.version, f)), imgs);
       break;
@@ -795,9 +797,10 @@ $("#share").addEventListener("click", () => {
   if (!ver) return;
   job?.ctl.abort();
   // A page with its pictures, or anything in folders, goes as one zip; otherwise the files as they are to the share
-  // sheet (photos can be saved to Photos). Opened in Safari or saved, several files are always one zip (many).
+  // sheet (photos can be saved to Photos), in the viewer's order. Opened in Safari or saved, several files are
+  // always one zip (many).
   const zip = ver.files.length > 1 && /\.(html?|md|markdown)$/i.test(ver.entry) || ver.files.some(f => f.includes("/"));
-  job = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files, zip, many: zip || ver.files.length > 1, ctl: new AbortController(),
+  job = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files.slice().sort(byName), zip, many: zip || ver.files.length > 1, ctl: new AbortController(),
     sheet: matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.({ files: [new File([""], "a.txt", { type: "text/plain" })] }) };
   shareFor = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files };
   $("#shm-what").textContent = `「${a.title}」 v${v}`;
