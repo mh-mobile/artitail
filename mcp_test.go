@@ -123,3 +123,24 @@ func TestCreatedByNotForgeable(t *testing.T) {
 		t.Fatalf("upload created_by: %s", b)
 	}
 }
+
+// A panic in a tool is that call's error: it would otherwise stop every host (the SDK runs tools on its own
+// goroutines). The next call works.
+func TestToolPanicIsAnError(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	publish(t, app, "", map[string]string{"a.html": "x"})
+	cs := mcpClient(t, a)
+	store := a.store
+	a.store = nil // list_artifacts reads through it: a nil pointer
+	if text, isErr := call(t, cs, "list_artifacts", map[string]any{}); !isErr || !strings.Contains(text, "内部エラー") {
+		t.Errorf("after a panic: %v %s", isErr, text)
+	}
+	a.store = store
+	if _, isErr := call(t, cs, "list_artifacts", map[string]any{}); isErr {
+		t.Error("the next call failed")
+	}
+	h := toolGuard(func(context.Context, string, mcp.Request) (mcp.Result, error) { panic("boom") })
+	if res, err := h(context.Background(), "tools/list", nil); res != nil || err == nil {
+		t.Errorf("another method: %v %v", res, err)
+	}
+}

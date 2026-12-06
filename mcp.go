@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -214,11 +215,20 @@ comments are the owner's open comments: what they want changed, each written whi
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{SessionTimeout: time.Hour})
 }
 
-// toolGuard keeps disk errors (they name paths on this Mac) from the agent, as httpErr does: logged, and
-// answered with a short message.
+// toolGuard runs every MCP request. A panic in a tool becomes its error: the SDK runs tools on goroutines of
+// its own, where net/http doesn't recover it, and it would stop every host. Disk errors (they name paths on
+// this Mac) don't reach the agent, as with httpErr: logged, and answered with a short message.
 func toolGuard(next mcp.MethodHandler) mcp.MethodHandler {
-	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		res, err := next(ctx, method, req)
+	return func(ctx context.Context, method string, req mcp.Request) (res mcp.Result, err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				log.Printf("mcp %s: panic: %q\n%s", method, fmt.Sprint(p), debug.Stack())
+				if res, err = nil, errors.New("内部エラーが起きました（くわしくはサーバーのログに）"); method == "tools/call" {
+					res, err = toolErr(err), nil
+				}
+			}
+		}()
+		res, err = next(ctx, method, req)
 		if r, ok := res.(*mcp.CallToolResult); ok && diskErr(r.GetError()) {
 			log.Printf("mcp %s: %q", method, r.GetError())
 			res = toolErr(errors.New(diskErrMsg))
