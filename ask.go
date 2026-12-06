@@ -147,7 +147,8 @@ func (a *App) askRoutes(mux *http.ServeMux) {
 			return
 		}
 		if err := a.settings.Update(func(s *Settings) { s.Ask = in.On }); err != nil {
-			serverErr(w, "ask", err)
+			log.Printf("ask: settings: %v", err)
+			http.Error(w, "設定ファイルを読み書きできませんでした（理由は Mac のログにあります）", http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, map[string]any{"on": in.On, "available": a.ask.bin != "", "owner": true, "claude": a.ask.bin})

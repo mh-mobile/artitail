@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"sync"
 )
@@ -18,23 +20,33 @@ type settingsFile struct {
 	mu   sync.Mutex
 }
 
+// Load returns the switches; all off if the file can't be read.
 func (f *settingsFile) Load() Settings {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.load()
+	s, _ := f.load()
+	return s
 }
 
-func (f *settingsFile) load() Settings {
+// load reads the switches: missing or damaged, everything off. An error when the file is there but can't be
+// read: a change written on top would turn the other switches off.
+func (f *settingsFile) load() (Settings, error) {
 	var s Settings
-	b, _ := os.ReadFile(f.path)
-	json.Unmarshal(b, &s) // missing or damaged: everything off
-	return s
+	b, err := os.ReadFile(f.path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return s, err
+	}
+	json.Unmarshal(b, &s)
+	return s, nil
 }
 
 func (f *settingsFile) Update(change func(*Settings)) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	s := f.load()
+	s, err := f.load()
+	if err != nil {
+		return err
+	}
 	change(&s)
 	return writeJSONAtomic(f.path, s)
 }
