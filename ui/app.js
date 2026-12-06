@@ -1065,18 +1065,25 @@ async function cmSend(method, path, body) {
   const id = cur?.id;
   if (!id) return false;
   const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/comments${path}`, { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }).catch(() => null);
-  if (!r?.ok) { $("#ai-st").textContent = r ? (await r.text()).trim() || `エラー ${r.status}` : "送れませんでした"; return false; }
-  $("#ai-st").textContent = "";
-  cur = (await r.json()).artifact;
-  renderCm();
+  // The answer is about this artifact: the panel shows it only if that is still the one open (put → show)
+  if (!r?.ok) {
+    const why = r ? (await r.text()).trim() || `エラー ${r.status}` : "送れませんでした";
+    if (cur?.id === id) $("#ai-st").textContent = why;
+    return false;
+  }
+  const a = (await r.json()).artifact;
+  if (cur?.id === id) $("#ai-st").textContent = "";
+  put(a);
   load();
   return true;
 }
 async function cmAdd() {
-  const text = $("#cm-q").value.trim(), v = +aiFor.split("/")[1], at = videoAt();
+  const text = $("#cm-q").value.trim(), key = aiFor, v = +key.split("/")[1], at = videoAt();
   if (!text || !v || $("#cm-go").disabled) return;
   $("#cm-go").disabled = true;
-  if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }) })) $("#cm-q").value = "";
+  if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }) })) {
+    if (aiFor === key) $("#cm-q").value = ""; else drafts.delete(key + "#cm-q"); // sent: not kept as a draft
+  }
   $("#cm-go").disabled = false;
 }
 $("#cm-go").addEventListener("click", cmAdd);
