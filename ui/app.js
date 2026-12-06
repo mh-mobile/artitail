@@ -147,8 +147,14 @@ async function load() {
   }
   apply();
 }
+// A write's answer is the artifact as it is now: shown at once, even if the list refresh after it fails
+function put(a) {
+  const i = all.findIndex(x => x.id === a.id);
+  if (i < 0) all.unshift(a); else all[i] = a;
+  apply();
+}
 
-const fileURL = (id, version, f) => `${filesURL}/${id}/v${version}/${f.split("/").map(encodeURIComponent).join("/")}`;
+const fileURL =(id, version, f) => `${filesURL}/${id}/v${version}/${f.split("/").map(encodeURIComponent).join("/")}`;
 
 // Leading visual: an image file in the artifact (e.g. a poster), else the video's first frame, else a kind capsule.
 // ponytail: client-side thumbnails, no server rendering; add generated thumbnails (ffmpeg/headless) if HTML previews matter.
@@ -451,8 +457,10 @@ $("#rm-go").addEventListener("click", async () => {
     return;
   }
   $("#rm").close();
-  if (one) cur = (await r.json()).artifact;
+  const m = one && (await r.json()).artifact;
   location.hash = one ? t.id : ""; // after one version: the latest that is left
+  if (m) put(m);
+  else { all = all.filter(x => x.id !== t.id); apply(); }
   load();
 });
 $("#rm-no").addEventListener("click", () => $("#rm").close());
@@ -584,7 +592,10 @@ function send() {
     xhr = null;
     $("#up").close();
     const m = JSON.parse(x.responseText).artifact;
-    load().then(() => { follow(m); location.hash = m.id; });
+    location.hash = m.id;
+    put(m);
+    follow(m);
+    load();
   };
   x.onerror = () => failed("送れませんでした。Tailscale の接続を確認してください。");
   $("#up-go").disabled = true;
@@ -889,9 +900,11 @@ async function save() {
     $("#ed-go").disabled = false;
     return;
   }
-  cur = (await r.json()).artifact; // also when it was fetched alone (not in the list)
+  const m = (await r.json()).artifact;
   $("#ed").close();
-  load().then(() => follow(cur)); // shows the new title and tags without reloading the viewer
+  put(m); // the new title and tags, without reloading the viewer
+  follow(m);
+  load();
 }
 $("#ed-go").addEventListener("click", save);
 $("#ed-no").addEventListener("click", () => $("#ed").close());
