@@ -56,7 +56,8 @@ func (c *zipCounter) ReadAt(p []byte, off int64) (int, error) {
 
 // Export writes every artifact to w as a zip and returns how many went in. It takes no lock (a slow reader
 // must not hold up publishing): the store writes meta and versions with renames, so each read sees whole
-// files. A version whose files vanish meanwhile (deleted) is left out; its meta lists only what was copied.
+// files. A version whose files vanish meanwhile is left out if it was deleted (its meta no longer lists it);
+// the meta in the zip lists only what was copied.
 // Anything else that can't be read is logged and the zip finished without it, but the error is errLeftOut:
 // a backup that lacks something without saying so is found out only when it's needed.
 func (s *Store) Export(w io.Writer) (int, error) {
@@ -87,7 +88,7 @@ func (s *Store) Export(w io.Writer) (int, error) {
 			}
 			if missing == nil {
 				kept = append(kept, v)
-			} else if !errors.Is(missing, fs.ErrNotExist) { // not a delete
+			} else if !errors.Is(missing, fs.ErrNotExist) || !s.deletedNow(m.ID, v.Version) {
 				log.Printf("export: %s v%d left out: %q", m.ID, v.Version, missing)
 				left = append(left, fmt.Sprintf("%s v%d", m.ID, v.Version))
 			}
@@ -112,6 +113,17 @@ func (s *Store) Export(w io.Writer) (int, error) {
 		return n, left
 	}
 	return n, nil
+}
+
+// deletedNow says whether version v of artifact id is deleted now: a file of it missing is then that delete,
+// not a version the store still lists without its files.
+func (s *Store) deletedNow(id string, v int) bool {
+	m, err := s.get(id)
+	if err != nil {
+		return errors.Is(err, errNotFound)
+	}
+	_, listed := m.At(v)
+	return !listed
 }
 
 // errLeftOut names what Export couldn't read (ids, or "id vN"); why is in the log, as it names paths here.

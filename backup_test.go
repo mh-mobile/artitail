@@ -211,30 +211,41 @@ func TestImportRestoresOddButValid(t *testing.T) {
 	}
 }
 
+// A version deleted while the backup is made is left out; one whose files are missing while it is still listed
+// fails the backup and is named (not a delete: a backup without it would look complete).
 func TestExportLeavesOutWhatIsGone(t *testing.T) {
 	a, app, _ := newTestApp(t)
-	var id string
-	for _, c := range []string{"one", "two"} {
-		f := map[string]string{"title": "T"}
-		if id != "" {
-			f["id"] = id
-		}
-		body, ct := multipartBody(t, f, map[string]string{"index.html": c})
-		var got struct{ Artifact Meta }
-		json.Unmarshal(post(app, body, ct).Body.Bytes(), &got)
-		id = got.Artifact.ID
-	}
-	os.RemoveAll(filepath.Join(a.store.dir, id, "v1")) // as a delete between reading meta and the files would
+	big := string(bytes.Repeat([]byte("x"), 64<<10)) // flushes the zip's buffer while v1 is copied
+	m := publish(t, app, "", map[string]string{"a.png": big})
+	publish(t, app, m.ID, map[string]string{"a.png": "two"})
+	publish(t, app, m.ID, map[string]string{"a.png": "three"})
 	var buf bytes.Buffer
-	if n, err := a.store.Export(&buf); err != nil || n != 1 {
+	deleting := writerFunc(func(p []byte) (int, error) {
+		if buf.Len() == 0 { // the first write: v1's meta was read, v2's files not yet
+			if _, err := a.store.DeleteVersion(m.ID, 2); err != nil {
+				t.Error(err)
+			}
+		}
+		return buf.Write(p)
+	})
+	if n, err := a.store.Export(deleting); err != nil || n != 1 {
 		t.Fatalf("export: %d %v", n, err)
 	}
 	b, _, _ := newTestApp(t)
 	b.store.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()), true)
-	if m, err := b.store.Get(id); err != nil || len(m.Versions) != 1 || m.Versions[0].Version != 2 {
-		t.Fatalf("restored: %+v %v", m, err)
+	if r, err := b.store.Get(m.ID); err != nil || len(r.Versions) != 2 || r.Versions[0].Version != 1 || r.Versions[1].Version != 3 {
+		t.Fatalf("restored: %+v %v", r, err)
+	}
+
+	os.RemoveAll(filepath.Join(a.store.dir, m.ID, "v1")) // still listed
+	if _, err := a.store.Export(io.Discard); err == nil || !strings.Contains(err.Error(), m.ID+" v1") {
+		t.Errorf("export without a listed version: %v", err)
 	}
 }
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestBackupHTTPGuards(t *testing.T) {
 	_, app, _ := newTestApp(t)
