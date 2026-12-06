@@ -76,7 +76,12 @@ func TestBotOverMCP(t *testing.T) {
 		{"get_artifact", map[string]any{"id": other}, false},
 		{"delete_version", map[string]any{"id": own, "version": 1}, false},
 	} {
-		if text, isErr := try(bot, c.tool, c.args); isErr == c.ok || !c.ok && text != errBot.Error() {
+		// Another's is not found, said as of an id not in use; a tool it can't use, errBot
+		want := errBot.Error()
+		if c.tool != "delete_version" {
+			want = fmt.Sprintf("no artifact with id %q", c.args["id"])
+		}
+		if text, isErr := try(bot, c.tool, c.args); isErr == c.ok || !c.ok && text != want {
 			t.Errorf("%s %v: %v %s", c.tool, c.args, isErr, text)
 		}
 	}
@@ -497,5 +502,80 @@ func TestPublishOverMCPChecksDisk(t *testing.T) {
 	text, isErr := call(t, cs, "publish_artifact", files)
 	if l, _ := a.store.List("", "", ""); !isErr || text != errDiskFull.Error() || len(l) != 1 {
 		t.Errorf("%v %s, %d published", isErr, text, len(l))
+	}
+}
+
+// A bot calls only botTools: a tool added later is refused to it unless listed (default deny, as botGuard on HTTP).
+func TestBotToolsDefaultDeny(t *testing.T) {
+	called := false
+	h := toolGuard(func(context.Context, string, mcp.Request) (mcp.Result, error) {
+		called = true
+		return &mcp.CallToolResult{}, nil
+	})
+	call := func(name string, hdr http.Header) (*mcp.CallToolResult, bool) {
+		called = false
+		res, _ := h(context.Background(), "tools/call", &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: name}, Extra: &mcp.RequestExtra{Header: hdr}})
+		r, _ := res.(*mcp.CallToolResult)
+		return r, called
+	}
+	bot := http.Header{botHeader: {"1"}, nodeHeader: {"n-bot1"}}
+	if r, ran := call("a_new_tool", bot); ran || r == nil || !r.IsError {
+		t.Errorf("a bot reached a tool not in botTools: ran %v", ran)
+	}
+	if _, ran := call("get_artifact", bot); !ran {
+		t.Error("a bot was refused a tool in botTools")
+	}
+	if _, ran := call("a_new_tool", http.Header{}); !ran {
+		t.Error("a person was refused a tool")
+	}
+	if _, ran := call("a_new_tool", nil); ran { // no word of who it is: a bot
+		t.Error("a caller without identity reached a tool not in botTools")
+	}
+}
+
+// A bot is told no names of people's devices: not who published a later version of what it made, nor who
+// commented on it (over HTTP or MCP). Its own versions keep the name it gave, marked as a bot's.
+func TestBotSeesNoPeoplesNames(t *testing.T) {
+	a, app := botApp(t)
+	a.who = func(r *http.Request) string {
+		if r.Header.Get("X-Bot") != "" {
+			return "grokbot"
+		}
+		return "owner-mac"
+	}
+	body, ct := multipartBody(t, nil, map[string]string{"a.html": "x"})
+	var out struct{ Artifact *Meta }
+	json.Unmarshal(post(app, body, ct, bot1...).Body.Bytes(), &out)
+	id := out.Artifact.ID
+	publish(t, app, id, map[string]string{"a.html": "y"}) // a person's v2
+	if rec := do(app, "POST", "/api/artifacts/"+id+"/comments", `{"version":2,"text":"fix"}`, page...); rec.Code != 200 {
+		t.Fatalf("comment: %d %s", rec.Code, rec.Body)
+	}
+	var said strings.Builder
+	for _, path := range []string{"/api/artifacts/" + id, "/api/artifacts"} {
+		said.WriteString(do(app, "GET", path, "", bot1...).Body.String())
+	}
+	said.WriteString(do(app, "PATCH", "/api/artifacts/"+id, `{"title":"t"}`, append(slices.Clone(page), bot1...)...).Body.String())
+	bot := mcpClient(t, a, bot1...)
+	for tool, args := range map[string]map[string]any{"get_artifact": {"id": id}, "list_artifacts": {}} {
+		if text, isErr := call(t, bot, tool, args); isErr {
+			t.Fatalf("%s: %s", tool, text)
+		} else {
+			said.WriteString(text)
+		}
+	}
+	body, ct = multipartBody(t, map[string]string{"id": id}, map[string]string{"a.html": "z"})
+	said.WriteString(post(app, body, ct, bot1...).Body.String()) // v3, the bot's
+	if s := said.String(); strings.Contains(s, "owner-mac") || !strings.Contains(s, "grokbot") || !strings.Contains(s, `"fix"`) {
+		t.Errorf("a bot was told: %s", s)
+	}
+	// A person sees every name, and which versions a bot published; the list row, that a bot first did
+	var m struct{ Artifact *Meta }
+	json.Unmarshal(do(app, "GET", "/api/artifacts/"+id, "").Body.Bytes(), &m)
+	if v := m.Artifact.Versions; len(v) != 3 || !v[0].Bot || v[1].Bot || v[1].CreatedBy != "owner-mac" || !v[2].Bot || m.Artifact.Comments[0].By != "owner-mac" {
+		t.Errorf("a person's view: %+v %+v", v, m.Artifact.Comments)
+	}
+	if s := do(app, "GET", "/api/artifacts", "").Body.String(); !strings.Contains(s, `"bot":true`) {
+		t.Errorf("list: %s", s)
 	}
 }

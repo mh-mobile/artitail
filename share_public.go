@@ -98,9 +98,16 @@ func (a *App) ShareHandler(base string) http.Handler {
 			linkGone(w, http.StatusNotFound)
 			return
 		}
+		title := sh.PageTitle
+		if title == "" {
+			title = path.Base(v.Entry)
+		}
+		live := func() bool { sh, ok := a.shares.Find(token); return ok && !sh.Expired() }
+		lw := liveWriter{w, http.NewResponseController(w), live}
+		lw.rc.SetWriteDeadline(time.Now().Add(shareStall))
 		if name == "" {
 			if pics := photos(v); len(pics) > 1 { // the entry alone would hide the others the link serves
-				serveGallery(w, m.Title, "/s/"+token+"/", pics, base)
+				serveGallery(lw, title, "/s/"+token+"/", pics, base)
 				return
 			}
 			to := "/s/" + token + "/" + escapePath(v.Entry)
@@ -120,12 +127,8 @@ func (a *App) ShareHandler(base string) http.Handler {
 			return
 		}
 		defer f.Close()
-		live := func() bool { sh, ok := a.shares.Find(token); return ok && !sh.Expired() }
-		lw := liveWriter{w, http.NewResponseController(w), live}
-		lw.rc.SetWriteDeadline(time.Now().Add(shareStall))
-		title := "" // a page made of the version's entry has the artifact's title
-		if name == v.Entry {
-			title = m.Title
+		if name != v.Entry { // a page made of the version's entry has the link's title
+			title = ""
 		}
 		serveStored(lw, r, f, name, title, base, "", "no-store", true) // only the shared pages read files here
 	}))

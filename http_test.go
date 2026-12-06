@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -162,6 +163,9 @@ func (l *logBuf) Reset()                      { l.mu.Lock(); defer l.mu.Unlock()
 func captureLog(t *testing.T) *logBuf {
 	l := &logBuf{}
 	log.SetOutput(l)
+	refusals.Lock() // a fresh log: none of its lines left out for earlier tests' (logLimited)
+	refusals.n = map[string]int{}
+	refusals.Unlock()
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	return l
 }
@@ -171,7 +175,7 @@ func captureLog(t *testing.T) *logBuf {
 func TestLogLinesQuoted(t *testing.T) {
 	buf := captureLog(t)
 	forged := "a.html\n2026/01/01 00:00:00 audit: forged"
-	httpErr(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil), fmt.Errorf("duplicate file name: %s", forged))
+	(&App{}).httpErr(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil), fmt.Errorf("duplicate file name: %s", forged))
 	serverErr(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil), "x", &fs.PathError{Op: "open", Path: "/d/" + forged, Err: fs.ErrPermission})
 	pathless(&fs.PathError{Op: "open", Path: "/d/" + forged, Err: fs.ErrPermission})
 	if strings.Count(buf.String(), "\n") != 3 || strings.Count(buf.String(), "audit: forged") != 3 { // one line each
@@ -466,11 +470,12 @@ func TestBotIsPublishOnly(t *testing.T) {
 		code               int
 	}{
 		{bot1, "GET", "/api/artifacts/" + own, "", 200},
-		{bot1, "GET", "/api/artifacts/" + other, "", 403},
-		{bot2, "GET", "/api/artifacts/" + own, "", 403},
-		{nobody, "GET", "/api/artifacts/" + other, "", 403},
+		{bot1, "GET", "/api/artifacts/" + other, "", 404}, // not found, as an id not in use: 404 below
+		{bot2, "GET", "/api/artifacts/" + own, "", 404},
+		{nobody, "GET", "/api/artifacts/" + other, "", 404},
+		{bot1, "GET", "/api/artifacts/000000000000", "", 404},
 		{bot1, "PATCH", "/api/artifacts/" + own, `{"title":"mine"}`, 200},
-		{bot1, "PATCH", "/api/artifacts/" + other, `{"title":"x"}`, 403},
+		{bot1, "PATCH", "/api/artifacts/" + other, `{"title":"x"}`, 404},
 		{bot1, "DELETE", "/api/artifacts/" + own + "/versions/1", "", 403},
 		{bot1, "DELETE", "/api/artifacts/" + own + "?latest=1", "", 403},
 		{ownPage, "POST", "/api/artifacts/" + own + "/comments", `{"version":1,"text":"x"}`, 403},
@@ -481,14 +486,15 @@ func TestBotIsPublishOnly(t *testing.T) {
 		{bot1, "GET", "/api/shares", "", 403},
 		{bot1, "GET", "/", "", 200}, // the page; what it asks for is refused
 	} {
-		if rec := req(c.method, c.path, c.body, c.hdr...); rec.Code != c.code || c.code == 403 && !strings.Contains(rec.Body.String(), "bot") {
+		rec := req(c.method, c.path, c.body, c.hdr...)
+		if rec.Code != c.code || c.code == 403 && !strings.Contains(rec.Body.String(), "bot") || c.code == 404 && rec.Body.String() != "見つかりません\n" {
 			t.Errorf("%v %s %s: %d %s", c.hdr, c.method, c.path, rec.Code, rec.Body)
 		}
 	}
 	if rec := pub(own, bot1...); rec.Code != 200 {
 		t.Errorf("a new version of its own: %d %s", rec.Code, rec.Body)
 	}
-	if rec := pub(other, bot1...); rec.Code != 403 {
+	if rec := pub(other, bot1...); rec.Code != 404 {
 		t.Errorf("a new version of another's: %d %s", rec.Code, rec.Body)
 	}
 	if m, _ := a.store.Get(other); m.Version != 1 || m.Title != "a.html" {
@@ -537,5 +543,91 @@ func TestDecodeBodyOneObject(t *testing.T) {
 	}
 	if rec := do(app, "PATCH", "/api/artifacts/"+m.ID, " {\"title\":\"ok\"}\n", page...); rec.Code != 200 {
 		t.Errorf("one object: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// A bot is held to what it made on the files host too (its own node), when the tailnet's ACL lets it reach it:
+// another's or an unused id is not found alike, and a person still reads every one.
+func TestBotOnFilesHost(t *testing.T) {
+	a, app := botApp(t)
+	a.filesNode = a.node
+	files := a.FilesHandler()
+	other := publish(t, app, "", map[string]string{"a.html": "theirs"}).ID
+	body, ct := multipartBody(t, map[string]string{"title": "t"}, map[string]string{"a.html": "mine"})
+	var out struct{ Artifact *Meta }
+	json.Unmarshal(post(app, body, ct, bot1...).Body.Bytes(), &out)
+	own := out.Artifact.ID
+	buf := captureLog(t)
+	for _, c := range []struct {
+		hdr  []string
+		path string
+		code int
+	}{
+		{bot1, "/" + own + "/v1/a.html", 200},
+		{bot1, "/" + own + "/latest/", 302},
+		{bot1, "/" + other + "/v1/a.html", 404},
+		{bot1, "/" + other + "/latest/", 404}, // no redirect naming its entry
+		{bot1, "/000000000000/v1/a.html", 404},
+		{bot2, "/" + own + "/v1/a.html", 404},
+		{[]string{"X-Bot", "1"}, "/" + own + "/v1/a.html", 404}, // a lookup that failed
+		{nil, "/" + other + "/v1/a.html", 200},
+		{nil, "/" + own + "/v1/a.html", 200},
+	} {
+		if rec := do(files, "GET", "http://example.com:8081"+c.path, "", c.hdr...); rec.Code != c.code {
+			t.Errorf("%v %s: %d %s", c.hdr, c.path, rec.Code, rec.Body)
+		}
+	}
+	if n := strings.Count(buf.String(), "refused files"); n != 4 { // the three of existing ids; none for the unused one
+		t.Errorf("refusals logged: %d\n%s", n, buf)
+	}
+}
+
+// A bot's edit is checked on the artifact it writes, under the store's lock (an id deleted and restored meanwhile
+// is the restored one's); and a bot's project joins only its own projects' spelling, not the owner's it can't see.
+func TestBotEditAndProjectInStore(t *testing.T) {
+	a, app := botApp(t)
+	other := publish(t, app, "", map[string]string{"a.html": "x"}).ID
+	title := "x"
+	if _, err := a.store.Edit(other, device{"n-bot1", true}, &title, nil, nil, nil); !errors.Is(err, errNotYours) {
+		t.Errorf("a bot's edit of another's: %v", err)
+	}
+	p := "SecretProj"
+	a.store.Edit(other, device{}, nil, nil, nil, &p)
+	body, ct := multipartBody(t, map[string]string{"title": "t", "project": "secretproj"}, map[string]string{"a.html": "x"})
+	var out struct{ Artifact *Meta }
+	json.Unmarshal(post(app, body, ct, bot1...).Body.Bytes(), &out)
+	if out.Artifact == nil || out.Artifact.Project != "secretproj" {
+		t.Fatalf("a bot's project took the owner's spelling: %+v", out.Artifact)
+	}
+	own := out.Artifact.ID
+	p = "SECRETPROJ"
+	if m, err := a.store.Edit(own, device{"n-bot1", true}, nil, nil, nil, &p); err != nil || m.Project != "SECRETPROJ" {
+		t.Errorf("a bot's edit took another's spelling: %v %+v", err, m)
+	}
+	body, ct = multipartBody(t, map[string]string{"title": "t2", "project": "secretPROJ"}, map[string]string{"a.html": "x"})
+	json.Unmarshal(post(app, body, ct, bot1...).Body.Bytes(), &out)
+	if out.Artifact.Project != "SECRETPROJ" {
+		t.Errorf("a bot's project didn't join its own: %q", out.Artifact.Project)
+	}
+	body, ct = multipartBody(t, map[string]string{"title": "t3", "project": "secretproj"}, map[string]string{"a.html": "x"})
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	if out.Artifact.Project != "SecretProj" && out.Artifact.Project != "SECRETPROJ" {
+		t.Errorf("a person's project didn't join an existing one: %q", out.Artifact.Project)
+	}
+}
+
+// Refusals and bad requests are logged a few a minute per caller, then once that more were left out.
+func TestLogLimited(t *testing.T) {
+	buf := captureLog(t)
+	for range refusalsPerMinute + 10 {
+		logLimited("bot", "audit: x")
+		logLimited("person", "audit: y")
+	}
+	// A minute can turn over meanwhile: then a few more of a new minute
+	if n := strings.Count(buf.String(), "audit: x"); n < refusalsPerMinute || n > refusalsPerMinute+10 || !strings.Contains(buf.String(), `"bot": more this minute left out`) {
+		t.Errorf("%d lines of x:\n%s", n, buf)
+	}
+	if strings.Count(buf.String(), "audit: y") < refusalsPerMinute {
+		t.Error("one caller's lines limited another's")
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"tailscale.com/client/tailscale/apitype"
@@ -37,6 +38,8 @@ type App struct {
 	owner func(*http.Request) bool
 	// node gives the device behind a request: its stable id, and whether it is a bot (botOf). nil: this Mac.
 	node func(*http.Request) (id string, bot bool)
+	// filesNode is node for the files host (its own tailnet node). nil: this Mac.
+	filesNode func(*http.Request) (id string, bot bool)
 }
 
 const whoHeader, ownerHeader, nodeHeader, botHeader = "Artitail-Who", "Artitail-Owner", "Artitail-Node", "Artitail-Bot"
@@ -57,19 +60,51 @@ func botOf(w *apitype.WhoIsResponse) (id string, bot bool) {
 	return string(w.Node.StableID), w.Node.IsTagged()
 }
 
-// mayTouch gets artifact id for a caller: errBot if it is a bot's and not one it made.
+// mayTouch gets artifact id for a caller: for a bot, only one it made (else errNotYours: not found).
 func (a *App) mayTouch(id, node string, bot bool) (*Meta, error) {
 	m, err := a.store.Get(id)
 	if err == nil && !botMay(m, node, bot) {
-		return nil, errBot
+		return nil, errNotYours
 	}
 	return m, err
+}
+
+// refusals counts log lines per caller and minute (refused, logLimited): a bot, or anyone sending bad requests,
+// can't fill the disk with them.
+var refusals = struct {
+	sync.Mutex
+	minute int64
+	n      map[string]int
+}{n: map[string]int{}}
+
+const refusalsPerMinute = 20
+
+// logLimited logs a line for who: the first refusalsPerMinute of a minute, then one line saying more are left out.
+func logLimited(who, format string, args ...any) {
+	refusals.Lock()
+	if m := time.Now().Unix() / 60; m != refusals.minute {
+		refusals.minute, refusals.n = m, map[string]int{}
+	}
+	refusals.n[who]++
+	n := refusals.n[who]
+	refusals.Unlock()
+	switch {
+	case n <= refusalsPerMinute:
+		log.Printf(format, args...)
+	case n == refusalsPerMinute+1:
+		log.Printf("%q: more this minute left out of the log", who)
+	}
+}
+
+// refused audits what a caller was refused (a bot reaching past what it made, or a route it can't use).
+func refused(who, format string, args ...any) {
+	logLimited(who, "audit: %q refused "+format, append([]any{who}, args...)...)
 }
 
 // visibleTo leaves a bot only what it made, of a list (GET /api/artifacts calls it).
 func (a *App) visibleTo(r *http.Request, list []*Meta) []*Meta {
 	node, bot := a.device(r)
-	return slices.DeleteFunc(list, func(m *Meta) bool { return !botMay(m, node, bot) })
+	return botsView(list, node, bot)
 }
 
 // botRoutes are all a bot may reach of the app host's API and MCP; the handlers keep it to what it made.
@@ -82,7 +117,7 @@ func (a *App) botGuard(mux *http.ServeMux) http.Handler {
 		if _, bot := a.device(r); bot {
 			_, p := mux.Handler(r)
 			if !slices.Contains(botRoutes, p) && (!strings.HasPrefix(p, "GET /") || strings.Contains(p, "/api/")) {
-				audit(a.whoami(r), "refused %s (bot)", p)
+				refused(a.whoami(r), "%s (bot)", p)
 				http.Error(w, errBot.Error(), http.StatusForbidden)
 				return
 			}
@@ -164,7 +199,9 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 	return hostGuard(a.appURL, csrfGuard(a.appURL, a.botGuard(mux)))
 }
 
-func (a *App) describe(m *Meta) map[string]any {
+func (a *App) describe(r *http.Request, m *Meta) map[string]any {
+	_, bot := a.device(r)
+	forBot(m, bot)
 	return map[string]any{"artifact": m, "view_url": a.ViewURL(m), "entry_url": a.FileURL(m, m.Entry)}
 }
 
@@ -252,10 +289,23 @@ func uiOnly(h http.HandlerFunc) http.HandlerFunc {
 }
 
 // decodeBody reads one JSON object into v and nothing after it (not null, which would change nothing).
+// bodyWait: the longest a small body (JSON, an MCP call) may take to arrive. A client that stops sending would
+// otherwise hold its request open for as long as it likes.
+var bodyWait = 30 * time.Second
+
+// readBy runs read, which reads the body to its end, under a read deadline of d. net/http lifts it there
+// (startBackgroundRead): left on, it would cancel the request while the handler works on (Ask). A failed read
+// keeps it, so the server doesn't wait for the rest of the body to answer. HTTP/2 can't take one: none.
+func readBy(w http.ResponseWriter, d time.Duration, read func() error) error {
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(d))
+	return read()
+}
+
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	var raw json.RawMessage
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	if err := dec.Decode(&raw); err != nil {
+	err := readBy(w, bodyWait, func() error { return dec.Decode(&raw) })
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return false
 	}
@@ -391,8 +441,11 @@ func pageText(r *http.Request, err error) string {
 	return err.Error()
 }
 
-func httpErr(w http.ResponseWriter, r *http.Request, err error) {
+func (a *App) httpErr(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, errNotFound) {
+		if errors.Is(err, errNotYours) {
+			refused(a.whoami(r), "%s %s (a bot's: not its own)", r.Method, r.URL.Path)
+		}
 		http.Error(w, pageText(r, err), http.StatusNotFound)
 		return
 	}
@@ -404,6 +457,10 @@ func httpErr(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
+	if errors.Is(err, errBotFull) {
+		http.Error(w, errBotFull.in(r), http.StatusInsufficientStorage)
+		return
+	}
 	if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {
 		n := mb.Limit >> 20
 		http.Error(w, words{fmt.Sprintf("大きすぎます（%d MB まで）", n), fmt.Sprintf("Too large (%d MB at most)", n)}.in(r), http.StatusRequestEntityTooLarge)
@@ -413,7 +470,7 @@ func httpErr(w http.ResponseWriter, r *http.Request, err error) {
 		serverErr(w, r, "error", err)
 		return
 	}
-	log.Printf("error: %q", err)
+	logLimited(a.whoami(r), "error: %q", err)
 	http.Error(w, pageText(r, err), http.StatusBadRequest)
 }
 

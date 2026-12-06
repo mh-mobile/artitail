@@ -18,6 +18,13 @@ var uploadMax int64 = 8 << 30 // one upload (a long video fits)
 // still write up to uploadMax past diskSpare (each of them). Check the free space while writing if that bites.
 var uploadSem = make(chan struct{}, 2)
 
+// Bots, all together, upload one at a time: they hold at most one of uploadSem's slots, and less in one.
+var botUploadSem = make(chan struct{}, 1)
+
+var botUploadMax int64 = 1 << 30
+
+var uploadBusy = words{"ほかの送信が終わっていません。少し待ってから、もう一度送ってください", "Another upload hasn't finished. Wait a little, then send it again"}
+
 // How long an upload waits for its turn before it's told to try again (a person or an agent's curl would
 // otherwise wait, silently, behind uploads that take minutes or stopped sending)
 var uploadWait = 10 * time.Second
@@ -30,20 +37,23 @@ var errDiskFull = words{"この Mac のディスクの空きが足りません",
 // Uploads come from anyone on the tailnet: bounded in size, in number at once, in time without sending, and by the
 // disk's free space.
 func (a *App) upload(w http.ResponseWriter, r *http.Request) {
-	select { // the free space is checked once it's this one's turn: the ones before it have written
-	case uploadSem <- struct{}{}:
-		defer func() { <-uploadSem }()
-	case <-time.After(uploadWait):
-		http.Error(w, words{"ほかの送信が終わっていません。少し待ってから、もう一度送ってください", "Another upload hasn't finished. Wait a little, then send it again"}.in(r), http.StatusServiceUnavailable)
-		return
-	case <-r.Context().Done():
+	most := uploadMax
+	if _, bot := a.device(r); bot {
+		if !turn(botUploadSem, uploadBusy, w, r) {
+			return
+		}
+		defer func() { <-botUploadSem }()
+		most = botUploadMax
+	}
+	if !turn(uploadSem, uploadBusy, w, r) { // the free space is checked once it's this one's turn: the ones before it have written
 		return
 	}
+	defer func() { <-uploadSem }()
 	if free, ok := freeSpace(a.store.dir); ok && free-max(r.ContentLength, 0) < diskSpare {
 		http.Error(w, errDiskFull.in(r), http.StatusInsufficientStorage)
 		return
 	}
-	body := &idleBody{r: http.MaxBytesReader(w, r.Body, uploadMax), rc: http.NewResponseController(w)}
+	body := &idleBody{r: http.MaxBytesReader(w, r.Body, most), rc: http.NewResponseController(w)}
 	r.Body = body
 	mr, err := r.MultipartReader()
 	if err != nil {
@@ -101,14 +111,27 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		httpErr(w, r, err)
+		a.httpErr(w, r, err)
 		return
 	}
-	out := a.describe(m)
+	out := a.describe(r, m)
 	if asked != nil { // someone else's ids all come back not resolved
 		out["resolved"], out["not_resolved"] = resolved(m, asked)
 	}
 	writeJSON(w, out)
+}
+
+// turn waits up to uploadWait for a slot of sem, which the caller frees; false: the caller was told to come
+// back later (503), or left.
+func turn(sem chan struct{}, busy words, w http.ResponseWriter, r *http.Request) bool {
+	select {
+	case sem <- struct{}{}:
+		return true
+	case <-time.After(uploadWait):
+		http.Error(w, busy.in(r), http.StatusServiceUnavailable)
+	case <-r.Context().Done():
+	}
+	return false
 }
 
 func splitTags(s string) []string {
@@ -130,6 +153,7 @@ type listRow struct {
 	Tags         []string  `json:"tags,omitempty"`
 	Project      string    `json:"project,omitempty"`
 	Device       string    `json:"device,omitempty"` // the tailnet device that first published it (byDevice)
+	Bot          bool      `json:"bot,omitempty"`    // that device is a bot: its name is whatever it calls itself
 	Entry        string    `json:"entry"`
 	Version      int       `json:"version"`
 	Updated      time.Time `json:"updated"`
@@ -138,7 +162,7 @@ type listRow struct {
 }
 
 func listRowOf(m *Meta) listRow {
-	row := listRow{ID: m.ID, Title: m.Title, Description: m.Description, Tags: m.Tags, Project: m.Project, Device: m.Versions[0].CreatedBy, Entry: m.Entry,
+	row := listRow{ID: m.ID, Title: m.Title, Description: m.Description, Tags: m.Tags, Project: m.Project, Device: m.Versions[0].CreatedBy, Bot: m.Versions[0].Bot, Entry: m.Entry,
 		Version: m.Version, Updated: m.Updated, OpenComments: len(openComments(m))}
 	if i := slices.IndexFunc(m.Files, func(f string) bool { _, ok := thumbImage[strings.ToLower(path.Ext(f))]; return ok }); i >= 0 {
 		row.Image = m.Files[i]
@@ -159,7 +183,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/artifacts", func(w http.ResponseWriter, r *http.Request) {
 		list, err := a.store.List(r.URL.Query().Get("q"), r.URL.Query().Get("tag"), r.URL.Query().Get("project"))
 		if err != nil {
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		}
 		list = byDevice(a.visibleTo(r, list), r.URL.Query().Get("device")) // a bot sees only what it made
@@ -173,10 +197,10 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		node, bot := a.device(r)
 		m, err := a.mayTouch(r.PathValue("id"), node, bot)
 		if err != nil {
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		}
-		writeJSON(w, a.describe(m))
+		writeJSON(w, a.describe(r, m))
 	})
 	mux.HandleFunc("GET /api/artifacts/{id}/thumb", func(w http.ResponseWriter, r *http.Request) {
 		// v is required: an unversioned URL would be cached as immutable and go stale on the next publish.
@@ -185,7 +209,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		p, err := a.store.Thumb(r.Context(), r.PathValue("id"), v)
 		if err != nil {
 			w.Header().Set("Cache-Control", "no-store") // e.g. ffmpeg installed later
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		}
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -201,30 +225,26 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			return
 		}
 		node, bot := a.device(r)
-		if _, err := a.mayTouch(r.PathValue("id"), node, bot); err != nil { // its creator never changes
-			httpErr(w, r, err)
-			return
-		}
-		m, err := a.store.Edit(r.PathValue("id"), in.Title, in.Description, in.Tags, in.Project)
+		m, err := a.store.Edit(r.PathValue("id"), device{node, bot}, in.Title, in.Description, in.Tags, in.Project)
 		if err != nil {
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		}
-		writeJSON(w, a.describe(m))
+		writeJSON(w, a.describe(r, m))
 	})
 	mux.HandleFunc("DELETE /api/artifacts/{id}/versions/{v}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.Atoi(r.PathValue("v"))
 		if err != nil || v < 1 {
-			httpErr(w, r, errNotFound)
+			a.httpErr(w, r, errNotFound)
 			return
 		}
 		m, err := a.store.DeleteVersion(r.PathValue("id"), v)
 		if err != nil {
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		}
 		audit(a.whoami(r), "deleted %s v%d", m.ID, v)
-		writeJSON(w, a.describe(m))
+		writeJSON(w, a.describe(r, m))
 	})
 	// ?latest=<n>: the newest version the person saw. One published meanwhile would go unseen: 409.
 	mux.HandleFunc("DELETE /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -234,7 +254,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			return
 		}
 		if err := a.store.Delete(r.PathValue("id"), latest); err != nil {
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		}
 		audit(a.whoami(r), "deleted %s", r.PathValue("id"))

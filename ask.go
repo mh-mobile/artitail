@@ -193,12 +193,12 @@ func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 	v, _ := strconv.Atoi(r.PathValue("v"))
 	m, err := a.store.Get(r.PathValue("id"))
 	if err != nil {
-		httpErr(w, r, err)
+		a.httpErr(w, r, err)
 		return
 	}
 	ver, ok := m.At(v)
 	if !ok || v < 1 { // 0 would mean "latest": the page always says which version it shows
-		httpErr(w, r, errNotFound)
+		a.httpErr(w, r, errNotFound)
 		return
 	}
 	select {
@@ -212,7 +212,7 @@ func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 	}
 	msg, err := a.askInput(r.Context(), m, ver, q, in.History, in.At)
 	if err != nil {
-		httpErr(w, r, err)
+		a.httpErr(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")

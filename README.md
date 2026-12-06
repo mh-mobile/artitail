@@ -96,13 +96,16 @@ A tailnet device that joined with a tag is a bot: Grok Bot as `tag:grokbot`, say
 
 - A bot may publish new artifacts, and list, read, edit and publish new versions of the ones it made, over MCP or the HTTP API. The creator is recorded by node identity (the device's stable ID, which outlives renames). Artifacts from before this, and ones restored from a backup, belong to no bot.
 - A bot may not delete, comment, share, use Ask AI, or import or export backups.
-- In the tailnet ACL, allow bots only the app host on port 443. The files host serves any file by id to anyone who can reach it.
+- What a bot made stays its own to read, also the versions you publish of it later and your open comments on it. A bot is told no device names but its own: those of your versions and comments are left out.
+- A version a bot published is marked "bot" in the list and the viewer: the device name next to it is whatever the bot calls itself.
+- Bots are bounded. All of them together make one upload and two MCP calls at a time (more wait up to 10 s, then get 503). A bot's upload is 1 GB at most, and each bot's artifacts take 4 GB of disk at most, every version counted: past that, it publishes nothing until you delete some.
+- In the tailnet ACL, allow bots only the app host on port 443. The files host keeps a bot to its own artifacts too, but has nothing a bot needs.
   ```json
   "acls": [
     {"action": "accept", "src": ["tag:grokbot"], "dst": ["<app host IP or hosts alias>:443"]}
   ]
   ```
-  Rules add up: a `"src": ["*"]` rule would still let the bot reach everything. With this ACL, `files_url` and `entry_url` don't open for a bot, nor does the artifact at `view_url`; `get_artifact`'s `text` is what it reads.
+  Rules add up: a `"src": ["*"]` rule would still let the bot reach everything. With this ACL, `files_url` and `entry_url` don't open for a bot, nor does the artifact at `view_url`; `get_artifact`'s `text` is what it reads. To let a bot open its own artifacts' file URLs, also allow it the files host on port 443.
 
 ## In the app
 
@@ -148,10 +151,10 @@ To show one version to someone without Tailscale, turn on Share links in the gea
 
 - Only the owner (the tailnet user ArtiTail's node belongs to) turns sharing on or off and makes links (in the app), and lists, edits and revokes them (in the app or the API). Other tailnet users get 403, and their app shows no link controls. If ArtiTail's own node is tagged, it has no owner, so links can't be made or revoked from the app.
 - Each link shows one version only. Later versions don't appear, and other artifacts can't be reached.
-- A link serves what its page shows: an HTML or Markdown page with every file of its version (the page may load them; the share dialog says how many), photos with the version's other images (several open as one page, under the title), anything else (a video, PDF or single image) as that file alone. A poster, notes or source files published beside a video stay private. A shared Markdown page has the artifact's title and loads no images from other sites (a viewer's visit can't be tracked through them).
+- A link serves what its page shows: an HTML or Markdown page with every file of its version (the page may load them; the share dialog says how many), photos with the version's other images (several open as one page, under the title the artifact had when the link was made), anything else (a video, PDF or single image) as that file alone. A poster, notes or source files published beside a video stay private. A shared Markdown page has that title too, and loads no images from other sites (a viewer's visit can't be tracked through them).
 - Links expire after 1, 7 (default) or 30 days, or never. Revoke them in the share dialog or the settings list. A revoked or unknown link (404) and an expired one (410) show the same small page, "This link is no longer available" (in Japanese and English).
 - Links are served by a third node, `https://artitail-share.<tailnet>.ts.net`, through Tailscale Funnel. That node answers only `/s/<token>/…`: no UI, API or MCP.
-- Every response says `noindex`, `no-store` and `no-referrer`. There is no `/robots.txt`: one that disallows crawling would keep crawlers from ever seeing the `noindex`. Shared HTML runs under the same sandbox CSP as on the files origin.
+- Every response says `noindex`, `no-store` and `no-referrer`. There is no `/robots.txt`: one that disallows crawling would keep crawlers from ever seeing the `noindex`. Shared HTML runs under the same sandbox CSP as on the files origin, and may fetch only from the share origin: its script can't quietly send the link, or what it shows, to another site. It still runs in the viewer's browser and can link anywhere, so share only HTML you trust.
 - Tokens are 128-bit random and kept in `data/.shares.json`, so a link can be copied again. A link can have a note (who it is for), editable later; only the app shows it. Backups leave them out. No MCP tool makes links.
 - Turning sharing off stops the node; links come back when it's turned on again.
 

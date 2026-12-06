@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tsnet"
 )
 
@@ -112,9 +113,9 @@ func main() {
 		app.owner = func(*http.Request) bool { return true } // localhost: only this Mac reaches it
 	} else {
 		// Two tailnet nodes = two origins, so artifact HTML can't touch the app.
-		var appNode *tsnet.Server
+		var appNode, filesNode *tsnet.Server
 		appLn, app.appURL, appNode = listenTailnet(*hostname, *stateDir)
-		filesLn, app.filesURL, _ = listenTailnet(*hostname+"-files", *stateDir)
+		filesLn, app.filesURL, filesNode = listenTailnet(*hostname+"-files", *stateDir)
 		lc := must(appNode.LocalClient())
 		app.who = func(r *http.Request) string {
 			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
@@ -133,14 +134,18 @@ func main() {
 			st, err := lc.StatusWithoutPeers(r.Context())
 			return err == nil && isOwnerOf(w, st.Self)
 		}
-		// A tagged device (Grok Bot) is a bot: it may only publish, and see and change what it made (botOf)
-		app.node = func(r *http.Request) (string, bool) {
-			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
-			if err != nil {
-				w = nil // can't tell: as a bot
+		// A tagged device (Grok Bot) is a bot: it may only publish, and see and change what it made (botOf);
+		// on the files host too, asked of that node
+		nodeOf := func(lc whoIser) func(*http.Request) (string, bool) {
+			return func(r *http.Request) (string, bool) {
+				w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
+				if err != nil {
+					w = nil // can't tell: as a bot
+				}
+				return botOf(w)
 			}
-			return botOf(w)
 		}
+		app.node, app.filesNode = nodeOf(lc), nodeOf(must(filesNode.LocalClient()))
 	}
 
 	log.Printf("app:   %s  (MCP: %s/mcp)", app.appURL, app.appURL)
@@ -152,6 +157,10 @@ func main() {
 	go func() { log.Fatal(serve(filesLn, app.FilesHandler())) }()
 	app.share.Resume() // in the background; the app doesn't wait for it
 	log.Fatal(serve(appLn, app.Handler(app.MCPHandler())))
+}
+
+type whoIser interface {
+	WhoIs(context.Context, string) (*apitype.WhoIsResponse, error)
 }
 
 // listenTailnet joins the tailnet as its own node and listens on :443 with a

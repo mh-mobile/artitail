@@ -76,12 +76,85 @@ var errBot = errors.New("this device is a bot (a tagged tailnet device): it may 
 // what it made. An artifact from before creators were kept has none: no bot's.
 func botMay(m *Meta, node string, bot bool) bool { return !bot || node != "" && node == m.Creator }
 
+// device is who asks for a change: a bot only changes what it made (botMay). The zero value is a person.
+type device struct {
+	node string
+	bot  bool
+}
+
+func (d device) may(m *Meta) bool { return botMay(m, d.node, d.bot) }
+
+// forBot leaves out of m what a bot isn't told: the names of the people's devices that published its later
+// versions or wrote its comments. m is the caller's copy (Store.get reads it afresh).
+func forBot(m *Meta, bot bool) *Meta {
+	if !bot {
+		return m
+	}
+	for i := range m.Versions {
+		if !m.Versions[i].Bot {
+			m.Versions[i].CreatedBy = ""
+		}
+	}
+	if v, ok := m.At(0); !ok || !v.Bot {
+		m.CreatedBy = ""
+	}
+	for i := range m.Comments { // a bot writes none
+		m.Comments[i].By = ""
+	}
+	return m
+}
+
+// botsView is list as a caller sees it: a bot, only what it made, as forBot leaves it.
+func botsView(list []*Meta, node string, bot bool) []*Meta {
+	list = slices.DeleteFunc(list, func(m *Meta) bool { return !botMay(m, node, bot) })
+	for _, m := range list {
+		forBot(m, bot)
+	}
+	return list
+}
+
+// botQuota is the most a bot's artifacts take on the disk, every version counted: past it, it publishes
+// nothing more until some are deleted. The publish that crosses it still lands (at most botUploadMax over).
+var botQuota int64 = 4 << 30
+
+var errBotFull = words{"このボットの成果物が上限（4 GB）に達しました。いくつか削除するまで、このボットは公開できません", "This bot's artifacts have reached their limit (4 GB): it can't publish until some are deleted"}
+
+// usedBy sums the size on disk of the artifacts node made.
+func (s *Store) usedBy(node string) int64 {
+	ents, _ := os.ReadDir(s.dir)
+	var n int64
+	for _, e := range ents {
+		if m, err := s.get(e.Name()); err != nil || m.Creator != node {
+			continue
+		}
+		filepath.WalkDir(filepath.Join(s.dir, e.Name()), func(_ string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				if i, err := d.Info(); err == nil {
+					n += i.Size()
+				}
+			}
+			return nil
+		})
+	}
+	return n
+}
+
+// errNotYours is what a bot is told of an artifact it didn't make: not found, as of one that doesn't exist, so
+// it can't tell which ids are in use. Logged as a refusal (refused).
+var errNotYours = notYours{}
+
+type notYours struct{}
+
+func (notYours) Error() string        { return errNotFound.Error() }
+func (notYours) Is(target error) bool { return target == errNotFound }
+
 type VersionInfo struct {
 	Version   int       `json:"version"`
 	Entry     string    `json:"entry"`
 	Files     []string  `json:"files"`
 	Created   time.Time `json:"created"`
 	CreatedBy string    `json:"created_by,omitempty"` // tailnet device that published it
+	Bot       bool      `json:"bot,omitempty"`        // published by a bot: its device name is whatever the bot calls itself
 }
 
 // At returns version n (0 = latest).
@@ -207,14 +280,15 @@ func cleanProject(p string) (string, error) {
 
 // projectSpelling returns p as an existing project spells it, ignoring case, so "ArtiTail" joins "artitail"
 // (there is no rename screen to merge them later). Not as self spells it: then its own case can change.
+// Only the projects of artifacts d may touch: a bot doesn't learn how the owner spells theirs.
 // Called under s.mu, with the write that stores it: two first publishes spelled differently get one spelling.
-func (s *Store) projectSpelling(p, self string) string {
+func (s *Store) projectSpelling(p, self string, d device) string {
 	if p == "" {
 		return ""
 	}
 	ents, _ := os.ReadDir(s.dir)
 	for _, e := range ents {
-		if m, err := s.get(e.Name()); err == nil && m.ID != self && m.Project != p && strings.EqualFold(m.Project, p) {
+		if m, err := s.get(e.Name()); err == nil && d.may(m) && m.ID != self && m.Project != p && strings.EqualFold(m.Project, p) {
 			return m.Project
 		}
 	}
@@ -269,6 +343,9 @@ func pathless(err error) error {
 // add is called with put to stream files in; in is read after add returns so
 // callers may fill metadata while parsing (multipart field order is arbitrary).
 func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) error) error) (*Meta, error) {
+	if in.Bot && s.usedBy(in.Creator) >= botQuota {
+		return nil, errBotFull
+	}
 	tmp, err := os.MkdirTemp(filepath.Join(s.dir, ".tmp"), "up-")
 	if err != nil {
 		return nil, err
@@ -341,7 +418,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 			return nil, err
 		}
 		if !botMay(m, in.Creator, in.Bot) { // here, under the lock: a multipart id arrives with the files
-			return nil, errBot
+			return nil, errNotYours
 		}
 		if in.KeepFiles {
 			if err := s.keep(m, tmp, seen, &files); err != nil {
@@ -355,7 +432,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		b := make([]byte, 6)
 		rand.Read(b)
 		m.ID = hex.EncodeToString(b)
-		m.Project = s.projectSpelling(project, "")
+		m.Project = s.projectSpelling(project, "", device{in.Creator, in.Bot})
 	}
 	if t := strings.TrimSpace(in.Title); t != "" {
 		m.Title = t
@@ -378,7 +455,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	m.Files = files
 	m.Updated = now
 	m.CreatedBy = in.CreatedBy
-	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy})
+	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy, Bot: in.Bot})
 	if id != "" {
 		resolve(m, in.Resolves) // in the same write as the version: never marked done by one that didn't land
 	}
@@ -723,7 +800,8 @@ func (s *Store) forget(id string, v int) error {
 
 // Edit changes an artifact's title, description and tags; nil keeps one. Files and versions stay, and so does
 // Updated (the list's order is by new versions, not by edits).
-func (s *Store) Edit(id string, title, description *string, tags *[]string, project *string) (*Meta, error) {
+// d: who edits; checked here, under the lock, on the artifact written (a bot only edits what it made).
+func (s *Store) Edit(id string, d device, title, description *string, tags *[]string, project *string) (*Meta, error) {
 	var p string
 	if project != nil {
 		var err error
@@ -737,6 +815,9 @@ func (s *Store) Edit(id string, title, description *string, tags *[]string, proj
 	if err != nil {
 		return nil, err
 	}
+	if !d.may(m) {
+		return nil, errNotYours
+	}
 	if title != nil {
 		if m.Title = strings.TrimSpace(*title); m.Title == "" {
 			return nil, errNoTitle
@@ -746,7 +827,7 @@ func (s *Store) Edit(id string, title, description *string, tags *[]string, proj
 		m.Description = strings.TrimSpace(*description)
 	}
 	if project != nil {
-		m.Project = s.projectSpelling(p, id)
+		m.Project = s.projectSpelling(p, id, d)
 	}
 	if tags != nil {
 		m.Tags = cleanTags(*tags)

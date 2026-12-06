@@ -393,6 +393,30 @@ func TestImportStopsWhenClientGoes(t *testing.T) {
 	}
 }
 
+// A client that goes away once an artifact is copied out, while it is synced, adds nothing: the import was
+// told stopped, so nothing goes in after that.
+func TestImportStopsBeforeItCommits(t *testing.T) {
+	const id = "aaaaaaaaaaaa"
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	w, _ := z.Create(id + "/meta.json")
+	io.WriteString(w, backupMeta(id, nil, "a.txt"))
+	w, _ = z.Create(id + "/v1/a.txt")
+	io.WriteString(w, "x")
+	z.Close()
+	a, _, _ := newTestApp(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer func(f func(*os.File) error) { fsync = f }(fsync)
+	fsync = func(f *os.File) error { cancel(); return nil }
+	if _, err := a.store.ImportContext(ctx, bytes.NewReader(buf.Bytes()), int64(buf.Len()), true); !errors.Is(err, context.Canceled) {
+		t.Errorf("%v", err)
+	}
+	if _, err := a.store.Get(id); err == nil {
+		t.Error("added after the client left")
+	}
+}
+
 // cancelAtEOF calls cancel once r is read to its end: a client that sent all of a backup, then went away.
 type cancelAtEOF struct {
 	r      io.Reader
@@ -446,7 +470,7 @@ func TestPublishedCanBeRestored(t *testing.T) {
 	if m.Title != "spaced" || len(m.Tags) != 1 || m.Tags[0] != "a" {
 		t.Errorf("not tidied as an edit would: %q %q", m.Title, m.Tags)
 	}
-	if _, err := a.store.Edit(m.ID, nil, &long, nil, nil); err == nil {
+	if _, err := a.store.Edit(m.ID, device{}, nil, &long, nil, nil); err == nil {
 		t.Error("edited to a description import refuses")
 	}
 	// One file typed in two Unicode forms is one file on this disk
@@ -890,5 +914,36 @@ func TestExportMadeOnce(t *testing.T) {
 	mcpSpare = 1 << 62
 	if rec := do(app, "POST", "/api/export", "", "Sec-Fetch-Site", "same-origin"); rec.Code != 507 || !strings.Contains(rec.Body.String(), "空き") || exports() != 0 {
 		t.Errorf("no room: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Where a hard link can't be made (exFAT, FAT), the file is renamed instead, never over another. LINKNEW_DISK:
+// a folder on such a disk (a mounted exFAT image, say) to try it on; else this one fails as there.
+func TestLinkNewWithoutHardLinks(t *testing.T) {
+	d := t.TempDir()
+	if disk := os.Getenv("LINKNEW_DISK"); disk != "" {
+		d, _ = os.MkdirTemp(disk, "linknew-")
+		defer os.RemoveAll(d)
+	} else {
+		defer func(f func(string, string) error) { hardLink = f }(hardLink)
+		hardLink = func(string, string) error { return syscall.ENOTSUP }
+	}
+	tmp, name, taken := filepath.Join(d, "x.part"), filepath.Join(d, "x"), filepath.Join(d, "taken")
+	os.WriteFile(tmp, []byte("new"), 0o600)
+	os.WriteFile(taken, []byte("older"), 0o600)
+	if err := linkNew(tmp, taken); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("over another: %v", err)
+	}
+	if b, _ := os.ReadFile(taken); string(b) != "older" {
+		t.Errorf("the other is now %q", b)
+	}
+	if err := linkNew(tmp, name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(tmp); err == nil {
+		t.Error("still under its temp name")
+	}
+	if b, _ := os.ReadFile(name); string(b) != "new" {
+		t.Errorf("renamed: %q", b)
 	}
 }

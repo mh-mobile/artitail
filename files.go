@@ -28,6 +28,18 @@ func (a *App) FilesHandler() http.Handler {
 		}
 		id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		ver, name, _ := strings.Cut(rest, "/")
+		// A bot reads only what it made, here as on the app host: not found, as of an id not in use
+		if a.filesNode != nil {
+			if node, bot := a.filesNode(r); bot {
+				if m, err := a.store.Get(id); err != nil || !botMay(m, node, bot) {
+					if err == nil {
+						refused(a.whoami(r), "files %s (a bot's: not its own)", id)
+					}
+					http.NotFound(w, r)
+					return
+				}
+			}
+		}
 		n := 0 // latest
 		if ver != "latest" {
 			var err error
@@ -123,7 +135,13 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 	// top-level). Exempt only types whose native viewers break under it and that can't script.
 	if !(ct == "application/pdf" || strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "audio/") ||
 		strings.HasPrefix(ct, "image/") && !strings.HasPrefix(ct, "image/svg")) {
-		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads") // a link opens a working tab; any file it opens here is sandboxed again by this header
+		// A link opens a working tab; any file it opens here is sandboxed again by this header. A shared page's
+		// script reads its own files, and sends nothing (its link, say) to other sites.
+		csp := "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+		if public {
+			csp += "; connect-src " + origin
+		}
+		w.Header().Set("Content-Security-Policy", csp)
 	}
 	// The validator is the stored file itself, not a time: when the latest is deleted, latest/ goes back to an
 	// older version's file, whose mtime is earlier, and If-Modified-Since would keep the deleted one. The inode

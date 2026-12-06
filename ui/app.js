@@ -192,7 +192,7 @@ async function load() {
 }
 // A whole artifact as a list row (what listRowOf in api.go makes of it)
 const brief = m => ({ id: m.id, title: m.title, description: m.description || undefined, tags: m.tags, project: m.project || undefined,
-  device: m.versions[0].created_by || undefined, entry: m.entry,
+  device: m.versions[0].created_by || undefined, bot: m.versions[0].bot || undefined, entry: m.entry,
   version: m.version, updated: m.updated, image: m.files.find(f => kind(f) === "画像"), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined });
 // A write's answer is the artifact as it is now: shown at once, even if the list refresh after it fails
 let puts = 0; // writes answered: a read sent before one may be older than it (fetchOne)
@@ -269,7 +269,8 @@ function render() {
         el("div", { className: "t", textContent: a.title }),
         el("div", { className: "m" }, // the open comments first: a long row cuts off its end
           ...((n => n ? [el("span", { className: "cmn", title: t("未対応のコメント {0}", n) }, icon("comment"), String(n))] : [])(a.open_comments)),
-          ...(!proj && a.project ? [projBadge(a.project), el("span", { className: "pn", textContent: a.project })] : []), ...tagPills(a.tags || []),
+          ...(!proj && a.project ? [projBadge(a.project), el("span", { className: "pn", textContent: a.project })] : []),
+          ...(a.bot ? [el("span", { className: "pill bot", textContent: t("ボット"), title: t("ボット（タグ付きの端末）が公開しました") })] : []), ...tagPills(a.tags || []),
           el("span", { textContent: `${t(kind(a.entry))}${a.version > 1 ? " · v" + a.version : ""}` }))),
       el("span", { className: "when", textContent: ago(a.updated) }))));
   }
@@ -349,7 +350,7 @@ function show() {
   $("#vdesc").hidden = !desc;
   descFit();
   const pics = ver.files.filter(f => kind(f) === "画像").length;
-  $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? t("画像 {0} 枚", pics) : t(kind(ver.entry)), `v${ver.version}`, ago(ver.created), ver.created_by, a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
+  $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? t("画像 {0} 枚", pics) : t(kind(ver.entry)), `v${ver.version}`, ago(ver.created), ver.created_by && (ver.bot ? t("{0}（{1}）", ver.created_by, t("ボット")) : ver.created_by), a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
   // The files origin comes with the list: nothing is built before it (a frame of "" is refused, and shown would keep it)
   if (!filesURL) return emptyViewer(t("読み込み中…"));
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.

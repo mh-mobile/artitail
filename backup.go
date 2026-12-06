@@ -446,6 +446,9 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil { // the client left while this was written: told stopped, it adds nothing more
+		return err
+	}
 	dir := filepath.Join(s.dir, id)
 	if _, err := os.Stat(filepath.Join(dir, "meta.json")); err == nil {
 		return errors.New("already here") // published meanwhile; ids are random, so this is all but impossible
@@ -453,7 +456,7 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 		return err // can't tell: never remove what may be an artifact
 	}
 	// Joins a project spelled the same but for case, as one here now spells it
-	if p := s.projectSpelling(m.Project, id); p != m.Project {
+	if p := s.projectSpelling(m.Project, id, device{}); p != m.Project {
 		m.Project = p
 		if err := writeJSONAtomic(filepath.Join(tmp, "meta.json"), &m); err != nil {
 			return err
@@ -550,13 +553,21 @@ func exportTo(s *Store, name string) error {
 	return err
 }
 
+// hardLink is os.Link; a test makes it fail as on exFAT.
+var hardLink = os.Link
+
 // linkNew gives file tmp the name name, never over another file. A disk without hard links (exFAT, FAT)
-// renames it instead, checked just before.
+// renames it instead, over an empty file made just before with O_EXCL: the name is claimed first, so it never
+// goes over one made meanwhile (exFAT has no RENAME_EXCL either).
 func linkNew(tmp, name string) error {
-	err := os.Link(tmp, name)
+	err := hardLink(tmp, name)
 	if err != nil && !errors.Is(err, fs.ErrExist) {
-		if _, serr := os.Lstat(name); errors.Is(serr, fs.ErrNotExist) {
-			err = os.Rename(tmp, name)
+		var f *os.File
+		if f, err = os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+			f.Close()
+			if err = os.Rename(tmp, name); err != nil {
+				os.Remove(name)
+			}
 		}
 	}
 	return err
@@ -727,12 +738,12 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		v, _ := strconv.Atoi(r.PathValue("v"))
 		m, err := a.store.Get(r.PathValue("id"))
 		if err != nil {
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		}
 		ver, ok := m.At(v)
 		if !ok || v < 1 {
-			httpErr(w, r, errNotFound)
+			a.httpErr(w, r, errNotFound)
 			return
 		}
 		w.Header().Set("Content-Type", "application/zip")
@@ -786,7 +797,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 			return
 		}
 		if errors.Is(err, errBadBackup) {
-			httpErr(w, r, err) // 400, in Japanese
+			a.httpErr(w, r, err) // 400, in Japanese
 			return
 		} else if err != nil {
 			serverErr(w, r, "import", err)

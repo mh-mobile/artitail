@@ -192,10 +192,10 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		}
 		m, err := a.store.AddComment(r.PathValue("id"), in.Version, in.At, in.Text, a.whoami(r))
 		if err != nil {
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		}
-		writeJSON(w, a.describe(m))
+		writeJSON(w, a.describe(r, m))
 	})))
 	mux.HandleFunc("PATCH /api/artifacts/{id}/comments/{cid}", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -210,17 +210,17 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		}
 		m, err := a.store.SetCommentDone(r.PathValue("id"), r.PathValue("cid"), *in.Done)
 		if err != nil {
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		}
-		writeJSON(w, a.describe(m))
+		writeJSON(w, a.describe(r, m))
 	})))
 	mux.HandleFunc("DELETE /api/artifacts/{id}/comments/{cid}", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		m, err := a.store.DeleteComment(r.PathValue("id"), r.PathValue("cid"))
 		if err != nil {
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		}
-		writeJSON(w, a.describe(m))
+		writeJSON(w, a.describe(r, m))
 	})))
 }

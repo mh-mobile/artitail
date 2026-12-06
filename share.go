@@ -27,6 +27,9 @@ type Share struct {
 	Expires   time.Time `json:"expires,omitzero"` // zero: never
 	CreatedBy string    `json:"created_by"`
 	Note      string    `json:"note,omitempty"` // who it's for; only listed in the app, never shown on the link
+	// PageTitle: the artifact's title as the link was made, which its page shows: a title edited later (for the
+	// tailnet) doesn't reach those holding the link. Links from before it show the entry's name instead.
+	PageTitle string `json:"page_title,omitempty"`
 }
 
 func (s Share) Expired() bool { return !s.Expires.IsZero() && time.Now().After(s.Expires) }
@@ -216,16 +219,16 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		}
 		m, err := a.store.Get(r.PathValue("id"))
 		if err != nil {
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		}
 		v, ok := m.At(in.Version)
 		if !ok || in.Version < 0 {
-			httpErr(w, r, errNotFound)
+			a.httpErr(w, r, errNotFound)
 			return
 		}
 		now := time.Now()
-		sh := Share{ID: m.ID, Version: v.Version, Created: now, CreatedBy: a.whoami(r), Note: cleanNote(in.Note)}
+		sh := Share{ID: m.ID, Version: v.Version, Created: now, CreatedBy: a.whoami(r), Note: cleanNote(in.Note), PageTitle: m.Title}
 		if in.Days > 0 {
 			sh.Expires = now.AddDate(0, 0, in.Days)
 		}
@@ -234,7 +237,7 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		added := false
 		a.store.inArtifact(sh.ID, sh.Version, func() { sh, err = a.shares.Add(sh); added = true })
 		if !added {
-			httpErr(w, r, errNotFound)
+			a.httpErr(w, r, errNotFound)
 			return
 		} else if err != nil {
 			serverErr(w, r, "share", err)
@@ -253,7 +256,7 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		}
 		sh, err := a.shares.SetNote(r.PathValue("token"), cleanNote(in.Note))
 		if errors.Is(err, errNotFound) {
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		} else if err != nil {
 			serverErr(w, r, "share", err)
@@ -264,7 +267,7 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/shares/{token}", a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		err := a.shares.Remove(r.PathValue("token"))
 		if errors.Is(err, errNotFound) {
-			httpErr(w, r, err)
+			a.httpErr(w, r, err)
 			return
 		}
 		audit(a.whoami(r), "revoked share link %s…", r.PathValue("token")[:min(4, len(r.PathValue("token")))])
