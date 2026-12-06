@@ -1066,7 +1066,9 @@ function renderCm() {
   $("#cm-log").replaceChildren(...(cs.length ? cs.map(c => el("div", { className: "cmt" + (c.done_in ? " done" : "") },
     el("div", { className: "cm-h" },
       el("span", { className: "pill", textContent: `v${c.version}${live.has(c.version) ? "" : "（消した版）"}` }),
-      ...(c.at == null ? [] : [el("button", { type: "button", className: "pill at", textContent: mmss(c.at), title: "この場面を見る", onclick: () => seekTo(a.id, c.version, c.at) })]),
+      // its moment: a link to it, or plain text once its version is gone (nothing to open)
+      ...(c.at == null ? [] : [live.has(c.version) ? el("button", { type: "button", className: "pill at", textContent: mmss(c.at), title: "この場面を見る", onclick: () => seekTo(a.id, c.version, c.at) })
+        : el("span", { className: "pill", textContent: mmss(c.at) })]),
       ...(c.done_in ? [el("span", { className: "pill ok", textContent: `v${c.done_in} で対応` })] : []),
       el("span", { className: "when", textContent: ago(c.created) })),
     el("p", { className: "cm-t", textContent: c.text }),
