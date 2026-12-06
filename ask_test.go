@@ -194,6 +194,18 @@ func TestAskTimeoutWithOutputHeldOpen(t *testing.T) {
 	}
 }
 
+// An answer that runs on is stopped at askMaxOut of output, with a word why.
+func TestAskOutputCapped(t *testing.T) {
+	defer func(n int64) { askMaxOut = n }(askMaxOut)
+	askMaxOut = 64 << 10
+	_, app, _ := askApp(t, askInit+"\n"+`yes '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"a"}}}' | head -n 100000`+"\n"+askDone)
+	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
+	_, lines := ask(app, fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID), `{"question":"q"}`)
+	if text, e, done := answer(lines); len(text) == 0 || len(text) > 1<<10 || done || !strings.Contains(e, "長すぎる") {
+		t.Errorf("%d bytes, %q %v", len(text), e, done)
+	}
+}
+
 // The service stopping (stopAll) ends a running claude and what it started, and no new one starts.
 func TestAskStopAll(t *testing.T) {
 	a, app, rec := askApp(t, "sleep 30 &\necho $! > REC/child\n"+askInit+"\nwait")
