@@ -25,9 +25,9 @@ type FileIn struct {
 
 type PublishIn struct {
 	ID          string   `json:"id,omitempty" jsonschema:"existing artifact id to publish a new version of; omit to create a new artifact"`
-	Title       string   `json:"title,omitempty" jsonschema:"short human title (required for new artifacts)"`
-	Description string   `json:"description,omitempty" jsonschema:"one or two sentences: what it is, which project or task produced it"`
-	Tags        []string `json:"tags,omitempty" jsonschema:"tags such as the kind (slides, video, report, diagram)"`
+	Title       string   `json:"title,omitempty" jsonschema:"short human title (required for new artifacts). With id: omit to keep the current one (the owner may have edited it)"`
+	Description string   `json:"description,omitempty" jsonschema:"one or two sentences: what it is, which project or task produced it. With id: omit to keep the current one"`
+	Tags        []string `json:"tags,omitempty" jsonschema:"tags such as the kind (slides, video, report, diagram). With id: omit to keep the current ones"`
 	Project     string   `json:"project" jsonschema:"the git repository you are working in (how to get it: see the tool description); empty string outside a repository. Ignored when id is given"`
 	Entry       string   `json:"entry,omitempty" jsonschema:"file opened by the viewer; defaults to index.html, else the first file (with keep_files: the previous version's)"`
 	Files       []FileIn `json:"files" jsonschema:"the files of this version. With id, a new version has only these: the previous version's files left out are dropped, unless keep_files"`
@@ -110,7 +110,7 @@ func (a *App) MCPHandler() http.Handler {
 		// Additive: a new artifact or a new version; nothing is overwritten.
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
-Pass id to publish a new version of an existing artifact (find ids with list_artifacts); with resolves, the ids of the owner's comments (get_artifact) it addresses. A new version has only the files sent: send them all, or set keep_files to keep the previous version's others (dropped lists any left behind).
+Pass id to publish a new version of an existing artifact (find ids with list_artifacts); with resolves, the ids of the owner's comments (get_artifact) it addresses. A new version has only the files sent: send them all, or set keep_files to keep the previous version's others (dropped lists any left behind). With id, leave out title, description and tags to keep the current ones: the owner may have edited them (what you send replaces them).
 project groups artifacts by the repository they came from. Pass the main checkout's directory name, the same in every worktree (NOT a worktree's own directory):
   basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 Copy it exactly. In a monorepo, the repository, not the package. Empty string when not in a git repository. A new version (id given) never changes the project; move an artifact with update_artifact.
@@ -119,7 +119,7 @@ For a video or image, also include the files it was made from (e.g. Remotion .ts
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
 Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool; upload with HTTP instead:
   curl -F title="..." -F description="..." -F tags="a,b" -F project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
-(add -F id=<id> for a new version, -F resolves=<id1>,<id2> for the comments it addresses; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.appURL),
+(add -F id=<id> for a new version, leaving out title, description and tags to keep them; -F resolves=<id1>,<id2> for the comments it addresses; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.appURL),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
 		var size int64 // base64 decodes smaller: at most this
 		for _, f := range in.Files {

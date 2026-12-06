@@ -350,11 +350,12 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if m.Title == "" {
 		m.Title = files[0]
 	}
-	if in.Description != "" {
-		m.Description = in.Description
+	// A new version keeps them unless they are sent (the owner may have edited them): empty is not sent
+	if d := strings.TrimSpace(in.Description); d != "" {
+		m.Description = d
 	}
-	if in.Tags != nil {
-		m.Tags = cleanTags(in.Tags)
+	if t := cleanTags(in.Tags); t != nil {
+		m.Tags = t
 	}
 	m.Entry = pickEntry(in.Entry, files)
 	if m.Entry == "" {

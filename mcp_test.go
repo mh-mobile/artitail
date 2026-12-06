@@ -331,6 +331,36 @@ func TestPublishDroppedAndKeepFiles(t *testing.T) {
 	}
 }
 
+// A new version keeps the title, description and tags the owner edited unless it sends them: empty ones
+// (tags: [], a blank description) are not sent. The same over HTTP.
+func TestNewVersionKeepsOwnersEdits(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	body, ct := multipartBody(t, map[string]string{"title": "agent's", "description": "d", "tags": "a,b"}, map[string]string{"a.html": "1"})
+	m := publishOK(t, app, body, ct)
+	if rec := do(app, "PATCH", "/api/artifacts/"+m.ID, `{"title":"owner's","description":"owner's d","tags":["o"]}`); rec.Code != 200 {
+		t.Fatalf("edit: %d %s", rec.Code, rec.Body)
+	}
+	kept := func(how string) {
+		t.Helper()
+		if m, _ := a.store.Get(m.ID); m.Title != "owner's" || m.Description != "owner's d" || strings.Join(m.Tags, ",") != "o" {
+			t.Errorf("%s: %q %q %v", how, m.Title, m.Description, m.Tags)
+		}
+	}
+	files := []map[string]any{{"path": "a.html", "content": "2"}}
+	cs := mcpClient(t, a)
+	if text, isErr := call(t, cs, "publish_artifact", map[string]any{"id": m.ID, "project": "", "title": " ", "description": " \n", "tags": []string{}, "files": files}); isErr {
+		t.Fatal(text)
+	}
+	kept("MCP, empty")
+	body, ct = multipartBody(t, map[string]string{"id": m.ID, "title": "", "description": " ", "tags": " , "}, map[string]string{"a.html": "3"})
+	publishOK(t, app, body, ct)
+	kept("HTTP, empty")
+	call(t, cs, "publish_artifact", map[string]any{"id": m.ID, "project": "", "title": "new", "description": "new d", "tags": []string{"n"}, "files": files})
+	if m, _ := a.store.Get(m.ID); m.Title != "new" || m.Description != "new d" || strings.Join(m.Tags, ",") != "n" {
+		t.Errorf("sent: %q %q %v", m.Title, m.Description, m.Tags)
+	}
+}
+
 // A binary file isn't returned as text, even when it is valid UTF-8 (NULs are): the agent is told why.
 func TestGetArtifactBinary(t *testing.T) {
 	a, app, _ := newTestApp(t)
