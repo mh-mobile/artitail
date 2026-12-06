@@ -14,6 +14,8 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"runtime/debug"
+	"runtime/metrics"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +24,7 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
+	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
@@ -31,26 +34,47 @@ import (
 const mdMax = 2 << 20 // of a file shown rendered or as source
 
 // goldmark takes time quadratic (or worse) in some inputs: a crafted 128 KB file runs for 20 s, 2 MB for hours,
-// and a goroutine can't be stopped. So each render runs in a child process (this program: see init) that is
-// stopped after mdWait; that file is then shown as source, then and for mdRetry. A crash there is its own.
+// and a goroutine can't be stopped. Others take memory: goldmark pads every table row to its header's columns,
+// so 44 KB made 20 million cells, 4 GB in the renderer and 200 MB of HTML. So each render runs in a child
+// process (this program: see init), bounded in memory, stopped after mdWait, its HTML read up to mdOutMax. A
+// file it fails (too slow, too large, a crash) is shown as source, then and for mdRetry.
 var (
-	mdSlot  = make(chan struct{}, 2) // renders at once
-	mdWait  = 5 * time.Second        // for a slot, then for the render
-	mdSlow  sync.Map                 // files (by path on disk) too slow to render → when that was seen
-	mdRetry = 10 * time.Minute       // then one is tried again: a busy Mac can make an ordinary file slow once
-	mdChild = os.Executable          // the program renders run in
+	mdSlot   = make(chan struct{}, 2) // renders at once
+	mdWait   = 5 * time.Second        // for a slot, then for the render
+	mdSlow   sync.Map                 // files (by path on disk) a render failed → when that was seen
+	mdRetry  = 10 * time.Minute       // then one is tried again: a busy Mac can make an ordinary file slow once
+	mdChild  = os.Executable          // the program renders run in
+	mdOutMax = 16 << 20               // a render's HTML (2 MB of Markdown makes a few MB)
 )
 
-const mdChildEnv = "ARTITAIL_RENDER_MARKDOWN"
+const (
+	mdChildEnv = "ARTITAIL_RENDER_MARKDOWN"
+	mdMemMax   = 512 << 20 // a render child's heap
+	mdMaxCells = 500_000   // table cells in one file (an iPhone struggles long before)
+)
 
 // A render child: Markdown on stdin, its HTML on stdout. Before main, so nothing of the server starts.
 func init() {
 	if os.Getenv(mdChildEnv) != "1" {
 		return
 	}
+	// The GC works to stay under half of mdMemMax; past all of it, the render stops.
+	debug.SetMemoryLimit(mdMemMax / 2)
+	go func() {
+		heap := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+		for range time.Tick(10 * time.Millisecond) {
+			if metrics.Read(heap); heap[0].Value.Uint64() > mdMemMax {
+				os.Exit(1)
+			}
+		}
+	}()
 	src, err := io.ReadAll(os.Stdin)
 	if err == nil {
-		err = md.Convert(src, os.Stdout, parser.WithContext(parser.NewContext(parser.WithIDs(headingIDs{}))))
+		doc := md.Parser().Parse(text.NewReader(src), parser.WithContext(parser.NewContext(parser.WithIDs(headingIDs{}))))
+		if tableCells(doc) > mdMaxCells {
+			os.Exit(1)
+		}
+		err = md.Renderer().Render(os.Stdout, src, doc)
 	}
 	if err != nil {
 		os.Exit(1)
@@ -58,41 +82,66 @@ func init() {
 	os.Exit(0)
 }
 
+func tableCells(doc ast.Node) (n int) {
+	ast.Walk(doc, func(c ast.Node, entering bool) (ast.WalkStatus, error) {
+		if entering && c.Kind() == east.KindTableCell {
+			n++
+		}
+		return ast.WalkContinue, nil
+	})
+	return n
+}
+
 // renderBounded renders src as a page (mdPage); ok is false when the source is to be shown instead.
-func renderBounded(key string, src []byte, title, assets string) (out []byte, diagram, ok bool, err error) {
+func renderBounded(key string, src []byte, title, assets string) (out []byte, diagram, ok bool) {
 	if at, slow := mdSlow.Load(key); slow && time.Since(at.(time.Time)) < mdRetry {
-		return nil, false, false, nil
+		return nil, false, false
 	}
 	select {
 	case mdSlot <- struct{}{}:
 		defer func() { <-mdSlot }()
 	case <-time.After(mdWait): // others are taking long: this one shows its source this time
-		return nil, false, false, nil
+		return nil, false, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), mdWait)
 	defer cancel()
 	exe, err := mdChild()
-	var body []byte
+	body := &capWriter{max: mdOutMax}
 	if err == nil {
 		cmd := exec.CommandContext(ctx, exe)
 		cmd.Env = []string{mdChildEnv + "=1"}
 		cmd.Stdin = bytes.NewReader(src)
-		body, err = cmd.Output()
-	}
-	if ctx.Err() != nil {
-		mdSlow.Store(key, time.Now())
-		return nil, false, false, nil
+		cmd.Stdout = body // past mdOutMax, the child's next write fails (SIGPIPE)
+		if err = cmd.Start(); err == nil {
+			if err = cmd.Wait(); err != nil {
+				if ctx.Err() == nil {
+					log.Printf("markdown %q: %q", key, err) // quoted: the path ends in a name the publisher chose
+				}
+				mdSlow.Store(key, time.Now())
+				return nil, false, false
+			}
+		}
 	}
 	if err != nil {
-		log.Printf("markdown %q: %q", key, err) // quoted: the path ends in a name the publisher chose
-		var crashed *exec.ExitError
-		if errors.As(err, &crashed) {
-			return nil, false, false, err
-		}
-		return nil, false, false, nil // it couldn't start (this program replaced by an upgrade, say): the source
+		log.Printf("markdown %q: %q", key, err)
+		return nil, false, false // it couldn't start (this program replaced by an upgrade, say): the source
 	}
-	out, diagram = mdPage(body, title, assets)
-	return out, diagram, true, nil
+	out, diagram = mdPage(body.b, title, assets)
+	return out, diagram, true
+}
+
+// capWriter keeps what is written, and fails a write that would take it past max bytes.
+type capWriter struct {
+	b   []byte
+	max int
+}
+
+func (w *capWriter) Write(p []byte) (int, error) {
+	if len(w.b)+len(p) > w.max {
+		return 0, errors.New("too large")
+	}
+	w.b = append(w.b, p...)
+	return len(p), nil
 }
 
 func isMarkdown(name string) bool {
@@ -246,16 +295,13 @@ ul:has(> li > input[type=checkbox]) { list-style:none; }
 // serveMarkdown sends a .md file as a script-free HTML page. public: a share link's, which the internet reads.
 func serveMarkdown(w http.ResponseWriter, f *os.File, title, origin string, public bool) {
 	src, err := io.ReadAll(f)
-	var out []byte
-	var diagram, ok bool
-	if err == nil {
-		if out, diagram, ok, err = renderBounded(f.Name(), src, title, origin+"/_/"); !ok && err == nil {
-			serveSource(w, bytes.NewReader(src), title)
-			return
-		}
-	}
 	if err != nil {
 		http.Error(w, "この Markdown を表示できませんでした", http.StatusInternalServerError)
+		return
+	}
+	out, diagram, ok := renderBounded(f.Name(), src, title, origin+"/_/")
+	if !ok {
+		serveSource(w, bytes.NewReader(src), title)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

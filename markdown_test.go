@@ -9,8 +9,10 @@ import (
 	"io"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -144,7 +146,8 @@ func TestMermaid(t *testing.T) {
 	}
 }
 
-// A crash in a render (a panic in goldmark) answers 500 for that page; the server stays up and the next page renders.
+// A crash in a render (a panic in goldmark, or running out of memory) shows the source, as a slow render does;
+// the server stays up and the next file renders.
 func TestMarkdownPanic(t *testing.T) {
 	a, app, files := newTestApp(t)
 	body, ct := multipartBody(t, nil, map[string]string{"a.md": "# A"})
@@ -158,9 +161,9 @@ func TestMarkdownPanic(t *testing.T) {
 	}
 	crash := filepath.Join(t.TempDir(), "crash")
 	os.WriteFile(crash, []byte("#!/bin/sh\necho 'panic: boom' >&2\nexit 2\n"), 0o755)
-	defer func(f func() (string, error)) { mdChild = f }(mdChild)
+	defer func(f func() (string, error), r time.Duration) { mdChild, mdRetry = f, r }(mdChild, mdRetry)
 	mdChild = func() (string, error) { return crash, nil }
-	if rr := get(); rr.Code != 500 || strings.Contains(rr.Body.String(), "<h1") {
+	if rr := get(); rr.Code != 200 || !strings.Contains(rr.Body.String(), "<pre># A") {
 		t.Errorf("%d %s", rr.Code, rr.Body)
 	}
 	// Its log line names the file quoted: a newline in the name can't forge a line
@@ -174,9 +177,10 @@ func TestMarkdownPanic(t *testing.T) {
 	rr, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/"+forged.ID+"/v1/x%0A2026-01-01%20audit:%20forged.md?render", nil)
 	req.Host = "example.com:8081"
 	files.ServeHTTP(rr, req)
-	if l := buf.String(); rr.Code != 500 || !strings.Contains(l, "audit: forged") || strings.Contains(l, "\n2026-01-01") {
+	if l := buf.String(); rr.Code != 200 || !strings.Contains(l, "audit: forged") || strings.Contains(l, "\n2026-01-01") {
 		t.Errorf("%d, log:\n%s", rr.Code, l)
 	}
+	mdRetry = 0 // not known as failed any more
 	// The renderer can't start (an upgrade removed this program's file while it runs): the source, not an error
 	mdChild = func() (string, error) { return filepath.Join(t.TempDir(), "gone"), nil }
 	if rr := get(); rr.Code != 200 || !strings.Contains(rr.Body.String(), "<pre># A") {
@@ -185,6 +189,47 @@ func TestMarkdownPanic(t *testing.T) {
 	mdChild = os.Executable
 	if rr := get(); rr.Code != 200 || !strings.Contains(rr.Body.String(), `<h1 id="a">A</h1>`) {
 		t.Errorf("after: %d %s", rr.Code, rr.Body)
+	}
+}
+
+// A render bounded in memory and output: a table whose rows goldmark pads to a header of 1,000 columns (44 KB made
+// 4 GB in the renderer and 200 MB of HTML) is shown as source, and so is a page past mdOutMax.
+func TestMarkdownTooLarge(t *testing.T) {
+	_, app, files := newTestApp(t)
+	defer func(n int) { mdOutMax = n }(mdOutMax)
+	table := func(rows int) string {
+		return strings.Repeat("|a", 1000) + "|\n" + strings.Repeat("|-", 1000) + "|\n" + strings.Repeat("a\n", rows)
+	}
+	m := publish(t, app, "", map[string]string{"ok.md": table(400), "cells.md": table(mdMaxCells/1000 + 1), "padded.md": table(20_000), "long.md": strings.Repeat("Some text.\n\n", 200)})
+	get := func(p string) string {
+		rr, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/"+m.ID+"/v1/"+p+"?render", nil)
+		req.Host = "example.com:8081"
+		files.ServeHTTP(rr, req)
+		return rr.Body.String()
+	}
+	if b := get("ok.md"); !strings.Contains(b, "<table>") {
+		t.Errorf("ok.md: %.200s", b)
+	}
+	for _, p := range []string{"cells.md", "padded.md"} {
+		if b := get(p); !strings.Contains(b, "<pre>|a|a|") {
+			t.Errorf("%s: %.200s", p, b)
+		}
+	}
+	mdOutMax = 1000
+	if b := get("long.md"); !strings.Contains(b, "<pre>Some text.") {
+		t.Errorf("long.md: %.200s", b)
+	}
+
+	// The child itself: stopped at mdMemMax, not when the render is done (4 GB)
+	exe, _ := os.Executable()
+	cmd := exec.Command(exe)
+	cmd.Env = []string{mdChildEnv + "=1"}
+	cmd.Stdin = strings.NewReader(table(20_000))
+	if err := cmd.Run(); err == nil {
+		t.Error("the padded table rendered")
+	}
+	if rss := cmd.ProcessState.SysUsage().(*syscall.Rusage).Maxrss; rss > mdMemMax+256<<20 { // bytes on macOS
+		t.Errorf("the render child took %d MB", rss>>20)
 	}
 }
 
