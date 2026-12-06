@@ -102,10 +102,18 @@ func NewStore(dir string) (*Store, error) {
 // meta was written, or a deleted version whose files couldn't be removed. Numbers are never reused, so none of
 // them can become listed. An artifact whose meta can't be read, or is another's (a copy of its folder), is left
 // alone, and so is any name the store doesn't make (v2.bak).
+// An artifact's folder without meta is removed if empty (a first publish that crashed used to leave one);
+// one that holds anything is left for a person to look at, and said so.
 func (s *Store) sweep() {
 	ents, _ := os.ReadDir(s.dir)
 	for _, e := range ents {
 		m, err := s.get(e.Name())
+		if errors.Is(err, errNotFound) && validID(e.Name()) && e.IsDir() {
+			if os.Remove(filepath.Join(s.dir, e.Name())) != nil { // only an empty folder
+				log.Printf("start: %s has files but no meta.json: not listed, and backups fail until it is moved out of the data folder", e.Name())
+			}
+			continue
+		}
 		if err != nil || m.ID != e.Name() {
 			continue
 		}
@@ -328,10 +336,13 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		return nil, err
 	}
 
-	vdir := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version))
-	if err := os.MkdirAll(filepath.Dir(vdir), 0o700); err != nil {
-		return nil, err
+	if id == "" {
+		if err := s.create(m, tmp); err != nil {
+			return nil, err
+		}
+		return m, nil
 	}
+	vdir := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version))
 	// A crash between this rename and the meta write leaves an orphan v<N> that meta doesn't know; clear it.
 	if err := os.RemoveAll(vdir); err != nil {
 		return nil, err
@@ -340,21 +351,39 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		return nil, err
 	}
 	err = syncDir(filepath.Dir(vdir))
-	if err == nil && id == "" {
-		err = syncDir(s.dir) // the artifact's new folder
-	}
 	if err == nil {
 		err = writeJSONAtomic(filepath.Join(s.dir, m.ID, "meta.json"), m)
 	}
 	if err != nil {
-		gone := vdir // not published: nothing lists it
-		if id == "" {
-			gone = filepath.Dir(vdir)
-		}
-		os.RemoveAll(gone)
+		os.RemoveAll(vdir) // not published: nothing lists it
 		return nil, err
 	}
 	return m, nil
+}
+
+// create puts a new artifact in place: its folder, with files (from tmp) and meta, is made in .tmp and goes in
+// with one rename, so a crash can't leave the folder without its meta (unlisted, and left out of backups).
+// Under s.mu.
+func (s *Store) create(m *Meta, tmp string) error {
+	stage, err := os.MkdirTemp(filepath.Join(s.dir, ".tmp"), "new-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	dir := filepath.Join(s.dir, m.ID)
+	err = os.Rename(tmp, filepath.Join(stage, fmt.Sprintf("v%d", m.Version)))
+	if err == nil {
+		err = writeJSONAtomic(filepath.Join(stage, "meta.json"), m) // and syncs stage's entries
+	}
+	if err == nil {
+		err = os.Rename(stage, dir) // never over another folder: one that isn't empty fails this
+	}
+	if err == nil {
+		if err = syncDir(s.dir); err != nil {
+			os.Rename(dir, stage) // not published: taken back out
+		}
+	}
+	return err
 }
 
 func pickEntry(want string, files []string) string {

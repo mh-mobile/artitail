@@ -134,11 +134,18 @@ func (s *Store) Export(w io.Writer) (int, error) {
 			continue // .tmp
 		}
 		m, err := s.get(e.Name())
-		if err != nil {
-			if !errors.Is(err, errNotFound) { // errNotFound: a folder left by a crash before its meta
-				log.Printf("export: %s left out: %q", e.Name(), err)
-				left = append(left, e.Name())
+		if errors.Is(err, errNotFound) {
+			// Deleted meanwhile, or an empty folder left by a crash: nothing to back up. A folder of files without
+			// meta is something that can't be read.
+			ents, derr := os.ReadDir(filepath.Join(s.dir, e.Name()))
+			if len(ents) == 0 && (derr == nil || errors.Is(derr, fs.ErrNotExist)) {
+				continue
 			}
+			err = errors.New("its folder has no meta.json")
+		}
+		if err != nil {
+			log.Printf("export: %s left out: %q", e.Name(), err)
+			left = append(left, e.Name())
 			continue
 		}
 		var kept []VersionInfo

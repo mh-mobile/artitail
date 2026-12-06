@@ -428,6 +428,67 @@ func TestUnlistedVersionsCleared(t *testing.T) {
 	}
 }
 
+// A new artifact's folder appears whole, with its meta: a crash mid-publish can't leave one without it (neither
+// listed nor backed up). Watched while artifacts are published.
+func TestNewArtifactAppearsWhole(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	done, seen := make(chan struct{}), make(chan string, 1)
+	go func() {
+		defer close(seen)
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			ents, _ := os.ReadDir(a.store.dir)
+			for _, e := range ents {
+				dir := filepath.Join(a.store.dir, e.Name())
+				if _, err := os.Stat(filepath.Join(dir, "meta.json")); validID(e.Name()) && errors.Is(err, fs.ErrNotExist) {
+					if _, err := os.Stat(dir); err == nil {
+						seen <- e.Name()
+						return
+					}
+				}
+			}
+		}
+	}()
+	for range 10 {
+		publish(t, app, "", map[string]string{"a.html": "x"})
+	}
+	close(done)
+	if id, ok := <-seen; ok {
+		t.Errorf("%s was there without its meta", id)
+	}
+}
+
+// A folder of files without meta (a crash mid-publish used to leave one) isn't quietly left out of a backup:
+// Export names it. At the next start an empty one is removed; one with files is kept, and the log says so.
+func TestFolderWithoutMeta(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	publish(t, app, "", map[string]string{"a.html": "x"})
+	const empty, files = "aaaaaaaaaaaa", "bbbbbbbbbbbb"
+	os.Mkdir(filepath.Join(a.store.dir, empty), 0o700)
+	os.MkdirAll(filepath.Join(a.store.dir, files, "v1"), 0o700)
+	os.WriteFile(filepath.Join(a.store.dir, files, "v1", "a.html"), []byte("x"), 0o600)
+	if _, err := a.store.Export(io.Discard); err == nil || strings.Contains(err.Error(), empty) || !strings.Contains(err.Error(), files) {
+		t.Errorf("export: %v", err)
+	}
+	buf := captureLog(t)
+	if _, err := NewStore(a.store.dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(a.store.dir, empty)); err == nil {
+		t.Error("the empty folder stayed")
+	}
+	if _, err := os.Stat(filepath.Join(a.store.dir, files, "v1", "a.html")); err != nil {
+		t.Error("the folder with files was removed")
+	}
+	if !strings.Contains(buf.String(), files+" has files but no meta.json") {
+		t.Errorf("log: %s", buf)
+	}
+}
+
 // Every file and folder of a version is on the disk before the meta that lists it, so a power loss can't
 // leave a listed version with missing or empty files. Publishing and importing.
 func TestSyncedBeforeListed(t *testing.T) {
