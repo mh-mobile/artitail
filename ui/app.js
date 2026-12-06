@@ -745,16 +745,17 @@ $("#share").addEventListener("click", () => {
   const ver = a.versions.find(x => x.version === v);
   if (!ver) return;
   job?.ctl.abort();
-  // A page with its pictures, or anything in folders, goes as one zip; otherwise the files as they are
+  // A page with its pictures, or anything in folders, goes as one zip; otherwise the files as they are to the share
+  // sheet (photos can be saved to Photos). Opened in Safari or saved, several files are always one zip (many).
   const zip = ver.files.length > 1 && /\.(html?|md|markdown)$/i.test(ver.entry) || ver.files.some(f => f.includes("/"));
-  job = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files, zip, ctl: new AbortController(),
+  job = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files, zip, many: zip || ver.files.length > 1, ctl: new AbortController(),
     sheet: matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.({ files: [new File([""], "a.txt", { type: "text/plain" })] }) };
   shareFor = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files };
   $("#shm-what").textContent = `「${a.title}」 v${v}`;
   $("#shm-err").textContent = "";
   $("#shm-send").disabled = false;
   $("#shm-link").hidden = !aiSt?.owner;
-  sendSay(zip ? "フォルダごと zip 1 つで" : ver.files.length > 1 ? `${ver.files.length} 個のファイルで` : ver.files[0]);
+  sendSay(zip ? "フォルダごと zip 1 つで" : ver.files.length > 1 ? `${ver.files.length} 個のファイルを zip 1 つで` : ver.files[0]);
   $("#shm").showModal();
   $("#shm").focus();
   if (job.sheet) prepareSend(job);
@@ -770,7 +771,7 @@ async function prepareSend(s) {
     for (const f of s.files) total += +(await fetch(fileURL(s.id, s.v, f), { method: "HEAD", signal })).headers.get("Content-Length") || 0;
     if (total > SEND_MAX) {
       s.open = true;
-      sendSay(`大きいので（${MB(total)}）Safari で開きます。そこの共有ボタンから送ってください`);
+      sendSay(s.many ? `大きいので（${MB(total)}）zip 1 つにして Safari でダウンロードします` : `大きいので（${MB(total)}）Safari で開きます。そこの共有ボタンから送ってください`);
     } else {
       const got = [];
       for (const f of s.zip ? [null] : s.files) {
@@ -784,7 +785,7 @@ async function prepareSend(s) {
         sendSay(`タップで送る（${got.length} 個・${MB(got.reduce((n, f) => n + f.size, 0))}）`);
       } else {
         s.open = true;
-        sendSay("この種類は共有シートで送れないので、Safari で開きます");
+        sendSay(s.many ? "この種類は共有シートで送れないので、zip 1 つにして Safari でダウンロードします" : "この種類は共有シートで送れないので、Safari で開きます");
       }
     }
   } catch (e) {
@@ -801,10 +802,11 @@ $("#shm-send").addEventListener("click", () => {
   const s = job;
   if (!s || $("#shm-send").disabled) return;
   if (s.ready) return navigator.share({ files: s.ready }).then(() => $("#shm").close(), e => { if (e.name !== "AbortError") $("#shm-err").textContent = "送れませんでした：" + e.message; });
-  if (s.open) return fetchLink(s.zip ? zipURL(s) : fileURL(s.id, s.v, s.entry));
-  // Mac and others: download. The files origin answers ?download with "attachment"; the name is the file's
-  if (s.zip) fetchLink(zipURL(s), safeName(s.title) + ".zip");
-  else for (const f of s.files) fetchLink(fileURL(s.id, s.v, f) + "?download", f.split("/").pop());
+  if (s.open) return fetchLink(s.many ? zipURL(s) : fileURL(s.id, s.v, s.entry));
+  // Mac and others: download (Safari keeps only the last of several at once). The files origin answers ?download
+  // with "attachment"; the name is the file's
+  if (s.many) fetchLink(zipURL(s), safeName(s.title) + ".zip");
+  else fetchLink(fileURL(s.id, s.v, s.entry) + "?download", s.entry.split("/").pop());
   $("#shm").close();
 });
 $("#shm").addEventListener("close", () => job?.ctl.abort());
