@@ -69,17 +69,21 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origi
 	_, render := r.URL.Query()["render"]
 	render = render && isMarkdown(name)
 	_, source := r.URL.Query()["source"]
-	if (render || source) && st.Size() <= mdMax && cache != "no-store" {
+	if (render || source) && cache != "no-store" {
 		cache = "no-cache"
 	}
 	if cache != "" {
 		w.Header().Set("Cache-Control", cache)
 	}
-	if render && st.Size() <= mdMax {
+	if (render || source) && st.Size() > mdMax { // not the file as it is: HTML would run instead of showing its text
+		serveSource(w, strings.NewReader(fmt.Sprintf("このファイルは大きすぎるので（%d MB まで）、ここには表示できません。", mdMax>>20)), path.Base(name))
+		return
+	}
+	if render {
 		serveMarkdown(w, f, path.Base(name), origin)
 		return
 	}
-	if source && st.Size() <= mdMax {
+	if source {
 		serveSource(w, f, path.Base(name))
 		return
 	}

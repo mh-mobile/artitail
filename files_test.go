@@ -80,3 +80,17 @@ func TestLatestRevalidates(t *testing.T) {
 		}
 	}
 }
+
+// Over the size shown as source or rendered, a short page says so: never the file itself, whose HTML would run.
+func TestTooLargeToShow(t *testing.T) {
+	_, app, files := newTestApp(t)
+	big := "<script>run()</script>" + strings.Repeat("x", mdMax)
+	m := publish(t, app, "", map[string]string{"index.html": big, "notes.md": big})
+	for _, p := range []string{"index.html?source", "notes.md?source", "notes.md?render"} {
+		rec := do(files, "GET", "/"+m.ID+"/v1/"+p, "")
+		if b := rec.Body.String(); rec.Code != 200 || strings.Contains(b, "<script>") || !strings.Contains(b, "表示できません") ||
+			!strings.HasPrefix(rec.Header().Get("Content-Security-Policy"), "sandbox;") || rec.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: %d %v %.200s", p, rec.Code, rec.Header(), b)
+		}
+	}
+}
