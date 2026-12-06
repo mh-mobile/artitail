@@ -1,0 +1,49 @@
+#!/bin/bash
+# scripts/release.sh 1.2.3 : gate, then tag v1.2.3, update the Homebrew tap, upgrade and restart the service, check it's live.
+# The gate runs on a clean export of HEAD (what the tag's tarball holds), so an untracked file can't make it pass.
+# ARTITAIL_URL (e.g. https://artitail.<tailnet>.ts.net) is the live app; by default it is found with `tailscale status`.
+set -eo pipefail
+V=${1:?usage: scripts/release.sh 1.2.3}
+V=${V#v}
+cd "$(dirname "$0")/.."
+LOG=$(mktemp -d)
+
+[ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "not on main"; exit 1; }
+[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "uncommitted changes"; exit 1; }
+! git rev-parse -q --verify "refs/tags/v$V" >/dev/null || { echo "v$V exists"; exit 1; }
+SRC=$(mktemp -d)
+git archive HEAD | tar -x -C "$SRC"
+(
+  cd "$SRC"
+  [ -z "$(gofmt -l .)" ] || { echo "gofmt"; exit 1; }
+  go vet ./...
+  go test -count=1 ./... > "$LOG/test.log" 2>&1 || { echo "tests failed: $LOG/test.log"; exit 1; }
+  GOVULN=$(command -v govulncheck || echo "$(go env GOPATH)/bin/govulncheck")
+  "$GOVULN" ./... > "$LOG/vuln.log" 2>&1 || { echo "govulncheck: $LOG/vuln.log"; exit 1; }
+)
+rm -rf "$SRC"
+echo "gate: ok"
+[ -z "$GATE_ONLY" ] || exit 0 # GATE_ONLY=1: check without releasing
+
+if [ -z "$ARTITAIL_URL" ]; then
+  SUFFIX=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["MagicDNSSuffix"])')
+  ARTITAIL_URL=https://artitail.$SUFFIX
+fi
+git push -q origin main
+git tag "v$V"
+git push -q origin "v$V"
+TAP=$(brew --repo mh-mobile/tap)
+URL=https://github.com/mh-mobile/artitail/archive/refs/tags/v$V.tar.gz
+EMPTY=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 # sha256 of nothing: the tarball isn't there yet
+for i in 1 2 3 4 5; do SHA=$(curl -sfL "$URL" | shasum -a 256 | cut -d' ' -f1) && [ "$SHA" != "$EMPTY" ] && break; sleep 3; done
+sed -E -i '' "s|^  url \".*\"|  url \"$URL\"|; s|^  sha256 \".*\"|  sha256 \"$SHA\"|" "$TAP/Formula/artitail.rb"
+brew upgrade mh-mobile/tap/artitail > "$LOG/brew.log" 2>&1
+brew test mh-mobile/tap/artitail > "$LOG/brewtest.log" 2>&1
+brew services restart artitail >/dev/null
+for i in $(seq 1 30); do
+  R=$(curl -sf "$ARTITAIL_URL/api/artifacts" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["version"], len(d["artifacts"]))' 2>/dev/null) && [ "${R%% *}" = "v$V" ] && break
+  sleep 2
+done
+echo "live: $R"
+(cd "$TAP" && git add Formula/artitail.rb && git -c user.email="$(git -C "$OLDPWD" config user.email)" commit -q -m "artitail $V" && git push -q)
+echo "tap: $(cd "$TAP" && git log --oneline -1)"
