@@ -958,6 +958,16 @@ function aiReset(key) {
   $("#ai-go").textContent = "送る";
   $("#ai-st").textContent = "";
 }
+// For the styles: where the viewer's header ends (the panel stays below it) and how tall the panel is (a video ends above it)
+const panelVars = () => {
+  const s = document.documentElement.style;
+  s.setProperty("--vhb", $("#vh").getBoundingClientRect().bottom + "px");
+  s.setProperty("--aih", $("#ai").offsetHeight + "px");
+};
+const panelRO = new ResizeObserver(panelVars);
+panelRO.observe($("#vh"));
+panelRO.observe($("#ai"));
+addEventListener("resize", panelVars);
 // Fold to the title bar and back; the answer keeps coming meanwhile
 function aiFold(min) {
   $("#ai").classList.toggle("min", min);

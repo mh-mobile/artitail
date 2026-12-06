@@ -215,11 +215,12 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg .shl button { padding:5px 10px; border-radius:7px; background:var(--card); font-size:12.5px; }
 .dlg .row .go:disabled { opacity:.5; cursor:default; }
 /* AI に聞く: a panel that leaves the artifact in view (a sheet from the bottom on phones) */
-/* Inside the safe area, as the page is (the Duo keeps its clock and signal on the right edge) */
+/* Inside the safe area, as the page is (the Duo keeps its clock and signal on the right edge).
+   It starts below the viewer's header, so the title stays in view (--vhb: the header's bottom, set by the script, panelVars). */
 #ai { position:fixed; z-index:20; margin:0; padding:0; border:0;
   inset:auto calc(var(--gap) + 8px + env(safe-area-inset-right)) calc(var(--gap) + 8px + env(safe-area-inset-bottom)) auto;
   width:min(380px, calc(100vw - 2 * var(--gap) - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
-  height:min(560px, calc(100dvh - 2 * var(--gap) - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  height:min(560px, calc(100dvh - var(--vhb, 0px) - var(--gap) - 16px - env(safe-area-inset-bottom)));
   border-radius:var(--r-card); background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
 #ai[open] { display:flex; flex-direction:column; overflow:hidden; }
 #ai .aih { display:flex; align-items:center; padding:6px 6px 0 16px; }
@@ -265,11 +266,16 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #ai .aif { display:flex; gap:8px; padding:10px 12px 12px; border-top:1px solid var(--line); }
 #ai-q, #cm-q { flex:1; min-height:40px; max-height:120px; resize:none; padding:9px 10px; border:0; border-radius:8px; background:var(--fill); color:var(--fg); font:inherit; font-size:16px; }
 #ai-go, #cm-go { padding:0 14px; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; }
+/* A video ends where the panel starts, so its controls stay in view (--aih: the panel's height, set by the script, panelVars) */
+@media (min-width: 641px) { /* left of the open panel, above it when folded */
+  body:has(#ai[open]) #body:has(video) { padding-bottom:calc(var(--aih, 0px) + var(--gap) + 8px); }
+  body:has(#ai[open]:not(.min)) #body:has(video) { padding:0 calc(380px + 16px) 0 0; }
+}
 @media (max-width: 640px) {
-  #ai { inset:auto 0 0 0; width:100%; height:min(70dvh, calc(100dvh - env(safe-area-inset-top))); border-radius:var(--r-card) var(--r-card) 0 0; }
+  #ai { inset:auto 0 0 0; width:100%; height:min(70dvh, calc(100dvh - var(--vhb, 0px))); border-radius:var(--r-card) var(--r-card) 0 0; }
   #ai .aif, #ai.min .aih { padding-bottom:calc(12px + env(safe-area-inset-bottom)); }
   /* A video stays in view above the sheet: asking about the moment means seeing it */
-  body:has(#body video) #ai { height:min(55dvh, calc(100dvh - env(safe-area-inset-top))); }
-  body:has(#ai[open]:not(.min)) #body video { height:auto; max-height:100%; align-self:flex-start; } /* its controls too */
+  body:has(#body video) #ai { height:min(55dvh, calc(100dvh - var(--vhb, 0px))); }
+  body:has(#ai[open]) #body:has(video) { padding-bottom:var(--aih, 0px); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
