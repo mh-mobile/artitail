@@ -11,6 +11,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -108,8 +109,9 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, origi
 		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads")
 	}
 	// The validator is the stored file itself, not a time: when the latest is deleted, latest/ goes back to an
-	// older version's file, whose mtime is earlier, and If-Modified-Since would keep the deleted one.
-	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, st.ModTime().UnixNano(), st.Size()))
+	// older version's file, whose mtime is earlier, and If-Modified-Since would keep the deleted one. The inode
+	// too: a -data disk may keep mtimes to the second.
+	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x-%x"`, st.Sys().(*syscall.Stat_t).Ino, st.ModTime().UnixNano(), st.Size()))
 	http.ServeContent(w, r, name, time.Time{}, f) // handles Range (needed for AVPlayer seeking)
 }
 
