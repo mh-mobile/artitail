@@ -63,6 +63,7 @@ type ListIn struct {
 	Query   string `json:"query,omitempty" jsonschema:"case-insensitive substring of title, description, tags or the entry file name (e.g. pdf)"`
 	Tag     string `json:"tag,omitempty" jsonschema:"exact tag filter"`
 	Project string `json:"project,omitempty" jsonschema:"only this project (repository name, case-insensitive)"`
+	Device  string `json:"device,omitempty" jsonschema:"only those first published from this tailnet device (its name, as in versions[0].created_by; case-insensitive)"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"at most this many (default and most: 50)"`
 	Offset  int    `json:"offset,omitempty" jsonschema:"skip this many, for the next page"`
 }
@@ -222,7 +223,7 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 			return nil, ListOut{}, err
 		}
 		node, bot := caller(req)
-		list = slices.DeleteFunc(list, func(m *Meta) bool { return !botMay(m, node, bot) }) // before paging: total is its own
+		list = byDevice(slices.DeleteFunc(list, func(m *Meta) bool { return !botMay(m, node, bot) }), in.Device) // before paging: total is its own
 		if in.Limit <= 0 || in.Limit > listMax {
 			in.Limit = listMax
 		}

@@ -130,6 +130,7 @@ type listRow struct {
 	Description  string    `json:"description,omitempty"`
 	Tags         []string  `json:"tags,omitempty"`
 	Project      string    `json:"project,omitempty"`
+	Device       string    `json:"device,omitempty"` // the tailnet device that first published it (byDevice)
 	Entry        string    `json:"entry"`
 	Version      int       `json:"version"`
 	Updated      time.Time `json:"updated"`
@@ -138,12 +139,20 @@ type listRow struct {
 }
 
 func listRowOf(m *Meta) listRow {
-	row := listRow{ID: m.ID, Title: m.Title, Description: m.Description, Tags: m.Tags, Project: m.Project, Entry: m.Entry,
+	row := listRow{ID: m.ID, Title: m.Title, Description: m.Description, Tags: m.Tags, Project: m.Project, Device: m.Versions[0].CreatedBy, Entry: m.Entry,
 		Version: m.Version, Updated: m.Updated, OpenComments: len(openComments(m))}
 	if i := slices.IndexFunc(m.Files, func(f string) bool { _, ok := thumbImage[strings.ToLower(path.Ext(f))]; return ok }); i >= 0 {
 		row.Image = m.Files[i]
 	}
 	return row
+}
+
+// byDevice keeps the artifacts first published from device (its first version's created_by, any case); "": all.
+func byDevice(list []*Meta, device string) []*Meta {
+	if device == "" {
+		return list
+	}
+	return slices.DeleteFunc(list, func(m *Meta) bool { return !strings.EqualFold(m.Versions[0].CreatedBy, device) })
 }
 
 // artifactRoutes are the JSON API for listing, publishing, editing and deleting artifacts.
@@ -154,7 +163,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			httpErr(w, err)
 			return
 		}
-		list = a.visibleTo(r, list) // a bot sees only what it made
+		list = byDevice(a.visibleTo(r, list), r.URL.Query().Get("device")) // a bot sees only what it made
 		rows := make([]listRow, len(list))
 		for i, m := range list {
 			rows[i] = listRowOf(m)

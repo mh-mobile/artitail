@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -100,5 +101,51 @@ func TestListRows(t *testing.T) {
 	if row["id"] != m.ID || row["title"] != "写真" || row["description"] != "旅行" || row["entry"] != "note.md" || row["version"] != 2.0 ||
 		row["image"] != "a.webp" || row["open_comments"] != 1.0 || row["updated"] == nil || len(row["tags"].([]any)) != 1 {
 		t.Errorf("row: %v", row)
+	}
+}
+
+// A row says which device first published it (a later version from another device doesn't change that), and the
+// list, over HTTP and MCP, can be kept to one device's: any case, as project.
+func TestListByDevice(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	a.who = func(r *http.Request) string { return r.Header.Get("X-Device") }
+	from := func(id, device string) *Meta {
+		body, ct := multipartBody(t, map[string]string{"id": id}, map[string]string{"a.html": device})
+		rec := post(app, body, ct, "X-Device", device)
+		var out struct{ Artifact *Meta }
+		if json.Unmarshal(rec.Body.Bytes(), &out); out.Artifact == nil {
+			t.Fatalf("publish: %d %s", rec.Code, rec.Body)
+		}
+		return out.Artifact
+	}
+	m := from("", "macbook-pro")
+	from(m.ID, "iphone-duo")
+	g := from("", "grokbot-user-1")
+	rows := func(q string) (ids []string, devices []string) {
+		var out struct{ Artifacts []listRow }
+		json.Unmarshal(do(app, "GET", "/api/artifacts"+q, "").Body.Bytes(), &out)
+		for _, r := range out.Artifacts {
+			ids, devices = append(ids, r.ID), append(devices, r.Device)
+		}
+		return
+	}
+	if _, d := rows(""); strings.Join(d, ",") != "grokbot-user-1,macbook-pro" {
+		t.Errorf("devices: %v", d)
+	}
+	cs := mcpClient(t, a)
+	for q, want := range map[string]string{"MacBook-Pro": m.ID, "iphone-duo": "", "grokbot-user-1": g.ID, "": g.ID + "," + m.ID} {
+		if ids, _ := rows("?device=" + q); strings.Join(ids, ",") != want {
+			t.Errorf("?device=%s: %v", q, ids)
+		}
+		var l ListOut
+		text, _ := call(t, cs, "list_artifacts", map[string]any{"device": q})
+		json.Unmarshal([]byte(text), &l)
+		var ids []string
+		for _, m := range l.Artifacts {
+			ids = append(ids, m.ID)
+		}
+		if l.Total != len(l.Artifacts) || strings.Join(ids, ",") != want {
+			t.Errorf("list_artifacts device %q: %s", q, text)
+		}
 	}
 }
