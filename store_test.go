@@ -36,6 +36,13 @@ func TestPickEntry(t *testing.T) {
 		"docs/r.html": {"assets/a.png", "docs/r.html"},
 		"README.md":   {"shot.png", "README.md"},
 		"demo.mp4":    {"README.md", "demo.mp4"},
+		// Several photos: the first the viewer shows, numbers by value; and the image kinds of phones
+		"image-2.png":  {"image-10.png", "image-2.png"},
+		"image.jpg":    {"image-2.jpg", "image.jpg"},
+		"p/img9.jpg":   {"p/img10.jpg", "p/img9.jpg", "z.txt"},
+		"photo.heic":   {"a.txt", "photo.heic"},
+		"photo.heif":   {"a.bin", "photo.heif"},
+		"picture.avif": {"a.dat", "picture.avif"},
 	} {
 		if got := pickEntry("", files); got != want {
 			t.Errorf("pickEntry(%v) = %q, want %q", files, got, want)

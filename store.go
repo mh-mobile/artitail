@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -355,25 +356,51 @@ func pickEntry(want string, files []string) string {
 		}
 		return ""
 	}
-	// Prefer what a viewer would open: index.html, then by kind, shallowest path first.
+	// Prefer what a viewer would open: index.html, then by kind, shallowest path first, then the first in the
+	// order the viewer shows photos (image-2 before image-10).
 	rank := func(f string) int {
 		if f == "index.html" {
 			return 0
 		}
-		for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg"} {
+		for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg .heic .heif .avif"} {
 			if strings.Contains(exts+" ", strings.ToLower(path.Ext(f))+" ") && path.Ext(f) != "" {
 				return 1 + i
 			}
 		}
 		return 9
 	}
-	best := files[0]
-	for _, f := range files[1:] {
-		if r, b := rank(f), rank(best); r < b || r == b && strings.Count(f, "/") < strings.Count(best, "/") {
-			best = f
+	return slices.MinFunc(files, func(a, b string) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(strings.Count(a, "/"), strings.Count(b, "/")), natCompare(a, b))
+	})
+}
+
+// natCompare orders file names as the viewer's gallery does: by name without the extension, numbers by value
+// (image, image-2, image-10).
+func natCompare(a, b string) int {
+	x, y := strings.TrimSuffix(a, path.Ext(a)), strings.TrimSuffix(b, path.Ext(b))
+	for x != "" && y != "" {
+		i, j := digits(x), digits(y)
+		if i > 0 && j > 0 {
+			nx, ny := strings.TrimLeft(x[:i], "0"), strings.TrimLeft(y[:j], "0")
+			if c := cmp.Or(cmp.Compare(len(nx), len(ny)), strings.Compare(nx, ny)); c != 0 {
+				return c
+			}
+			x, y = x[i:], y[j:]
+		} else if x[0] != y[0] {
+			return cmp.Compare(x[0], y[0])
+		} else {
+			x, y = x[1:], y[1:]
 		}
 	}
-	return best
+	return cmp.Or(cmp.Compare(len(x), len(y)), strings.Compare(a, b))
+}
+
+// digits is the length of s's leading run of ASCII digits.
+func digits(s string) int {
+	if i := strings.IndexFunc(s, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
+		return i
+	}
+	return len(s)
 }
 
 func writeJSONAtomic(name string, v any) error {
