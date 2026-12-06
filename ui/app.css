@@ -83,8 +83,10 @@ li.sug .h { color:var(--accent); font-weight:700; }
 li.sug .n { margin-left:auto; color:var(--muted); font-size:12px; }
 .pill.tag { cursor:pointer; }
 .pill.tag:hover { color:var(--fg); }
-#offline { margin:4px 12px 6px; padding:10px 12px; border-radius:10px; font-size:12.5px; line-height:1.5;
-  background:color-mix(in srgb, var(--danger) 12%, transparent); color:var(--fg); }
+/* Over both panes (on a phone only one shows), at the bottom: the viewer's header and buttons stay free */
+#offline { position:fixed; z-index:15; left:50%; transform:translateX(-50%); bottom:calc(16px + env(safe-area-inset-bottom)); width:min(440px, calc(100vw - 32px));
+  padding:10px 12px; border-radius:10px; font-size:12.5px; line-height:1.5; box-shadow:var(--card-shadow);
+  background:color-mix(in srgb, var(--danger) 12%, var(--card)); color:var(--fg); }
 #offline button { color:var(--danger); font-weight:600; padding:0 0 0 6px; }
 li.group { padding:14px 18px 4px; font-size:11.5px; font-weight:600; color:var(--muted); letter-spacing:.02em; }
 li a { display:grid; grid-template-columns:44px 1fr auto; gap:12px; align-items:center; margin:2px 8px; padding:8px 10px; border-radius:var(--r-row); color:inherit; text-decoration:none;

@@ -287,7 +287,8 @@ function show() {
     el("option", { value: x.version, selected: x === ver, textContent: `v${x.version}${x.version === a.version ? "（最新）" : ""} · ${new Date(x.created).toLocaleDateString("ja", { month: "short", day: "numeric" })}` })));
   if (!ver) {
     shown = ""; $("#vt").textContent = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href");
-    emptyViewer(id ? "見つかりません" : "左の一覧から選んでください");
+    // Not found only once the server said so (or the version asked for isn't among the artifact's)
+    emptyViewer(!id ? "左の一覧から選んでください" : a || gone === id ? "見つかりません" : "読み込み中…");
     return;
   }
   $("#vt").textContent = a.title;
@@ -447,7 +448,7 @@ async function fetchOne(id) {
   const r = await fetch("/api/artifacts/" + encodeURIComponent(id)).catch(() => null);
   if (parseHash().id !== id) return;
   if (r?.status === 404) { gone = id; cur = null; show(); return; } // deleted elsewhere
-  if (!r?.ok) return;
+  if (!r?.ok) { $("#offline").hidden = false; return; } // the viewer still says 読み込み中: say why
   cur = (await r.json()).artifact;
   show();
 }

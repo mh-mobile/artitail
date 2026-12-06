@@ -21,7 +21,6 @@
   <button id="proj" type="button" popovertarget="projm" title="プロジェクトで絞り込み" hidden></button>
   <div id="projm" popover role="group" aria-label="プロジェクト"></div>
   <div id="tags" role="group" aria-label="絞り込み中のタグ" hidden></div>
-  <div id="offline" hidden role="status">サーバに接続できません。Tailscale の接続を確認してください。<button id="retry">再試行</button></div>
   <ul id="items"></ul>
 </section>
 <section id="viewer">
@@ -43,6 +42,7 @@
   </div>
   <div id="body"></div>
 </section>
+<div id="offline" hidden role="status">この Mac に接続できません。Tailscale の接続を確認してください。<button id="retry">再試行</button></div>
 <div id="drop" hidden>ドロップして登録</div>
 <dialog id="ai" aria-labelledby="ai-h" data-mode="ask">
   <div class="aih"><h2 id="ai-h"><span id="ai-t">AI に聞く</span><small id="ai-st" aria-live="polite"></small></h2><button id="ai-min" class="iconbtn" type="button" aria-label="たたむ" aria-expanded="true" aria-controls="ai-log"></button><button id="ai-x" class="iconbtn" type="button" aria-label="閉じる（答えも止める）">✕</button></div>
