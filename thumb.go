@@ -22,10 +22,10 @@ import (
 	"time"
 )
 
-// GETs can trigger ffmpeg (even from artifact pages), and so can questions: one run at a time
+// GETs can trigger ffmpeg or decoding a photo (even from artifact pages), and so can questions: one at a time
 var thumbSem = make(chan struct{}, 1)
 
-// A video ffmpeg couldn't do is tried again after this (ffmpeg installed or upgraded, or it ran out of time on a busy Mac).
+// A thumbnail that couldn't be made is tried again after this (ffmpeg installed or upgraded, or it ran out of time on a busy Mac).
 const thumbRetry = 24 * time.Hour
 
 // videoDemux is ffmpeg's demuxer for a video file by its extension; "" if it isn't one.
