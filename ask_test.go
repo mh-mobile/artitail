@@ -173,6 +173,27 @@ func TestAskTimeoutKillsTheGroup(t *testing.T) {
 	}
 }
 
+// claude says nothing, and something it started left its group (set -m: a job of its own) still holding its
+// output open: the time limit still ends the run and frees the slot, instead of reading on for ever.
+func TestAskTimeoutWithOutputHeldOpen(t *testing.T) {
+	a, app, rec := askApp(t, askInit+"\nset -m\nsleep 30 &\necho $! > REC/child\nwait")
+	a.ask.timeout = time.Second
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(filepath.Join(rec, "child")); err == nil {
+			exec.Command("kill", "-9", strings.TrimSpace(string(b))).Run()
+		}
+	})
+	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
+	start := time.Now()
+	_, lines := ask(app, fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID), `{"question":"q"}`)
+	if _, e, _ := answer(lines); !strings.Contains(e, "時間切れ") || time.Since(start) > 8*time.Second {
+		t.Errorf("%q after %v", e, time.Since(start))
+	}
+	if len(a.ask.slot) != 0 {
+		t.Error("slot still held")
+	}
+}
+
 func TestAskGuards(t *testing.T) {
 	a, app, _ := askApp(t, askInit+"\n"+askDone)
 	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})

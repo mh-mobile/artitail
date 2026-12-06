@@ -248,6 +248,9 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 		return errors.New("claude を起動できませんでした")
 	}
 	go func() { stdin.Write(msg); stdin.Close() }()
+	// Out of time or stopped: stop reading too. Killing the group ends the output, unless something claude
+	// started left the group still holding it open; the slot would then wait on it for ever.
+	defer context.AfterFunc(ctx, func() { stdout.Close() })()
 	res := readAnswer(stdout, out)
 	if res == errAskDone {
 		time.AfterFunc(2*time.Second, cancel) // answered: it should exit now; if it lingers, stop it
