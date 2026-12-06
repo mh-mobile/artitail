@@ -222,6 +222,36 @@ func TestMarkdownTooSlow(t *testing.T) {
 	}
 }
 
+// A file seen too slow once (a render child slow to start on a busy Mac, say) is rendered again after mdRetry,
+// not shown as source until the next restart.
+func TestMarkdownSlowRetried(t *testing.T) {
+	_, app, files := newTestApp(t)
+	defer func(w, r time.Duration, c func() (string, error)) { mdWait, mdRetry, mdChild = w, r, c }(mdWait, mdRetry, mdChild)
+	stuck := filepath.Join(t.TempDir(), "stuck")
+	os.WriteFile(stuck, []byte("#!/bin/sh\nexec /bin/sleep 30\n"), 0o755) // exec: stopping it stops the sleep
+	body, ct := multipartBody(t, nil, map[string]string{"a.md": "# A"})
+	var out struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	get := func() string {
+		rr, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/"+out.Artifact.ID+"/v1/a.md?render", nil)
+		req.Host = "example.com:8081"
+		files.ServeHTTP(rr, req)
+		return rr.Body.String()
+	}
+	mdWait, mdChild = 500*time.Millisecond, func() (string, error) { return stuck, nil }
+	if b := get(); !strings.Contains(b, "<pre># A") {
+		t.Fatalf("slow: %.200s", b)
+	}
+	mdWait, mdChild = 5*time.Second, os.Executable
+	if b := get(); !strings.Contains(b, "<pre># A") {
+		t.Errorf("known slow, before mdRetry: %.200s", b)
+	}
+	mdRetry = 0
+	if b := get(); !strings.Contains(b, `<h1 id="a">A</h1>`) {
+		t.Errorf("after mdRetry: %.200s", b)
+	}
+}
+
 // The bundled mermaid runs on pages people open, so it is pinned: upstream's mermaid@12.3.0 dist/mermaid.min.js,
 // byte for byte (as published on npm). A changed file fails here; an update changes the file, mermaidJS and
 // this hash together.

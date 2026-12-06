@@ -32,11 +32,12 @@ const mdMax = 2 << 20 // of a file shown rendered or as source
 
 // goldmark takes time quadratic (or worse) in some inputs: a crafted 128 KB file runs for 20 s, 2 MB for hours,
 // and a goroutine can't be stopped. So each render runs in a child process (this program: see init) that is
-// stopped after mdWait; that file is then shown as source, then and from then on. A crash there is its own.
+// stopped after mdWait; that file is then shown as source, then and for mdRetry. A crash there is its own.
 var (
 	mdSlot  = make(chan struct{}, 2) // renders at once
 	mdWait  = 5 * time.Second        // for a slot, then for the render
-	mdSlow  sync.Map                 // files (by path on disk) too slow to render
+	mdSlow  sync.Map                 // files (by path on disk) too slow to render → when that was seen
+	mdRetry = 10 * time.Minute       // then one is tried again: a busy Mac can make an ordinary file slow once
 	mdChild = os.Executable          // the program renders run in
 )
 
@@ -59,7 +60,7 @@ func init() {
 
 // renderBounded renders src as a page (mdPage); ok is false when the source is to be shown instead.
 func renderBounded(key string, src []byte, title, assets string) (out []byte, diagram, ok bool, err error) {
-	if _, slow := mdSlow.Load(key); slow {
+	if at, slow := mdSlow.Load(key); slow && time.Since(at.(time.Time)) < mdRetry {
 		return nil, false, false, nil
 	}
 	select {
@@ -79,7 +80,7 @@ func renderBounded(key string, src []byte, title, assets string) (out []byte, di
 		body, err = cmd.Output()
 	}
 	if ctx.Err() != nil {
-		mdSlow.Store(key, true)
+		mdSlow.Store(key, time.Now())
 		return nil, false, false, nil
 	}
 	if err != nil {
