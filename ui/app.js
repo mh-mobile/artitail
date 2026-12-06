@@ -723,7 +723,8 @@ const shareRow = (o, withTitle) => {
       btn("取り消す", async () => {
         if (!confirm("このリンクを取り消しますか？ もう開けなくなります。")) return;
         const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "DELETE" }).catch(() => null);
-        const why = "取り消せませんでした：" + (r ? (await r.text()).trim() : "接続できません");
+        // 500: revoked, but not saved (the server's text says what that means), so not "couldn't"
+        const why = r?.status === 500 ? (await r.text()).trim() : "取り消せませんでした：" + (r ? (await r.text()).trim() : "接続できません");
         if (!r?.ok) withTitle ? impSay(why) : $("#sh-err").textContent = why;
         refreshShares();
       })));
@@ -772,7 +773,8 @@ $("#set-share").addEventListener("change", async e => {
   e.target.disabled = true;
   const r = await fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }) }).catch(() => null);
   e.target.disabled = false;
-  if (!r?.ok) impSay("切り替えられませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
+  // A 500 turning it off: off, but not saved (the server's text says what that means), so not "couldn't"
+  if (!r?.ok) impSay(r?.status === 500 && !on ? (await r.text()).trim() : "切り替えられませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
   refreshShares();
 });
 // Share: send or save the version's files, or make a public link. What it's for is fixed when the menu opens.
