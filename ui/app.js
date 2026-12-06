@@ -945,8 +945,14 @@ function aiPlace() {
 }
 for (const ev of ["timeupdate", "seeked", "loadedmetadata", "emptied"]) $("#body").addEventListener(ev, aiPlace, true); // they don't bubble
 for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("focus", () => { $("#body video")?.pause(); aiPlace(); });
+// Unsent text belongs to the version it was typed on: kept for it, never sent about another one
+const drafts = new Map();
 function aiReset(key) {
   aiCtl?.abort();
+  for (const q of ["#ai-q", "#cm-q"]) {
+    if ($(q).value) drafts.set(aiFor + q, $(q).value); else drafts.delete(aiFor + q);
+    $(q).value = drafts.get(key + q) || "";
+  }
   aiCtl = null; aiFor = key; aiHist = [];
   $("#ai-log").replaceChildren();
   $("#ai-go").textContent = "送る";
