@@ -323,7 +323,6 @@ func (s *Store) importOne(id string, byName map[string]*zip.File, keepComments b
 	if p, err := cleanProject(m.Project); err != nil || p != m.Project {
 		return errors.New("bad project name")
 	}
-	m.Project = s.projectSpelling(m.Project, id) // joins one spelled the same but for case
 	// Declared sizes are the zip's word (archive/zip fails a file holding more): checked one by one, as a
 	// sum of huge ones would wrap around
 	var size uint64
@@ -410,6 +409,13 @@ func (s *Store) importOne(id string, byName map[string]*zip.File, keepComments b
 		return errors.New("already here") // published meanwhile; ids are random, so this is all but impossible
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err // can't tell: never remove what may be an artifact
+	}
+	// Joins a project spelled the same but for case, as one here now spells it
+	if p := s.projectSpelling(m.Project, id); p != m.Project {
+		m.Project = p
+		if err := writeJSONAtomic(filepath.Join(tmp, "meta.json"), &m); err != nil {
+			return err
+		}
 	}
 	// A folder without meta is what a crash mid-publish leaves; nothing lists it
 	if err := os.RemoveAll(dir); err != nil {

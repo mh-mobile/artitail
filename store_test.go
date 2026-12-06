@@ -5,13 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestLegacyMetaBackfill(t *testing.T) {
@@ -293,6 +297,37 @@ func TestProjectSpellingNotItself(t *testing.T) {
 	}
 	if r, _ := a.store.Get(badID); r == nil || r.Project != "ArtiTail" {
 		t.Errorf("restored: %+v", r)
+	}
+}
+
+// Two first publishes of one project, spelled differently and at the same time, store one spelling.
+func TestProjectSpelledOnceWhenPublishedTogether(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	var synced atomic.Int32
+	defer func(f func(*os.File) error) { fsync = f }(fsync)
+	fsync = func(*os.File) error { synced.Add(1); return nil }
+	a.store.mu.Lock() // both get as far as the lock
+	var wg sync.WaitGroup
+	for _, p := range []string{"ArtiTail", "artitail"} {
+		wg.Go(func() {
+			if _, err := a.store.Publish(&Meta{Title: p, Project: p}, func(put func(string, io.Reader) error) error {
+				return put("a.html", strings.NewReader("x"))
+			}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	for start := time.Now(); synced.Load() < 4 && time.Since(start) < 5*time.Second; { // their files, each and its folder
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
+	a.store.mu.Unlock()
+	wg.Wait()
+	l, _ := a.store.List("", "", "")
+	if len(l) != 2 || l[0].Project != l[1].Project {
+		for _, m := range l {
+			t.Errorf("published in %q", m.Project)
+		}
 	}
 }
 

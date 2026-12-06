@@ -162,7 +162,7 @@ func cleanProject(p string) (string, error) {
 
 // projectSpelling returns p as an existing project spells it, ignoring case, so "ArtiTail" joins "artitail"
 // (there is no rename screen to merge them later). Not as self spells it: then its own case can change.
-// Reads metas without the lock, as List does.
+// Called under s.mu, with the write that stores it: two first publishes spelled differently get one spelling.
 func (s *Store) projectSpelling(p, self string) string {
 	if p == "" {
 		return ""
@@ -284,7 +284,6 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		if project, err = cleanProject(in.Project); err != nil {
 			return nil, err
 		}
-		project = s.projectSpelling(project, "")
 	}
 
 	s.mu.Lock()
@@ -300,7 +299,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		b := make([]byte, 6)
 		rand.Read(b)
 		m.ID = hex.EncodeToString(b)
-		m.Project = project
+		m.Project = s.projectSpelling(project, "")
 	}
 	if t := strings.TrimSpace(in.Title); t != "" {
 		m.Title = t
@@ -604,7 +603,6 @@ func (s *Store) Edit(id string, title, description *string, tags *[]string, proj
 		if p, err = cleanProject(*project); err != nil {
 			return nil, err
 		}
-		p = s.projectSpelling(p, id)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -621,7 +619,7 @@ func (s *Store) Edit(id string, title, description *string, tags *[]string, proj
 		m.Description = strings.TrimSpace(*description)
 	}
 	if project != nil {
-		m.Project = p
+		m.Project = s.projectSpelling(p, id)
 	}
 	if tags != nil {
 		m.Tags = cleanTags(*tags)
