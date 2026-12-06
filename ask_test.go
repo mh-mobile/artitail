@@ -38,6 +38,17 @@ const (
 	askDelta = `echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"%s"}}}'`
 )
 
+// recFile is what the fake claude wrote to name in its record folder. Not must(): its log.Fatal would end the
+// whole test run with no FAIL line (a fake claude stopped before it wrote the file, on a busy Mac).
+func recFile(t *testing.T, rec, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(rec, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(b))
+}
+
 func askApp(t *testing.T, script string) (*App, http.Handler, string) {
 	t.Helper()
 	a, _, _ := newTestApp(t)
@@ -159,15 +170,15 @@ func TestAskStopsOnTools(t *testing.T) {
 }
 
 func TestAskTimeoutKillsTheGroup(t *testing.T) {
-	a, app, rec := askApp(t, askInit+"\nsleep 30 &\necho $! > REC/child\nwait")
-	a.ask.timeout = 300 * time.Millisecond
+	a, app, rec := askApp(t, "sleep 30 &\necho $! > REC/child\n"+askInit+"\nwait")
+	a.ask.timeout = time.Second
 	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
 	start := time.Now()
 	_, lines := ask(app, fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID), `{"question":"q"}`)
 	if _, e, _ := answer(lines); !strings.Contains(e, "時間切れ") || time.Since(start) > 5*time.Second {
 		t.Fatalf("%q after %v", e, time.Since(start))
 	}
-	pid := strings.TrimSpace(string(must(os.ReadFile(filepath.Join(rec, "child")))))
+	pid := recFile(t, rec, "child")
 	if out, err := exec.Command("ps", "-p", pid).Output(); err == nil {
 		t.Errorf("child %s still running: %s", pid, out)
 	}
@@ -311,7 +322,7 @@ func TestAskCleansUpAfterAnswer(t *testing.T) {
 		if len(a.ask.slot) != 0 {
 			t.Errorf("%s: slot still held", name)
 		}
-		pid := strings.TrimSpace(string(must(os.ReadFile(filepath.Join(rec, "child")))))
+		pid := recFile(t, rec, "child")
 		time.Sleep(100 * time.Millisecond)
 		if out, err := exec.Command("ps", "-p", pid, "-o", "stat=").Output(); err == nil && !strings.HasPrefix(strings.TrimSpace(string(out)), "Z") {
 			t.Errorf("%s: %s still running", name, pid)
