@@ -38,7 +38,7 @@ func main() {
 	stateDir := flag.String("state", base, "tsnet state directory (holds node private keys)")
 	dev := flag.Bool("dev", false, "serve on localhost:8080 (app), :8081 (files) and :8082 (share links) instead of the tailnet")
 	showVersion := flag.Bool("version", false, "print version and exit")
-	claude := flag.String("claude", "", "the claude CLI that answers questions about an artifact (default: found on PATH, in ~/.local/bin or in /usr/local/bin)")
+	claude := flag.String("claude", "", "the claude CLI that answers questions about an artifact (default: found on PATH, in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin)")
 	export := flag.String("export", "", "write a backup zip of every artifact to this file (or - for stdout) and exit")
 	importZip := flag.String("import", "", "add the artifacts of a backup zip that aren't here yet, and exit (stop the service first)")
 	flag.Parse()

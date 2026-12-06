@@ -71,6 +71,10 @@ Tools:
 
 Projects: an agent files each new artifact under the repository it works in (the main checkout's folder name, the same from every worktree). The list has a project picker (all, each project, no project); it remembers your choice on that device. A new version never moves an artifact; the pencil (or `update_artifact`) does. Names differing only in case are one project.
 
+Devices: under the project picker, a device picker (all, or each tailnet device that first published something, with counts) keeps the list to one device's artifacts, such as Grok Bot's. It shows once there are two or more devices and remembers your choice on that device, like the project picker.
+
+Search: plain text looks in titles, descriptions, tags, the kind and the file name. `#text` lists only artifacts with a tag containing it, and `@text` only those first published from a device whose name contains it (`@grok`), in any case. Nothing matching means no rows.
+
 ### Over HTTP
 
 Large files go over HTTP instead of MCP:
