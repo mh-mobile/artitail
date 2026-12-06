@@ -207,8 +207,12 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
-		f, err := os.Create(dst)
-		if err != nil {
+		// O_EXCL: a name this disk folds onto an earlier one (σ and ς, say) that foldName missed is refused,
+		// never written over it
+		f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("duplicate file name: %s (this Mac sees it as the same name as another file)", p)
+		} else if err != nil {
 			return err
 		}
 		if _, err := io.Copy(f, r); err != nil {

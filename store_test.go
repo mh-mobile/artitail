@@ -323,3 +323,26 @@ func TestInArtifactNeedsTheVersion(t *testing.T) {
 		t.Errorf("ran %d", ran)
 	}
 }
+
+// Names this disk takes as one (σ and ς on a Mac; foldName keeps them apart) are refused, never written over each other.
+func TestPublishRefusesNamesTheDiskFolds(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	probe := t.TempDir()
+	os.WriteFile(filepath.Join(probe, "σ"), nil, 0o644)
+	if _, err := os.Stat(filepath.Join(probe, "ς")); err != nil {
+		t.Skip("this disk tells σ and ς apart")
+	}
+	if foldName("σ.txt") == foldName("ς.txt") {
+		t.Fatal("foldName folds them now: this test no longer reaches the disk's own check")
+	}
+	body, ct := multipartBody(t, nil, map[string]string{"σ.txt": "one", "ς.txt": "two"})
+	if rec := post(app, body, ct); rec.Code != 400 || !strings.Contains(rec.Body.String(), "duplicate file name") {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+	if l, _ := a.store.List("", "", ""); len(l) != 0 {
+		t.Errorf("published: %+v", l[0].Files)
+	}
+	if left, _ := os.ReadDir(filepath.Join(a.store.dir, ".tmp")); len(left) != 0 {
+		t.Errorf("left in .tmp: %v", left)
+	}
+}
