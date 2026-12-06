@@ -494,6 +494,7 @@ async function fetchOne(id) {
   if (r?.status === 404) { gone = id; cur = null; show(); return; } // deleted elsewhere
   if (!m) { $("#offline").hidden = false; return; } // the viewer still says 読み込み中: say why
   if (seen !== puts && cur?.id === id) return; // a write's answer came meanwhile: newer than this
+  if (!$("#offline").hidden) load(); // back after a failed read: the list says whether all is well again (and hides it)
   cur = m;
   const i = all.findIndex(x => x.id === id), row = brief(m);
   if (i >= 0 && JSON.stringify(all[i]) !== JSON.stringify(row)) { all[i] = row; apply(); } // its row too (a new version)
