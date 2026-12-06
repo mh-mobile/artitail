@@ -6,6 +6,8 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -120,6 +122,30 @@ func splitTags(s string) []string {
 	return out
 }
 
+// listRow is an artifact as the app's list shows and searches it. Versions, files and comments are left out:
+// the viewer reads them with GET /api/artifacts/{id} (a whole library's of them ran to megabytes on every open).
+type listRow struct {
+	ID           string    `json:"id"`
+	Title        string    `json:"title"`
+	Description  string    `json:"description,omitempty"`
+	Tags         []string  `json:"tags,omitempty"`
+	Project      string    `json:"project,omitempty"`
+	Entry        string    `json:"entry"`
+	Version      int       `json:"version"`
+	Updated      time.Time `json:"updated"`
+	Image        string    `json:"image,omitempty"` // the latest version's first image, which the row leads with (Thumb)
+	OpenComments int       `json:"open_comments,omitempty"`
+}
+
+func listRowOf(m *Meta) listRow {
+	row := listRow{ID: m.ID, Title: m.Title, Description: m.Description, Tags: m.Tags, Project: m.Project, Entry: m.Entry,
+		Version: m.Version, Updated: m.Updated, OpenComments: len(openComments(m))}
+	if i := slices.IndexFunc(m.Files, func(f string) bool { _, ok := thumbImage[strings.ToLower(path.Ext(f))]; return ok }); i >= 0 {
+		row.Image = m.Files[i]
+	}
+	return row
+}
+
 // artifactRoutes are the JSON API for listing, publishing, editing and deleting artifacts.
 func (a *App) artifactRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/artifacts", func(w http.ResponseWriter, r *http.Request) {
@@ -129,7 +155,11 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			return
 		}
 		list = a.visibleTo(r, list) // a bot sees only what it made
-		writeJSON(w, map[string]any{"files_url": a.filesURL, "artifacts": list, "version": version})
+		rows := make([]listRow, len(list))
+		for i, m := range list {
+			rows[i] = listRowOf(m)
+		}
+		writeJSON(w, map[string]any{"files_url": a.filesURL, "artifacts": rows, "version": version})
 	})
 	mux.HandleFunc("GET /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		node, bot := a.device(r)

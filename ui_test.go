@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -58,5 +59,36 @@ func TestUIAssembled(t *testing.T) {
 	}
 	if strings.Contains(appJS, "</script") || strings.Contains(appCSS, "</style") {
 		t.Error("ui/app.js or ui/app.css would end its tag early")
+	}
+}
+
+// The page's list is rows, not whole artifacts: every version's files and the comments of a large library ran to
+// megabytes on every open. The viewer reads those from GET /api/artifacts/{id}.
+func TestListRows(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	m := pub(t, app, map[string]string{"title": "写真", "tags": "photo", "description": "旅行"}, map[string]string{"note.md": "x", "b.jpg": "y", "a.webp": "z"})
+	m = publish(t, app, m.ID, map[string]string{"note.md": "x2", "b.jpg": "y", "a.webp": "z"})
+	a.store.AddComment(m.ID, 2, nil, "open", "local")
+	c, _ := a.store.AddComment(m.ID, 2, nil, "done", "local")
+	a.store.SetCommentDone(m.ID, c.Comments[1].ID, true)
+	rec := do(app, "GET", "/api/artifacts", "")
+	var out struct {
+		Version   *string
+		FilesURL  string `json:"files_url"`
+		Artifacts []map[string]any
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Version == nil || out.FilesURL != a.filesURL || len(out.Artifacts) != 1 {
+		t.Fatalf("list: %v %s", err, rec.Body)
+	}
+	row := out.Artifacts[0]
+	for _, k := range []string{"versions", "files", "comments"} {
+		if _, ok := row[k]; ok {
+			t.Errorf("the list carries %s: %s", k, rec.Body)
+		}
+	}
+	// What the rows show and search; the picture is the first image the list leads with (a.webp sorts first)
+	if row["id"] != m.ID || row["title"] != "写真" || row["description"] != "旅行" || row["entry"] != "note.md" || row["version"] != 2.0 ||
+		row["image"] != "a.webp" || row["open_comments"] != 1.0 || row["updated"] == nil || len(row["tags"].([]any)) != 1 {
+		t.Errorf("row: %v", row)
 	}
 }

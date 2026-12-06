@@ -61,7 +61,7 @@ function group(iso) {
 }
 
 let filesURL = "", items = [], shown = "", srcFor = "";
-// The artifact being viewed. Kept apart from items, which a search or tag filter may exclude it from.
+// The artifact being viewed, whole (versions, files, comments: fetchOne). The list holds only rows of them.
 let cur = null;
 // AI に聞く (see aiAsk): status from the server (null: not known yet, false: asking failed), the version the talk
 // is about, its turns, the running answer
@@ -69,7 +69,7 @@ let aiSt = null, aiFor = "", aiHist = [], aiCtl = null;
 let gone = ""; // an artifact found deleted elsewhere (fetchOne): not asked for again
 
 // ==== List: projects, search, tags, rows ====
-// all: every artifact; items: all narrowed by the search text and picked tags (client-side, one fetch).
+// all: every artifact's row (listRow in api.go); items: all narrowed by the search text and picked tags (client-side, one fetch).
 let loadSeq = 0, all = [], sugs = [];
 const picked = new Set();
 // Project filter: "" all, NONE no project (a name can't hold a newline), else that project. Remembered on this device.
@@ -142,7 +142,8 @@ async function load() {
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
     filesURL = j.files_url; all = j.artifacts; loaded = true; $("#ver-app").textContent = j.version || "";
-    if (cur && !all.some(x => x.id === cur.id)) fetchOne(cur.id); // still there, or deleted elsewhere?
+    const open = parseHash().id;
+    if (open && gone !== open) fetchOne(open); // the one open as it is now (or deleted elsewhere)
     if (aiSt === false) aiStatus(); // the first try failed: until then no comments, AI に聞く or share links
     $("#offline").hidden = true;
   } catch {
@@ -153,10 +154,16 @@ async function load() {
   }
   apply();
 }
+// A whole artifact as a list row (what listRowOf in api.go makes of it)
+const brief = m => ({ id: m.id, title: m.title, description: m.description || undefined, tags: m.tags, project: m.project || undefined, entry: m.entry,
+  version: m.version, updated: m.updated, image: m.files.find(f => kind(f) === "画像"), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined });
 // A write's answer is the artifact as it is now: shown at once, even if the list refresh after it fails
+let puts = 0; // writes answered: a read sent before one may be older than it (fetchOne)
 function put(a) {
+  puts++;
+  if (a.id === parseHash().id) cur = a;
   const i = all.findIndex(x => x.id === a.id);
-  if (i < 0) all.unshift(a); else all[i] = a;
+  if (i < 0) all.unshift(brief(a)); else all[i] = brief(a);
   apply();
 }
 
@@ -172,7 +179,7 @@ function lead(a) {
   return leads.get(key);
 }
 function makeLead(a) {
-  const img = a.files.find(f => kind(f) === "画像");
+  const img = a.image;
   if (img) {
     // The server's small still of it (thumb.go), not a photo of several MB; a kind it can't read (WebP, HEIC…) 404s: the file itself
     // k=2: not the URL a browser kept an old still (of the video) under, from before photos had them
@@ -224,7 +231,7 @@ function render() {
       el("div", { className: "info" },
         el("div", { className: "t", textContent: a.title }),
         el("div", { className: "m" }, // the open comments first: a long row cuts off its end
-          ...((n => n ? [el("span", { className: "cmn", title: `未対応のコメント ${n}` }, icon("comment"), String(n))] : [])((a.comments || []).filter(c => !c.done_in).length)),
+          ...((n => n ? [el("span", { className: "cmn", title: `未対応のコメント ${n}` }, icon("comment"), String(n))] : [])(a.open_comments)),
           ...(!proj && a.project ? [projBadge(a.project), el("span", { className: "pn", textContent: a.project })] : []), ...tagPills(a.tags || []),
           el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
       el("span", { className: "when", textContent: ago(a.updated) }))));
@@ -258,7 +265,8 @@ function show() {
   const { id, v: want } = parseHash();
   document.body.classList.toggle("open", !!id);
   mark();
-  const a = cur = all.find(x => x.id === id) || (cur && cur.id === id ? cur : null);
+  if (cur && cur.id !== id) cur = null; // another artifact's: never acted on from this one
+  const a = cur;
   if (id && !a && gone !== id) fetchOne(id);
   const ver = a && a.versions.find(x => x.version === (want || a.version));
   $("#del").hidden = $("#edit").hidden = $("#addv").hidden = $("#share").hidden = $("#full").hidden = !ver;
@@ -286,7 +294,8 @@ function show() {
   if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
     el("option", { value: x.version, selected: x === ver, textContent: `v${x.version}${x.version === a.version ? "（最新）" : ""} · ${new Date(x.created).toLocaleDateString("ja", { month: "short", day: "numeric" })}` })));
   if (!ver) {
-    shown = ""; $("#vt").textContent = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href");
+    shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href");
+    $("#vt").textContent = a || gone === id ? "" : all.find(x => x.id === id)?.title || ""; // its row's title while it comes
     // Not found only once the server said so (or the version asked for isn't among the artifact's)
     emptyViewer(!id ? "左の一覧から選んでください" : a || gone === id ? "見つかりません" : "読み込み中…");
     return;
@@ -444,13 +453,23 @@ addEventListener("keydown", e => {
   location.hash = next.id;
   document.querySelector(`#items a[href="#${next.id}"]`)?.scrollIntoView({ block: "nearest" });
 });
+// The artifact open, whole. show() runs on every keystroke in the search: one request at a time.
+let fetching = "";
 async function fetchOne(id) {
+  if (fetching === id) return;
+  fetching = id;
+  const seen = puts;
   const r = await fetch("/api/artifacts/" + encodeURIComponent(id)).catch(() => null);
+  const m = r?.ok ? (await r.json().catch(() => null))?.artifact : null;
+  if (fetching === id) fetching = "";
   if (parseHash().id !== id) return;
   if (r?.status === 404) { gone = id; cur = null; show(); return; } // deleted elsewhere
-  if (!r?.ok) { $("#offline").hidden = false; return; } // the viewer still says 読み込み中: say why
-  cur = (await r.json()).artifact;
-  show();
+  if (!m) { $("#offline").hidden = false; return; } // the viewer still says 読み込み中: say why
+  if (seen !== puts && cur?.id === id) return; // a write's answer came meanwhile: newer than this
+  cur = m;
+  const i = all.findIndex(x => x.id === id), row = brief(m);
+  if (i >= 0 && JSON.stringify(all[i]) !== JSON.stringify(row)) { all[i] = row; apply(); } // its row too (a new version)
+  else show();
 }
 // ==== Versions and deleting ====
 $("#ver").addEventListener("change", e => {
