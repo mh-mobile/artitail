@@ -167,8 +167,8 @@ func lockDir(dir string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return nil, err
+	if err := os.Chmod(dir, 0o700); err != nil { // e.g. a -data folder of another user's: it ran before, so it runs
+		log.Printf("data folder: %v", err)
 	}
 	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
