@@ -101,6 +101,9 @@ type GetOut struct {
 // space it would free on demand (purgeable) as used, so 2 GB could refuse a few KB on a Mac with room.
 var mcpSpare int64 = 256 << 20
 
+// An MCP request is read into memory: this much at most. A publish of more goes over HTTP.
+const mcpMaxBody = 4 << 20
+
 func (a *App) MCPHandler() http.Handler {
 	s := mcp.NewServer(&mcp.Implementation{Name: "artitail", Version: "0.1.0"}, nil)
 	s.AddReceivingMiddleware(toolGuard)
@@ -117,7 +120,7 @@ Copy it exactly. In a monorepo, the repository, not the package. Empty string wh
 Markdown (.md) is shown rendered (GitHub-flavored; raw HTML is dropped; relative images work; mermaid code fences become diagrams).
 For a video or image, also include the files it was made from (e.g. Remotion .tsx), a script or narration (.md) or subtitles (.vtt/.srt): the owner's "Ask AI" reads a version's text files, and of a video only the frame being looked at.
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
-Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool; upload with HTTP instead:
+One call carries about 3 MB of files at most, base64 included (a request over 4 MB is refused). For more (videos, big PDFs), upload with HTTP POST /api/artifacts instead:
   curl -F title="..." -F description="..." -F tags="a,b" -F project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
 (add -F id=<id> for a new version, leaving out title, description and tags to keep them; -F resolves=<id1>,<id2> for the comments it addresses; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.appURL),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
@@ -286,8 +289,18 @@ comments are the owner's open comments: what they want changed, each written whi
 
 	// Stateless: the tools need no session, so none is kept. Nothing piles up in memory, and there is no session
 	// one device could carry on as another: each request is its caller's (WhoIs, set by the /mcp wrapper).
-	// A request is read into memory: a publish of more goes over HTTP (the tool description says so).
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, MaxRequestBodyBytes: 4 << 20})
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, MaxRequestBodyBytes: mcpMaxBody})
+	// Too large: a 413 that says what to do, which MCP clients pass on to the agent. Not a JSON-RPC error: that
+	// needs the request's id, which can come after the files. ponytail: a body of unknown length (chunked)
+	// gets the SDK's bare 413; send this for it too if a client ever streams one.
+	tooBig := fmt.Sprintf("this request is over %d MB, too large for one MCP call: send about 3 MB of files at most per call, base64 included. Upload larger files with HTTP: curl -F \"file=@video.mp4\" ... %s/api/artifacts (publish_artifact's description has the fields)", mcpMaxBody>>20, a.appURL)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > mcpMaxBody {
+			http.Error(w, tooBig, http.StatusRequestEntityTooLarge)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // untrusted goes with what get_artifact returns: an artifact (anyone on the tailnet can publish) and comments

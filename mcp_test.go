@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -358,6 +359,24 @@ func TestNewVersionKeepsOwnersEdits(t *testing.T) {
 	call(t, cs, "publish_artifact", map[string]any{"id": m.ID, "project": "", "title": "new", "description": "new d", "tags": []string{"n"}, "files": files})
 	if m, _ := a.store.Get(m.ID); m.Title != "new" || m.Description != "new d" || strings.Join(m.Tags, ",") != "n" {
 		t.Errorf("sent: %q %q %v", m.Title, m.Description, m.Tags)
+	}
+}
+
+// publish_artifact says how much one call carries, and a call over it is told to upload over HTTP instead of
+// getting a bare 413.
+func TestMCPTooLargeSaysUploadOverHTTP(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	tools, err := mcpClient(t, a).ListTools(context.Background(), nil)
+	if err != nil || !slices.ContainsFunc(tools.Tools, func(x *mcp.Tool) bool {
+		return x.Name == "publish_artifact" && strings.Contains(x.Description, "about 3 MB of files")
+	}) {
+		t.Errorf("description: %v", err)
+	}
+	a, _, _ = newTestApp(t) // served at its own URL again
+	big := `{"jsonrpc":"2.0","method":"tools/call","params":{"name":"publish_artifact","arguments":{"files":[{"path":"a.mp4","content":"` + strings.Repeat("A", mcpMaxBody) + `"}]}},"id":1}`
+	rec := do(a.Handler(a.MCPHandler()), "POST", "/mcp", big, "Content-Type", "application/json", "Accept", "application/json, text/event-stream")
+	if rec.Code != 413 || !strings.Contains(rec.Body.String(), a.appURL+"/api/artifacts") || !strings.Contains(rec.Body.String(), "about 3 MB") {
+		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
 
