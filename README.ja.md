@@ -31,7 +31,7 @@ UI のページは厳しい CSP のもとで動きます（1 つだけあるイ�
 
 ```sh
 brew install mh-mobile/tap/artitail
-brew services start artitail   # runs at login; log: $(brew --prefix)/var/log/artitail.log
+brew services start artitail   # ログイン時に起動。ログ: $(brew --prefix)/var/log/artitail.log
 ```
 
 アップグレード: `brew upgrade artitail` のあと、`brew services restart artitail`。
@@ -42,8 +42,8 @@ brew services start artitail   # runs at login; log: $(brew --prefix)/var/log/ar
 
 ```sh
 go build -o artitail .
-./artitail                 # joins the tailnet as artitail and artitail-files
-./artitail -dev            # local test: app on localhost:8080, files on localhost:8081, share links on localhost:8082
+./artitail                 # artitail と artitail-files として tailnet に参加
+./artitail -dev            # ローカルで試す: アプリは localhost:8080、ファイルは localhost:8081、公開リンクは localhost:8082
 ```
 
 フラグ: `-data`（既定は `~/Library/Application Support/artitail/data`。`-dev` では `…/artitail/dev-data` なので、テスト実行がサービスの成果物に触れることはありません。2 つの artitail が 1 つのデータフォルダを使うことはできません）、`-state`（既定は `~/Library/Application Support/artitail`）、`-hostname`（既定は `artitail`。ほかのノードは `<hostname>-files` と `<hostname>-share`）、`-claude`（[AI に聞く](#成果物について-ai-に聞く)）、`-export` と `-import`（[バックアップ](#バックアップ)）、`-dev`、`-version`。
@@ -84,7 +84,7 @@ claude mcp add --scope user --transport http artitail https://artitail.<tailnet>
 ```sh
 curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F "file=@poster.jpg" \
   https://artitail.<tailnet>.ts.net/api/artifacts
-# -F id=<id> publishes a new version (leave out title, description and tags to keep them); -F "file=@x.png;filename=assets/x.png" keeps directories
+# -F id=<id> で新しい版を公開（タイトル、説明、タグを省くと今のまま）。-F "file=@x.png;filename=assets/x.png" でフォルダを保つ
 ```
 
 - アップロードは最大 8 GB で、ディスクに 2 GB の空きが残る必要があります。同時に書き込めるのは 2 つまでです。それ以上は最大 10 秒待ち、そのあと 503 になります（もう一度送ってください）。2 分間にわたって 1 KB/s 未満でしか送らないものは切断します。

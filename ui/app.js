@@ -960,6 +960,7 @@ $("#shm-link").addEventListener("click", () => {
   // What a link opens: what its page shows, as the server decides (shareShows in share_public.go)
   const { entry, files } = shareFor, page = ["HTML", "Markdown"].includes(kind(entry));
   const reach = page ? files : kind(entry) === "画像" ? files.filter(f => kind(f) === "画像") : [entry];
+  $("#sh-js").hidden = !reach.some(f => /\.(x?html?|svg)$/i.test(f)); // only pages that can run script
   $("#sh-reach").textContent = reach.length === 1 ? t("リンクから開けるのは {0} だけです。", entry)
     : t(page ? "リンクからは、この版のファイル {0} 個すべてが開けます（ページがほかのファイルを読み込むことがあるため）。"
       : "リンクから開けるのは、この版の画像 {0} 枚です。", reach.length);
