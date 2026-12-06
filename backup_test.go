@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -339,6 +340,54 @@ func TestImportBounded(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("an import waits for its turn without saying so")
+	}
+}
+
+// cancelOn calls cancel once it has read mark.
+type cancelOn struct {
+	io.ReaderAt
+	mark   string
+	cancel func()
+}
+
+func (c cancelOn) ReadAt(p []byte, off int64) (int, error) {
+	n, err := c.ReaderAt.ReadAt(p, off)
+	if bytes.Contains(p[:n], []byte(c.mark)) {
+		c.cancel()
+	}
+	return n, err
+}
+
+// An import whose client went away stops: the artifact being copied out isn't added, and none after it is tried.
+// Those added before stay.
+func TestImportStopsWhenClientGoes(t *testing.T) {
+	ids := []string{badID, "aaaaaaaaaaaa", "ffffffffffff"}
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	for _, id := range ids {
+		w, _ := z.Create(id + "/meta.json")
+		io.WriteString(w, backupMeta(id, nil, "a.txt"))
+		w, _ = z.CreateHeader(&zip.FileHeader{Name: id + "/v1/a.txt", Method: zip.Store})
+		io.WriteString(w, "file of "+id)
+	}
+	w, _ := z.CreateHeader(&zip.FileHeader{Name: "pad", Method: zip.Store}) // past the zip's end that is read first
+	w.Write(make([]byte, 70<<10))
+	z.Close()
+	a, _, _ := newTestApp(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := cancelOn{bytes.NewReader(buf.Bytes()), "file of " + ids[1], cancel}
+	res, err := a.store.ImportContext(ctx, r, int64(buf.Len()), true)
+	if !errors.Is(err, context.Canceled) || res == nil || !slices.Equal(res.Added, ids[:1]) || len(res.Failed) != 0 {
+		t.Fatalf("%v %+v", err, res)
+	}
+	for _, id := range ids[1:] {
+		if _, err := a.store.Get(id); err == nil {
+			t.Errorf("%s was added", id)
+		}
+	}
+	if left, _ := os.ReadDir(filepath.Join(a.store.dir, ".tmp")); len(left) != 0 {
+		t.Errorf("left in .tmp: %v", left)
 	}
 }
 

@@ -275,6 +275,12 @@ var errBadBackup = errors.New("bad backup")
 // keepComments: comments in the backup come along. Only the owner's comments may reach their agent (comments.go),
 // so a backup sent by someone else comes without them.
 func (s *Store) Import(r io.ReaderAt, size int64, keepComments bool) (*ImportResult, error) {
+	return s.ImportContext(context.Background(), r, size, keepComments)
+}
+
+// ImportContext is Import that stops once ctx is done (the client went away): before the next artifact, or while
+// one's files are copied out (that one isn't added). Those added before stay, and are in the result, with ctx's error.
+func (s *Store) ImportContext(ctx context.Context, r io.ReaderAt, size int64, keepComments bool) (*ImportResult, error) {
 	if zipDeclared(r, size) > uint64(importMaxEntries) {
 		return nil, errTooManyFiles
 	}
@@ -304,11 +310,17 @@ func (s *Store) Import(r io.ReaderAt, size int64, keepComments bool) (*ImportRes
 	ids = slices.Compact(ids) // a zip can hold one name twice
 	res := &ImportResult{Added: []string{}, Skipped: []string{}, Failed: map[string]string{}}
 	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
 		if _, err := s.get(id); err == nil {
 			res.Skipped = append(res.Skipped, id)
 			continue
 		}
-		if err := s.importOne(id, byName, keepComments); err != nil {
+		if err := s.importOne(ctx, id, byName, keepComments); err != nil {
+			if ctx.Err() != nil {
+				return res, ctx.Err()
+			}
 			// Errors from the disk name paths here; and the text can quote the zip's names, so keep it short
 			why := []rune(strings.ReplaceAll(err.Error(), s.dir, "<data>"))
 			res.Failed[id] = string(why[:min(len(why), 200)])
@@ -320,7 +332,7 @@ func (s *Store) Import(r io.ReaderAt, size int64, keepComments bool) (*ImportRes
 	return res, nil
 }
 
-func (s *Store) importOne(id string, byName map[string]*zip.File, keepComments bool) error {
+func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip.File, keepComments bool) error {
 	var m Meta
 	if err := readJSON(byName[id+"/meta.json"], &m); err != nil {
 		return err
@@ -386,7 +398,7 @@ func (s *Store) importOne(id string, byName map[string]*zip.File, keepComments b
 			if zf == nil {
 				return fmt.Errorf("v%d: %q is missing", v.Version, f)
 			}
-			if err := extract(zf, filepath.Join(tmp, fmt.Sprintf("v%d", v.Version), filepath.FromSlash(p))); err != nil {
+			if err := extract(ctx, zf, filepath.Join(tmp, fmt.Sprintf("v%d", v.Version), filepath.FromSlash(p))); err != nil {
 				return err
 			}
 		}
@@ -468,9 +480,9 @@ func readJSON(f *zip.File, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-// extract copies one file out. archive/zip fails a file that holds more than it declares, and the
-// declared sizes were checked against the limit.
-func extract(f *zip.File, dst string) error {
+// extract copies one file out, until ctx is done. archive/zip fails a file that holds more than it declares,
+// and the declared sizes were checked against the limit.
+func extract(ctx context.Context, f *zip.File, dst string) error {
 	if f.FileInfo().IsDir() {
 		return fmt.Errorf("%s is not a file", f.Name)
 	}
@@ -486,7 +498,7 @@ func extract(f *zip.File, dst string) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(w, r)
+	_, err = io.Copy(ctxWriter{ctx, w}, r)
 	if cerr := w.Close(); err == nil {
 		err = cerr
 	}
@@ -735,7 +747,13 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 			http.Error(w, "upload cut short", http.StatusBadRequest)
 			return
 		}
-		res, err := a.store.Import(f, n, a.isOwner(r))
+		res, err := a.store.ImportContext(r.Context(), f, n, a.isOwner(r))
+		if err != nil && r.Context().Err() != nil { // the client went away: stopped, and what went in stays
+			if res != nil {
+				audit(a.whoami(r), "imported part of a backup (the client went away): %d added", len(res.Added))
+			}
+			return
+		}
 		if errors.Is(err, errBadBackup) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
