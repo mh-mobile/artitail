@@ -372,10 +372,14 @@ func TestUnlistedVersionsCleared(t *testing.T) {
 	}
 	os.Remove(filepath.Join(dir, "meta.json.tmp"))
 
-	for _, f := range []string{"v7/a.html", "thumb-v7.jpg", "thumb-v7.failed", "thumb-v2.jpg"} {
+	for _, f := range []string{"v7/a.html", "thumb-v7.jpg", "thumb-v7.failed", "thumb-v2.jpg", "v3.bak/a.html", "v07/a.html", "thumb-v7.jpg.keep"} {
 		os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755)
 		os.WriteFile(filepath.Join(dir, f), nil, 0o644)
 	}
+	// A copy of the folder from before v2, under another id: its meta is the original's, without v2
+	old, _ := json.Marshal(&Meta{ID: m.ID, Title: "t", Entry: "a.html", Version: 1, Files: []string{"a.html"}, Versions: []VersionInfo{{Version: 1, Entry: "a.html", Files: []string{"a.html"}}}})
+	os.MkdirAll(filepath.Join(a.store.dir, badID, "v1"), 0o755)
+	os.WriteFile(filepath.Join(a.store.dir, badID, "meta.json"), old, 0o644)
 	if _, err := NewStore(a.store.dir); err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +388,7 @@ func TestUnlistedVersionsCleared(t *testing.T) {
 	for _, e := range ents {
 		left = append(left, e.Name())
 	}
-	if strings.Join(left, " ") != "meta.json thumb-v2.jpg v1 v2" {
+	if strings.Join(left, " ") != "meta.json thumb-v2.jpg thumb-v7.jpg.keep v07 v1 v2 v3.bak" {
 		t.Errorf("left: %v", left)
 	}
 }

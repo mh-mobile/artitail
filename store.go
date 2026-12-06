@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -101,24 +100,37 @@ func NewStore(dir string) (*Store, error) {
 
 // sweep removes the version folders and thumbnails of versions no meta lists: a publish that crashed before its
 // meta was written, or a deleted version whose files couldn't be removed. Numbers are never reused, so none of
-// them can become listed. An artifact whose meta can't be read is left alone.
+// them can become listed. An artifact whose meta can't be read, or is another's (a copy of its folder), is left
+// alone, and so is any name the store doesn't make (v2.bak).
 func (s *Store) sweep() {
 	ents, _ := os.ReadDir(s.dir)
 	for _, e := range ents {
 		m, err := s.get(e.Name())
-		if err != nil {
+		if err != nil || m.ID != e.Name() {
 			continue
 		}
 		files, _ := os.ReadDir(filepath.Join(s.dir, m.ID))
 		for _, f := range files {
-			rest, ok := strings.CutPrefix(strings.TrimPrefix(f.Name(), "thumb-"), "v") // v<N>, thumb-v<N>.jpg
-			n, err := strconv.Atoi(strings.SplitN(rest, ".", 2)[0])
-			if _, listed := m.At(n); ok && err == nil && n > 0 && !listed {
-				log.Printf("start: removing %s/%q (no such version)", m.ID, f.Name())
-				os.RemoveAll(filepath.Join(s.dir, m.ID, f.Name()))
+			if n := versionOf(f.Name()); n > 0 {
+				if _, listed := m.At(n); !listed {
+					log.Printf("start: removing %s/%q (no such version)", m.ID, f.Name())
+					os.RemoveAll(filepath.Join(s.dir, m.ID, f.Name()))
+				}
 			}
 		}
 	}
+}
+
+// versionOf is the version a name in an artifact's folder belongs to, exactly as the store writes it: v<N> (its
+// files) or its thumbnail. 0 for any other name.
+func versionOf(name string) int {
+	for _, f := range []string{"v%d", "thumb-v%d.jpg", "thumb-v%d.failed"} {
+		var n int
+		if _, err := fmt.Sscanf(name, f, &n); err == nil && n > 0 && fmt.Sprintf(f, n) == name {
+			return n
+		}
+	}
+	return 0
 }
 
 func validID(id string) bool {
