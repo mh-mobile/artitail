@@ -107,7 +107,8 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 		return out, nil
 	}
 	failed := strings.TrimSuffix(out, ".jpg") + ".failed"
-	if fi, err := os.Stat(failed); err == nil && time.Since(fi.ModTime()) < thumbRetry { // not ffmpeg on every GET for a video it can't do
+	failedLately := func() bool { fi, err := os.Stat(failed); return err == nil && time.Since(fi.ModTime()) < thumbRetry }
+	if failedLately() { // not ffmpeg on every GET for a video it can't do
 		return "", errNotFound
 	}
 	select {
@@ -116,8 +117,12 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	case <-ctx.Done(): // client gave up; don't queue behind other jobs
 		return "", ctx.Err()
 	}
-	if _, err := os.Stat(out); err == nil { // made while we waited
+	// Made, or failed, while we waited (the list asks for a thumbnail from several requests at once)
+	if _, err := os.Stat(out); err == nil {
 		return out, nil
+	}
+	if failedLately() {
+		return "", errNotFound
 	}
 	in := filepath.Join(s.dir, id, fmt.Sprintf("v%d", v), filepath.FromSlash(ver.Entry))
 	b, err := videoFrame(ctx, in, demux, 0.1, "scale=176:176:force_original_aspect_ratio=increase,crop=176:176")

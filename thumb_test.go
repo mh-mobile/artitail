@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -66,6 +67,28 @@ func TestThumbFailureRemembered(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(a.store.dir, out.Artifact.ID, "thumb-v1.failed")); err != nil {
 		t.Fatal("failure not remembered; every GET would rerun ffmpeg")
+	}
+}
+
+// Requests that ask at once for a thumbnail ffmpeg can't make run ffmpeg once, not once each.
+func TestThumbFailureOnceForConcurrentRequests(t *testing.T) {
+	dir := t.TempDir()
+	count := filepath.Join(dir, "count")
+	os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\necho run >> "+count+"\n/bin/sleep 0.2\nexit 1\n"), 0o755)
+	t.Setenv("PATH", dir)
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"broken.mp4": "not a video"})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if _, err := a.store.Thumb(context.Background(), m.ID, 1); err == nil {
+				t.Error("a thumbnail of a broken video")
+			}
+		})
+	}
+	wg.Wait()
+	if b, _ := os.ReadFile(count); strings.Count(string(b), "run") != 1 {
+		t.Errorf("ffmpeg ran %d times", strings.Count(string(b), "run"))
 	}
 }
 
