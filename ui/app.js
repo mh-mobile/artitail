@@ -119,6 +119,7 @@ function menu(btn, pop, cur, keys, n, badge, label, set) {
 }
 function clearTags() { picked.clear(); apply(); }
 function pickTag(t) { picked.add(t); $("#q").value = ""; apply(); }
+function pickSug([t, , by]) { if (by === "@") { $("#q").value = ""; setDev(t); } else pickTag(t); }
 function apply() {
   const raw = $("#q").value.trim().toLowerCase();
   // "#foo" looks for tags only, "@foo" for the device that first published it; plain text also searches titles,
@@ -145,8 +146,10 @@ function apply() {
       : [a.title, a.description || "", (a.tags || []).join(" "), kind(a.entry), a.entry, a.project || ""].join("\n").toLowerCase().includes(q))));
   const n = new Map();
   for (const a of all) for (const t of a.tags || []) n.set(t, (n.get(t) || 0) + 1);
-  sugs = raw && by !== "@" ? [...n.keys()].filter(t => !picked.has(t) && t.toLowerCase().includes(q))
-    .sort((x, y) => n.get(y) - n.get(x) || x.localeCompare(y, "ja")).map(t => [t, n.get(t)]) : [];
+  // Suggestions: tags, or with "@" the devices (picking one sets the device picker)
+  const m = by === "@" ? dn : n;
+  sugs = raw ? [...m.keys()].filter(t => (by === "@" ? t !== dev : !picked.has(t)) && t.toLowerCase().includes(q))
+    .sort((x, y) => m.get(y) - m.get(x) || x.localeCompare(y, "ja")).map(t => [t, m.get(t), by === "@" ? "@" : "#"]) : [];
   $("#tags").hidden = !picked.size;
   $("#tags").replaceChildren(...[...picked].map(t => {
     const b = el("button", { onclick: () => { picked.delete(t); apply(); } }, el("span", { textContent: "#" + t }), el("b", { textContent: "×" }));
@@ -242,9 +245,9 @@ function tagPills(tags) {
 // Rebuilt only on load (not on selection) so video thumbnails aren't refetched.
 function render() {
   const rows = [];
-  if (sugs.length) rows.push(el("li", { className: "group", textContent: "タグ" }),
-    ...sugs.map(([t, c]) => el("li", { className: "sug" }, el("button", { onclick: () => pickTag(t) },
-      el("span", { className: "h", textContent: "#" }), el("span", { textContent: t }), el("span", { className: "n", textContent: c })))));
+  if (sugs.length) rows.push(el("li", { className: "group", textContent: sugs[0][2] === "@" ? "端末" : "タグ" }),
+    ...sugs.map(sg => el("li", { className: "sug" }, el("button", { onclick: () => pickSug(sg) },
+      el("span", { className: "h", textContent: sg[2] }), el("span", { textContent: sg[0] }), el("span", { className: "n", textContent: sg[1] })))));
   let g = "";
   for (const a of items) { // server sorts newest first, so groups come out in order
     if (group(a.updated) !== g) rows.push(el("li", { className: "group", textContent: g = group(a.updated) }));
@@ -469,8 +472,8 @@ $("#full").addEventListener("click", e => {
 // ==== Keys, sidebar, refresh ====
 addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]:modal")) clearTags(); });
 $("#q").addEventListener("input", apply);
-// Enter takes the top tag suggestion.
-$("#q").addEventListener("keydown", e => { if (enter(e) && sugs.length) { e.preventDefault(); pickTag(sugs[0][0]); } });
+// Enter takes the top suggestion (a tag, or with "@" a device).
+$("#q").addEventListener("keydown", e => { if (enter(e) && sugs.length) { e.preventDefault(); pickSug(sugs[0]); } });
 $("#back").addEventListener("click", () => { location.hash = ""; });
 
 // Sidebar collapse (two-pane only). Remembered per device; storage may be unavailable, which is fine.
