@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io/fs"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -139,6 +143,29 @@ func TestAPIReadsRefuseOtherSites(t *testing.T) {
 	}
 	if rec := do(app, "GET", "/", "", "Sec-Fetch-Site", "cross-site"); rec.Code != 200 {
 		t.Errorf("a link into the app: %d", rec.Code)
+	}
+}
+
+// A file name with a newline can't forge a log line: errors that may carry one are logged quoted. Opening a
+// share link logs nothing (the internet can open them without end).
+func TestLogLinesQuoted(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	forged := "a.html\n2026/01/01 00:00:00 audit: forged"
+	httpErr(httptest.NewRecorder(), fmt.Errorf("duplicate file name: %s", forged))
+	serverErr(httptest.NewRecorder(), "x", &fs.PathError{Op: "open", Path: "/d/" + forged, Err: fs.ErrPermission})
+	pathless(&fs.PathError{Op: "open", Path: "/d/" + forged, Err: fs.ErrPermission})
+	if strings.Count(buf.String(), "\n") != 3 || strings.Count(buf.String(), "audit: forged") != 3 { // one line each
+		t.Errorf("log:\n%s", buf.String())
+	}
+
+	_, app, sh := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "x"})
+	o := makeShare(t, app, m.ID, `{"days":1}`)
+	buf.Reset()
+	if rec := do(sh, "GET", "/s/"+o.Token+"/", ""); rec.Code != 302 || strings.Contains(buf.String(), m.ID) {
+		t.Errorf("open: %d, logged %q", rec.Code, buf.String())
 	}
 }
 

@@ -101,7 +101,6 @@ func (a *App) ShareHandler(base string) http.Handler {
 			if isMarkdown(v.Entry) {
 				to += "?render"
 			}
-			log.Printf("share %s…: %s v%d opened", token[:min(4, len(token))], sh.ID, sh.Version)
 			http.Redirect(w, r, to, http.StatusFound)
 			return
 		}

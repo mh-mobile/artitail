@@ -217,7 +217,7 @@ func toolGuard(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		res, err := next(ctx, method, req)
 		if r, ok := res.(*mcp.CallToolResult); ok && diskErr(r.GetError()) {
-			log.Printf("mcp %s: %v", method, r.GetError())
+			log.Printf("mcp %s: %q", method, r.GetError())
 			res = toolErr(errors.New(diskErrMsg))
 		}
 		return res, err

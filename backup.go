@@ -74,7 +74,7 @@ func (s *Store) Export(w io.Writer) (int, error) {
 		m, err := s.get(e.Name())
 		if err != nil {
 			if !errors.Is(err, errNotFound) { // errNotFound: a folder left by a crash before its meta
-				log.Printf("export: %s left out: %v", e.Name(), err)
+				log.Printf("export: %s left out: %q", e.Name(), err)
 				left = append(left, e.Name())
 			}
 			continue
@@ -88,7 +88,7 @@ func (s *Store) Export(w io.Writer) (int, error) {
 			if missing == nil {
 				kept = append(kept, v)
 			} else if !errors.Is(missing, fs.ErrNotExist) { // not a delete
-				log.Printf("export: %s v%d left out: %v", m.ID, v.Version, missing)
+				log.Printf("export: %s v%d left out: %q", m.ID, v.Version, missing)
 				left = append(left, fmt.Sprintf("%s v%d", m.ID, v.Version))
 			}
 		}
@@ -523,7 +523,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Disposition", "attachment") // the page names the file
 		w.Header().Set("Cache-Control", "no-store")
 		if err := a.store.ZipVersion(ctxWriter{r.Context(), w}, m, ver); err != nil {
-			log.Printf("zip %s v%d: %v", m.ID, v, err)
+			log.Printf("zip %s v%d: %q", m.ID, v, err)
 			panic(http.ErrAbortHandler) // cut the connection: the client must not get a "complete" broken zip
 		}
 	})

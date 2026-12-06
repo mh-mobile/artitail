@@ -226,7 +226,7 @@ func (c ctxWriter) Write(p []byte) (int, error) {
 
 // serverErr logs the cause and answers 500 without it (it names paths on this Mac).
 func serverErr(w http.ResponseWriter, what string, err error) {
-	log.Printf("%s: %v", what, err)
+	log.Printf("%s: %q", what, err) // quoted: it can carry file names, which can hold a newline
 	http.Error(w, diskErrMsg, http.StatusInternalServerError)
 }
 
@@ -256,7 +256,7 @@ func httpErr(w http.ResponseWriter, err error) {
 		serverErr(w, "error", err)
 		return
 	}
-	log.Printf("error: %v", err)
+	log.Printf("error: %q", err)
 	http.Error(w, err.Error(), http.StatusBadRequest)
 }
 

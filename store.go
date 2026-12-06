@@ -114,7 +114,7 @@ func (s *Store) sweep() {
 			rest, ok := strings.CutPrefix(strings.TrimPrefix(f.Name(), "thumb-"), "v") // v<N>, thumb-v<N>.jpg
 			n, err := strconv.Atoi(strings.SplitN(rest, ".", 2)[0])
 			if _, listed := m.At(n); ok && err == nil && n > 0 && !listed {
-				log.Printf("start: removing %s/%s (no such version)", m.ID, f.Name())
+				log.Printf("start: removing %s/%q (no such version)", m.ID, f.Name())
 				os.RemoveAll(filepath.Join(s.dir, m.ID, f.Name()))
 			}
 		}
@@ -202,7 +202,7 @@ func foldName(p string) string { return strings.ToLower(norm.NFC.String(p)) }
 // server's: httpErr answers them 500 without their text.
 func pathless(err error) error {
 	if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
-		log.Printf("store: %v", err)
+		log.Printf("store: %q", err)
 		return fmt.Errorf("%s failed: %w", pe.Op, pe.Err)
 	}
 	return err
@@ -526,7 +526,7 @@ func (s *Store) Delete(id string, latest int) error {
 		return err
 	}
 	if err := os.RemoveAll(tmp); err != nil {
-		log.Printf("delete %s: %v", id, err)
+		log.Printf("delete %s: %q", id, err)
 	}
 	return nil
 }
@@ -567,7 +567,7 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 		os.Remove(filepath.Join(dir, f))
 	}
 	if err := os.RemoveAll(filepath.Join(dir, fmt.Sprintf("v%d", v))); err != nil {
-		log.Printf("delete %s v%d: %v (cleared at the next start)", id, v, err)
+		log.Printf("delete %s v%d: %q (cleared at the next start)", id, v, err)
 	}
 	return m, nil
 }
