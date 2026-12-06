@@ -106,6 +106,23 @@ func TestHostGuard(t *testing.T) {
 	}
 }
 
+// The app, files and share hosts tell browsers to use HTTPS only; -dev serves plain HTTP on localhost, so not there.
+func TestHSTS(t *testing.T) {
+	a, app, files := newTestApp(t)
+	a.shares = &Shares{}
+	for name, h := range map[string]http.Handler{"app": app, "files": files, "share": a.ShareHandler("http://example.com:8082")} {
+		if v := do(h, "GET", "/", "").Header().Get("Strict-Transport-Security"); v != "" {
+			t.Errorf("%s over http: %q", name, v)
+		}
+	}
+	a.appURL, a.filesURL = "https://example.com", "https://example.com"
+	for name, h := range map[string]http.Handler{"app": a.Handler(nil), "files": a.FilesHandler(), "share": a.ShareHandler("https://example.com")} {
+		if v := do(h, "GET", "/", "").Header().Get("Strict-Transport-Security"); v != "max-age=31536000" {
+			t.Errorf("%s: %q", name, v)
+		}
+	}
+}
+
 func TestRejects(t *testing.T) {
 	_, app, files := newTestApp(t)
 	for _, name := range []string{"../evil.html", "/etc/passwd", "a/../../b", ".git/config"} {

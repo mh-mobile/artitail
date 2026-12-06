@@ -46,10 +46,14 @@ func (a *App) whoami(r *http.Request) string {
 
 // hostGuard answers only to the expected host name (port and case ignored). Defence in
 // depth against DNS rebinding; production is TLS-only, so it matters mostly for -dev.
+// Every host goes through it, so it also tells browsers to use only HTTPS there (not in -dev: plain HTTP).
 func hostGuard(base string, h http.Handler) http.Handler {
 	u, _ := url.Parse(base)
 	want := u.Hostname()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u.Scheme == "https" {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		host := r.Host
 		if hn, _, err := net.SplitHostPort(host); err == nil {
 			host = hn
