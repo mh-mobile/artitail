@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -384,4 +385,34 @@ func TestAskWorkFolderNotEmptied(t *testing.T) {
 	if l := buf.String(); !strings.Contains(l, "audit: forged") || strings.Contains(l, "\n2026-01-01") { // the name, quoted on one line
 		t.Errorf("log:\n%s", l)
 	}
+}
+
+// A page that stays connected but stops reading the answer doesn't hold the slot: each write has a deadline.
+func TestAskSlotFreedWhenPageStopsReading(t *testing.T) {
+	defer func(n int64, d time.Duration) { askMaxOut, uploadIdle = n, d }(askMaxOut, uploadIdle)
+	askMaxOut, uploadIdle = 1<<40, 500*time.Millisecond
+	a, app, _ := askApp(t, askInit+`
+big=$(head -c 1048576 /dev/zero | tr '\0' a)
+while :; do printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"%s"}}}\n' "$big"; done`)
+	a.ask.timeout = 30 * time.Second
+	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
+	srv := httptest.NewServer(app)
+	defer srv.Close()
+	c, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close() // before srv.Close, which waits for the request
+	body := `{"question":"q"}`
+	fmt.Fprintf(c, "POST /api/artifacts/%s/versions/1/ask HTTP/1.1\r\nHost: example.com\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", m.ID, len(body), body)
+	waitFor := func(what string, held bool) {
+		t.Helper()
+		for start := time.Now(); (len(a.ask.slot) == 1) != held; time.Sleep(20 * time.Millisecond) {
+			if time.Since(start) > 10*time.Second {
+				t.Fatal(what)
+			}
+		}
+	}
+	waitFor("never answered", true)
+	waitFor("the slot is still held by a page that reads nothing", false)
 }

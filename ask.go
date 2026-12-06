@@ -220,7 +220,8 @@ func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 	rc := http.NewResponseController(w)
 	send := func(v any) error {
 		b, _ := json.Marshal(v)
-		if _, err := w.Write(append(b, '\n')); err != nil {
+		// Each write with a deadline: a page that stays connected but stops reading would hold the slot for ever
+		if _, err := (idleWriter{w, rc}).Write(append(b, '\n')); err != nil {
 			return err
 		}
 		return rc.Flush()
