@@ -191,7 +191,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		for i, m := range list {
 			rows[i] = listRowOf(m)
 		}
-		writeJSON(w, map[string]any{"files_url": a.filesURL, "artifacts": rows, "version": version})
+		writeBigJSON(w, r, map[string]any{"files_url": a.filesURL, "artifacts": rows, "version": version})
 	})
 	mux.HandleFunc("GET /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		node, bot := a.device(r)
@@ -200,7 +200,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			a.httpErr(w, r, err)
 			return
 		}
-		writeJSON(w, a.describe(r, m))
+		writeBigJSON(w, r, a.describe(r, m))
 	})
 	mux.HandleFunc("GET /api/artifacts/{id}/thumb", func(w http.ResponseWriter, r *http.Request) {
 		// v is required: an unversioned URL would be cached as immutable and go stale on the next publish.

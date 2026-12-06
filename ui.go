@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"embed"
 	"encoding/base64"
@@ -26,6 +28,15 @@ var indexHTML = []byte(strings.NewReplacer(
 	`<link rel="stylesheet" href="app.css">`, "<style>\n"+appCSS+"</style>",
 	`<script src="app.js"></script>`, "<script>\n"+enJS+appJS+"</script>",
 ).Replace(indexSrc))
+
+// indexGz is indexHTML gzipped once, at start.
+var indexGz = func() []byte {
+	var b bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&b, gzip.BestCompression)
+	zw.Write(indexHTML)
+	zw.Close()
+	return b.Bytes()
+}()
 
 //go:embed ui/manifest.webmanifest
 var manifest []byte
@@ -58,6 +69,12 @@ func (a *App) uiRoutes(mux *http.ServeMux) {
 		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
 		// no-store: with no-cache, Safari on the iPhone still reopened the old page after an upgrade
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Vary", "Accept-Encoding")
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") { // read on every open: 136 KB, 42 KB gzipped
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Write(indexGz)
+			return
+		}
 		w.Write(indexHTML)
 	})
 	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {

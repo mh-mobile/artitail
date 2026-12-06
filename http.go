@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -325,6 +326,22 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(v)
+}
+
+// writeBigJSON is writeJSON gzipped for a client that takes it: the list (~7x smaller), read again each time the
+// app comes back, and an artifact, read every 30 s while it's open. Only for what holds no secret (share tokens):
+// a compressed secret next to text a publisher chose can be guessed from the size (BREACH).
+func writeBigJSON(w http.ResponseWriter, r *http.Request, v any) {
+	w.Header().Add("Vary", "Accept-Encoding")
+	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		writeJSON(w, v)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Encoding", "gzip")
+	zw := gzip.NewWriter(w)
+	json.NewEncoder(zw).Encode(v)
+	zw.Close()
 }
 
 // idleWriter drops a download the client stopped reading (it would hold its file and connection).

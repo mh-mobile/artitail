@@ -152,7 +152,7 @@ function apply() {
   // Under it, the devices: only with two or more to pick from (all from one Mac: nothing to narrow)
   const devs = [...dn.keys()].sort((x, y) => x.localeCompare(y, "ja"));
   $("#dev").hidden = devs.length < 2 && !dev;
-  menu($("#dev"), $("#devm"), dev, devs, dn, d => d ? projBadge(d) : allBadge(), d => d || t("すべての端末"), setDev);
+  menu($("#dev"), $("#devm"), dev, devs, dn, d => d ? projBadge(d) : allBadge(), d => d ? "@" + d : t("すべての端末"), setDev); // "@": as the search picks one
   items = all.filter(a => inProj(a) && inDev(a) && [...picked].every(tag => (a.tags || []).includes(tag)) &&
     (!q || (by === "#" ? (a.tags || []).some(tag => tag.toLowerCase().includes(q)) : by === "@" ? (a.device || "").toLowerCase().includes(q)
       : [a.title, a.description || "", (a.tags || []).join(" "), t(kind(a.entry)), a.entry, a.project || ""].join("\n").toLowerCase().includes(q))));

@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -148,5 +151,26 @@ func TestListByDevice(t *testing.T) {
 		if l.Total != len(l.Artifacts) || strings.Join(ids, ",") != want {
 			t.Errorf("list_artifacts device %q: %s", q, text)
 		}
+	}
+}
+
+// The page, the list and an artifact go gzipped to a client that takes it (the app reads them again and again),
+// as they are to one that doesn't; what holds share tokens never does (BREACH).
+func TestGzipped(t *testing.T) {
+	_, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "x"})
+	for _, p := range []string{"/", "/api/artifacts", "/api/artifacts/" + m.ID} {
+		plain := do(app, "GET", p, "")
+		rec := do(app, "GET", p, "", "Accept-Encoding", "gzip, deflate, br")
+		zr, err := gzip.NewReader(rec.Body)
+		if err != nil || rec.Header().Get("Content-Encoding") != "gzip" || plain.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("%s: %v %v", p, err, rec.Header())
+		}
+		if b, _ := io.ReadAll(zr); !bytes.Equal(b, plain.Body.Bytes()) || len(b) < 10 {
+			t.Errorf("%s: %q", p, b[:min(len(b), 80)])
+		}
+	}
+	if rec := do(app, "GET", "/api/shares", "", "Accept-Encoding", "gzip"); rec.Header().Get("Content-Encoding") != "" {
+		t.Errorf("share links: %v", rec.Header())
 	}
 }

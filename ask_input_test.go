@@ -312,7 +312,7 @@ func TestAskVideoMoment(t *testing.T) {
 	if strings.Join(hs, ",") != `"public/subs.vtt","a.md"` {
 		t.Errorf("subtitles not first: %v", hs)
 	}
-	types, note, hs = blocks(nil)
+	types, _, hs = blocks(nil)
 	if strings.Contains(types, "image") || strings.Join(hs, ",") != `"a.md","public/subs.vtt"` {
 		t.Errorf("no time: %s %v", types, hs)
 	}
