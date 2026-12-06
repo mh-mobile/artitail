@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -409,5 +410,43 @@ func TestRestoreAfterDeleteKeepsNumbersUsed(t *testing.T) {
 	}
 	if rec := do(files, "GET", "/"+m.ID+"/v3/index.html", ""); rec.Code != 404 {
 		t.Errorf("v3 serves %q", rec.Body)
+	}
+}
+
+// A meta just under the limit (compact, as checkMeta measures it) is restored: from a backup made now, and
+// from an older one whose meta.json is indented, which makes it larger than the limit.
+func TestBackupNearMetaLimit(t *testing.T) {
+	defer func(m int) { metaMax = m }(metaMax)
+	metaMax = 4096
+	a, _, _ := newTestApp(t)
+	m, err := a.store.Publish(&Meta{Title: "t"}, func(put func(string, io.Reader) error) error {
+		for i := range 120 {
+			if err := put(fmt.Sprintf("f%03d.txt", i), strings.NewReader("x")); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact, _ := json.Marshal(m)
+	indented, _ := json.MarshalIndent(m, "", "  ")
+	if len(compact) > metaMax || len(indented) <= metaMax {
+		t.Fatalf("not near the limit: %d compact, %d indented", len(compact), len(indented))
+	}
+	var zipped bytes.Buffer
+	if _, err := a.store.Export(&zipped); err != nil {
+		t.Fatal(err)
+	}
+	old := map[string]string{m.ID + "/meta.json": string(indented)}
+	for _, f := range m.Files {
+		old[m.ID+"/v1/"+f] = "x"
+	}
+	for name, z := range map[string][]byte{"made now": zipped.Bytes(), "indented": buildZip(old)} {
+		b, _, _ := newTestApp(t)
+		if res, err := b.store.Import(bytes.NewReader(z), int64(len(z)), true); err != nil || len(res.Added) != 1 {
+			t.Errorf("%s: %v %+v", name, err, res)
+		}
 	}
 }

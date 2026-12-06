@@ -66,8 +66,8 @@ func (s *Store) Export(w io.Writer) (int, error) {
 			continue
 		}
 		m.Versions = kept
-		// After its files, so it lists only versions that are in the zip
-		b, _ := json.MarshalIndent(m, "", "  ")
+		// After its files, so it lists only versions that are in the zip. Compact: what checkMeta measures.
+		b, _ := json.Marshal(m)
 		if err := add(z, m.ID+"/meta.json", m.Updated, func(w io.Writer) error { _, err := w.Write(b); return err }); err != nil {
 			return n, err
 		}
@@ -320,11 +320,13 @@ func readJSON(f *zip.File, v any) error {
 		return err
 	}
 	defer r.Close()
-	b, err := io.ReadAll(io.LimitReader(r, metaMax+1))
+	// Room for indenting: older backups' meta.json is indented, up to ~3.3x its compact size for short names.
+	// checkMeta then holds it to metaMax, as publishing does.
+	b, err := io.ReadAll(io.LimitReader(r, int64(4*metaMax)+1))
 	if err != nil {
 		return err
 	}
-	if len(b) > metaMax {
+	if len(b) > 4*metaMax {
 		return errors.New("meta.json is too large")
 	}
 	return json.Unmarshal(b, v)

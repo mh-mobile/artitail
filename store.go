@@ -139,10 +139,9 @@ func (s *Store) projectSpelling(p, self string) string {
 }
 
 // Limits of a meta, the same for publishing, editing and importing a backup: what's published can be restored.
-const (
-	metaMaxText = 64 << 10 // title, description and tags together: List sends them all each time
-	metaMax     = 8 << 20  // meta.json, which grows with versions × files (List reads every one)
-)
+const metaMaxText = 64 << 10 // title, description and tags together: List sends them all each time
+
+var metaMax = 8 << 20 // meta.json as compact JSON, which grows with versions × files (List reads every one)
 
 func checkMeta(m *Meta) error {
 	if len(m.Title)+len(m.Description)+len(strings.Join(m.Tags, "")) > metaMaxText {
