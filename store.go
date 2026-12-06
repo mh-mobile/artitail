@@ -253,6 +253,10 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if len(files) == 0 {
 		return nil, errors.New("no files")
 	}
+	// On the disk before any meta lists them (synced in the order they are committed)
+	if err := syncTree(tmp); err != nil {
+		return nil, pathless(err)
+	}
 	sort.Strings(files)
 	id := in.ID
 	if id != "" && !validID(id) {
@@ -322,7 +326,14 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if err := os.Rename(tmp, vdir); err != nil {
 		return nil, err
 	}
-	if err := writeJSONAtomic(filepath.Join(s.dir, m.ID, "meta.json"), m); err != nil {
+	err = syncDir(filepath.Dir(vdir))
+	if err == nil && id == "" {
+		err = syncDir(s.dir) // the artifact's new folder
+	}
+	if err == nil {
+		err = writeJSONAtomic(filepath.Join(s.dir, m.ID, "meta.json"), m)
+	}
+	if err != nil {
 		gone := vdir // not published: nothing lists it
 		if id == "" {
 			gone = filepath.Dir(vdir)
@@ -386,7 +397,48 @@ func writeJSONAtomic(name string, v any) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, name)
+	if err := os.Rename(tmp, name); err != nil {
+		return err
+	}
+	// The rename itself, for a power loss. Not an error: the new content is in place, and callers undo on errors.
+	if err := syncDir(filepath.Dir(name)); err != nil {
+		log.Printf("sync %s: %v", filepath.Base(name), err)
+	}
+	return nil
+}
+
+// fsync puts a file's data or a folder's entries on the drive. os.File.Sync (F_FULLFSYNC on macOS) also
+// flushes the drive's cache, with all that was fsynced before it in it. A variable for a test to watch.
+var fsync = func(f *os.File) error { return syscall.Fsync(int(f.Fd())) }
+
+// syncTree makes everything under dir durable before a rename makes it visible: each file and folder is
+// fsynced, then one full sync of dir flushes the drive's cache (one per file would take ~6 ms each).
+func syncTree(dir string) error {
+	err := filepath.WalkDir(dir, func(p string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		return fsync(f)
+	})
+	if err != nil {
+		return err
+	}
+	return syncDir(dir)
+}
+
+// syncDir makes a folder's entries (what was renamed into it) durable.
+func syncDir(dir string) error {
+	f, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
 }
 
 func (s *Store) get(id string) (*Meta, error) {

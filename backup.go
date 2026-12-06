@@ -339,6 +339,9 @@ func (s *Store) importOne(id string, byName map[string]*zip.File, keepComments b
 	if err := writeJSONAtomic(filepath.Join(tmp, "meta.json"), &m); err != nil {
 		return err
 	}
+	if err := syncTree(tmp); err != nil { // on the disk before it's renamed into the data folder
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	dir := filepath.Join(s.dir, id)
@@ -351,7 +354,13 @@ func (s *Store) importOne(id string, byName map[string]*zip.File, keepComments b
 	if err := os.RemoveAll(dir); err != nil {
 		return err
 	}
-	return os.Rename(tmp, dir)
+	if err := os.Rename(tmp, dir); err != nil {
+		return err
+	}
+	if err := syncDir(s.dir); err != nil { // the rename; it's in place, so not an error
+		log.Printf("import: sync %s: %v", id, err)
+	}
+	return nil
 }
 
 func readJSON(f *zip.File, v any) error {

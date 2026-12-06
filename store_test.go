@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -379,4 +380,39 @@ func TestUnlistedVersionsCleared(t *testing.T) {
 	if strings.Join(left, " ") != "meta.json thumb-v2.jpg v1 v2" {
 		t.Errorf("left: %v", left)
 	}
+}
+
+// Every file and folder of a version is on the disk before the meta that lists it, so a power loss can't
+// leave a listed version with missing or empty files. Publishing and importing.
+func TestSyncedBeforeListed(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "1"})
+	var synced []string
+	listed := func() bool { return false }
+	defer func(f func(*os.File) error) { fsync = f }(fsync)
+	fsync = func(f *os.File) error {
+		if !listed() {
+			synced = append(synced, filepath.ToSlash(f.Name()))
+		}
+		return nil
+	}
+	check := func(what string, want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !slices.ContainsFunc(synced, func(p string) bool { return strings.HasSuffix(p, "/"+w) }) {
+				t.Errorf("%s: %s not synced before it was listed (synced %q)", what, w, synced)
+			}
+		}
+	}
+	listed = func() bool { cur, _ := a.store.Get(m.ID); return cur.Version == 2 }
+	publish(t, app, m.ID, map[string]string{"a.html": "2", "sub/b.txt": "3"})
+	check("publish", "a.html", "sub", "sub/b.txt")
+
+	synced = nil
+	listed = func() bool { _, err := a.store.Get(badID); return err == nil }
+	z := buildZip(map[string]string{badID + "/meta.json": backupMeta(badID, nil, "sub/b.txt"), badID + "/v1/sub/b.txt": "x"})
+	if res, err := a.store.Import(bytes.NewReader(z), int64(len(z)), true); err != nil || len(res.Added) != 1 {
+		t.Fatalf("import: %v %+v", err, res)
+	}
+	check("import", "v1", "v1/sub", "v1/sub/b.txt", "meta.json")
 }
