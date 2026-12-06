@@ -34,26 +34,37 @@ const (
 	importMaxVersion = 1 << 20 // far above any real count; keeps version arithmetic from overflowing
 )
 
-var importMaxEntries = 1_000_000
+var (
+	importMaxEntries       = 1_000_000
+	importMaxDir     int64 = 256 << 20 // bytes of a zip's list of files: a real one of a million is ~150 MB
+)
 
 // zipCounter stops archive/zip's parse of a zip's central directory once it has read more headers than
-// importMaxEntries. archive/zip reads headers until a bad one, whatever count the zip declares, so len(z.File)
+// importMaxEntries, or more than importMaxDir bytes. archive/zip reads headers until a bad one, whatever count
+// the zip declares, and keeps each one's name, extra field and comment (up to 64 KB each), so len(z.File)
 // can be checked only after the whole directory is in memory (~4x the zip, for a zip of empty entries).
 // It counts header signatures in what is read: one split between two reads is missed (it reads 4 KB at a
 // time, so ~1% more at most), and len(z.File) is checked after.
 type zipCounter struct {
 	io.ReaderAt
 	headers int
+	read    int64
 	parsed  bool // what's read now is files
 }
 
-var errTooManyFiles = fmt.Errorf("%w: too many files", errBadBackup)
+var (
+	errTooManyFiles = fmt.Errorf("%w: too many files", errBadBackup)
+	errDirTooLarge  = fmt.Errorf("%w: its list of files is too large", errBadBackup)
+)
 
 func (c *zipCounter) ReadAt(p []byte, off int64) (int, error) {
 	n, err := c.ReaderAt.ReadAt(p, off)
 	if !c.parsed {
 		if c.headers += bytes.Count(p[:n], []byte("PK\x01\x02")); c.headers > importMaxEntries {
 			return 0, errTooManyFiles
+		}
+		if c.read += int64(n); c.read > importMaxDir {
+			return 0, errDirTooLarge
 		}
 	}
 	return n, err
@@ -270,10 +281,12 @@ func (s *Store) Import(r io.ReaderAt, size int64, keepComments bool) (*ImportRes
 	zc := &zipCounter{ReaderAt: r}
 	z, err := zip.NewReader(zc, size)
 	zc.parsed = true
-	if errors.Is(err, errTooManyFiles) || err == nil && len(z.File) > importMaxEntries {
-		return nil, errTooManyFiles
+	if errors.Is(err, errBadBackup) { // zipCounter's
+		return nil, err
 	} else if err != nil {
 		return nil, fmt.Errorf("%w: not a zip", errBadBackup)
+	} else if len(z.File) > importMaxEntries {
+		return nil, errTooManyFiles
 	}
 	// Only names meta asks for are ever read, so paths in the zip itself (../x, absolute) are never used.
 	byName := map[string]*zip.File{}

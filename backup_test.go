@@ -575,6 +575,35 @@ func TestImportCapsEntriesFirst(t *testing.T) {
 	}
 }
 
+// A zip whose headers have the longest names, extra fields and comments (archive/zip keeps all three) is refused
+// before it reads more than importMaxDir of them: 393 MB of them took 640 MB.
+func TestImportCapsDirectoryBytes(t *testing.T) {
+	const n, l = 20, 0xffff
+	le := binary.LittleEndian
+	var z []byte
+	for range n {
+		h := append([]byte("PK\x01\x02"), make([]byte, 42)...)
+		le.PutUint16(h[28:], l) // name, extra, comment
+		le.PutUint16(h[30:], l)
+		le.PutUint16(h[32:], l)
+		extra := append([]byte{0xfe, 0xca, 0xfb, 0xff}, make([]byte, l-4)...)
+		z = slices.Concat(z, h, bytes.Repeat([]byte("a"), l), extra, bytes.Repeat([]byte("c"), l))
+	}
+	end := append([]byte("PK\x05\x06"), make([]byte, 18)...)
+	le.PutUint16(end[8:], n)
+	le.PutUint16(end[10:], n)
+	le.PutUint32(end[12:], uint32(len(z)))
+	z = append(z, end...)
+
+	defer func(n int64) { importMaxDir = n }(importMaxDir)
+	importMaxDir = 1 << 20
+	a, _, _ := newTestApp(t)
+	r := &readCount{ReaderAt: bytes.NewReader(z)}
+	if _, err := a.store.Import(r, int64(len(z)), true); !errors.Is(err, errDirTooLarge) || r.n > 2<<20 {
+		t.Errorf("read %d bytes of a %d-byte zip: %v", r.n, len(z), err)
+	}
+}
+
 // tailReader is a file of size bytes: zeros, then tail.
 type tailReader struct {
 	size int64
