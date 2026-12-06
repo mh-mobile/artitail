@@ -277,6 +277,16 @@ func (s *Store) importOne(id string, byName map[string]*zip.File, keepComments b
 	if m.Version > l.Version { // the latest was deleted: its number stays used
 		m.LastVersion = max(m.LastVersion, m.Version)
 	}
+	// Deleted here after this backup was made: the numbers it used since stay used too
+	var gone int
+	if b, err := os.ReadFile(filepath.Join(s.dir, ".deleted", id)); err == nil {
+		json.Unmarshal(b, &gone)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if gone > l.Version {
+		m.LastVersion = max(m.LastVersion, gone)
+	}
 	m.Version, m.Entry, m.Files, m.CreatedBy = l.Version, l.Entry, l.Files, l.CreatedBy
 	// As Publish would: an empty title becomes the first file's name. created_by and times are kept:
 	// this restores your own backup (anyone on the tailnet can import, as anyone can publish).

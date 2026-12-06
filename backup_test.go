@@ -386,3 +386,28 @@ func TestFolderName(t *testing.T) {
 		}
 	}
 }
+
+// A backup restored after the artifact was deleted never hands out a number it used since: files are cached
+// as immutable by number, so a reused v3 would show the deleted v3.
+func TestRestoreAfterDeleteKeepsNumbersUsed(t *testing.T) {
+	a, app, files := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "one"})
+	publish(t, app, m.ID, map[string]string{"index.html": "two"})
+	var zipped bytes.Buffer
+	if _, err := a.store.Export(&zipped); err != nil {
+		t.Fatal(err)
+	}
+	publish(t, app, m.ID, map[string]string{"index.html": "three"})
+	if err := a.store.Delete(m.ID, 3); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := a.store.Import(bytes.NewReader(zipped.Bytes()), int64(zipped.Len()), true); err != nil || len(res.Added) != 1 {
+		t.Fatalf("import: %v %+v", err, res)
+	}
+	if v := publish(t, app, m.ID, map[string]string{"index.html": "four"}).Version; v != 4 {
+		t.Fatalf("published as v%d after the restore", v)
+	}
+	if rec := do(files, "GET", "/"+m.ID+"/v3/index.html", ""); rec.Code != 404 {
+		t.Errorf("v3 serves %q", rec.Body)
+	}
+}

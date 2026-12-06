@@ -41,6 +41,7 @@ type Meta struct {
 	CreatedBy   string        `json:"created_by,omitempty"` // of the latest version; set by the server, never by clients
 	// Highest version number ever used, once the latest was deleted. Numbers are never reused:
 	// files are served as immutable, so a reused v3 URL would show the deleted v3 from caches.
+	// A deleted artifact's is kept in <data>/.deleted/<id>, for a backup of it restored later.
 	LastVersion int       `json:"last_version,omitempty"`
 	Comments    []Comment `json:"comments,omitempty"` // comments.go
 	// Resolves: ids of comments a new version addresses (set by an owner's publish; never stored)
@@ -390,6 +391,13 @@ func (s *Store) Delete(id string, latest int) error {
 	}
 	if m.Version != latest {
 		return errStale
+	}
+	// Its numbers stay used: a backup restored later must not serve other files under them
+	if err := os.MkdirAll(filepath.Join(s.dir, ".deleted"), 0o755); err != nil {
+		return err
+	}
+	if err := writeJSONAtomic(filepath.Join(s.dir, ".deleted", id), max(m.Version, m.LastVersion)); err != nil {
+		return err
 	}
 	if err := s.forget(id, 0); err != nil {
 		return err
