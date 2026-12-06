@@ -245,3 +245,15 @@ func TestListArtifactsBounded(t *testing.T) {
 		t.Errorf("past the end: %+v", out)
 	}
 }
+
+// publish_artifact checks the disk's free space as an upload does.
+func TestPublishOverMCPChecksDisk(t *testing.T) {
+	defer func(d int64) { diskSpare = d }(diskSpare)
+	a, _, _ := newTestApp(t)
+	cs := mcpClient(t, a)
+	diskSpare = 1 << 62
+	text, isErr := call(t, cs, "publish_artifact", map[string]any{"title": "x", "project": "", "files": []map[string]any{{"path": "a.html", "content": "x"}}})
+	if l, _ := a.store.List("", "", ""); !isErr || text != errDiskFull.Error() || len(l) != 0 {
+		t.Errorf("%v %s, %d published", isErr, text, len(l))
+	}
+}

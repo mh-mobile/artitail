@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -11,13 +12,26 @@ import (
 
 var uploadMax int64 = 8 << 30 // one upload (a long video fits)
 
+// ponytail: a few uploads at once, each checked against the free space as it starts; one of unknown length can
+// still write up to uploadMax past diskSpare (each of them). Check the free space while writing if that bites.
+var uploadSem = make(chan struct{}, 2)
+
+var errDiskFull = errors.New("この Mac のディスクの空きが足りません")
+
 // upload accepts multipart: fields id, title, description, tags (comma separated), project (new artifacts only), entry;
 // any file part is stored under its filename, which may include directories
 // (curl -F "file=@logo.png;filename=assets/logo.png").
-// Uploads come from anyone on the tailnet: bounded in size, in time without sending, and by the disk's free space.
+// Uploads come from anyone on the tailnet: bounded in size, in number at once, in time without sending, and by the
+// disk's free space.
 func (a *App) upload(w http.ResponseWriter, r *http.Request) {
+	select { // the free space is checked once it's this one's turn: the ones before it have written
+	case uploadSem <- struct{}{}:
+		defer func() { <-uploadSem }()
+	case <-r.Context().Done():
+		return
+	}
 	if free, ok := freeSpace(a.store.dir); ok && free-max(r.ContentLength, 0) < diskSpare {
-		http.Error(w, "この Mac のディスクの空きが足りません", http.StatusInsufficientStorage)
+		http.Error(w, errDiskFull.Error(), http.StatusInsufficientStorage)
 		return
 	}
 	body := &idleBody{r: http.MaxBytesReader(w, r.Body, uploadMax), rc: http.NewResponseController(w)}

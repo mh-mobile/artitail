@@ -118,3 +118,34 @@ func TestUploadFieldReadError(t *testing.T) {
 		t.Errorf("published as %q", l[0].Title)
 	}
 }
+
+// Only a few uploads write at once; the others wait their turn (each is checked against the free space then).
+func TestUploadsTakeTurns(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	for range cap(uploadSem) {
+		uploadSem <- struct{}{}
+	}
+	done := make(chan int)
+	go func() {
+		body, ct := multipartBody(t, nil, map[string]string{"a.html": "x"})
+		done <- post(app, body, ct).Code
+	}()
+	free := func() {
+		for len(uploadSem) > 0 {
+			<-uploadSem
+		}
+	}
+	defer free()
+	select {
+	case c := <-done:
+		t.Fatalf("didn't wait: %d", c)
+	case <-time.After(200 * time.Millisecond):
+	}
+	<-uploadSem
+	if c := <-done; c != 200 {
+		t.Errorf("after its turn: %d", c)
+	}
+	if l, _ := a.store.List("", "", ""); len(l) != 1 {
+		t.Errorf("%d published", len(l))
+	}
+}

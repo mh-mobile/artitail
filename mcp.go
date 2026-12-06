@@ -113,6 +113,13 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
   curl -F title="..." -F description="..." -F tags="a,b" -F project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
 (add -F id=<id> for a new version, -F resolves=<id1>,<id2> for the comments it addresses; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.appURL),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
+		var size int64 // base64 decodes smaller: at most this
+		for _, f := range in.Files {
+			size += int64(len(f.Content))
+		}
+		if free, ok := freeSpace(a.store.dir); ok && free-size < diskSpare { // as an upload
+			return nil, PublishOut{}, errDiskFull
+		}
 		meta := &Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown"}
 		if req.Extra != nil && req.Extra.Header != nil {
 			meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request
@@ -244,7 +251,8 @@ comments are the owner's open comments: what they want changed, each written whi
 
 	// Stateless: the tools need no session, so none is kept. Nothing piles up in memory, and there is no session
 	// one device could carry on as another: each request is its caller's (WhoIs, set by the /mcp wrapper).
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true})
+	// A request is read into memory: a publish of more goes over HTTP (the tool description says so).
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, MaxRequestBodyBytes: 4 << 20})
 }
 
 // untrusted goes with what get_artifact returns: an artifact (anyone on the tailnet can publish) and comments
