@@ -163,7 +163,7 @@ function put(a) {
 const fileURL =(id, version, f) => `${filesURL}/${id}/v${version}/${f.split("/").map(encodeURIComponent).join("/")}`;
 
 // Leading visual: an image file in the artifact (e.g. a poster), else the video's first frame, else a kind capsule.
-// ponytail: client-side thumbnails, no server rendering; add generated thumbnails (ffmpeg/headless) if HTML previews matter.
+// ponytail: no previews of HTML pages; add generated ones (headless) if they matter.
 // Reuse leading visuals across refreshes: recreating a <video> thumbnail makes iOS reload it and sometimes paint nothing.
 const leads = new Map();
 function lead(a) {
@@ -173,7 +173,12 @@ function lead(a) {
 }
 function makeLead(a) {
   const img = a.files.find(f => kind(f) === "画像");
-  if (img) return el("div", { className: "lead" }, el("img", { src: fileURL(a.id, a.version, img), alt: "", loading: "lazy", onerror: e => e.target.remove() }));
+  if (img) {
+    // The server's small still of it (thumb.go), not a photo of several MB; a kind it can't read (WebP, HEIC…) 404s: the file itself
+    const i = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}`, alt: "", loading: "lazy" });
+    i.onerror = () => { i.onerror = () => i.remove(); i.src = fileURL(a.id, a.version, img); };
+    return el("div", { className: "lead" }, i);
+  }
   if (kind(a.entry) === "動画") {
     // Server-rendered still (cached forever per version). Without ffmpeg on the server it 404s; fall back to the video's first frame.
     const box = el("div", { className: "lead" });

@@ -5,11 +5,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	_ "image/gif"
+	"image/jpeg"
+	_ "image/png"
+	"io"
 	"log"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -85,10 +92,10 @@ func (s *Store) Frame(ctx context.Context, id string, ver VersionInfo, sec float
 	return b, nil
 }
 
-// Thumb returns the path of a 176px square JPEG for version v's video entry,
-// generating it with ffmpeg on first use. Versions never change after publish,
-// so the file is valid forever. errNotFound if v is missing, the entry isn't a
-// video, or ffmpeg is unavailable.
+// Thumb returns the path of a 176px square JPEG of what the list shows for version v (ui/app.js lead): its
+// first image file, else its video entry. Made on first use (ffmpeg for a video); versions never change after
+// publish, so the file is valid forever. errNotFound if v is missing, it has neither, the image is of a kind
+// Go can't read (WebP, HEIC, SVG…: the list shows the file itself), or ffmpeg is unavailable.
 func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	m, err := s.get(id)
 	if err != nil {
@@ -98,8 +105,10 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	if v < 1 || !ok {
 		return "", errNotFound
 	}
+	ext := func(f string) string { return strings.ToLower(path.Ext(f)) }
+	pic := slices.IndexFunc(ver.Files, func(f string) bool { _, ok := thumbImage[ext(f)]; return ok })
 	demux := videoDemux(ver.Entry)
-	if demux == "" {
+	if pic >= 0 && !thumbImage[ext(ver.Files[pic])] || pic < 0 && demux == "" {
 		return "", errNotFound
 	}
 	out := filepath.Join(s.dir, id, fmt.Sprintf("thumb-v%d.jpg", v))
@@ -124,14 +133,19 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	if failedLately() {
 		return "", errNotFound
 	}
-	in := filepath.Join(s.dir, id, fmt.Sprintf("v%d", v), filepath.FromSlash(ver.Entry))
-	b, err := videoFrame(ctx, in, demux, 0.1, "scale=176:176:force_original_aspect_ratio=increase,crop=176:176")
+	dir := filepath.Join(s.dir, id, fmt.Sprintf("v%d", v))
+	var b []byte
+	if pic >= 0 {
+		b, err = imageThumb(filepath.Join(dir, filepath.FromSlash(ver.Files[pic])))
+	} else {
+		b, err = videoFrame(ctx, filepath.Join(dir, filepath.FromSlash(ver.Entry)), demux, 0.1, "scale=176:176:force_original_aspect_ratio=increase,crop=176:176")
+	}
 	if errors.Is(err, exec.ErrNotFound) {
 		return "", errNotFound
 	}
 	if err != nil {
 		log.Printf("thumb %s v%d: %v", id, v, err)
-		if ctx.Err() == nil { // the video's fault (bad file, no frame or 20s timeout), not a client that went away
+		if ctx.Err() == nil { // the file's fault (bad file, no frame or 20s timeout), not a client that went away
 			s.inArtifact(id, v, func() { os.WriteFile(failed, nil, 0o644) })
 		}
 		return "", errNotFound
@@ -149,4 +163,58 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	var rerr error = errNotFound
 	s.inArtifact(id, v, func() { rerr = os.Rename(tmp.Name(), out) })
 	return out, rerr
+}
+
+// The image files the list may lead with (kind() in ui/app.js): true for those Go reads for a thumbnail
+var thumbImage = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true,
+	".webp": false, ".svg": false, ".heic": false, ".heif": false, ".avif": false}
+
+// imageThumb makes a 176px square JPEG of the image file in: its middle, each pixel the average of those it
+// covers, on white (a JPEG has no transparency). Go's own decoders: no ffmpeg or ImageIO for uploaded photos.
+func imageThumb(in string) ([]byte, error) {
+	f, err := os.Open(in)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width*cfg.Height > videoMaxPixels {
+		return nil, fmt.Errorf("%dx%d is too big", cfg.Width, cfg.Height)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	src, _, err := image.Decode(f)
+	if err != nil {
+		return nil, err
+	}
+	const n = 176
+	r := src.Bounds()
+	side := min(r.Dx(), r.Dy())
+	x0, y0 := r.Min.X+(r.Dx()-side)/2, r.Min.Y+(r.Dy()-side)/2
+	dst := image.NewRGBA(image.Rect(0, 0, n, n))
+	for y := range n {
+		for x := range n {
+			// The source pixels this one covers (at least one: a small image is enlarged)
+			sx0, sy0 := x0+x*side/n, y0+y*side/n
+			sx1, sy1 := max(x0+(x+1)*side/n, sx0+1), max(y0+(y+1)*side/n, sy0+1)
+			var cr, cg, cb, ca, c uint64
+			for sy := sy0; sy < sy1; sy++ {
+				for sx := sx0; sx < sx1; sx++ {
+					pr, pg, pb, pa := src.At(sx, sy).RGBA()
+					cr, cg, cb, ca, c = cr+uint64(pr), cg+uint64(pg), cb+uint64(pb), ca+uint64(pa), c+1
+				}
+			}
+			white := 0xffff - ca/c // RGBA() is premultiplied: what's see-through shows the white under it
+			dst.Set(x, y, color.RGBA64{uint16(cr/c + white), uint16(cg/c + white), uint16(cb/c + white), 0xffff})
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 85}); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }

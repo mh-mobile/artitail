@@ -1,8 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -67,6 +72,55 @@ func TestThumbFailureRemembered(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(a.store.dir, out.Artifact.ID, "thumb-v1.failed")); err != nil {
 		t.Fatal("failure not remembered; every GET would rerun ffmpeg")
+	}
+}
+
+// A photo the list leads with gets a small thumbnail too (Go's decoders, no ffmpeg), so the list doesn't load
+// the original. Kinds Go can't read, and broken files, get none: the list then shows the file itself.
+func TestImageThumb(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no ffmpeg
+	_, app, _ := newTestApp(t)
+	img := image.NewNRGBA(image.Rect(0, 0, 1200, 600))
+	for x := range 1200 {
+		for y := range 600 {
+			if x >= 300 && x < 900 { // the middle square: opaque red; the sides: see-through
+				img.Set(x, y, color.NRGBA{255, 0, 0, 255})
+			}
+		}
+	}
+	var png1 bytes.Buffer
+	png.Encode(&png1, img)
+	thumb := func(files map[string]string) *httptest.ResponseRecorder {
+		m := publish(t, app, "", files)
+		return do(app, "GET", "/api/artifacts/"+m.ID+"/thumb?v=1", "")
+	}
+	for name, files := range map[string]map[string]string{
+		"photo":            {"photo.png": png1.String()},
+		"a page's picture": {"index.html": "<img src=z.png>", "z.png": png1.String()},
+		"a video's poster": {"clip.mp4": "not a video", "poster.png": png1.String()},
+	} {
+		rr := thumb(files)
+		got, err := jpeg.Decode(rr.Body)
+		if rr.Code != 200 || rr.Header().Get("Content-Type") != "image/jpeg" || err != nil {
+			t.Errorf("%s: %d %v", name, rr.Code, err)
+			continue
+		}
+		r, g, _, _ := got.At(88, 88).RGBA()
+		if got.Bounds() != image.Rect(0, 0, 176, 176) || r>>8 < 200 || g>>8 > 60 { // the middle, red
+			t.Errorf("%s: %v %d,%d", name, got.Bounds(), r>>8, g>>8)
+		}
+	}
+	// A see-through photo is on white; one Go can't read, or a broken one, gets none
+	img = image.NewNRGBA(image.Rect(0, 0, 10, 10))
+	var clear bytes.Buffer
+	png.Encode(&clear, img)
+	if got, err := jpeg.Decode(thumb(map[string]string{"c.png": clear.String()}).Body); err != nil || func() bool { r, _, _, _ := got.At(5, 5).RGBA(); return r>>8 < 240 }() {
+		t.Errorf("see-through: %v", err)
+	}
+	for _, files := range []map[string]string{{"p.webp": "RIFF"}, {"p.heic": "x"}, {"broken.png": "not a png"}} {
+		if rr := thumb(files); rr.Code != 404 {
+			t.Errorf("%v: %d", files, rr.Code)
+		}
 	}
 }
 
