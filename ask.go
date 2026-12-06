@@ -247,7 +247,7 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 	// What an earlier run left that can't be removed stops it: claude looks at parent folders too.
 	if err := os.RemoveAll(k.dir); err != nil {
 		log.Printf("ask: %q", err)
-		return errors.New("作業フォルダを空にできないので止めました（理由は Mac のログにあります）")
+		return errors.New("作業フォルダを空にできないので止めました（理由はこの Mac のログにあります）")
 	}
 	if err := os.MkdirAll(k.dir, 0o700); err != nil {
 		log.Printf("ask: %q", err)

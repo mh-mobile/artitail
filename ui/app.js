@@ -793,7 +793,7 @@ function shareState(st) {
     login: login ? ["初回だけ、公開リンク用のノードで Tailscale にログインします：", el("a", { href: st.auth_url, target: "_blank", rel: "noopener", textContent: "ログインする" })] : ["ログインを待っています…"],
     approve: ["Tailscale の管理画面で、公開リンク用のノード（名前が -share で終わるもの）を承認してください。"],
     on: ["公開先：" + st.url],
-    error: ["起動できませんでした：" + st.error + "（Tailscale の管理画面で Funnel を許可してください。README を参照）"],
+    error: [st.error?.startsWith("設定") ? st.error : "起動できませんでした：" + st.error + "（Tailscale の管理画面で Funnel を許可してください。README を参照）"],
   }[st.state] || [st.state]);
 }
 let shareSeq = 0; // a slow answer must not overwrite a newer one

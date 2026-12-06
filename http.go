@@ -306,7 +306,7 @@ func serverErr(w http.ResponseWriter, what string, err error) {
 	http.Error(w, diskErrMsg, http.StatusInternalServerError)
 }
 
-const diskErrMsg = "この Mac での読み書きに失敗しました（くわしくはサーバーのログに）"
+const diskErrMsg = "この Mac での読み書きに失敗しました（くわしくはこの Mac のログに）"
 
 // diskErr says whether err comes from the disk: it names a path on this Mac (the data folder is in the home
 // folder, named after the user), so it is logged and never sent.

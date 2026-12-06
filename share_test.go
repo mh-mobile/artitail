@@ -683,7 +683,7 @@ func TestShareResumes(t *testing.T) {
 	buf := captureLog(t)
 	n = testShareNode(file)
 	n.Resume()
-	if st := n.Status(); st.State != "error" || !strings.Contains(st.Error, ".settings.json") || !strings.Contains(buf.String(), "share: ") {
+	if st := n.Status(); st.State != "error" || st.Error != settingsUnreadable || !strings.Contains(buf.String(), "share: ") {
 		t.Errorf("unreadable: %+v, log: %s", st, buf)
 	}
 }
