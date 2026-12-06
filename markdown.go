@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -67,23 +68,27 @@ func renderBounded(key string, src []byte, title, assets string) (out []byte, di
 	case <-time.After(mdWait): // others are taking long: this one shows its source this time
 		return nil, false, false, nil
 	}
-	exe, err := mdChild()
-	if err != nil {
-		return nil, false, false, err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), mdWait)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe)
-	cmd.Env = []string{mdChildEnv + "=1"}
-	cmd.Stdin = bytes.NewReader(src)
-	body, err := cmd.Output()
+	exe, err := mdChild()
+	var body []byte
+	if err == nil {
+		cmd := exec.CommandContext(ctx, exe)
+		cmd.Env = []string{mdChildEnv + "=1"}
+		cmd.Stdin = bytes.NewReader(src)
+		body, err = cmd.Output()
+	}
 	if ctx.Err() != nil {
 		mdSlow.Store(key, true)
 		return nil, false, false, nil
 	}
 	if err != nil {
 		log.Printf("markdown %s: %v", key, err)
-		return nil, false, false, err
+		var crashed *exec.ExitError
+		if errors.As(err, &crashed) {
+			return nil, false, false, err
+		}
+		return nil, false, false, nil // it couldn't start (this program replaced by an upgrade, say): the source
 	}
 	out, diagram = mdPage(body, title, assets)
 	return out, diagram, true, nil

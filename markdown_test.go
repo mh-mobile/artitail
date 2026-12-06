@@ -155,6 +155,11 @@ func TestMarkdownPanic(t *testing.T) {
 	if rr := get(); rr.Code != 500 || strings.Contains(rr.Body.String(), "<h1") {
 		t.Errorf("%d %s", rr.Code, rr.Body)
 	}
+	// The renderer can't start (an upgrade removed this program's file while it runs): the source, not an error
+	mdChild = func() (string, error) { return filepath.Join(t.TempDir(), "gone"), nil }
+	if rr := get(); rr.Code != 200 || !strings.Contains(rr.Body.String(), "<pre># A") {
+		t.Errorf("can't start: %d %s", rr.Code, rr.Body)
+	}
 	mdChild = os.Executable
 	if rr := get(); rr.Code != 200 || !strings.Contains(rr.Body.String(), `<h1 id="a">A</h1>`) {
 		t.Errorf("after: %d %s", rr.Code, rr.Body)
