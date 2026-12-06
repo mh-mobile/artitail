@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -37,7 +38,7 @@ func main() {
 	stateDir := flag.String("state", base, "tsnet state directory (holds node private keys)")
 	dev := flag.Bool("dev", false, "serve on localhost:8080 (app), :8081 (files) and :8082 (share links) instead of the tailnet")
 	showVersion := flag.Bool("version", false, "print version and exit")
-	claude := flag.String("claude", "", "the claude CLI that answers questions about an artifact (default: found on PATH or in ~/.local/bin)")
+	claude := flag.String("claude", "", "the claude CLI that answers questions about an artifact (default: found on PATH, in ~/.local/bin or in /usr/local/bin)")
 	export := flag.String("export", "", "write a backup zip of every artifact to this file (or - for stdout) and exit")
 	importZip := flag.String("import", "", "add the artifacts of a backup zip that aren't here yet, and exit (stop the service first)")
 	flag.Parse()
@@ -91,6 +92,14 @@ func main() {
 		askDir += "-dev" // each run empties it: never the service's while it answers
 	}
 	app.ask = newAsker(*claude, askDir)
+	go func() { // claude runs in a process group of its own: stop it with the service, which then exits as the signal would
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+		s := <-sig
+		app.ask.stopAll()
+		signal.Reset()
+		syscall.Kill(os.Getpid(), s.(syscall.Signal))
+	}()
 	app.share = &shareNode{settings: app.settings, handler: app.ShareHandler,
 		listen: funnelListener(*hostname+"-share", filepath.Join(*stateDir, *hostname+"-share"))}
 
