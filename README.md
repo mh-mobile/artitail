@@ -61,11 +61,11 @@ Send or save: the share button in the viewer offers the version's files. On iPho
 The sparkle button in the viewer opens a panel where you ask about the version you're looking at; the answer streams in as it's written. It's answered by Claude Code on the Mac that runs ArtiTail (`claude -p`, signed in with your own Claude subscription). ArtiTail only starts the unmodified CLI and never handles its login. Turn it on in settings (off by default).
 
 - Only the owner can use it: the tailnet user that ArtiTail's node belongs to. Not other tailnet members, not share links, not agents over MCP. A tagged node has no owner, so there it's unavailable.
-- The artifact is untrusted (anyone on the tailnet can publish), so claude runs with no tools, MCP servers, plugins, hooks, CLAUDE.md or commands (`--tools "" --safe-mode --strict-mcp-config --setting-sources ""` …), in an empty folder, with only `HOME`, `USER`, `PATH` and `LANG` set. ArtiTail stops it if it starts with any tool or tries to call one. Instructions inside the artifact are treated as data.
+- The artifact is untrusted (anyone on the tailnet can publish), so claude runs with no tools, MCP servers, plugins, hooks, CLAUDE.md or commands (`--tools "" --safe-mode --strict-mcp-config --setting-sources ""` …), in a new empty folder each time, with only `HOME`, `USER`, `LOGNAME`, `PATH`, `LANG` and `DISABLE_AUTOUPDATER` set. An answer over 16 MB is stopped. ArtiTail stops it if it starts with any tool or tries to call one. Instructions inside the artifact are treated as data.
 - What it sees: the entry file (an image up to 3.75 MB or a PDF up to 20 MB; HTML and SVG without big scripts, styles and embedded files), the version's other text files (`.tsx`, `.js`, `.md`, `.json`, `.vtt` … up to 40 KB each; not HTML, SVG or CSS), sharing 100 KB of text with the entry, and the title, description, tags and file names. Of a video, only the frame at the moment you ask about (made with `ffmpeg`, if installed; the video pauses while you type) and its subtitles first: publish the code it was made from, a script or subtitles with it. All of it goes to Anthropic through your Claude Code.
 - The answer is shown as plain text: no Markdown, links or images, so nothing in it can load a URL.
 - One question at a time, 2 minutes each; closing the panel or switching artifacts stops it. Questions, answers and claude's error output aren't saved or logged.
-- `claude` is looked for on `PATH`, then `~/.local/bin` and Homebrew; `-claude /path/to/claude` sets it.
+- `claude` is looked for on `PATH`, then `~/.local/bin`, Homebrew and `/usr/local/bin`; `-claude /path/to/claude` sets it.
 
 ## Comments for the next version
 
@@ -81,7 +81,7 @@ To show one version to someone without Tailscale, turn sharing on in the gear (�
 
 - Only the owner (the tailnet user ArtiTail's node belongs to) turns sharing on or off and makes, lists, edits and revokes links, in the app or the API. Other tailnet users get 403, and their app shows no link controls. A tagged node has no owner, so there links can't be made or revoked from the app.
 - Each link shows one version only. Later versions don't appear, and other artifacts can't be reached.
-- A link serves what its page shows: an HTML or Markdown page with every file of its version (the page may load them; the share dialog says how many), photos with the version's other images, anything else (a video, PDF or single image) as that file alone. A poster, notes or source files published beside a video stay private.
+- A link serves what its page shows: an HTML or Markdown page with every file of its version (the page may load them; the share dialog says how many), photos with the version's other images, anything else (a video, PDF or single image) as that file alone. A poster, notes or source files published beside a video stay private. A shared Markdown page loads no images from other sites (a viewer's visit can't be tracked through them).
 - Links expire after 1, 7 (default) or 30 days, or never. Revoke them in the share dialog or the settings list; a revoked link answers 404, an expired one 410.
 - Links are served by a third node, `https://artitail-share.<tailnet>.ts.net`, through Tailscale Funnel. That node answers only `/s/<token>/…`: no UI, API or MCP.
 - Every response says `noindex`, `no-store` and `no-referrer`. There is no `/robots.txt`: one that disallows crawling would keep crawlers from ever seeing the `noindex`. Shared HTML runs under the same sandbox CSP as on the files origin.
@@ -106,7 +106,7 @@ curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F 
 # -F id=<id> publishes a new version; -F "file=@x.png;filename=assets/x.png" keeps directories
 ```
 
-Video thumbnails are rendered once per version with `ffmpeg` if it is on `PATH` (optional; without it the list shows the video's first frame in the browser). ffmpeg may run only the decoders for H.264, HEVC, VP8, VP9, AV1, MPEG-4, ProRes and Motion JPEG, on frames up to 8192×8192 pixels; a video in another codec gets no thumbnail.
+Video thumbnails are rendered once per version with `ffmpeg` if it is on `PATH` (optional; without it the list shows the video's first frame in the browser). ffmpeg may run only the decoders for H.264, HEVC, VP8, VP9, AV1, MPEG-4, ProRes and Motion JPEG, on frames up to 8192×8192 pixels; a video in another codec gets no thumbnail. Photos (PNG, JPEG, GIF) get small list thumbnails made in Go, turned upright by their EXIF orientation; other images show the original.
 
 ## Storage
 
@@ -124,7 +124,7 @@ One Go package (`package main`); each file is one part, and `foo_test.go` tests 
 |---|---|
 | Start | `main.go`: flags, the tsnet nodes, the data-folder lock, `-import` |
 | App origin | `http.go`: the `App`, the route table (`Handler`), guards and JSON helpers · `ui.go`: the page, its CSP, manifest and icons · `api.go`: list, get, edit, delete, upload · `backup.go`: export, import, a version as a zip · `mcp.go`: the MCP tools · `ask.go`: AI に聞く (routes, running `claude`) · `ask_input.go`: what `claude` is given · `comments.go`: comments for the next version · `settings.go`: the settings switches |
-| Files origin | `files.go`: serving stored files · `markdown.go`: rendered Markdown and Mermaid · `thumb.go`: video thumbnails |
+| Files origin | `files.go`: serving stored files · `markdown.go`: rendered Markdown and Mermaid · `thumb.go`: video and photo thumbnails |
 | Share links | `share.go`: the links and the app's share API · `share_public.go`: the public server and its Funnel node |
 | Disk | `store.go`: artifacts, versions, names and limits |
 | UI | `ui/index.html`, `ui/app.css`, `ui/app.js`: edited apart, served as one page (the script stays inline, pinned by hash). `app.js` runs top to bottom, so keep its order. |
