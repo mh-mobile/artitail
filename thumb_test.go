@@ -124,6 +124,50 @@ func TestImageThumb(t *testing.T) {
 	}
 }
 
+// A photo stored turned, with an EXIF orientation that says how to show it (a phone held upright), gets an
+// upright thumbnail, as browsers show the photo itself.
+func TestImageThumbUpright(t *testing.T) {
+	_, app, _ := newTestApp(t)
+	img := image.NewRGBA(image.Rect(0, 0, 300, 300)) // stored: red top left, green top right, the rest blue
+	for x := range 300 {
+		for y := range 300 {
+			c := color.RGBA{0, 0, 255, 255}
+			if y < 150 && x < 150 {
+				c = color.RGBA{255, 0, 0, 255}
+			} else if y < 150 {
+				c = color.RGBA{0, 255, 0, 255}
+			}
+			img.Set(x, y, c)
+		}
+	}
+	var stored bytes.Buffer
+	jpeg.Encode(&stored, img, nil)
+	b := stored.String()
+	at := map[string]image.Point{"TL": {40, 40}, "TR": {136, 40}, "BL": {40, 136}, "BR": {136, 136}}
+	// For each orientation: where the stored top left (red) and top right (green) show
+	for o, want := range map[byte][2]string{1: {"TL", "TR"}, 2: {"TR", "TL"}, 3: {"BR", "BL"}, 4: {"BL", "BR"},
+		5: {"TL", "BL"}, 6: {"TR", "BR"}, 7: {"BR", "TR"}, 8: {"BL", "TL"}} {
+		// An APP1 Exif segment right after the start: big-endian TIFF, one tag, Orientation o
+		tiff := "MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00" + string([]byte{o}) + "\x00\x00\x00\x00\x00\x00"
+		app1 := "\xFF\xE1\x00" + string([]byte{byte(2 + 6 + len(tiff))}) + "Exif\x00\x00" + tiff
+		m := publish(t, app, "", map[string]string{"p.jpg": b[:2] + app1 + b[2:]})
+		got, err := jpeg.Decode(do(app, "GET", "/api/artifacts/"+m.ID+"/thumb?v=1", "").Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _, _, _ := got.At(at[want[0]].X, at[want[0]].Y).RGBA()
+		_, g, _, _ := got.At(at[want[1]].X, at[want[1]].Y).RGBA()
+		if r>>8 < 200 || g>>8 < 200 {
+			t.Errorf("orientation %d: red at %s %d, green at %s %d", o, want[0], r>>8, want[1], g>>8)
+		}
+	}
+	// Little-endian (most cameras but Apple's); none; cut short
+	if jpegOrientation([]byte("\xFF\xD8\xFF\xE1\x00\x22Exif\x00\x00II\x2a\x00\x08\x00\x00\x00\x01\x00"+"\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00"+"\x00\x00\x00\x00")) != 6 ||
+		jpegOrientation([]byte(b)) != 1 || jpegOrientation([]byte(b[:2]+"\xFF\xE1\x00\x22Exif\x00\x00MM")) != 1 {
+		t.Error("orientation of a JPEG without one")
+	}
+}
+
 // What thumbnails leave on disk is this Mac user's only, and ffmpeg's error (which names the file, and can hold a
 // newline) is logged as one line.
 func TestThumbFilesPrivateLogQuoted(t *testing.T) {

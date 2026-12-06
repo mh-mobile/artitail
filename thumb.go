@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -171,7 +172,8 @@ var thumbImage = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gi
 	".webp": false, ".svg": false, ".heic": false, ".heif": false, ".avif": false}
 
 // imageThumb makes a 176px square JPEG of the image file in: its middle, each pixel the average of those it
-// covers, on white (a JPEG has no transparency). Go's own decoders: no ffmpeg or ImageIO for uploaded photos.
+// covers, on white (a JPEG has no transparency), turned upright as its EXIF says. Go's own decoders: no ffmpeg
+// or ImageIO for uploaded photos.
 func imageThumb(in string) ([]byte, error) {
 	f, err := os.Open(in)
 	if err != nil {
@@ -192,6 +194,9 @@ func imageThumb(in string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	head := make([]byte, 128<<10)
+	k, _ := f.ReadAt(head, 0)
+	turn := jpegOrientation(head[:k])
 	const n = 176
 	r := src.Bounds()
 	side := min(r.Dx(), r.Dy())
@@ -199,9 +204,28 @@ func imageThumb(in string) ([]byte, error) {
 	dst := image.NewRGBA(image.Rect(0, 0, n, n))
 	for y := range n {
 		for x := range n {
-			// The source pixels this one covers (at least one: a small image is enlarged)
-			sx0, sy0 := x0+x*side/n, y0+y*side/n
-			sx1, sy1 := max(x0+(x+1)*side/n, sx0+1), max(y0+(y+1)*side/n, sy0+1)
+			// The cell of the stored square this one shows upright (a camera stores a photo as its sensor
+			// saw it and says how to turn it; browsers turn the original, so the thumbnail must too)
+			u, v := x, y
+			switch turn {
+			case 2:
+				u = n - 1 - x
+			case 3:
+				u, v = n-1-x, n-1-y
+			case 4:
+				v = n - 1 - y
+			case 5:
+				u, v = y, x
+			case 6:
+				u, v = y, n-1-x
+			case 7:
+				u, v = n-1-y, n-1-x
+			case 8:
+				u, v = n-1-y, x
+			}
+			// The source pixels it covers (at least one: a small image is enlarged)
+			sx0, sy0 := x0+u*side/n, y0+v*side/n
+			sx1, sy1 := max(x0+(u+1)*side/n, sx0+1), max(y0+(v+1)*side/n, sy0+1)
 			var cr, cg, cb, ca, c uint64
 			for sy := sy0; sy < sy1; sy++ {
 				for sx := sx0; sx < sx1; sx++ {
@@ -218,4 +242,42 @@ func imageThumb(in string) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// jpegOrientation returns the EXIF orientation (1–8) in b, the start of a JPEG file: 1 (show as stored) when it
+// has none, or b is something else.
+func jpegOrientation(b []byte) int {
+	if !bytes.HasPrefix(b, []byte{0xFF, 0xD8}) {
+		return 1
+	}
+	for i := 2; i+4 <= len(b) && b[i] == 0xFF; {
+		marker, size := b[i+1], int(binary.BigEndian.Uint16(b[i+2:]))
+		if marker == 0xDA || size < 2 || i+2+size > len(b) { // the image data: no metadata after it
+			return 1
+		}
+		seg := b[i+4 : i+2+size]
+		i += 2 + size
+		if marker != 0xE1 || !bytes.HasPrefix(seg, []byte("Exif\x00\x00")) || len(seg) < 14 {
+			continue
+		}
+		t := seg[6:] // TIFF: byte order, 42, then where the first list of tags is
+		var bo binary.ByteOrder = binary.BigEndian
+		if string(t[:2]) == "II" {
+			bo = binary.LittleEndian
+		}
+		ifd := int(bo.Uint32(t[4:]))
+		if ifd < 8 || ifd+2 > len(t) {
+			return 1
+		}
+		for e := ifd + 2; e+12 <= len(t) && e < ifd+2+12*int(bo.Uint16(t[ifd:])); e += 12 {
+			if bo.Uint16(t[e:]) == 0x0112 { // Orientation, a SHORT kept in the entry
+				if o := int(bo.Uint16(t[e+8:])); o >= 1 && o <= 8 {
+					return o
+				}
+				return 1
+			}
+		}
+		return 1
+	}
+	return 1
 }
