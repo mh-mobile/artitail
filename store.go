@@ -428,13 +428,15 @@ func (s *Store) Delete(id string, latest int) error {
 	if err := writeJSONAtomic(filepath.Join(s.dir, ".deleted", id), max(m.Version, m.LastVersion)); err != nil {
 		return err
 	}
-	if err := s.forget(id, 0); err != nil {
-		return err
-	}
-	// Moved aside in one step, then removed: a removal that fails halfway can't leave a listed artifact without
-	// some of its files. What's left in .tmp goes on the next start.
+	// Moved aside in one step (the delete itself), then removed: a removal that fails halfway can't leave a
+	// listed artifact without some of its files. What's left in .tmp goes on the next start. The links go just
+	// before it, so nothing that can fail for other reasons comes between them.
 	tmp, err := os.MkdirTemp(filepath.Join(s.dir, ".tmp"), "del-*")
 	if err != nil {
+		return err
+	}
+	if err := s.forget(id, 0); err != nil {
+		os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(filepath.Join(s.dir, id), filepath.Join(tmp, id)); err != nil {
@@ -473,7 +475,8 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 		l := m.Versions[len(m.Versions)-1]
 		m.Version, m.Entry, m.Files, m.CreatedBy = l.Version, l.Entry, l.Files, l.CreatedBy
 	}
-	// Meta first: a crash after it leaves only an unlisted directory, never a listed version without files.
+	// Meta first: this write is the delete. Its files go after; what can't is unlisted (never served) and
+	// cleared at the next start (sweep), so the delete succeeded either way.
 	if err := writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), m); err != nil {
 		return nil, err
 	}
@@ -481,7 +484,10 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 	for _, f := range []string{fmt.Sprintf("thumb-v%d.jpg", v), fmt.Sprintf("thumb-v%d.failed", v)} {
 		os.Remove(filepath.Join(dir, f))
 	}
-	return m, os.RemoveAll(filepath.Join(dir, fmt.Sprintf("v%d", v)))
+	if err := os.RemoveAll(filepath.Join(dir, fmt.Sprintf("v%d", v))); err != nil {
+		log.Printf("delete %s v%d: %v (cleared at the next start)", id, v, err)
+	}
+	return m, nil
 }
 
 func (s *Store) forget(id string, v int) error {

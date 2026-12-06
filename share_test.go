@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -518,5 +519,37 @@ func TestShareNotMadeWhileDeleting(t *testing.T) {
 	}
 	if again, _ := loadShares(a.shares.file); len(again.List("")) != 0 {
 		t.Errorf("on disk: %+v", again.List(""))
+	}
+}
+
+// A delete happens in one step: one that can't happen keeps its links, and one that happened succeeds even if
+// some of its files can't go yet (unlisted, and cleared at the next start).
+func TestDeleteCommitsOnce(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	t.Cleanup(func() {
+		filepath.WalkDir(a.store.dir, func(p string, d fs.DirEntry, _ error) error { os.Chmod(p, 0o755); return nil })
+	})
+	m := publish(t, app, "", map[string]string{"index.html": "<p>one", "sub/x.txt": "x"})
+	publish(t, app, m.ID, map[string]string{"index.html": "<p>two"})
+	o := makeShare(t, app, m.ID, `{"days":7}`)
+	os.Chmod(filepath.Join(a.store.dir, ".tmp"), 0o500) // nowhere to move it aside
+	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID+"?latest=2", ""); rec.Code < 400 {
+		t.Fatalf("deleted: %d", rec.Code)
+	}
+	os.Chmod(filepath.Join(a.store.dir, ".tmp"), 0o755)
+	if rec := do(sh, "GET", "/s/"+o.Token+"/", ""); rec.Code >= 400 {
+		t.Errorf("a delete that didn't happen dropped the link: %d", rec.Code)
+	}
+
+	os.Chmod(filepath.Join(a.store.dir, m.ID, "v1", "sub"), 0o500) // its file can't be removed
+	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID+"/versions/1", ""); rec.Code != 200 {
+		t.Errorf("delete v1: %d %s", rec.Code, rec.Body)
+	}
+	os.Chmod(filepath.Join(a.store.dir, m.ID, "v1", "sub"), 0o755)
+	if _, err := NewStore(a.store.dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(a.store.dir, m.ID, "v1")); err == nil {
+		t.Error("v1's files are still there after a restart")
 	}
 }
