@@ -29,8 +29,9 @@ type PublishIn struct {
 	Description string   `json:"description,omitempty" jsonschema:"one or two sentences: what it is, which project or task produced it"`
 	Tags        []string `json:"tags,omitempty" jsonschema:"tags such as the kind (slides, video, report, diagram)"`
 	Project     string   `json:"project" jsonschema:"the git repository you are working in (how to get it: see the tool description); empty string outside a repository. Ignored when id is given"`
-	Entry       string   `json:"entry,omitempty" jsonschema:"file opened by the viewer; defaults to index.html, else the first file"`
-	Files       []FileIn `json:"files" jsonschema:"all files of this version; a new version replaces the previous file set"`
+	Entry       string   `json:"entry,omitempty" jsonschema:"file opened by the viewer; defaults to index.html, else the first file (with keep_files: the previous version's)"`
+	Files       []FileIn `json:"files" jsonschema:"the files of this version. With id, a new version has only these: the previous version's files left out are dropped, unless keep_files"`
+	KeepFiles   bool     `json:"keep_files,omitempty" jsonschema:"with id: also keep the previous version's files not in files (send only what changed; a file sent replaces the one of the same name)"`
 	Resolves    []string `json:"resolves,omitempty" jsonschema:"with id: the ids of the open comments (get_artifact's comments) this version addresses"`
 }
 
@@ -42,6 +43,7 @@ type PublishOut struct {
 	Resolved []string `json:"resolved,omitempty" jsonschema:"comment ids now marked addressed by this version"`
 	// The rest of resolves: unknown ids, ones addressed before, or all of them when the caller isn't the owner's
 	NotResolved []string `json:"not_resolved,omitempty" jsonschema:"ids from resolves not marked: unknown, already addressed, or (when you are not the owner's agent) all"`
+	Dropped     []string `json:"dropped,omitempty" jsonschema:"files of the previous version this one doesn't have, because files left them out. If that was a mistake, publish again with keep_files"`
 }
 
 type EditIn struct {
@@ -108,7 +110,7 @@ func (a *App) MCPHandler() http.Handler {
 		// Additive: a new artifact or a new version; nothing is overwritten.
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
-Pass id to publish a new version of an existing artifact (find ids with list_artifacts); with resolves, the ids of the owner's comments (get_artifact) it addresses.
+Pass id to publish a new version of an existing artifact (find ids with list_artifacts); with resolves, the ids of the owner's comments (get_artifact) it addresses. A new version has only the files sent: send them all, or set keep_files to keep the previous version's others (dropped lists any left behind).
 project groups artifacts by the repository they came from. Pass the main checkout's directory name, the same in every worktree (NOT a worktree's own directory):
   basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 Copy it exactly. In a monorepo, the repository, not the package. Empty string when not in a git repository. A new version (id given) never changes the project; move an artifact with update_artifact.
@@ -126,7 +128,7 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		if free, ok := freeSpace(a.store.dir); ok && free-size < mcpSpare {
 			return nil, PublishOut{}, errDiskFull
 		}
-		meta := &Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown"}
+		meta := &Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown", KeepFiles: in.KeepFiles}
 		meta.Creator, meta.Bot = caller(req) // a bot's new version only of its own: Publish checks
 		if req.Extra != nil && req.Extra.Header != nil {
 			meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request
@@ -156,6 +158,13 @@ Files larger than a few MB (videos, big PDFs) must NOT be sent through this tool
 		out := PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}
 		if in.ID != "" {
 			out.Resolved, out.NotResolved = resolved(m, in.Resolves)
+		}
+		if n := len(m.Versions); n > 1 { // the one before this: the latest when it was published
+			for _, f := range m.Versions[n-2].Files { // names as the disk tells them apart: Deck.html replaces deck.html
+				if !slices.ContainsFunc(m.Files, func(x string) bool { return foldName(x) == foldName(f) }) {
+					out.Dropped = append(out.Dropped, f)
+				}
+			}
 		}
 		return nil, out, nil
 	})

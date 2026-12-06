@@ -54,6 +54,8 @@ type Meta struct {
 	Creator string `json:"-"`
 	// Bot: a publish from a bot (a tagged device): a new version only of what it made; never stored
 	Bot bool `json:"-"`
+	// KeepFiles: a new version also keeps the files of the previous one it isn't sent (MCP keep_files); never stored
+	KeepFiles bool `json:"-"`
 }
 
 // metaFile is a meta as meta.json holds it: with its creator, which Meta leaves out of everything sent.
@@ -328,6 +330,14 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		if !botMay(m, in.Creator, in.Bot) { // here, under the lock: a multipart id arrives with the files
 			return nil, errBot
 		}
+		if in.KeepFiles {
+			if err := s.keep(m, tmp, seen, &files); err != nil {
+				return nil, err
+			}
+			if i := slices.IndexFunc(files, func(f string) bool { return foldName(f) == foldName(m.Entry) }); in.Entry == "" && i >= 0 {
+				in.Entry = files[i] // the entry stays: kept, or sent again (Index.html for index.html)
+			}
+		}
 	} else {
 		b := make([]byte, 6)
 		rand.Read(b)
@@ -410,6 +420,31 @@ func (s *Store) create(m *Meta, tmp string) error {
 		}
 	}
 	return err
+}
+
+// keep adds the files of m's latest version that weren't sent (seen holds those, folded) to tmp, as hard links:
+// a version's files never change, so they can share them, and take no more room. Under the lock, so it is the
+// version the new one follows.
+func (s *Store) keep(m *Meta, tmp string, seen map[string]bool, files *[]string) error {
+	n := len(*files)
+	for _, f := range m.Files {
+		if seen[foldName(f)] {
+			continue
+		}
+		dst := filepath.Join(tmp, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return pathless(err)
+		}
+		if err := os.Link(filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version), filepath.FromSlash(f)), dst); err != nil {
+			return err
+		}
+		*files = append(*files, f)
+	}
+	if len(*files) == n {
+		return nil
+	}
+	sort.Strings(*files)
+	return syncTree(tmp) // the new names, before a meta lists them
 }
 
 func pickEntry(want string, files []string) string {

@@ -279,6 +279,58 @@ func TestListSaysItIsData(t *testing.T) {
 	}
 }
 
+// A new version sent with only the changed file says which files it dropped; with keep_files it keeps them
+// (and the entry), and a file sent replaces the one of the same name, as this Mac's disk names it.
+func TestPublishDroppedAndKeepFiles(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	cs := mcpClient(t, a)
+	pub := func(args map[string]any) PublishOut {
+		t.Helper()
+		args["project"] = ""
+		text, isErr := call(t, cs, "publish_artifact", args)
+		var out PublishOut
+		if json.Unmarshal([]byte(text), &out); isErr {
+			t.Fatalf("%s", text)
+		}
+		return out
+	}
+	file := func(p, c string) map[string]any { return map[string]any{"path": p, "content": c} }
+	v1 := pub(map[string]any{"title": "t", "entry": "notes.html", "files": []map[string]any{file("deck.html", "1"), file("notes.html", "1"), file("img/x.svg", "1")}})
+	if v1.Dropped != nil {
+		t.Errorf("a new artifact dropped %v", v1.Dropped)
+	}
+	if v2 := pub(map[string]any{"id": v1.ID, "files": []map[string]any{file("notes.html", "2")}}); strings.Join(v2.Dropped, ",") != "deck.html,img/x.svg" {
+		t.Errorf("dropped: %v", v2.Dropped)
+	}
+	pub(map[string]any{"id": v1.ID, "entry": "notes.html", "files": []map[string]any{file("deck.html", "3"), file("notes.html", "3"), file("img/x.svg", "3")}})
+	v4 := pub(map[string]any{"id": v1.ID, "keep_files": true, "files": []map[string]any{file("Deck.html", "4")}})
+	m, _ := a.store.Get(v1.ID)
+	if v4.Dropped != nil || strings.Join(m.Files, ",") != "Deck.html,img/x.svg,notes.html" || m.Entry != "notes.html" {
+		t.Errorf("kept: %v (dropped %v), entry %s", m.Files, v4.Dropped, m.Entry)
+	}
+	// The entry sent again under another case is still the entry
+	pub(map[string]any{"id": v1.ID, "keep_files": true, "files": []map[string]any{file("Notes.html", "5")}})
+	if m, _ := a.store.Get(v1.ID); m.Entry != "Notes.html" || len(m.Files) != 3 {
+		t.Errorf("entry %s of %v", m.Entry, m.Files)
+	}
+	pub(map[string]any{"id": v1.ID, "keep_files": true, "files": []map[string]any{file("notes.html", "6")}}) // and back
+	if m, _ := a.store.Get(v1.ID); m.Entry != "notes.html" || strings.Join(m.Files, ",") != "Deck.html,img/x.svg,notes.html" {
+		t.Errorf("entry %s of %v", m.Entry, m.Files)
+	}
+	read := func(name string) string {
+		f, err := a.store.Open(v1.ID, 0, name)
+		if err != nil {
+			return err.Error()
+		}
+		defer f.Close()
+		b, _ := io.ReadAll(f)
+		return string(b)
+	}
+	if read("Deck.html") != "4" || read("notes.html") != "6" || read("img/x.svg") != "3" {
+		t.Errorf("contents: %q %q %q", read("Deck.html"), read("notes.html"), read("img/x.svg"))
+	}
+}
+
 // A binary file isn't returned as text, even when it is valid UTF-8 (NULs are): the agent is told why.
 func TestGetArtifactBinary(t *testing.T) {
 	a, app, _ := newTestApp(t)
