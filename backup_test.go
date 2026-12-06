@@ -393,6 +393,35 @@ func TestImportStopsWhenClientGoes(t *testing.T) {
 	}
 }
 
+// cancelAtEOF calls cancel once r is read to its end: a client that sent all of a backup, then went away.
+type cancelAtEOF struct {
+	r      io.Reader
+	cancel func()
+}
+
+func (c cancelAtEOF) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if err == io.EOF {
+		c.cancel()
+	}
+	return n, err
+}
+
+// POST /api/import stops once its client goes away after sending the zip: nothing more is added.
+func TestImportHTTPStopsWhenClientGoes(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	z := buildZip(map[string]string{badID + "/meta.json": backupMeta(badID, nil, "a.txt"), badID + "/v1/a.txt": "x",
+		"ffffffffffff/meta.json": backupMeta("ffffffffffff", nil, "a.txt"), "ffffffffffff/v1/a.txt": "x"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := httptest.NewRequest("POST", "/api/import", cancelAtEOF{bytes.NewReader(z), cancel}).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/zip")
+	app.ServeHTTP(httptest.NewRecorder(), r)
+	if l, _ := a.store.List("", "", ""); len(l) != 0 {
+		t.Errorf("%d added after the client went away", len(l))
+	}
+}
+
 // What publishing and editing allow is what a backup restores: the same limits on both sides.
 func TestPublishedCanBeRestored(t *testing.T) {
 	a, _, _ := newTestApp(t)
