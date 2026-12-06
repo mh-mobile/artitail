@@ -203,6 +203,19 @@ func TestAskFilesBudget(t *testing.T) {
 	}
 }
 
+// What's left of the budget can be less than a file's heading (a long name escaped by strconv.Quote): that file
+// is skipped, not read with a negative size (a panic).
+func TestAskFilesBudgetShorterThanAHeading(t *testing.T) {
+	a, _, _ := askApp(t, askInit+"\n"+askDone)
+	zw := strings.Repeat("\u200b", 80) // 3 bytes each, 6 once quoted (\u200b)
+	long := "x/" + zw + "/" + zw + "/" + zw + ".md"
+	m := askPublish(t, a, &Meta{Title: "t", Entry: "a.md"}, map[string]string{"a.md": strings.Repeat("x", askMaxText-1100), long: "LONG"})
+	data, _ := askInputOf(t, a, m, 1)
+	if h := heads(data); len(h) != 1 || strings.Contains(data, "LONG") {
+		t.Errorf("files: %q", h)
+	}
+}
+
 // The version's own files: not the latest's; one gone from disk is skipped; .ts is text, not a video.
 func TestAskFilesOfTheVersion(t *testing.T) {
 	a, _, _ := askApp(t, askInit+"\n"+askDone)

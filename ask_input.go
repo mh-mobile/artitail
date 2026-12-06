@@ -290,8 +290,10 @@ func clip(s string, n int) string {
 	return string([]rune(s)[:n]) + "…"
 }
 
-// cutText cuts b to at most n bytes, not in the middle of a character.
+// cutText cuts b to at most n bytes, not in the middle of a character. n below 0 is 0: a budget can run
+// short of a long file heading (readOther), and b[:n] would panic.
 func cutText(b []byte, n int) []byte {
+	n = max(n, 0)
 	if len(b) <= n {
 		return b
 	}
