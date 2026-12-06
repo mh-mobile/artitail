@@ -29,13 +29,14 @@ const ICONS = {
   sparkle: `<svg ${P}><path d="M11 3.5l1.9 5.1 5.1 1.9-5.1 1.9L11 17.5l-1.9-5.1L4 10.5l5.1-1.9z"/><path d="M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>`,
   search: `<svg ${P}><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
   add: `<svg ${P}><path d="M12 5v14M5 12h14"/></svg>`,
+  newver: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></svg>`,
   gear: `<svg ${P}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
   share: `<svg ${P}><path d="M12 15V3M8 7l4-4 4 4M7 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/></svg>`,
   edit: `<svg ${P}><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`,
   comment: `<svg ${P}><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>`,
 };
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
-for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#reload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#del", "trash"], ["#ask", "sparkle"], ["#cmt", "comment"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
+for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#addv", "newver"], ["#reload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#del", "trash"], ["#ask", "sparkle"], ["#cmt", "comment"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
 $("[data-icon=search]").innerHTML = ICONS.search;
 
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
@@ -237,7 +238,7 @@ function show() {
   const a = cur = all.find(x => x.id === id) || (cur && cur.id === id ? cur : null);
   if (id && !a && gone !== id) fetchOne(id);
   const ver = a && a.versions.find(x => x.version === (want || a.version));
-  $("#del").hidden = $("#edit").hidden = $("#share").hidden = $("#full").hidden = !ver;
+  $("#del").hidden = $("#edit").hidden = $("#addv").hidden = $("#share").hidden = $("#full").hidden = !ver;
   const aiKey = ver ? `${a.id}/${ver.version}` : "";
   const cm = $("#ai").dataset.mode === "cm";
   if (aiKey !== aiFor) { // the talk belongs to one version; comments to the artifact (a new version is when they matter)
@@ -556,19 +557,20 @@ async function dropped(dt) {
   const one = entries.length === 1 && entries[0].isDirectory ? entries[0].name : "";
   return { list: one ? out.map(x => ({ file: x.file, name: x.name.slice(one.length + 1) })) : out, title: one };
 }
-function ask(list, title) {
+// forV: the artifact the viewer's 新しい版 was for (the new version is then the choice made)
+function ask(list, title, forV) {
   list = unique(list.filter(visible));
   if (!list.length) return;
   upFiles = list;
-  upTarget = cur && parseHash().id === cur.id ? { id: cur.id, title: cur.title } : null;
+  upTarget = forV || (cur && parseHash().id === cur.id ? { id: cur.id, title: cur.title } : null);
   $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
   upTags.set([]);
   upProj(proj === NONE ? "" : proj);
   $("#up-files").textContent = list.length === 1 ? list[0].name : `${list.length} 個のファイル：${list.slice(0, 3).map(x => x.name).join("、")}${list.length > 3 ? " ほか" : ""}`;
   $("#up-mode").hidden = !upTarget;
   if (upTarget) $("#up-old-t").textContent = `「${upTarget.title}」の新しい版（ファイルは全部入れ替わる）`;
-  $("#up-new").checked = true;
-  $("#up-meta").hidden = false;
+  $(forV ? "#up-old" : "#up-new").checked = true;
+  $("#up-meta").hidden = !!forV;
   $("#up-err").textContent = "";
   $("#up-bar").hidden = true;
   $("#up-go").disabled = false;
@@ -608,7 +610,15 @@ for (const i of ["#up-title", "#up-proj"]) $(i).addEventListener("keydown", e =>
 // Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
 $("#up").addEventListener("close", () => { xhr?.abort(); xhr = null; upFiles = []; });
 // "+": a file, or text copied from Claude or ChatGPT (an HTML page, an SVG, notes), pasted. No file app in between.
-$("#add").addEventListener("click", () => $("#addm").showModal());
+// The viewer's 新しい版: the same menu, for the artifact open when it was tapped (on a phone "+" is in the list).
+let addFor = null;
+const addMenu = a => {
+  addFor = a && { id: a.id, title: a.title };
+  $("#addm-h").textContent = addFor ? `「${addFor.title}」の新しい版` : "追加";
+  $("#addm").showModal();
+};
+$("#add").addEventListener("click", () => addMenu(null));
+$("#addv").addEventListener("click", () => addMenu(cur));
 $("#addm-no").addEventListener("click", () => $("#addm").close());
 // ==== Settings: backup and restore ====
 // Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
@@ -844,7 +854,7 @@ $("#pa-go").addEventListener("click", () => {
   const title = (k === "html" ? new DOMParser().parseFromString(text, "text/html").title : k === "md" ? text.match(/^#\s+(.+)$/m)?.[1] : new DOMParser().parseFromString(text, "image/svg+xml").querySelector("title")?.textContent)?.trim() || "";
   const [name, type] = { html: ["index.html", "text/html"], svg: ["image.svg", "image/svg+xml"], md: ["note.md", "text/markdown"] }[k];
   $("#pa").close();
-  ask([{ file: new File([text], name, { type }), name }], title);
+  ask([{ file: new File([text], name, { type }), name }], title, addFor);
 });
 // ファイルを選ぶ is its file input (a label), tapped directly: on the iPhone a script's click() on a hidden input
 // opened nothing. The menu closes once files come back.
@@ -853,7 +863,7 @@ $("#pick").addEventListener("change", () => {
   $("#addm").close();
   const list = [...i.files].map(f => ({ file: f, name: f.name }));
   i.value = ""; // the same file can be picked again
-  ask(list, "");
+  ask(list, "", addFor);
 });
 // The overlay shows only for files, and counts enters/leaves so moving over children doesn't make it flicker.
 // ponytail: a drag that first enters over the viewer's iframe isn't seen (the iframe gets it); entering over the list works
