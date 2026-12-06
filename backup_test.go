@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -661,6 +663,50 @@ func (r *readCount) ReadAt(p []byte, off int64) (int, error) {
 	n, err := r.ReaderAt.ReadAt(p, off)
 	r.n += int64(n)
 	return n, err
+}
+
+// artitail -export makes its file only once it's whole, so one cut short (^C, a crash) leaves no zip that looks
+// done, nor one that stops the next run. Never over another file. (A FIFO among the files holds the export.)
+func TestExportFileAppearsWhole(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.txt": "x"})
+	fifo := filepath.Join(a.store.dir, m.ID, "v1", "a.txt")
+	os.Remove(fifo)
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	name := filepath.Join(dir, "b.zip")
+	done := make(chan error, 1)
+	go func() { done <- exportTo(a.store, name) }()
+	for start := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+		if ents, _ := os.ReadDir(dir); len(ents) > 0 || time.Since(start) > 5*time.Second {
+			break
+		}
+	}
+	if _, err := os.Stat(name); err == nil {
+		t.Error("the backup is there before it's whole")
+	}
+	w, err := os.OpenFile(fifo, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(w, "x")
+	w.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 1 {
+		t.Errorf("left: %v", ents)
+	}
+	if z, err := zip.OpenReader(name); err != nil || len(z.File) != 2 {
+		t.Errorf("the backup: %v", err)
+	} else {
+		z.Close()
+	}
+	if err := exportTo(a.store, name); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("over another file: %v", err)
+	}
 }
 
 // A zip with too many entries is refused before its whole directory is read (and held in memory); one with

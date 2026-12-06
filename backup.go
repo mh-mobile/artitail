@@ -512,28 +512,46 @@ func extract(ctx context.Context, f *zip.File, dst string) error {
 	return err
 }
 
-// exportTo writes a backup to a new file (never over an older backup), or stdout for "-".
+// exportTo writes a backup to a new file (never over an older backup), or stdout for "-". The file is written
+// under a temp name beside it (<name>.<n>.part), synced, then linked to name: one cut short (^C, a full disk, a
+// crash) never leaves a zip that looks done, nor one that stops the next run.
 func exportTo(s *Store, name string) error {
 	var n int
 	var err error
 	if name == "-" {
 		n, err = s.Export(os.Stdout)
+	} else if _, err = os.Lstat(name); err == nil { // said now, not after minutes of work
+		return &fs.PathError{Op: "export", Path: name, Err: fs.ErrExist}
 	} else {
 		var f *os.File
-		if f, err = os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
+		if f, err = os.CreateTemp(filepath.Dir(name), filepath.Base(name)+".*.part"); err != nil {
 			return err
 		}
+		defer os.Remove(f.Name())
 		if n, err = s.Export(f); err == nil {
-			err = f.Close()
-		} else {
-			f.Close()
+			err = f.Sync()
 		}
-		if err != nil {
-			os.Remove(name)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err == nil {
+			err = linkNew(f.Name(), name)
 		}
 	}
 	if err == nil {
 		fmt.Fprintf(os.Stderr, "%d artifacts\n", n) // 0 says the data dir was wrong
+	}
+	return err
+}
+
+// linkNew gives file tmp the name name, never over another file. A disk without hard links (exFAT, FAT)
+// renames it instead, checked just before.
+func linkNew(tmp, name string) error {
+	err := os.Link(tmp, name)
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		if _, serr := os.Lstat(name); errors.Is(serr, fs.ErrNotExist) {
+			err = os.Rename(tmp, name)
+		}
 	}
 	return err
 }
