@@ -89,10 +89,11 @@ To show one version to someone without Tailscale, turn sharing on in the gear (è
 - Turning sharing off stops the node; links come back when it's turned on again.
 
 Setup, once:
-1. Allow Funnel in the tailnet policy file (Access controls in the admin console). Many tailnets already have this:
+1. Allow Funnel in the tailnet policy file (Access controls in the admin console), for your own devices only. `you@example.com` is your Tailscale login, which the share node logs in as:
    ```json
-   "nodeAttrs": [{ "target": ["autogroup:member"], "attr": ["funnel"] }]
+   "nodeAttrs": [{ "target": ["you@example.com"], "attr": ["funnel"] }]
    ```
+   Many tailnets have `"target": ["autogroup:member"]` there instead, which lets every member's devices serve to the internet; ArtiTail needs it on its share node only. Narrower still: tag that node in the admin console (a tag of yours in `tagOwners`, such as `tag:artitail-share`) and target the tag.
 2. Turn sharing on. The first time, the new node needs a login: the settings show a link to it (or set `TS_AUTHKEY`).
 
 In `-dev`, links are served on `localhost:8082`.
