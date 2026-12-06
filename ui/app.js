@@ -850,8 +850,10 @@ addEventListener("drop", async e => {
 });
 
 // ==== Edit ====
-// Edit title, tags and description: no new version. The artifact is fixed when the dialog opens.
-let edId = null;
+// Edit title, tags and description: no new version. The artifact is fixed when the dialog opens,
+// and so is what it showed: only the fields changed here are sent (an agent may change the others meanwhile).
+let edId = null, edWas = null;
+const edNow = () => ({ title: $("#ed-title").value, description: $("#ed-desc").value, tags: [...edTags.get()], project: $("#ed-proj").value });
 $("#edit").addEventListener("click", () => {
   if (!cur) return;
   edId = cur.id;
@@ -859,14 +861,16 @@ $("#edit").addEventListener("click", () => {
   edTags.set(cur.tags || []);
   $("#ed-desc").value = cur.description || "";
   edProj(cur.project || "");
+  edWas = edNow();
   $("#ed-err").textContent = "";
   $("#ed-go").disabled = false;
   $("#ed").showModal();
 });
 async function save() {
   if ($("#ed-go").disabled || !edId) return;
+  const body = Object.fromEntries(Object.entries(edNow()).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(edWas[k])));
+  if (!Object.keys(body).length) return $("#ed").close();
   $("#ed-go").disabled = true;
-  const body = { title: $("#ed-title").value, description: $("#ed-desc").value, tags: edTags.get(), project: $("#ed-proj").value };
   const r = await fetch("/api/artifacts/" + edId, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   if (!r?.ok) {
     $("#ed-err").textContent = r ? `保存できませんでした：${(await r.text()).trim() || r.status}` : "送れませんでした。Tailscale の接続を確認してください。";
