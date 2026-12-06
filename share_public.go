@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"html"
 	"log"
 	"net"
 	"net/http"
@@ -97,6 +98,10 @@ func (a *App) ShareHandler(base string) http.Handler {
 			return
 		}
 		if name == "" {
+			if pics := photos(v); len(pics) > 1 { // the entry alone would hide the others the link serves
+				serveGallery(w, m.Title, "/s/"+token+"/", pics, base)
+				return
+			}
 			to := "/s/" + token + "/" + escapePath(v.Entry)
 			if isMarkdown(v.Entry) {
 				to += "?render"
@@ -139,15 +144,49 @@ func shareFile(v VersionInfo, name string) (string, bool) {
 		return "", false
 	}
 	f := v.Files[i]
-	ext := func(f string) string { return strings.ToLower(path.Ext(f)) }
-	image := func(f string) bool {
-		return slices.Contains([]string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".heif", ".avif"}, ext(f))
-	}
-	switch {
-	case f == v.Entry, isMarkdown(v.Entry), ext(v.Entry) == ".html", ext(v.Entry) == ".htm":
+	switch ext := strings.ToLower(path.Ext(v.Entry)); {
+	case f == v.Entry, isMarkdown(v.Entry), ext == ".html", ext == ".htm":
 		return f, true
 	}
-	return f, image(v.Entry) && image(f)
+	return f, isImage(v.Entry) && isImage(f)
+}
+
+func isImage(f string) bool {
+	return slices.Contains([]string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".heif", ".avif"}, strings.ToLower(path.Ext(f)))
+}
+
+// photos are the images a link to a photo serves, in the viewer's order (image, image-2, image-10).
+func photos(v VersionInfo) []string {
+	if !isImage(v.Entry) {
+		return nil
+	}
+	var out []string
+	for _, f := range v.Files {
+		if isImage(f) {
+			out = append(out, f)
+		}
+	}
+	slices.SortFunc(out, natCompare)
+	return out
+}
+
+// serveGallery is a link's page for several photos: the title and the photos, nothing else. No script, and the
+// page loads only the photos (dir: the link's own path).
+func serveGallery(w http.ResponseWriter, title, dir string, pics []string, base string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src "+base)
+	t := html.EscapeString(title)
+	var b strings.Builder
+	b.WriteString(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+		`<meta name="color-scheme" content="light dark"><title>` + t + `</title>
+<style>body{margin:0;padding:16px;background:#fff;color:#1d1d1f;font:16px/1.5 -apple-system,BlinkMacSystemFont,sans-serif}
+@media(prefers-color-scheme:dark){body{background:#161618;color:#e8e8ea}}
+h1{font-size:1.2em;margin:0 0 12px;overflow-wrap:anywhere}img{display:block;max-width:100%;height:auto;margin:0 auto 12px;border-radius:8px}</style>
+<h1>` + t + "</h1>\n")
+	for _, p := range pics {
+		b.WriteString(`<img src="` + html.EscapeString(dir+escapePath(p)) + `" alt="` + html.EscapeString(path.Base(p)) + `">` + "\n")
+	}
+	w.Write([]byte(b.String()))
 }
 
 // liveWriter ends a transfer once its link is revoked or expires, or once the reader stops taking data
