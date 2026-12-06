@@ -257,6 +257,9 @@ function mark() {
 const stem = f => f.replace(/\.[^./]*$/, "");
 const byName = (x, y) => stem(x).localeCompare(stem(y), undefined, { numeric: true });
 
+const narrow = matchMedia("(max-width: 599px)"); // one pane at a time, as the styles have it
+narrow.addEventListener("change", () => show()); // folding or unfolding: the version menu's labels follow
+
 function emptyViewer(text) {
   $("#body").replaceChildren(el("div", { className: "empty" }, capsule("ファイル"), el("div", { textContent: text })));
 }
@@ -291,8 +294,10 @@ function show() {
   $("#src").setAttribute("aria-pressed", String(!!src));
   // Rebuilt on every show so a version published while viewing an old one appears.
   $("#ver").hidden = !a || a.versions.length < 2;
+  // One pane: the menu shares its row with every button, so its labels are shorter (v3（最新）, v2 · 12/5)
+  const day = x => new Date(x.created).toLocaleDateString("ja", { month: narrow.matches ? "numeric" : "short", day: "numeric" });
   if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
-    el("option", { value: x.version, selected: x === ver, textContent: `v${x.version}${x.version === a.version ? "（最新）" : ""} · ${new Date(x.created).toLocaleDateString("ja", { month: "short", day: "numeric" })}` })));
+    el("option", { value: x.version, selected: x === ver, textContent: x.version !== a.version ? `v${x.version} · ${day(x)}` : `v${x.version}（最新）${narrow.matches ? "" : " · " + day(x)}` })));
   if (!ver) {
     shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = true;
     $("#vt").textContent = a || gone === id ? "" : all.find(x => x.id === id)?.title || ""; // its row's title while it comes
