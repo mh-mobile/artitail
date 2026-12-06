@@ -77,7 +77,6 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 	a.artifactRoutes(mux)
 	a.backupRoutes(mux)
 	a.commentRoutes(mux)
-	mux.HandleFunc("POST /api/log", uiOnly(a.ownerOnly(clientLog)))
 	if a.share != nil {
 		a.shareRoutes(mux)
 	}
@@ -161,19 +160,6 @@ func uiOnly(h http.HandlerFunc) http.HandlerFunc {
 		}
 		h(w, r)
 	}
-}
-
-// clientLog writes what the owner's page reports (taps, visibility, errors) to the service log: one short
-// line each, control characters dropped, so a phone that freezes can be traced. ponytail: no rate limit, owner only.
-func clientLog(w http.ResponseWriter, r *http.Request) {
-	b, _ := io.ReadAll(io.LimitReader(r.Body, 1024))
-	log.Printf("client: %s", strings.Map(func(c rune) rune {
-		if c < 0x20 || c == 0x7f {
-			return ' '
-		}
-		return c
-	}, string(b)))
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // decodeBody reads one JSON object into v and nothing after it (not null, which would change nothing).

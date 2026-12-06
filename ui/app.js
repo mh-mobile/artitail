@@ -6,41 +6,6 @@ addEventListener("keydown", e => { if (e.key === "Tab") document.documentElement
 // Not inside a dialog: there WebKit hands focus back to what it picked, and the two fight (no ring shows there anyway).
 addEventListener("focusin", e => { if (document.documentElement.classList.contains("ptr") && e.target.matches?.("button") && !e.target.closest("dialog")) e.target.blur(); }, true);
 const $ = s => document.querySelector(s);
-// Trace for the owner: after + is tapped, 2 minutes of what happens (and a beat each second, which stops if the
-// page freezes) go to the service log. The server ignores anyone else's.
-let traceUntil = 0, beat = 0;
-const trace = (...a) => { if (Date.now() < traceUntil) fetch("/api/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(a.join(" ")), keepalive: true }).catch(() => {}); };
-const who = t => t ? (t.id ? "#" + t.id : t.tagName?.toLowerCase() || String(t)) : "-";
-function traceStart(why) {
-  const first = Date.now() >= traceUntil;
-  traceUntil = Date.now() + 120e3;
-  trace("start", why, navigator.userAgent, matchMedia("(display-mode: standalone)").matches ? "standalone" : "browser");
-  if (!first) return;
-  let last = performance.now();
-  const t = setInterval(() => {
-    const now = performance.now();
-    trace("beat", ++beat, "gap", Math.round(now - last), document.visibilityState, document.hasFocus() ? "focus" : "nofocus", "active", who(document.activeElement));
-    last = now;
-    if (Date.now() >= traceUntil) clearInterval(t);
-  }, 1000);
-}
-for (const ev of ["pointerdown", "click", "change", "input", "cancel", "focusin", "focusout", "close"])
-  addEventListener(ev, e => trace(ev, who(e.target), e.target?.files ? "files=" + e.target.files.length : ""), true);
-for (const ev of ["visibilitychange", "pagehide", "pageshow", "blur", "focus", "freeze", "resume"])
-  (ev === "visibilitychange" || ev === "freeze" || ev === "resume" ? document : window).addEventListener(ev, e => trace(ev, document.visibilityState, e.persisted ? "persisted" : ""), true);
-addEventListener("error", e => trace("error", e.message, e.filename, e.lineno));
-addEventListener("unhandledrejection", e => trace("rejection", String(e.reason)));
-traceStart("launch"); // also the first 2 minutes after the app starts
-// Sizes: the page, what's visible of it, the zoom, and anything wider than the page (buttons pushed off the edge)
-const traceSize = why => {
-  const v = visualViewport, d = document.documentElement;
-  const wide = [...document.querySelectorAll("body *")].filter(e => e.getBoundingClientRect().right > d.clientWidth + 1 && e.offsetParent).slice(0, 4).map(e => who(e) + ":" + Math.round(e.getBoundingClientRect().right));
-  trace("size", why, "inner", innerWidth, "client", d.clientWidth, "scroll", d.scrollWidth, "vv", Math.round(v?.width), "x", Math.round(v?.height), "scale", v?.scale?.toFixed(2), "screen", screen.width, "wide", wide.join(",") || "-");
-};
-setTimeout(() => traceSize("launch"), 1500);
-visualViewport?.addEventListener("resize", () => traceSize("resize"));
-addEventListener("hashchange", () => setTimeout(() => traceSize("open"), 1500));
-addEventListener("pageshow", e => { if (e.persisted) traceStart("restored"); });
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
 // Static SVG strings only. Never interpolate artifact data into innerHTML (this is the privileged origin).
@@ -627,7 +592,7 @@ for (const i of ["#up-title", "#up-proj"]) $(i).addEventListener("keydown", e =>
 // Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
 $("#up").addEventListener("close", () => { xhr?.abort(); xhr = null; upFiles = []; });
 // "+": a file, or text copied from Claude or ChatGPT (an HTML page, an SVG, notes), pasted. No file app in between.
-$("#add").addEventListener("click", () => { traceStart("add"); $("#addm").showModal(); });
+$("#add").addEventListener("click", () => $("#addm").showModal());
 $("#addm-no").addEventListener("click", () => $("#addm").close());
 // ==== Settings: backup and restore ====
 // Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
