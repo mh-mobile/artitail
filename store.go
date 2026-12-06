@@ -82,6 +82,9 @@ type Store struct {
 
 var errNotFound = errors.New("not found")
 
+// errStale: a version was published since the one the request names (nothing was changed).
+var errStale = errors.New("a newer version was published meanwhile; nothing was deleted")
+
 func NewStore(dir string) (*Store, error) {
 	dir = filepath.Clean(dir)                // error paths are clean; redacting them (import) compares against this
 	os.RemoveAll(filepath.Join(dir, ".tmp")) // leftovers from a crash mid-upload or mid-thumbnail
@@ -373,13 +376,17 @@ func (s *Store) get(id string) (*Meta, error) {
 	return &m, nil
 }
 
-// Delete removes an artifact and all its versions.
-func (s *Store) Delete(id string) error {
-	if _, err := s.get(id); err != nil { // also validates id, so RemoveAll can't escape the data dir
-		return err
-	}
+// Delete removes an artifact and all its versions if latest is still its newest version; errStale if not.
+func (s *Store) Delete(id string, latest int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	m, err := s.get(id) // also validates id, so RemoveAll can't escape the data dir
+	if err != nil {
+		return err
+	}
+	if m.Version != latest {
+		return errStale
+	}
 	if err := s.forget(id, 0); err != nil {
 		return err
 	}

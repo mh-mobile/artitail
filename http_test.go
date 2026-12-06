@@ -65,7 +65,7 @@ func TestPublishServeAndVersion(t *testing.T) {
 
 	// Delete removes it; cross-origin delete is refused.
 	del := func(origin string) int {
-		r := httptest.NewRequest("DELETE", "/api/artifacts/"+m.ID, nil)
+		r := httptest.NewRequest("DELETE", "/api/artifacts/"+m.ID+"?latest=2", nil)
 		if origin != "" {
 			r.Header.Set("Origin", origin)
 		}
@@ -186,7 +186,7 @@ func TestRound3Regressions(t *testing.T) {
 	var out struct{ Artifact Meta }
 	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
 	id := out.Artifact.ID
-	if err := a.store.Delete(id); err != nil {
+	if err := a.store.Delete(id, 1); err != nil {
 		t.Fatal(err)
 	}
 	ran := false

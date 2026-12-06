@@ -153,8 +153,14 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, a.describe(m))
 	})
+	// ?latest=<n>: the newest version the person saw. One published meanwhile would go unseen: 409.
 	mux.HandleFunc("DELETE /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if err := a.store.Delete(r.PathValue("id")); err != nil {
+		latest, err := strconv.Atoi(r.URL.Query().Get("latest"))
+		if err != nil || latest < 1 {
+			http.Error(w, "latest (the newest version you saw) is required", http.StatusBadRequest)
+			return
+		}
+		if err := a.store.Delete(r.PathValue("id"), latest); err != nil {
 			httpErr(w, err)
 			return
 		}

@@ -297,7 +297,7 @@ func TestDeleteMovesAside(t *testing.T) {
 	t.Cleanup(func() {
 		filepath.WalkDir(a.store.dir, func(p string, d fs.DirEntry, _ error) error { os.Chmod(p, 0o755); return nil })
 	})
-	if err := a.store.Delete(m.ID); err != nil {
+	if err := a.store.Delete(m.ID, 1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.store.Get(m.ID); !errors.Is(err, errNotFound) {

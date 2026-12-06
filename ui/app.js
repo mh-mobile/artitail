@@ -425,7 +425,7 @@ $("#del").addEventListener("click", () => {
   const a = cur;
   if (!a) return;
   const v = a.versions.length > 1 ? +$("#ver").value || a.version : 0;
-  rmTarget = { id: a.id, v };
+  rmTarget = { id: a.id, v, latest: a.version }; // the server refuses deleting it all if a newer version came meanwhile
   $("#rm-what").textContent = `「${a.title}」`;
   $("#rm-mode").hidden = !v;
   $("#rm-one-t").textContent = `この版（v${v}）だけ`;
@@ -439,7 +439,12 @@ $("#rm-go").addEventListener("click", async () => {
   if (!t || $("#rm-go").disabled) return;
   const one = t.v && $("#rm-one").checked;
   $("#rm-go").disabled = true;
-  const r = await fetch(`/api/artifacts/${t.id}${one ? "/versions/" + t.v : ""}`, { method: "DELETE" }).catch(() => null);
+  const r = await fetch(`/api/artifacts/${t.id}${one ? "/versions/" + t.v : "?latest=" + t.latest}`, { method: "DELETE" }).catch(() => null);
+  if (r?.status === 409) { // the button stays off: what it would delete has changed
+    $("#rm-err").textContent = "新しい版が出ていたので、削除していません。表示を更新しました。確かめてから、もう一度削除してください。";
+    load();
+    return;
+  }
   if (!r?.ok) {
     $("#rm-err").textContent = "削除できませんでした：" + (r ? (await r.text()).trim() || r.status : "接続できません");
     $("#rm-go").disabled = false;

@@ -285,7 +285,7 @@ func TestShareDiesWithArtifact(t *testing.T) {
 	if _, err := a.store.Export(&zip); err != nil {
 		t.Fatal(err)
 	}
-	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID, ""); rec.Code != 204 {
+	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID+"?latest=1", ""); rec.Code != 204 {
 		t.Fatalf("delete: %d", rec.Code)
 	}
 	if res, err := a.store.Import(bytes.NewReader(zip.Bytes()), int64(zip.Len()), true); err != nil || len(res.Added) != 1 {
@@ -376,7 +376,7 @@ func TestDeleteKeepsWhatLinksCantForget(t *testing.T) {
 	o := makeShare(t, app, m.ID, `{"version":1,"days":7}`)
 	file := a.shares.file
 	a.shares.file = filepath.Join(t.TempDir(), "gone", "shares.json") // can't be written
-	for _, p := range []string{"/api/artifacts/" + m.ID + "/versions/1", "/api/artifacts/" + m.ID} {
+	for _, p := range []string{"/api/artifacts/" + m.ID + "/versions/1", "/api/artifacts/" + m.ID + "?latest=2"} {
 		if rec := do(app, "DELETE", p, ""); rec.Code < 400 || strings.Contains(rec.Body.String(), "/") {
 			t.Errorf("DELETE %s: %d %s", p, rec.Code, rec.Body)
 		}
@@ -385,7 +385,7 @@ func TestDeleteKeepsWhatLinksCantForget(t *testing.T) {
 		}
 	}
 	a.shares.file = file
-	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID, ""); rec.Code >= 400 {
+	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID+"?latest=2", ""); rec.Code >= 400 {
 		t.Fatalf("DELETE: %d %s", rec.Code, rec.Body)
 	}
 	if again, _ := loadShares(file); len(again.List("")) != 0 {

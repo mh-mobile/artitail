@@ -77,3 +77,22 @@ func TestUploadFieldTooLong(t *testing.T) {
 		t.Errorf("60 KB: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// Deleting the whole artifact names the newest version the person saw: one published meanwhile (by an agent,
+// while the dialog was open) is not deleted unseen.
+func TestDeleteRefusesUnseenVersion(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "one"})
+	publish(t, app, m.ID, map[string]string{"a.html": "two"})
+	for q, want := range map[string]int{"": 400, "?latest=x": 400, "?latest=1": 409} {
+		if rec := do(app, "DELETE", "/api/artifacts/"+m.ID+q, ""); rec.Code != want {
+			t.Errorf("%q: %d %s", q, rec.Code, rec.Body)
+		}
+	}
+	if got, err := a.store.Get(m.ID); err != nil || len(got.Versions) != 2 {
+		t.Fatalf("deleted: %v", err)
+	}
+	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID+"?latest=2", ""); rec.Code != 204 {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body)
+	}
+}

@@ -223,6 +223,10 @@ func httpErr(w http.ResponseWriter, err error) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
+	if errors.Is(err, errStale) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {
 		http.Error(w, fmt.Sprintf("大きすぎます（%d MB まで）", mb.Limit>>20), http.StatusRequestEntityTooLarge)
 		return
