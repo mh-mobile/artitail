@@ -293,6 +293,8 @@ function show() {
   $("#vt").textContent = a.title;
   const pics = ver.files.filter(f => kind(f) === "画像").length;
   $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? `画像 ${pics} 枚` : kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
+  // The files origin comes with the list: nothing is built before it (a frame of "" is refused, and shown would keep it)
+  if (!filesURL) return emptyViewer("読み込み中…");
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
   if (shown === a.id + "/" + ver.version + (src ? "/src" : "")) return;
   shown = a.id + "/" + ver.version + (src ? "/src" : "");
