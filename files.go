@@ -19,6 +19,8 @@ import (
 // FilesHandler serves /<id>/v<n>/<path> on the isolated files origin.
 func (a *App) FilesHandler() http.Handler {
 	return hostGuard(a.filesURL, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A reader that stops taking data is dropped: it would hold the file open (a deleted one's space too)
+		w = idleWriter{w, http.NewResponseController(w)}
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		if strings.HasPrefix(r.URL.Path, "/_/") { // our own assets; artifact ids are hex, never "_"
 			serveAsset(w, r)

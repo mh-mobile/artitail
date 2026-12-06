@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -104,5 +105,33 @@ func TestFilesNoReferrer(t *testing.T) {
 		if rec := do(files, "GET", p, ""); rec.Header().Get("Referrer-Policy") != "no-referrer" {
 			t.Errorf("%s: %d %v", p, rec.Code, rec.Header())
 		}
+	}
+}
+
+// A download the client stops reading is dropped after uploadIdle, so it doesn't hold its file open (and a
+// deleted one's disk space): a file, and a version's zip.
+func TestDownloadDroppedWhenNotRead(t *testing.T) {
+	defer func(d time.Duration) { uploadIdle = d }(uploadIdle)
+	uploadIdle = 200 * time.Millisecond
+	_, app, files := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.mp4": strings.Repeat("x", 32<<20)}) // more than socket buffers hold
+	for _, c := range []struct {
+		h http.Handler
+		p string
+	}{{files, "/" + m.ID + "/v1/a.mp4"}, {app, "/api/artifacts/" + m.ID + "/versions/1/zip"}} {
+		h, p := c.h, c.p
+		srv := httptest.NewServer(h)
+		req, _ := http.NewRequest("GET", srv.URL+p, nil)
+		req.Host = "example.com"
+		res, err := http.DefaultClient.Do(req)
+		if err != nil || res.StatusCode != 200 {
+			t.Fatalf("%s: %v %v", p, err, res)
+		}
+		time.Sleep(time.Second) // reads nothing
+		if n, err := io.Copy(io.Discard, res.Body); err == nil {
+			t.Errorf("%s: all %d bytes, after the client read nothing for 1 s", p, n)
+		}
+		res.Body.Close()
+		srv.Close()
 	}
 }

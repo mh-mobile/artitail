@@ -732,7 +732,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Content-Disposition", "attachment") // the page names the file
 		w.Header().Set("Cache-Control", "no-store")
-		if err := a.store.ZipVersion(ctxWriter{r.Context(), w}, m, ver); err != nil {
+		if err := a.store.ZipVersion(ctxWriter{r.Context(), idleWriter{w, http.NewResponseController(w)}}, m, ver); err != nil {
 			log.Printf("zip %s v%d: %q", m.ID, v, err)
 			panic(http.ErrAbortHandler) // cut the connection: the client must not get a "complete" broken zip
 		}
