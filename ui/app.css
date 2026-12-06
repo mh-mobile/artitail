@@ -138,7 +138,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .gwrap .more { position:absolute; left:50%; transform:translateX(-50%); width:40px; height:40px; border:0; border-radius:999px; display:flex; align-items:center; justify-content:center; color:#fff; background:rgba(0,0,0,.55); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); cursor:pointer; }
 .gwrap .more[hidden] { display:none; }
 .gwrap .more.up { top:12px; }
-.gwrap .more.down { bottom:calc(12px + env(safe-area-inset-bottom)); }
+.gwrap .more.down { bottom:12px; } /* the stage already ends above the home indicator */
 #body .gallery { flex:1; overflow:auto; display:flex; flex-direction:column; gap:8px; padding:8px; }
 #body .gallery img { max-height:none; margin:0 auto; flex:none; cursor:zoom-in; }
 /* Photo viewer: full screen, one photo per swipe (scroll snap: the browser does the swiping) */
@@ -163,6 +163,9 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 /* Folded / phone: one full-bleed pane at a time */
 @media (max-width:599px) {
   body { padding:0; gap:0; padding-top:env(safe-area-inset-top); }
+  /* Full bleed, but what is in them stays clear of the home indicator */
+  #items { padding-bottom:calc(12px + env(safe-area-inset-bottom)); }
+  #body { padding-bottom:env(safe-area-inset-bottom); }
   #list, #viewer { border-radius:0; box-shadow:none; width:100%; }
   #viewer { display:none; }
   body.open #list { display:none; }
