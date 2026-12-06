@@ -287,7 +287,9 @@ function show() {
   $("#full").href = url;
   let v;
   switch (kind(ver.entry)) {
-    case "HTML": case "Markdown": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-modals allow-downloads"); break;
+    // A link it opens in a new tab is an ordinary page there, not one in this sandbox (blank or broken). Safe: a page
+    // of the files origin opened so is still sandboxed by that origin's own CSP, which also decides it for HTML.
+    case "HTML": case "Markdown": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"); break;
     // #t=0.1 makes iOS paint the first frame instead of a black box before play.
     case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
     case "画像": {
