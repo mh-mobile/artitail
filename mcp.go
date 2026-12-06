@@ -326,7 +326,7 @@ func toolGuard(next mcp.MethodHandler) mcp.MethodHandler {
 		defer func() {
 			if p := recover(); p != nil {
 				log.Printf("mcp %s: panic: %q\n%s", method, fmt.Sprint(p), debug.Stack())
-				if res, err = nil, errors.New("内部エラーが起きました（くわしくはこの Mac のログに）"); method == "tools/call" {
+				if res, err = nil, errors.New("internal error (the Mac's log says why)"); method == "tools/call" {
 					res, err = toolErr(err), nil
 				}
 			}
@@ -334,7 +334,7 @@ func toolGuard(next mcp.MethodHandler) mcp.MethodHandler {
 		res, err = next(ctx, method, req)
 		if r, ok := res.(*mcp.CallToolResult); ok && diskErr(r.GetError()) {
 			log.Printf("mcp %s: %q", method, r.GetError())
-			res = toolErr(errors.New(diskErrMsg))
+			res = toolErr(diskErrMsg)
 		}
 		return res, err
 	}

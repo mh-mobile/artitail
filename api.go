@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -23,7 +22,7 @@ var uploadSem = make(chan struct{}, 2)
 // otherwise wait, silently, behind uploads that take minutes or stopped sending)
 var uploadWait = 10 * time.Second
 
-var errDiskFull = errors.New("この Mac のディスクの空きが足りません")
+var errDiskFull = words{"この Mac のディスクの空きが足りません", "This Mac is short of free disk space"}
 
 // upload accepts multipart: fields id, title, description, tags (comma separated), project (new artifacts only), entry;
 // any file part is stored under its filename, which may include directories
@@ -35,13 +34,13 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	case uploadSem <- struct{}{}:
 		defer func() { <-uploadSem }()
 	case <-time.After(uploadWait):
-		http.Error(w, "ほかの送信が終わっていません。少し待ってから、もう一度送ってください", http.StatusServiceUnavailable)
+		http.Error(w, words{"ほかの送信が終わっていません。少し待ってから、もう一度送ってください", "Another upload hasn't finished. Wait a little, then send it again"}.in(r), http.StatusServiceUnavailable)
 		return
 	case <-r.Context().Done():
 		return
 	}
 	if free, ok := freeSpace(a.store.dir); ok && free-max(r.ContentLength, 0) < diskSpare {
-		http.Error(w, errDiskFull.Error(), http.StatusInsufficientStorage)
+		http.Error(w, errDiskFull.in(r), http.StatusInsufficientStorage)
 		return
 	}
 	body := &idleBody{r: http.MaxBytesReader(w, r.Body, uploadMax), rc: http.NewResponseController(w)}
@@ -98,11 +97,11 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	if err != nil && body.stalled {
-		http.Error(w, "送信が止まりました", http.StatusRequestTimeout)
+		http.Error(w, words{"送信が止まりました", "The upload stopped sending"}.in(r), http.StatusRequestTimeout)
 		return
 	}
 	if err != nil {
-		httpErr(w, err)
+		httpErr(w, r, err)
 		return
 	}
 	out := a.describe(m)
@@ -160,7 +159,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/artifacts", func(w http.ResponseWriter, r *http.Request) {
 		list, err := a.store.List(r.URL.Query().Get("q"), r.URL.Query().Get("tag"), r.URL.Query().Get("project"))
 		if err != nil {
-			httpErr(w, err)
+			httpErr(w, r, err)
 			return
 		}
 		list = byDevice(a.visibleTo(r, list), r.URL.Query().Get("device")) // a bot sees only what it made
@@ -174,7 +173,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		node, bot := a.device(r)
 		m, err := a.mayTouch(r.PathValue("id"), node, bot)
 		if err != nil {
-			httpErr(w, err)
+			httpErr(w, r, err)
 			return
 		}
 		writeJSON(w, a.describe(m))
@@ -186,7 +185,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		p, err := a.store.Thumb(r.Context(), r.PathValue("id"), v)
 		if err != nil {
 			w.Header().Set("Cache-Control", "no-store") // e.g. ffmpeg installed later
-			httpErr(w, err)
+			httpErr(w, r, err)
 			return
 		}
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -203,12 +202,12 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		}
 		node, bot := a.device(r)
 		if _, err := a.mayTouch(r.PathValue("id"), node, bot); err != nil { // its creator never changes
-			httpErr(w, err)
+			httpErr(w, r, err)
 			return
 		}
 		m, err := a.store.Edit(r.PathValue("id"), in.Title, in.Description, in.Tags, in.Project)
 		if err != nil {
-			httpErr(w, err)
+			httpErr(w, r, err)
 			return
 		}
 		writeJSON(w, a.describe(m))
@@ -216,12 +215,12 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/artifacts/{id}/versions/{v}", func(w http.ResponseWriter, r *http.Request) {
 		v, err := strconv.Atoi(r.PathValue("v"))
 		if err != nil || v < 1 {
-			httpErr(w, errNotFound)
+			httpErr(w, r, errNotFound)
 			return
 		}
 		m, err := a.store.DeleteVersion(r.PathValue("id"), v)
 		if err != nil {
-			httpErr(w, err)
+			httpErr(w, r, err)
 			return
 		}
 		audit(a.whoami(r), "deleted %s v%d", m.ID, v)
@@ -235,7 +234,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			return
 		}
 		if err := a.store.Delete(r.PathValue("id"), latest); err != nil {
-			httpErr(w, err)
+			httpErr(w, r, err)
 			return
 		}
 		audit(a.whoami(r), "deleted %s", r.PathValue("id"))

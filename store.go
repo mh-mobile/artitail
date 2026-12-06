@@ -716,7 +716,7 @@ func (s *Store) forget(id string, v int) error {
 	}
 	if err := s.deleted(id, v); err != nil {
 		log.Printf("delete %s v%d: share links: %v", id, v, err)
-		return errors.New("公開リンクを削除できなかったので、削除をやめました")
+		return words{"公開リンクを削除できなかったので、削除をやめました", "Couldn't delete its share links, so nothing was deleted"}
 	}
 	return nil
 }

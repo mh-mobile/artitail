@@ -55,17 +55,18 @@ func TestUIAssembled(t *testing.T) {
 		t.Fatal("ui/app.css or ui/app.js not put into the page")
 	}
 	_, rest, _ := strings.Cut(page, "<script>")
-	if script, _, _ := strings.Cut(rest, "</script>"); script != "\n"+appJS {
-		t.Error("the page's script isn't ui/app.js")
+	if script, _, _ := strings.Cut(rest, "</script>"); script != "\n"+enJS+appJS {
+		t.Error("the page's script isn't ui/en.js and ui/app.js")
 	}
-	if strings.Contains(appJS, "</script") || strings.Contains(appCSS, "</style") {
+	if strings.Contains(enJS+appJS, "</script") || strings.Contains(appCSS, "</style") {
 		t.Error("ui/app.js or ui/app.css would end its tag early")
 	}
 }
 
-// One word per concept in the page: 追加, タイトル, この Mac, テキスト, 公開リンク (the share sheet stays 共有), 削除した版;
-// and comments wait for the agent to be asked (it doesn't pick them up by itself).
+// One word per concept in the page: 追加, タイトル, この Mac (この Mac のログ, as the server says), テキスト, 公開リンク
+// (the share sheet stays 共有), 削除した版; and comments wait for the agent to be asked (it doesn't pick them up by itself).
 func TestUIWords(t *testing.T) {
+	indexSrc, appJS := strings.ReplaceAll(indexSrc, "この Mac のログ", ""), strings.ReplaceAll(appJS, "この Mac のログ", "")
 	for _, w := range []string{"アップロード", "登録", "題名", "サーバ", "Mac のログ", "文字のファイル", "消した版", "削除済み", "Enter で追加", "共有用", "共有がオ", "共有の", "拾います", "書いておくと"} {
 		if strings.Contains(indexSrc, w) || strings.Contains(appJS, w) {
 			t.Errorf("the page says %q", w)

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -301,12 +302,12 @@ func (c ctxWriter) Write(p []byte) (int, error) {
 }
 
 // serverErr logs the cause and answers 500 without it (it names paths on this Mac).
-func serverErr(w http.ResponseWriter, what string, err error) {
+func serverErr(w http.ResponseWriter, r *http.Request, what string, err error) {
 	log.Printf("%s: %q", what, err) // quoted: it can carry file names, which can hold a newline
-	http.Error(w, diskErrMsg, http.StatusInternalServerError)
+	http.Error(w, diskErrMsg.in(r), http.StatusInternalServerError)
 }
 
-const diskErrMsg = "この Mac での読み書きに失敗しました（くわしくはこの Mac のログに）"
+var diskErrMsg = words{"この Mac での読み書きに失敗しました（くわしくはこの Mac のログに）", "Couldn't read or write on this Mac (the Mac's log says why)"}
 
 // diskErr says whether err comes from the disk: it names a path on this Mac (the data folder is in the home
 // folder, named after the user), so it is logged and never sent.
@@ -315,8 +316,45 @@ func diskErr(err error) bool {
 	return errors.As(err, &pe) || errors.As(err, &le) || errors.As(err, &se)
 }
 
-// jaErrs are what the page says for errors a person can cause there, in plain Japanese. MCP agents get the
-// English (err.Error()), and so does an error not listed (an agent's curl causes those).
+// The page speaks Japanese or English, as the device's language is (ui/app.js does the same with
+// navigator.languages[0]): the language the request likes best, Japanese when it says none (curl, tests).
+func japanese(r *http.Request) bool {
+	h := r.Header.Get("Accept-Language")
+	if strings.TrimSpace(h) == "" {
+		return true
+	}
+	best, bq := "", -1.0
+	for _, part := range strings.Split(h, ",") {
+		tag, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		q := 1.0
+		if v, ok := strings.CutPrefix(strings.TrimSpace(params), "q="); ok {
+			if f, err := strconv.ParseFloat(v, 64); err == nil {
+				q = f
+			}
+		}
+		if q > bq { // the first of equals wins
+			best, bq = strings.ToLower(strings.TrimSpace(tag)), q
+		}
+	}
+	return best == "ja" || strings.HasPrefix(best, "ja-")
+}
+
+// words is a text for a person, in the page's two languages. As an error it says the English (agents, logs).
+type words struct{ ja, en string }
+
+func (m words) Error() string  { return m.en }
+func (m words) jaText() string { return m.ja }
+
+// in is m in r's language.
+func (m words) in(r *http.Request) string {
+	if japanese(r) {
+		return m.ja
+	}
+	return m.en
+}
+
+// jaErrs are what the page says in Japanese for errors a person can cause there. Others say it in English
+// (err.Error()), and so does an error not listed (an agent's curl causes those).
 var jaErrs = []struct {
 	err  error
 	text string
@@ -337,7 +375,14 @@ var jaErrs = []struct {
 	{errBadBackup, "バックアップとして読めません"},
 }
 
-func jaText(err error) string {
+// pageText is what the page says for err, in r's language.
+func pageText(r *http.Request, err error) string {
+	if !japanese(r) {
+		return err.Error()
+	}
+	if j := (interface{ jaText() string })(nil); errors.As(err, &j) {
+		return j.jaText()
+	}
 	for _, e := range jaErrs {
 		if errors.Is(err, e.err) {
 			return e.text
@@ -346,13 +391,13 @@ func jaText(err error) string {
 	return err.Error()
 }
 
-func httpErr(w http.ResponseWriter, err error) {
+func httpErr(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, errNotFound) {
-		http.Error(w, jaText(err), http.StatusNotFound)
+		http.Error(w, pageText(r, err), http.StatusNotFound)
 		return
 	}
 	if errors.Is(err, errStale) {
-		http.Error(w, jaText(err), http.StatusConflict)
+		http.Error(w, pageText(r, err), http.StatusConflict)
 		return
 	}
 	if errors.Is(err, errBot) {
@@ -360,15 +405,16 @@ func httpErr(w http.ResponseWriter, err error) {
 		return
 	}
 	if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {
-		http.Error(w, fmt.Sprintf("大きすぎます（%d MB まで）", mb.Limit>>20), http.StatusRequestEntityTooLarge)
+		n := mb.Limit >> 20
+		http.Error(w, words{fmt.Sprintf("大きすぎます（%d MB まで）", n), fmt.Sprintf("Too large (%d MB at most)", n)}.in(r), http.StatusRequestEntityTooLarge)
 		return
 	}
 	if diskErr(err) {
-		serverErr(w, "error", err)
+		serverErr(w, r, "error", err)
 		return
 	}
 	log.Printf("error: %q", err)
-	http.Error(w, jaText(err), http.StatusBadRequest)
+	http.Error(w, pageText(r, err), http.StatusBadRequest)
 }
 
 // ownerOnly lets through only the person who owns this ArtiTail (AI に聞く spends their plan; comments steer
@@ -377,7 +423,7 @@ func (a *App) ownerOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !a.isOwner(r) {
 			audit(a.whoami(r), "refused %s (owner only)", r.Pattern) // the pattern: a path can hold a link's token
-			http.Error(w, "これは、この ArtiTail の持ち主だけができます", http.StatusForbidden)
+			http.Error(w, words{"これは、この ArtiTail の持ち主だけができます", "Only the owner of this ArtiTail can do this"}.in(r), http.StatusForbidden)
 			return
 		}
 		h(w, r)

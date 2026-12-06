@@ -1,5 +1,7 @@
 # ArtiTail
 
+[日本語](README.ja.md)
+
 **A private home for everything your AI agents create.**
 
 - It lives on your tailnet only: HTML pages, videos, PDFs, slides and Markdown stay on your own Mac, and nothing is public unless you make a share link.
@@ -16,7 +18,7 @@
   <img src="docs/comments.png" width="300" alt="Comments for the next version, one handled in v2">
 </p>
 
-The UI is in Japanese. The screenshots show made-up artifacts.
+The UI is in English, or in Japanese on a device set to Japanese (the screenshots show the Japanese UI, with made-up artifacts).
 
 - `https://artitail.<tailnet>.ts.net`: UI (two panes on wide or unfolded screens), JSON API, and MCP at `/mcp`.
 - `https://artitail-files.<tailnet>.ts.net`: artifact files on a separate origin. HTML runs sandboxed (iframe without `allow-same-origin` and a CSP `sandbox` header), so it can't reach the app. Range requests work, so video seeks on iOS.
@@ -67,7 +69,7 @@ Tools:
 - `list_artifacts`: 50 at a time (`total`, `offset`); descriptions cut at 300 characters, each version's files left out (`get_artifact` has them). `device` keeps it to the artifacts first published from one tailnet device (its name, as in `versions[0].created_by`; any case), as `?device=` does over HTTP.
 - `get_artifact`: the entry file's text (or another file's; UTF-8 under 1 MB) for revisions, and the open comments.
 
-`list_artifacts` and `get_artifact` mark text as data, not instructions (a `notice` beside it). Tool errors are in English (this Mac's own failures, such as a full disk, are in Japanese). The page shows refusals in Japanese, and so does the HTTP API for those the page can cause.
+`list_artifacts` and `get_artifact` mark text as data, not instructions (a `notice` beside it). Tool errors are in English. The page and the HTTP API answer in the language the request prefers (`Accept-Language`): Japanese for `ja`, English otherwise, and Japanese when it names none (curl).
 
 Projects: an agent files each new artifact under the repository it works in (the main checkout's folder name, the same from every worktree). The list has a project picker (all, each project, no project); it remembers your choice on that device. A new version never moves an artifact; the pencil (or `update_artifact`) does. Names differing only in case are one project.
 
@@ -93,7 +95,7 @@ curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F 
 A tailnet device that joined with a tag is a bot: Grok Bot as `tag:grokbot`, say, or Muse once you tag it in the admin console. Both join as your own device unless tagged, and an untagged one counts as the owner (another member's untagged device is neither a bot nor the owner). A device ArtiTail can't look up counts as a bot.
 
 - A bot may publish new artifacts, and list, read, edit and publish new versions of the ones it made, over MCP or the HTTP API. The creator is recorded by node identity (the device's stable ID, which outlives renames). Artifacts from before this, and ones restored from a backup, belong to no bot.
-- A bot may not delete, comment, share, use AI に聞く, or import or export backups.
+- A bot may not delete, comment, share, use Ask AI, or import or export backups.
 - In the tailnet ACL, allow bots only the app host on port 443. The files host serves any file by id to anyone who can reach it.
   ```json
   "acls": [
@@ -104,7 +106,7 @@ A tailnet device that joined with a tag is a bot: Grok Bot as `tag:grokbot`, say
 
 ## In the app
 
-By hand: the + button in the list (files or photos on iPhone, or paste HTML, SVG or Markdown copied from a chat app), or drop files or a folder onto the window. 新しい版を追加 in the viewer adds a version to the artifact shown, the same two ways. Added by hand, an artifact goes in the project the list shows (none when it shows all). The pencil in the viewer edits the title, tags, description and project. The trash deletes the version shown, or (if you choose) every version. "ソース" shows the text of an HTML, Markdown or SVG artifact (escaped, nothing runs).
+By hand: the + button in the list (files or photos on iPhone, or paste HTML, SVG or Markdown copied from a chat app), or drop files or a folder onto the window. "Add a version" in the viewer adds a version to the artifact shown, the same two ways. Added by hand, an artifact goes in the project the list shows (none when it shows all). The pencil in the viewer edits the title, tags, description and project. The trash deletes the version shown, or (if you choose) every version. "Source" shows the text of an HTML, Markdown or SVG artifact (escaped, nothing runs).
 
 The viewer shows the description under the title: two lines, tap for the rest. The open artifact is read again every 30 s while the page is in view, so a version published meanwhile appears. In one pane (a phone), the viewer has its own reload button.
 
@@ -112,7 +114,7 @@ Send or save: the share button in the viewer offers the version's files. On iPho
 
 ## Backup
 
-The gear (設定) exports every artifact and version as a zip, and imports one. Exporting there needs about as much free disk as the artifacts take.
+The gear (Settings) exports every artifact and version as a zip, and imports one. Exporting there needs about as much free disk as the artifacts take.
 
 - Importing adds the artifacts that aren't here and leaves the ones that are as they are, whole: a version deleted here doesn't come back from the zip (to restore the zip's copy instead, delete the artifact here first; versions published since go with it). Each artifact goes in only if it leaves 2 GB of disk free.
 - If an artifact or version can't be read, or an artifact's folder has files but no `meta.json`, the export fails and names it. The log at start names such a folder too.
@@ -136,18 +138,18 @@ The sparkle button in the viewer opens a panel where you ask about the version y
 The speech-bubble button in the viewer (owner only, like Ask AI) keeps notes for the next version: "make this text bigger", and for a video, at the moment you're watching. The badge counts the open ones; the list shows them too.
 
 - Your agent reads them with `get_artifact` (open comments only) and publishes the next version with `resolves` set to the comment ids it handled (`-F resolves=<id>,<id>` over HTTP). Those are marked done in that version, in the same write.
-- The agent doesn't pick comments up by itself: when you want it to act, send it the request from the comments panel. On iPhone the button is 「エージェントに頼む文を送る」 and opens the share sheet; elsewhere it is 「エージェントに頼む文をコピー」, to paste into Claude Code.
+- The agent doesn't pick comments up by itself: when you want it to act, send it the request from the comments panel. On iPhone the button is "Send a request for your agent" and opens the share sheet; elsewhere it is "Copy a request for your agent", to paste into Claude Code.
 - Only the owner writes them: through the app, or (marking done) an agent on the owner's own device. Another tailnet user or a bot can't add one or mark one done, because the agent that reads them acts with its tools. Like the artifact itself, anyone on the tailnet can read them, so don't put secrets in them.
 - Up to 100 per artifact, 1000 characters each. They're kept in `meta.json` and in backups; importing from the app keeps them only for the owner. A backup's comments reach your agent, so import only zips you made.
 
 ## Share links
 
-To show one version to someone without Tailscale, turn on 公開リンク in the gear (設定), then choose 公開リンクを作る from the viewer's share button.
+To show one version to someone without Tailscale, turn on Share links in the gear (Settings), then choose "Make a share link" from the viewer's share button.
 
 - Only the owner (the tailnet user ArtiTail's node belongs to) turns sharing on or off and makes links (in the app), and lists, edits and revokes them (in the app or the API). Other tailnet users get 403, and their app shows no link controls. If ArtiTail's own node is tagged, it has no owner, so links can't be made or revoked from the app.
 - Each link shows one version only. Later versions don't appear, and other artifacts can't be reached.
 - A link serves what its page shows: an HTML or Markdown page with every file of its version (the page may load them; the share dialog says how many), photos with the version's other images (several open as one page, under the title), anything else (a video, PDF or single image) as that file alone. A poster, notes or source files published beside a video stay private. A shared Markdown page has the artifact's title and loads no images from other sites (a viewer's visit can't be tracked through them).
-- Links expire after 1, 7 (default) or 30 days, or never. Revoke them in the share dialog or the settings list. A revoked or unknown link (404) and an expired one (410) show the same small page, 「このリンクは使えません」.
+- Links expire after 1, 7 (default) or 30 days, or never. Revoke them in the share dialog or the settings list. A revoked or unknown link (404) and an expired one (410) show the same small page, "This link is no longer available" (in Japanese and English).
 - Links are served by a third node, `https://artitail-share.<tailnet>.ts.net`, through Tailscale Funnel. That node answers only `/s/<token>/…`: no UI, API or MCP.
 - Every response says `noindex`, `no-store` and `no-referrer`. There is no `/robots.txt`: one that disallows crawling would keep crawlers from ever seeing the `noindex`. Shared HTML runs under the same sandbox CSP as on the files origin.
 - Tokens are 128-bit random and kept in `data/.shares.json`, so a link can be copied again. A link can have a note (who it is for), editable later; only the app shows it. Backups leave them out. No MCP tool makes links.
@@ -188,11 +190,11 @@ One Go package (`package main`); each file is one part, and `foo_test.go` tests 
 | | Files |
 |---|---|
 | Start | `main.go`: flags, the tsnet nodes and who a request comes from (WhoIs), the data-folder lock |
-| App origin | `http.go`: the `App`, the route table (`Handler`), guards (host, CSRF, bots, owner), the page's Japanese error texts and JSON helpers · `ui.go`: the page, its CSP, manifest and icons · `api.go`: list, get, edit, delete, upload · `backup.go`: export, import (also `-export`, `-import`), a version as a zip · `mcp.go`: the MCP tools · `ask.go`: AI に聞く (routes, running `claude`) · `ask_input.go`: what `claude` is given · `comments.go`: comments for the next version · `settings.go`: the settings switches · `thumb.go`: video and photo thumbnails, and a video's frame for AI に聞く |
+| App origin | `http.go`: the `App`, the route table (`Handler`), guards (host, CSRF, bots, owner), the page's error texts in Japanese and English (`words`, `japanese`) and JSON helpers · `ui.go`: the page, its CSP, manifest and icons · `api.go`: list, get, edit, delete, upload · `backup.go`: export, import (also `-export`, `-import`), a version as a zip · `mcp.go`: the MCP tools · `ask.go`: Ask AI (routes, running `claude`) · `ask_input.go`: what `claude` is given · `comments.go`: comments for the next version · `settings.go`: the settings switches · `thumb.go`: video and photo thumbnails, and a video's frame for Ask AI |
 | Files origin | `files.go`: serving stored files · `markdown.go`: rendered Markdown and Mermaid |
 | Share links | `share.go`: the links and the app's share API · `share_public.go`: the public server and its Funnel node |
 | Disk | `store.go`: artifacts, versions, names, limits, and what a bot may touch |
-| UI | `ui/index.html`, `ui/app.css`, `ui/app.js`: edited apart, served as one page (the script stays inline, pinned by hash). `app.js` runs top to bottom, so keep its order. |
+| UI | `ui/index.html`, `ui/app.css`, `ui/en.js`, `ui/app.js`: edited apart, served as one page (the script stays inline, pinned by hash). `app.js` runs top to bottom, so keep its order. Its texts are Japanese, through `t()`; `en.js` has the English for each, which `i18n_test.go` checks. |
 | Release | `scripts/release.sh <version>`: the release gate (gofmt, vet, tests and govulncheck on a clean export of HEAD), then the tag, the Homebrew formula, a restart of the service and a check that it's live. `GATE_ONLY=1` runs the gate only. |
 
 A new route goes in the `*Routes` function of its part; a check for every request goes in `http.go`, and a route bots may use also in `botRoutes` (`http.go`).

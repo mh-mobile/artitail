@@ -192,7 +192,7 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		}
 		m, err := a.store.AddComment(r.PathValue("id"), in.Version, in.At, in.Text, a.whoami(r))
 		if err != nil {
-			httpErr(w, err)
+			httpErr(w, r, err)
 			return
 		}
 		writeJSON(w, a.describe(m))
@@ -205,12 +205,12 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 			return
 		}
 		if in.Done == nil { // {} would otherwise open a done comment again
-			http.Error(w, "done（true か false）がありません", http.StatusBadRequest)
+			http.Error(w, words{"done（true か false）がありません", "done (true or false) is missing"}.in(r), http.StatusBadRequest)
 			return
 		}
 		m, err := a.store.SetCommentDone(r.PathValue("id"), r.PathValue("cid"), *in.Done)
 		if err != nil {
-			httpErr(w, err)
+			httpErr(w, r, err)
 			return
 		}
 		writeJSON(w, a.describe(m))
@@ -218,7 +218,7 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/artifacts/{id}/comments/{cid}", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		m, err := a.store.DeleteComment(r.PathValue("id"), r.PathValue("cid"))
 		if err != nil {
-			httpErr(w, err)
+			httpErr(w, r, err)
 			return
 		}
 		writeJSON(w, a.describe(m))

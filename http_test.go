@@ -171,8 +171,8 @@ func captureLog(t *testing.T) *logBuf {
 func TestLogLinesQuoted(t *testing.T) {
 	buf := captureLog(t)
 	forged := "a.html\n2026/01/01 00:00:00 audit: forged"
-	httpErr(httptest.NewRecorder(), fmt.Errorf("duplicate file name: %s", forged))
-	serverErr(httptest.NewRecorder(), "x", &fs.PathError{Op: "open", Path: "/d/" + forged, Err: fs.ErrPermission})
+	httpErr(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil), fmt.Errorf("duplicate file name: %s", forged))
+	serverErr(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil), "x", &fs.PathError{Op: "open", Path: "/d/" + forged, Err: fs.ErrPermission})
 	pathless(&fs.PathError{Op: "open", Path: "/d/" + forged, Err: fs.ErrPermission})
 	if strings.Count(buf.String(), "\n") != 3 || strings.Count(buf.String(), "audit: forged") != 3 { // one line each
 		t.Errorf("log:\n%s", buf.String())

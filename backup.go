@@ -198,6 +198,10 @@ func (s *Store) deletedNow(id string, v int) bool {
 type errLeftOut []string
 
 func (e errLeftOut) Error() string {
+	return "Some things couldn't be read, so no backup was made (the Mac's log says why): " + strings.Join(e, ", ")
+}
+
+func (e errLeftOut) jaText() string {
 	return "読めないものがあったので、バックアップを作りませんでした（理由はこの Mac のログにあります）：" + strings.Join(e, "、")
 }
 
@@ -622,11 +626,11 @@ func (a *App) buildExport(ctx context.Context) (*os.File, int, error) {
 // exportFailed answers why a backup wasn't made: what couldn't be read, or the disk; nothing to a client gone.
 func exportFailed(w http.ResponseWriter, r *http.Request, err error) {
 	if left := errLeftOut(nil); errors.As(err, &left) {
-		http.Error(w, left.Error(), http.StatusInternalServerError)
+		http.Error(w, pageText(r, left), http.StatusInternalServerError)
 	} else if errors.Is(err, errDiskFull) {
-		http.Error(w, err.Error()+"（書き出すには、成果物と同じくらいの空きが要ります）", http.StatusInsufficientStorage)
+		http.Error(w, words{errDiskFull.ja + "（書き出すには、成果物と同じくらいの空きが要ります）", errDiskFull.en + " (exporting needs about as much free space as the artifacts take)"}.in(r), http.StatusInsufficientStorage)
 	} else if r.Context().Err() == nil {
-		serverErr(w, "export", err)
+		serverErr(w, r, "export", err)
 	}
 }
 
@@ -699,7 +703,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 			}
 			exportMu.Unlock()
 			if f == nil {
-				http.Error(w, "この書き出しは期限が切れました。もう一度書き出してください", http.StatusNotFound)
+				http.Error(w, words{"この書き出しは期限が切れました。もう一度書き出してください", "This export has expired. Export again"}.in(r), http.StatusNotFound)
 				return
 			}
 			defer f.Close()
@@ -723,12 +727,12 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		v, _ := strconv.Atoi(r.PathValue("v"))
 		m, err := a.store.Get(r.PathValue("id"))
 		if err != nil {
-			httpErr(w, err)
+			httpErr(w, r, err)
 			return
 		}
 		ver, ok := m.At(v)
 		if !ok || v < 1 {
-			httpErr(w, errNotFound)
+			httpErr(w, r, errNotFound)
 			return
 		}
 		w.Header().Set("Content-Type", "application/zip")
@@ -750,18 +754,18 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		case importSem <- struct{}{}:
 			defer func() { <-importSem }()
 		case <-time.After(uploadWait): // as an upload: not a silent wait behind one that takes minutes
-			http.Error(w, "ほかの送信が終わっていません。少し待ってから、もう一度送ってください", http.StatusServiceUnavailable)
+			http.Error(w, words{"ほかの送信が終わっていません。少し待ってから、もう一度送ってください", "Another upload hasn't finished. Wait a little, then send it again"}.in(r), http.StatusServiceUnavailable)
 			return
 		case <-r.Context().Done():
 			return
 		}
 		if free, ok := freeSpace(a.store.dir); ok && free-max(r.ContentLength, 0) < diskSpare {
-			http.Error(w, "この Mac のディスクの空きが足りません", http.StatusInsufficientStorage)
+			http.Error(w, errDiskFull.in(r), http.StatusInsufficientStorage)
 			return
 		}
 		f, err := os.CreateTemp(filepath.Join(a.store.dir, ".tmp"), "import-*.zip")
 		if err != nil {
-			serverErr(w, "import", err)
+			serverErr(w, r, "import", err)
 			return
 		}
 		defer os.Remove(f.Name())
@@ -782,10 +786,10 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 			return
 		}
 		if errors.Is(err, errBadBackup) {
-			httpErr(w, err) // 400, in Japanese
+			httpErr(w, r, err) // 400, in Japanese
 			return
 		} else if err != nil {
-			serverErr(w, "import", err)
+			serverErr(w, r, "import", err)
 			return
 		}
 		audit(a.whoami(r), "imported a backup: %d added, %d already here, %d failed", len(res.Added), len(res.Skipped), len(res.Failed))

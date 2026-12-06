@@ -147,7 +147,7 @@ func (a *App) askRoutes(mux *http.ServeMux) {
 			return
 		}
 		if err := a.settings.Update(func(s *Settings) { s.Ask = in.On }); err != nil {
-			serverErr(w, "ask", err)
+			serverErr(w, r, "ask", err)
 			return
 		}
 		writeJSON(w, map[string]any{"on": in.On, "available": a.ask.bin != "", "owner": true, "claude": a.ask.bin})
@@ -158,11 +158,11 @@ func (a *App) askRoutes(mux *http.ServeMux) {
 // askOne answers one question as NDJSON lines: {"t": text} as it comes, then {"done": true} or {"error": why}.
 func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 	if !a.settings.Load().Ask {
-		http.Error(w, "設定で「AI に聞く」がオフです", http.StatusConflict)
+		http.Error(w, words{"設定で「AI に聞く」がオフです", "Ask AI is off in Settings"}.in(r), http.StatusConflict)
 		return
 	}
 	if a.ask.bin == "" {
-		http.Error(w, "この Mac に claude が見つかりません", http.StatusServiceUnavailable)
+		http.Error(w, words{"この Mac に claude が見つかりません", "claude isn't found on this Mac"}.in(r), http.StatusServiceUnavailable)
 		return
 	}
 	var in struct {
@@ -175,7 +175,7 @@ func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 	}
 	q := strings.TrimSpace(in.Question)
 	if q == "" || utf8.RuneCountInString(q) > askMaxQuestion {
-		http.Error(w, fmt.Sprintf("質問は 1〜%d 文字です", askMaxQuestion), http.StatusBadRequest)
+		http.Error(w, words{fmt.Sprintf("質問は 1〜%d 文字です", askMaxQuestion), fmt.Sprintf("A question is 1 to %d characters", askMaxQuestion)}.in(r), http.StatusBadRequest)
 		return
 	}
 	size := 0
@@ -183,36 +183,36 @@ func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 		size += len(t.Q) + len(t.A)
 	}
 	if len(in.History) > askMaxHistory || size > askMaxHistoryBytes {
-		http.Error(w, "これまでのやりとりが長すぎます", http.StatusBadRequest)
+		http.Error(w, words{"これまでのやりとりが長すぎます", "The conversation so far is too long"}.in(r), http.StatusBadRequest)
 		return
 	}
 	if in.At != nil && (*in.At < 0 || *in.At > 24*60*60) { // JSON can't carry NaN or infinities
-		http.Error(w, "動画の時刻が正しくありません", http.StatusBadRequest)
+		http.Error(w, words{"動画の時刻が正しくありません", "The video time isn't valid"}.in(r), http.StatusBadRequest)
 		return
 	}
 	v, _ := strconv.Atoi(r.PathValue("v"))
 	m, err := a.store.Get(r.PathValue("id"))
 	if err != nil {
-		httpErr(w, err)
+		httpErr(w, r, err)
 		return
 	}
 	ver, ok := m.At(v)
 	if !ok || v < 1 { // 0 would mean "latest": the page always says which version it shows
-		httpErr(w, errNotFound)
+		httpErr(w, r, errNotFound)
 		return
 	}
 	select {
 	case a.ask.slot <- struct{}{}:
 		defer func() { <-a.ask.slot }() // after run has waited for claude to end
 	case <-time.After(a.ask.wait):
-		http.Error(w, "ほかの質問に答えています。少し待ってから聞いてください", http.StatusTooManyRequests)
+		http.Error(w, words{"ほかの質問に答えています。少し待ってから聞いてください", "Answering another question. Wait a little, then ask"}.in(r), http.StatusTooManyRequests)
 		return
 	case <-r.Context().Done():
 		return
 	}
 	msg, err := a.askInput(r.Context(), m, ver, q, in.History, in.At)
 	if err != nil {
-		httpErr(w, err)
+		httpErr(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -230,13 +230,13 @@ func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Context().Err() != nil: // the page stopped it or went away
 	case err != nil:
-		send(map[string]string{"error": err.Error()})
+		send(map[string]string{"error": pageText(r, err)})
 	default:
 		send(map[string]bool{"done": true})
 	}
 }
 
-var errAskTool = errors.New("安全のため止めました（claude が道具を使える状態でした）")
+var errAskTool = words{"安全のため止めました（claude が道具を使える状態でした）", "Stopped to be safe (claude could use tools)"}
 
 // run feeds msg to claude and passes the answer's text to out as it comes. Its errors are short and meant
 // for the person; details (stderr) go to the log only, since they name local paths.
@@ -247,16 +247,16 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 	// What an earlier run left that can't be removed stops it: claude looks at parent folders too.
 	if err := os.RemoveAll(k.dir); err != nil {
 		log.Printf("ask: %q", err)
-		return errors.New("作業フォルダを空にできないので止めました（理由はこの Mac のログにあります）")
+		return words{"作業フォルダを空にできないので止めました（理由はこの Mac のログにあります）", "Stopped: couldn't empty the work folder (the Mac's log says why)"}
 	}
 	if err := os.MkdirAll(k.dir, 0o700); err != nil {
 		log.Printf("ask: %q", err)
-		return errors.New("作業フォルダを作れませんでした")
+		return words{"作業フォルダを作れませんでした", "Couldn't make the work folder"}
 	}
 	dir, err := os.MkdirTemp(k.dir, "run-")
 	if err != nil {
 		log.Printf("ask: %q", err)
-		return errors.New("作業フォルダを作れませんでした")
+		return words{"作業フォルダを作れませんでした", "Couldn't make the work folder"}
 	}
 	defer os.RemoveAll(dir)
 	cmd := exec.CommandContext(ctx, k.bin, askArgs()...)
@@ -268,22 +268,22 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		log.Printf("ask: %q", err)
-		return errors.New("claude を起動できませんでした")
+		return words{"claude を起動できませんでした", "Couldn't start claude"}
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		log.Printf("ask: %q", err)
-		return errors.New("claude を起動できませんでした")
+		return words{"claude を起動できませんでした", "Couldn't start claude"}
 	}
 	k.mu.Lock() // held while it starts, so stopAll either comes first or sees its group
 	if k.closed {
 		k.mu.Unlock()
-		return errors.New("ArtiTail が止まるところなので答えられません")
+		return words{"ArtiTail が止まるところなので答えられません", "ArtiTail is stopping, so it can't answer"}
 	}
 	if err := cmd.Start(); err != nil {
 		k.mu.Unlock()
 		log.Printf("ask: start %q: %q", k.bin, err)
-		return errors.New("claude を起動できませんでした")
+		return words{"claude を起動できませんでした", "Couldn't start claude"}
 	}
 	k.pgid = cmd.Process.Pid
 	k.mu.Unlock()
@@ -294,7 +294,7 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 	lim := &io.LimitedReader{R: stdout, N: askMaxOut}
 	res := readAnswer(lim, out)
 	if res == errAskEnded && lim.N <= 0 {
-		res = errors.New("答えが長すぎるので止めました")
+		res = words{"答えが長すぎるので止めました", "Stopped: the answer was too long"}
 	}
 	if res == errAskDone {
 		time.AfterFunc(2*time.Second, cancel) // answered: it should exit now; if it lingers, stop it
@@ -312,10 +312,10 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 	case res == errAskDone:
 		return nil
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return fmt.Errorf("時間切れです（%d 分）", int(k.timeout.Minutes()))
+		return words{fmt.Sprintf("時間切れです（%d 分）", int(k.timeout.Minutes())), fmt.Sprintf("Timed out (%d min)", int(k.timeout.Minutes()))}
 	case res == errAskEnded:
 		log.Printf("ask: claude ended without an answer: %v", werr) // not its stderr: it can carry the artifact
-		return errors.New("claude が答えずに終わりました")
+		return words{"claude が答えずに終わりました", "claude ended without answering"}
 	}
 	return res
 }
@@ -407,12 +407,12 @@ func askFailure(result string) error {
 	s := strings.ToLower(result)
 	switch {
 	case strings.Contains(s, "not logged in") || strings.Contains(s, "/login"):
-		return errors.New("この Mac の claude がログインしていません。Mac で claude を開いてログインしてください")
+		return words{"この Mac の claude がログインしていません。Mac で claude を開いてログインしてください", "claude on this Mac isn't logged in. Open claude on the Mac and log in"}
 	case strings.Contains(s, "prompt is too long") || strings.Contains(s, "context window") || strings.Contains(s, "context length"):
-		return errors.New("成果物が大きすぎて答えられません")
+		return words{"成果物が大きすぎて答えられません", "The artifact is too large to answer about"}
 	case strings.Contains(s, "usage limit") || strings.Contains(s, "rate limit") || strings.Contains(s, "limit reached"):
-		return errors.New("Claude の利用上限に達しています。しばらくしてから聞いてください")
+		return words{"Claude の利用上限に達しています。しばらくしてから聞いてください", "Claude's usage limit is reached. Ask again later"}
 	}
 	log.Printf("ask: claude returned an error (%d bytes, not logged: it can carry the artifact)", len(result))
-	return errors.New("答えられませんでした（claude がエラーを返しました）")
+	return words{"答えられませんでした（claude がエラーを返しました）", "Couldn't answer (claude returned an error)"}
 }

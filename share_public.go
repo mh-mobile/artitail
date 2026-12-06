@@ -247,7 +247,7 @@ type shareNode struct {
 
 type ShareStatus struct {
 	On      bool   `json:"on"`
-	State   string `json:"state"` // off, starting, login, approve, on, error
+	State   string `json:"state"` // off, starting, login, approve, on, error, unreadable (the saved setting, at start)
 	URL     string `json:"url,omitempty"`
 	AuthURL string `json:"auth_url,omitempty"`
 	Error   string `json:"error,omitempty"`
@@ -285,9 +285,6 @@ func (n *shareNode) Set(on bool) error {
 
 // Resume starts sharing at start if it was on. The setting is read, not written again: one that can't be
 // written must not keep sharing off. Settings that can't be read are logged and shown in the status.
-// settingsUnreadable is the status when the saved setting can't be read at start (the UI gives no Funnel hint).
-const settingsUnreadable = "設定ファイルを読めませんでした（理由はこの Mac のログにあります）"
-
 func (n *shareNode) Resume() {
 	n.toggle.Lock()
 	defer n.toggle.Unlock()
@@ -295,7 +292,7 @@ func (n *shareNode) Resume() {
 	if err != nil {
 		log.Printf("share: %v", err)
 		n.mu.Lock()
-		n.st = ShareStatus{State: "error", Error: settingsUnreadable}
+		n.st = ShareStatus{State: "unreadable"} // the page says so in its language
 		n.mu.Unlock()
 		return
 	}

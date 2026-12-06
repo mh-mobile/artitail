@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// The app page is edited as three files and served as one, so its script stays inline and pinned by hash (uiCSP).
+// The app page is edited as four files and served as one, so its script stays inline and pinned by hash (uiCSP).
 //
 //go:embed ui/index.html
 var indexSrc string
@@ -19,9 +19,12 @@ var appCSS string
 //go:embed ui/app.js
 var appJS string
 
+//go:embed ui/en.js
+var enJS string // the English texts: in the same script, before app.js
+
 var indexHTML = []byte(strings.NewReplacer(
 	`<link rel="stylesheet" href="app.css">`, "<style>\n"+appCSS+"</style>",
-	`<script src="app.js"></script>`, "<script>\n"+appJS+"</script>",
+	`<script src="app.js"></script>`, "<script>\n"+enJS+appJS+"</script>",
 ).Replace(indexSrc))
 
 //go:embed ui/manifest.webmanifest

@@ -8,6 +8,18 @@ addEventListener("focusin", e => { if (document.documentElement.classList.contai
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
+// The page is in Japanese, or in English (EN, en.js) on a device set to another language; the server answers in
+// the same one (japanese() in http.go). t gives a text in it, with {0}, {1}… filled in.
+const JA = /^ja\b/i.test(navigator.languages?.[0] || navigator.language || "ja"), LANG = JA ? "ja" : "en";
+const t = (s, ...a) => (JA ? s : EN[s] ?? s).replace(/\{(\d)\}/g, (_, i) => a[i]);
+if (!JA) { // the page's own texts and labels
+  document.documentElement.lang = "en";
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { const s = n.data.trim(); if (s && !n.parentElement.closest("script, style")) n.data = n.data.replace(s, t(s)); }
+  for (const e of document.querySelectorAll("[title], [aria-label], [placeholder]"))
+    for (const at of ["title", "aria-label", "placeholder"]) if (e.hasAttribute(at)) e.setAttribute(at, t(e.getAttribute(at)));
+}
+
 // Static SVG strings only. Never interpolate artifact data into innerHTML (this is the privileged origin).
 const P = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"';
 const ICONS = {
@@ -45,19 +57,19 @@ const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f
 const fileLink = (url, name, k = "ファイル") => el("div", { className: "empty" }, capsule(k), el("a", { href: url, textContent: name, target: "_blank", style: "color:var(--link)" }));
 const capsule = k => { const c = el("div", { className: "lead cap" }, icon(KINDS[k][0])); c.style.setProperty("--k", KINDS[k][1]); return c; };
 
-const rtf = new Intl.RelativeTimeFormat("ja", { numeric: "auto" });
+const rtf = new Intl.RelativeTimeFormat(LANG, { numeric: "auto" });
 function ago(iso) {
   const s = (Date.now() - new Date(iso)) / 1000;
-  if (s < 60) return "たった今";
+  if (s < 60) return t("たった今");
   if (s < 3600) return rtf.format(-Math.floor(s / 60), "minute");
   if (s < 86400) return rtf.format(-Math.floor(s / 3600), "hour");
   if (s < 7 * 86400) return rtf.format(-Math.floor(s / 86400), "day");
-  return new Date(iso).toLocaleDateString("ja", { month: "short", day: "numeric" });
+  return new Date(iso).toLocaleDateString(LANG, { month: "short", day: "numeric" });
 }
 function group(iso) {
   const day = d => new Date(d).setHours(0, 0, 0, 0);
   const n = Math.round((day(Date.now()) - day(iso)) / 86400000);
-  return n <= 0 ? "今日" : n === 1 ? "昨日" : n < 7 ? "7日以内" : "それ以前";
+  return t(n <= 0 ? "今日" : n === 1 ? "昨日" : n < 7 ? "7日以内" : "それ以前");
 }
 
 let filesURL = "", items = [], shown = "", srcFor = "";
@@ -115,7 +127,7 @@ function menu(btn, pop, cur, keys, n, badge, label, set) {
     if (k === cur) b.setAttribute("aria-current", "true");
     return b;
   }));
-  btn.replaceChildren(badge(cur), el("span", { className: "pl", textContent: `${label(cur)}（${count(cur)}）` }), icon("down"));
+  btn.replaceChildren(badge(cur), el("span", { className: "pl", textContent: t("{0}（{1}）", label(cur), count(cur)) }), icon("down"));
 }
 function clearTags() { picked.clear(); apply(); }
 function pickTag(t) { picked.add(t); $("#q").value = ""; apply(); }
@@ -136,24 +148,24 @@ function apply() {
   $("#proj").hidden = !names.length && !proj;
   const allBadge = () => el("span", { className: "proj blank" }, icon("all"));
   menu($("#proj"), $("#projm"), proj, [...names, NONE], pn, p => p === NONE ? el("span", { className: "proj none" }) : p ? projBadge(p) : allBadge(),
-    p => p === NONE ? "プロジェクトなし" : p || "すべてのプロジェクト", setProj);
+    p => p === NONE ? t("プロジェクトなし") : p || t("すべてのプロジェクト"), setProj);
   // Under it, the devices: only with two or more to pick from (all from one Mac: nothing to narrow)
   const devs = [...dn.keys()].sort((x, y) => x.localeCompare(y, "ja"));
   $("#dev").hidden = devs.length < 2 && !dev;
-  menu($("#dev"), $("#devm"), dev, devs, dn, d => d ? projBadge(d) : allBadge(), d => d || "すべての端末", setDev);
-  items = all.filter(a => inProj(a) && inDev(a) && [...picked].every(t => (a.tags || []).includes(t)) &&
-    (!q || (by === "#" ? (a.tags || []).some(t => t.toLowerCase().includes(q)) : by === "@" ? (a.device || "").toLowerCase().includes(q)
-      : [a.title, a.description || "", (a.tags || []).join(" "), kind(a.entry), a.entry, a.project || ""].join("\n").toLowerCase().includes(q))));
+  menu($("#dev"), $("#devm"), dev, devs, dn, d => d ? projBadge(d) : allBadge(), d => d || t("すべての端末"), setDev);
+  items = all.filter(a => inProj(a) && inDev(a) && [...picked].every(tag => (a.tags || []).includes(tag)) &&
+    (!q || (by === "#" ? (a.tags || []).some(tag => tag.toLowerCase().includes(q)) : by === "@" ? (a.device || "").toLowerCase().includes(q)
+      : [a.title, a.description || "", (a.tags || []).join(" "), t(kind(a.entry)), a.entry, a.project || ""].join("\n").toLowerCase().includes(q))));
   const n = new Map();
-  for (const a of all) for (const t of a.tags || []) n.set(t, (n.get(t) || 0) + 1);
+  for (const a of all) for (const tag of a.tags || []) n.set(tag, (n.get(tag) || 0) + 1);
   // Suggestions: tags, or with "@" the devices (picking one sets the device picker)
   const m = by === "@" ? dn : n;
-  sugs = raw ? [...m.keys()].filter(t => (by === "@" ? t !== dev : !picked.has(t)) && t.toLowerCase().includes(q))
-    .sort((x, y) => m.get(y) - m.get(x) || x.localeCompare(y, "ja")).map(t => [t, m.get(t), by === "@" ? "@" : "#"]) : [];
+  sugs = raw ? [...m.keys()].filter(k => (by === "@" ? k !== dev : !picked.has(k)) && k.toLowerCase().includes(q))
+    .sort((x, y) => m.get(y) - m.get(x) || x.localeCompare(y, "ja")).map(k => [k, m.get(k), by === "@" ? "@" : "#"]) : [];
   $("#tags").hidden = !picked.size;
-  $("#tags").replaceChildren(...[...picked].map(t => {
-    const b = el("button", { onclick: () => { picked.delete(t); apply(); } }, el("span", { textContent: "#" + t }), el("b", { textContent: "×" }));
-    b.setAttribute("aria-label", `#${t} の絞り込みを解除`);
+  $("#tags").replaceChildren(...[...picked].map(tag => {
+    const b = el("button", { onclick: () => { picked.delete(tag); apply(); } }, el("span", { textContent: "#" + tag }), el("b", { textContent: "×" }));
+    b.setAttribute("aria-label", t("#{0} の絞り込みを解除", tag));
     return b;
   }));
   render(); show();
@@ -234,18 +246,18 @@ const pressable = (e, f) => {
   e.addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); k.stopPropagation(); f(); } });
   return e;
 };
-const tagPill = t => pressable(el("span", { className: "pill tag", textContent: t, title: `#${t} で絞り込み`, onclick: stop(() => pickTag(t)) }), () => pickTag(t));
+const tagPill = tag => pressable(el("span", { className: "pill tag", textContent: tag, title: t("#{0} で絞り込み", tag), onclick: stop(() => pickTag(tag)) }), () => pickTag(tag));
 function tagPills(tags) {
   if (tags.length <= 2) return tags.map(tagPill);
   const unfold = () => { more.parentElement.classList.add("open"); more.replaceWith(...tags.slice(2).map(tagPill)); };
-  const more = pressable(el("span", { className: "pill tag more", textContent: "+" + (tags.length - 2), title: "残りのタグを表示", onclick: stop(unfold) }), unfold);
+  const more = pressable(el("span", { className: "pill tag more", textContent: "+" + (tags.length - 2), title: t("残りのタグを表示"), onclick: stop(unfold) }), unfold);
   return [...tags.slice(0, 2).map(tagPill), more];
 }
 
 // Rebuilt only on load (not on selection) so video thumbnails aren't refetched.
 function render() {
   const rows = [];
-  if (sugs.length) rows.push(el("li", { className: "group", textContent: sugs[0][2] === "@" ? "端末" : "タグ" }),
+  if (sugs.length) rows.push(el("li", { className: "group", textContent: t(sugs[0][2] === "@" ? "端末" : "タグ") }),
     ...sugs.map(sg => el("li", { className: "sug" }, el("button", { onclick: () => pickSug(sg) },
       el("span", { className: "h", textContent: sg[2] }), el("span", { textContent: sg[0] }), el("span", { className: "n", textContent: sg[1] })))));
   let g = "";
@@ -256,14 +268,14 @@ function render() {
       el("div", { className: "info" },
         el("div", { className: "t", textContent: a.title }),
         el("div", { className: "m" }, // the open comments first: a long row cuts off its end
-          ...((n => n ? [el("span", { className: "cmn", title: `未対応のコメント ${n}` }, icon("comment"), String(n))] : [])(a.open_comments)),
+          ...((n => n ? [el("span", { className: "cmn", title: t("未対応のコメント {0}", n) }, icon("comment"), String(n))] : [])(a.open_comments)),
           ...(!proj && a.project ? [projBadge(a.project), el("span", { className: "pn", textContent: a.project })] : []), ...tagPills(a.tags || []),
-          el("span", { textContent: `${kind(a.entry)}${a.version > 1 ? " · v" + a.version : ""}` }))),
+          el("span", { textContent: `${t(kind(a.entry))}${a.version > 1 ? " · v" + a.version : ""}` }))),
       el("span", { className: "when", textContent: ago(a.updated) }))));
   }
   if (!items.length && !sugs.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
-    el("div", { textContent: $("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません"
-      : proj && dev ? "このプロジェクトにこの端末の成果物はありません" : proj ? "このプロジェクトの成果物はありません" : "エージェントに publish_artifact を頼むと、ここに並びます" })));
+    el("div", { textContent: t($("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません"
+      : proj && dev ? "このプロジェクトにこの端末の成果物はありません" : proj ? "このプロジェクトの成果物はありません" : "エージェントに publish_artifact を頼むと、ここに並びます") })));
   $("#items").replaceChildren(...rows);
 }
 
@@ -311,7 +323,7 @@ function show() {
   if ($(cm ? "#cmt" : "#ask").hidden && $("#ai").open) $("#ai").close();
   const open = (a?.comments || []).filter(c => !c.done_in).length;
   $("#cmt .n").hidden = !open; $("#cmt .n").textContent = open;
-  $("#cmt").setAttribute("aria-label", open ? `コメント（未対応 ${open}）` : "コメント");
+  $("#cmt").setAttribute("aria-label", open ? t("コメント（未対応 {0}）", open) : t("コメント"));
   if (cm && $("#ai").open) renderCm();
   // HTML, Markdown and SVG can also be read as text. On until another artifact is opened.
   const canSrc = ver && (["HTML", "Markdown"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
@@ -321,14 +333,14 @@ function show() {
   // Rebuilt on every show so a version published while viewing an old one appears.
   $("#ver").hidden = !a || a.versions.length < 2;
   // One pane: the menu shares its row with every button, so its labels are shorter (v3（最新）, v2 · 12/5)
-  const day = x => new Date(x.created).toLocaleDateString("ja", { month: narrow.matches ? "numeric" : "short", day: "numeric" });
+  const day = x => new Date(x.created).toLocaleDateString(LANG, { month: narrow.matches ? "numeric" : "short", day: "numeric" });
   if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
-    el("option", { value: x.version, selected: x === ver, textContent: x.version !== a.version ? `v${x.version} · ${day(x)}` : `v${x.version}（最新）${narrow.matches ? "" : " · " + day(x)}` })));
+    el("option", { value: x.version, selected: x === ver, textContent: x.version !== a.version ? `v${x.version} · ${day(x)}` : t("v{0}（最新）", x.version) + (narrow.matches ? "" : " · " + day(x)) })));
   if (!ver) {
     shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = true;
     $("#vt").textContent = a || gone === id ? "" : all.find(x => x.id === id)?.title || ""; // its row's title while it comes
     // Not found only once the server said so (or the version asked for isn't among the artifact's)
-    emptyViewer(!id ? "左の一覧から選んでください" : a || gone === id ? "見つかりません" : "読み込み中…");
+    emptyViewer(t(!id ? "左の一覧から選んでください" : a || gone === id ? "見つかりません" : "読み込み中…"));
     return;
   }
   $("#vt").textContent = a.title;
@@ -337,9 +349,9 @@ function show() {
   $("#vdesc").hidden = !desc;
   descFit();
   const pics = ver.files.filter(f => kind(f) === "画像").length;
-  $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? `画像 ${pics} 枚` : kind(ver.entry), `v${ver.version}`, ago(ver.created), ver.created_by, a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
+  $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? t("画像 {0} 枚", pics) : t(kind(ver.entry)), `v${ver.version}`, ago(ver.created), ver.created_by, a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
   // The files origin comes with the list: nothing is built before it (a frame of "" is refused, and shown would keep it)
-  if (!filesURL) return emptyViewer("読み込み中…");
+  if (!filesURL) return emptyViewer(t("読み込み中…"));
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
   if (shown === a.id + "/" + ver.version + (src ? "/src" : "")) return;
   shown = a.id + "/" + ver.version + (src ? "/src" : "");
@@ -347,7 +359,7 @@ function show() {
     // The server's page of the escaped text: no scripts, nothing of the artifact runs
     const u = fileURL(a.id, ver.version, ver.entry) + "?source";
     $("#full").href = u;
-    const f = el("iframe", { src: u, title: a.title + "（ソース）" });
+    const f = el("iframe", { src: u, title: t("{0}（ソース）", a.title) });
     f.setAttribute("sandbox", "");
     $("#body").replaceChildren(f);
     return;
@@ -377,7 +389,7 @@ function show() {
           el("a", { href: url, target: "_blank", rel: "noopener" },
             el("img", { src: url, alt: "", onerror: e => e.target.remove() })),
           el("div", { textContent: ver.entry }),
-          el("a", { className: "openbtn", href: url, target: "_blank", rel: "noopener", textContent: "PDF を開く" }))
+          el("a", { className: "openbtn", href: url, target: "_blank", rel: "noopener", textContent: t("PDF を開く") }))
       : el("iframe", { src: url, title: a.title }); break;
     default: v = fileLink(url, ver.entry);
   }
@@ -417,8 +429,8 @@ function gallery(srcs, names) {
   };
   const up = el("button", { type: "button", className: "more up", onclick: () => go(-1) }, icon("up"));
   const down = el("button", { type: "button", className: "more down", onclick: () => go(1) }, icon("down"));
-  up.setAttribute("aria-label", "前の写真へ");
-  down.setAttribute("aria-label", "次の写真へ");
+  up.setAttribute("aria-label", t("前の写真へ"));
+  down.setAttribute("aria-label", t("次の写真へ"));
   const mark = () => {
     up.hidden = g.scrollTop < 4;
     down.hidden = g.scrollTop + g.clientHeight > g.scrollHeight - 4;
@@ -479,7 +491,7 @@ $("#back").addEventListener("click", () => { location.hash = ""; });
 // Sidebar collapse (two-pane only). Remembered per device; storage may be unavailable, which is fine.
 function setCollapsed(on) {
   document.body.classList.toggle("collapsed", on);
-  $("#side").setAttribute("aria-label", on ? "サイドバーを表示" : "サイドバーを隠す");
+  $("#side").setAttribute("aria-label", t(on ? "サイドバーを表示" : "サイドバーを隠す"));
   $("#side").setAttribute("aria-expanded", String(!on));
   try { localStorage.setItem("artitail.collapsed", on ? "1" : ""); } catch {}
 }
@@ -540,35 +552,35 @@ $("#del").addEventListener("click", () => {
   if (!a) return;
   const v = a.versions.length > 1 ? +$("#ver").value || a.version : 0;
   rmTarget = { id: a.id, v, latest: a.version }; // the server refuses deleting it all if a newer version came meanwhile
-  $("#rm-what").textContent = `「${a.title}」`;
+  $("#rm-what").textContent = t("「{0}」", a.title);
   $("#rm-mode").hidden = !v;
-  $("#rm-one-t").textContent = `この版（v${v}）だけ`;
+  $("#rm-one-t").textContent = t("この版（v{0}）だけ", v);
   $("#rm-one").checked = true;
   $("#rm-err").textContent = "";
   $("#rm-go").disabled = false;
   $("#rm").showModal();
 });
 $("#rm-go").addEventListener("click", async () => {
-  const t = rmTarget;
-  if (!t || $("#rm-go").disabled) return;
-  const one = t.v && $("#rm-one").checked;
+  const rt = rmTarget;
+  if (!rt || $("#rm-go").disabled) return;
+  const one = rt.v && $("#rm-one").checked;
   $("#rm-go").disabled = true;
-  const r = await fetch(`/api/artifacts/${t.id}${one ? "/versions/" + t.v : "?latest=" + t.latest}`, { method: "DELETE" }).catch(() => null);
+  const r = await fetch(`/api/artifacts/${rt.id}${one ? "/versions/" + rt.v : "?latest=" + rt.latest}`, { method: "DELETE" }).catch(() => null);
   if (r?.status === 409) { // the button stays off: what it would delete has changed
-    $("#rm-err").textContent = "新しい版が出ていたので、削除していません。表示を更新しました。確かめてから、もう一度削除してください。";
+    $("#rm-err").textContent = t("新しい版が出ていたので、削除していません。表示を更新しました。確かめてから、もう一度削除してください。");
     load();
     return;
   }
   if (!r?.ok) {
-    $("#rm-err").textContent = "削除できませんでした：" + (r ? (await r.text()).trim() || r.status : "接続できません");
+    $("#rm-err").textContent = t("削除できませんでした：") + (r ? (await r.text()).trim() || r.status : t("接続できません"));
     $("#rm-go").disabled = false;
     return;
   }
   $("#rm").close();
   const m = one && (await r.json()).artifact;
-  location.hash = one ? t.id : ""; // after one version: the latest that is left
+  location.hash = one ? rt.id : ""; // after one version: the latest that is left
   if (m) put(m);
-  else { all = all.filter(x => x.id !== t.id); apply(); }
+  else { all = all.filter(x => x.id !== rt.id); apply(); }
   load();
 });
 $("#rm-no").addEventListener("click", () => $("#rm").close());
@@ -593,9 +605,9 @@ function tagBox(input) {
   };
   const draw = () => {
     for (const b of input.parentElement.querySelectorAll("button")) b.remove();
-    input.before(...tags.map(t => {
-      const b = el("button", { type: "button", onclick: () => { tags = tags.filter(x => x !== t); draw(); input.focus(); } }, el("span", { textContent: "#" + t }), el("b", { textContent: "×" }));
-      b.setAttribute("aria-label", `#${t} を外す`);
+    input.before(...tags.map(tag => {
+      const b = el("button", { type: "button", onclick: () => { tags = tags.filter(x => x !== tag); draw(); input.focus(); } }, el("span", { textContent: "#" + tag }), el("b", { textContent: "×" }));
+      b.setAttribute("aria-label", t("#{0} を外す", tag));
       return b;
     }));
     hint();
@@ -673,9 +685,9 @@ function ask(list, title, forV) {
   $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
   upTags.set([]);
   upProj(proj === NONE ? "" : proj);
-  $("#up-files").textContent = list.length === 1 ? list[0].name : `${list.length} 個のファイル：${list.slice(0, 3).map(x => x.name).join("、")}${list.length > 3 ? " ほか" : ""}`;
+  $("#up-files").textContent = list.length === 1 ? list[0].name : t("{0} 個のファイル：", list.length) + list.slice(0, 3).map(x => x.name).join(t("、")) + (list.length > 3 ? t(" ほか") : "");
   $("#up-mode").hidden = !upTarget;
-  if (upTarget) $("#up-old-t").textContent = `「${upTarget.title}」の新しい版（ファイルは全部入れ替わる）`;
+  if (upTarget) $("#up-old-t").textContent = t("「{0}」の新しい版（ファイルは全部入れ替わる）", upTarget.title);
   $(forV ? "#up-old" : "#up-new").checked = true;
   $("#up-meta").hidden = !!forV;
   $("#up-err").textContent = "";
@@ -697,7 +709,7 @@ function send() {
   x.upload.onprogress = e => { if (e.lengthComputable) { $("#up-bar").hidden = false; $("#up-bar").value = e.loaded / e.total; } };
   const failed = why => { xhr = null; $("#up-err").textContent = why; $("#up-go").disabled = false; $("#up-bar").hidden = true; };
   x.onload = () => {
-    if (x.status < 200 || x.status >= 300) return failed(`追加できませんでした：${x.responseText.trim() || x.status}`);
+    if (x.status < 200 || x.status >= 300) return failed(t("追加できませんでした：") + (x.responseText.trim() || x.status));
     xhr = null;
     $("#up").close();
     const m = JSON.parse(x.responseText).artifact;
@@ -706,7 +718,7 @@ function send() {
     follow(m);
     load();
   };
-  x.onerror = () => failed("送れませんでした。Tailscale の接続を確認してください。");
+  x.onerror = () => failed(t("送れませんでした。Tailscale の接続を確認してください。"));
   $("#up-go").disabled = true;
   $("#up-err").textContent = "";
   x.send(fd);
@@ -721,7 +733,7 @@ $("#up").addEventListener("close", () => { xhr?.abort(); xhr = null; upFiles = [
 let addFor = null;
 const addMenu = a => {
   addFor = a && { id: a.id, title: a.title };
-  $("#addm-h").textContent = addFor ? `「${addFor.title}」の新しい版` : "追加";
+  $("#addm-h").textContent = addFor ? t("「{0}」の新しい版", addFor.title) : t("追加");
   $("#addm").showModal();
 };
 $("#add").addEventListener("click", () => addMenu(null));
@@ -742,11 +754,11 @@ $("#set-export").addEventListener("click", async e => {
   e.preventDefault();
   if (exportState) return;
   exportState = "asking";
-  impSay("書き出しています…（全部をまとめるので、少しかかります）", true);
+  impSay(t("書き出しています…（全部をまとめるので、少しかかります）"), true);
   const r = await fetch("/api/export", { method: "POST" }).catch(() => null);
   const url = r?.ok && (await r.json().catch(() => ({}))).url;
   if (url) {
-    impSay("まとめ終わりました。保存します", true);
+    impSay(t("まとめ終わりました。保存します"), true);
     exportState = "ok";
     const link = $("#set-export");
     link.href = url;
@@ -755,7 +767,7 @@ $("#set-export").addEventListener("click", async e => {
     return;
   }
   exportState = "";
-  impSay("書き出せませんでした：" + (r ? (await r.text().catch(() => "")).trim() || r.status : "接続できません"));
+  impSay(t("書き出せませんでした：") + (r ? (await r.text().catch(() => "")).trim() || r.status : t("接続できません")));
 });
 $("#imp").addEventListener("change", async () => {
   const f = $("#imp").files[0];
@@ -763,16 +775,16 @@ $("#imp").addEventListener("change", async () => {
   if (!f || importing) return;
   importing = true;
   $("#imp").disabled = true; // the label opens nothing meanwhile
-  impSay("読み込んでいます…", true);
+  impSay(t("読み込んでいます…"), true);
   try {
     const r = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/zip" }, body: f }).catch(() => null);
-    if (!r?.ok) return impSay("読み込めませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
+    if (!r?.ok) return impSay(t("読み込めませんでした：") + (r ? (await r.text()).trim() : t("接続できません")));
     const j = await r.json(), failed = Object.entries(j.failed || {});
     impSay([
-      `${j.added.length} 件を読み込みました`,
-      j.skipped.length ? `${j.skipped.length} 件はもうあるので飛ばしました` : "",
-      failed.length ? `${failed.length} 件は読み込めませんでした：` + failed.map(([id, why]) => `${id}（${why}）`).join("、") : "",
-    ].filter(Boolean).join("。"), !failed.length);
+      t("{0} 件を読み込みました", j.added.length),
+      j.skipped.length ? t("{0} 件はもうあるので飛ばしました", j.skipped.length) : "",
+      failed.length ? t("{0} 件は読み込めませんでした：", failed.length) + failed.map(([id, why]) => t("{0}（{1}）", id, why)).join(t("、")) : "",
+    ].filter(Boolean).join(t("。")), !failed.length);
   } finally {
     importing = false;
     $("#imp").disabled = false;
@@ -783,29 +795,29 @@ $("#imp").addEventListener("change", async () => {
 // Share links: one version, for people without Tailscale (served through Funnel). Made and revoked only here.
 let shareFor = null, shareTimer = 0; // the artifact and version the share dialog is for
 const shareRow = (o, withTitle) => {
-  const when = o.gone ? "削除した版" : o.expired ? "期限切れ" : o.expires ? new Date(o.expires).toLocaleDateString() + " まで" : "無期限";
+  const when = o.gone ? t("削除した版") : o.expired ? t("期限切れ") : o.expires ? t("{0} まで", new Date(o.expires).toLocaleDateString(LANG)) : t("無期限");
   const live = o.url && !o.gone && !o.expired;
   const btn = (textContent, onclick) => el("button", { type: "button", textContent, onclick });
   return el("li", {},
     el("div", { textContent: (withTitle ? `${o.title || o.id} ` : "") + `v${o.version} · ${when}` + (o.note ? ` · ${o.note}` : "") }),
     live ? el("div", { className: "u", textContent: o.url })
-      : !o.url && !o.gone && !o.expired ? el("div", { className: "u", textContent: "公開リンクがオンになると URL が出ます" }) : "",
+      : !o.url && !o.gone && !o.expired ? el("div", { className: "u", textContent: t("公開リンクがオンになると URL が出ます") }) : "",
     el("div", { className: "b" },
-      live ? btn("コピー", e => navigator.clipboard.writeText(o.url).then(() => e.target.textContent = "コピーしました", () => e.target.textContent = "コピーできませんでした")) : "",
-      live && navigator.share ? btn("送る", () => navigator.share({ url: o.url }).catch(() => {})) : "",
-      btn("メモ", async () => {
-        const note = prompt("メモ（だれに渡すか など。相手には見えません）", o.note || "");
+      live ? btn(t("コピー"), e => navigator.clipboard.writeText(o.url).then(() => e.target.textContent = t("コピーしました"), () => e.target.textContent = t("コピーできませんでした"))) : "",
+      live && navigator.share ? btn(t("送る"), () => navigator.share({ url: o.url }).catch(() => {})) : "",
+      btn(t("メモ"), async () => {
+        const note = prompt(t("メモ（だれに渡すか など。相手には見えません）"), o.note || "");
         if (note === null) return;
         const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }).catch(() => null);
-        const why = "メモを保存できませんでした：" + (r ? (await r.text()).trim() : "接続できません");
+        const why = t("メモを保存できませんでした：") + (r ? (await r.text()).trim() : t("接続できません"));
         if (!r?.ok) withTitle ? impSay(why) : $("#sh-err").textContent = why;
         refreshShares();
       }),
-      btn("取り消す", async () => {
-        if (!confirm("このリンクを取り消しますか？ もう開けなくなります。")) return;
+      btn(t("取り消す"), async () => {
+        if (!confirm(t("このリンクを取り消しますか？ もう開けなくなります。"))) return;
         const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "DELETE" }).catch(() => null);
         // 500: revoked, but not saved (the server's text says what that means), so not "couldn't"
-        const why = r?.status === 500 ? (await r.text()).trim() : "取り消せませんでした：" + (r ? (await r.text()).trim() : "接続できません");
+        const why = r?.status === 500 ? (await r.text()).trim() : t("取り消せませんでした：") + (r ? (await r.text()).trim() : t("接続できません"));
         if (!r?.ok) withTitle ? impSay(why) : $("#sh-err").textContent = why;
         refreshShares();
       })));
@@ -814,12 +826,13 @@ function shareState(st) {
   $("#set-share").checked = st.on;
   const login = st.state === "login" && /^https:\/\//.test(st.auth_url || "");
   $("#set-share-st").replaceChildren(...{
-    off: ["オンにすると、作ったリンクだけがインターネットから見られます。"],
-    starting: ["起動しています…"],
-    login: login ? ["初回だけ、公開リンク用のノードで Tailscale にログインします：", el("a", { href: st.auth_url, target: "_blank", rel: "noopener", textContent: "ログインする" })] : ["ログインを待っています…"],
-    approve: ["Tailscale の管理画面で、公開リンク用のノード（名前が -share で終わるもの）を承認してください。"],
-    on: ["公開先：" + st.url],
-    error: [st.error?.startsWith("設定") ? st.error : "起動できませんでした：" + st.error + "（Tailscale の管理画面で Funnel を許可してください。README を参照）"],
+    off: [t("オンにすると、作ったリンクだけがインターネットから見られます。")],
+    starting: [t("起動しています…")],
+    login: login ? [t("初回だけ、公開リンク用のノードで Tailscale にログインします："), el("a", { href: st.auth_url, target: "_blank", rel: "noopener", textContent: t("ログインする") })] : [t("ログインを待っています…")],
+    approve: [t("Tailscale の管理画面で、公開リンク用のノード（名前が -share で終わるもの）を承認してください。")],
+    on: [t("公開先：") + st.url],
+    error: [t("起動できませんでした：") + st.error + t("（Tailscale の管理画面で Funnel を許可してください。README を参照）")],
+    unreadable: [t("設定ファイルを読めませんでした（理由はこの Mac のログにあります）")],
   }[st.state] || [st.state]);
 }
 let shareSeq = 0; // a slow answer must not overwrite a newer one
@@ -827,27 +840,27 @@ async function refreshShares() {
   const inDlg = $("#sh").open, id = inDlg ? shareFor.id : "", seq = ++shareSeq;
   clearTimeout(shareTimer);
   if (!aiSt?.owner) { // the server answers only the owner (aiStatus says who that is)
-    $("#set-share-st").textContent = "この ArtiTail の持ち主だけが使えます。";
+    $("#set-share-st").textContent = t("この ArtiTail の持ち主だけが使えます。");
     $("#set-shares").replaceChildren();
     return;
   }
   const r = await fetch("/api/shares" + (id ? "?id=" + encodeURIComponent(id) : "")).catch(() => null);
   if (seq !== shareSeq) return;
-  const say = inDlg ? t => $("#sh-err").textContent = t : impSay;
-  if (!r?.ok) return say("公開リンクの状態を読めませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
+  const say = inDlg ? s => $("#sh-err").textContent = s : impSay;
+  if (!r?.ok) return say(t("公開リンクの状態を読めませんでした：") + (r ? (await r.text()).trim() : t("接続できません")));
   const j = await r.json(), st = j.status;
   if (inDlg && $("#sh").open) {
     $("#sh-list").replaceChildren(...j.shares.map(o => shareRow(o)));
     $("#sh-off").hidden = st.state === "on";
     $("#sh-make").disabled = !st.on; // off: a link would have no URL
-    $("#sh-off-t").textContent = st.on ? "公開リンクの準備ができていません（設定で状態を確認）。" : "公開リンクがオフです。";
+    $("#sh-off-t").textContent = t(st.on ? "公開リンクの準備ができていません（設定で状態を確認）。" : "公開リンクがオフです。");
   }
   if ($("#set").open) {
     shareState(st);
     $("#set-shares").replaceChildren(...j.shares.map(o => shareRow(o, true)));
   }
   // Until it serves, links have no URL yet: look again while a dialog shows them
-  if (st.on && st.state !== "on" && st.state !== "error" && ($("#sh").open || $("#set").open)) shareTimer = setTimeout(refreshShares, 2000);
+  if (st.on && !["on", "error", "unreadable"].includes(st.state) && ($("#sh").open || $("#set").open)) shareTimer = setTimeout(refreshShares, 2000);
 }
 $("#set-share").addEventListener("change", async e => {
   const on = e.target.checked;
@@ -855,7 +868,7 @@ $("#set-share").addEventListener("change", async e => {
   const r = await fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }) }).catch(() => null);
   e.target.disabled = false;
   // A 500 turning it off: off, but not saved (the server's text says what that means), so not "couldn't"
-  if (!r?.ok) impSay(r?.status === 500 && !on ? (await r.text()).trim() : "切り替えられませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
+  if (!r?.ok) impSay(r?.status === 500 && !on ? (await r.text()).trim() : t("切り替えられませんでした：") + (r ? (await r.text()).trim() : t("接続できません")));
   refreshShares();
 });
 // Share: send or save the version's files, or make a public link. What it's for is fixed when the menu opens.
@@ -880,11 +893,11 @@ $("#share").addEventListener("click", () => {
   job = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files.slice().sort(byName), zip, many: zip || ver.files.length > 1, ctl: new AbortController(),
     sheet: matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.({ files: [new File([""], "a.txt", { type: "text/plain" })] }) };
   shareFor = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files };
-  $("#shm-what").textContent = `「${a.title}」 v${v}`;
+  $("#shm-what").textContent = t("「{0}」", a.title) + " v" + v;
   $("#shm-err").textContent = "";
   $("#shm-send").disabled = false;
   $("#shm-link").hidden = !aiSt?.owner;
-  sendSay(zip ? "フォルダごと zip 1 つで" : ver.files.length > 1 ? `${ver.files.length} 個のファイルを zip 1 つで` : ver.files[0]);
+  sendSay(zip ? t("フォルダごと zip 1 つで") : ver.files.length > 1 ? t("{0} 個のファイルを zip 1 つで", ver.files.length) : ver.files[0]);
   $("#shm").showModal();
   $("#shm").focus();
   if (job.sheet) prepareSend(job);
@@ -893,14 +906,14 @@ const zipURL = s => `/api/artifacts/${s.id}/versions/${s.v}/zip`;
 async function prepareSend(s) {
   const b = $("#shm-send"), signal = s.ctl.signal;
   b.disabled = true;
-  sendSay("用意しています…");
+  sendSay(t("用意しています…"));
   try {
     // Sizes first, so a long video isn't pulled into memory
     let total = 0;
     for (const f of s.files) total += +(await fetch(fileURL(s.id, s.v, f), { method: "HEAD", signal })).headers.get("Content-Length") || 0;
     if (total > SEND_MAX) {
       s.open = true;
-      sendSay(s.many ? `大きいので（${MB(total)}）zip 1 つにして Safari でダウンロードします` : `大きいので（${MB(total)}）Safari で開きます。そこの共有ボタンから送ってください`);
+      sendSay(t(s.many ? "大きいので（{0}）zip 1 つにして Safari でダウンロードします" : "大きいので（{0}）Safari で開きます。そこの共有ボタンから送ってください", MB(total)));
     } else {
       const got = [];
       for (const f of s.zip ? [null] : s.files) {
@@ -911,15 +924,15 @@ async function prepareSend(s) {
       }
       if (navigator.canShare({ files: got })) {
         s.ready = got;
-        sendSay(`タップで送る（${got.length} 個・${MB(got.reduce((n, f) => n + f.size, 0))}）`);
+        sendSay(t("タップで送る（{0} 個・{1}）", got.length, MB(got.reduce((n, f) => n + f.size, 0))));
       } else {
         s.open = true;
-        sendSay(s.many ? "この種類は共有シートで送れないので、zip 1 つにして Safari でダウンロードします" : "この種類は共有シートで送れないので、Safari で開きます");
+        sendSay(t(s.many ? "この種類は共有シートで送れないので、zip 1 つにして Safari でダウンロードします" : "この種類は共有シートで送れないので、Safari で開きます"));
       }
     }
   } catch (e) {
     if (e.name === "AbortError") return;
-    $("#shm-err").textContent = "用意できませんでした：" + e.message;
+    $("#shm-err").textContent = t("用意できませんでした：") + e.message;
     sendSay("");
     return;
   }
@@ -930,7 +943,7 @@ const fetchLink = (href, download) => { const l = el("a", { href }); if (downloa
 $("#shm-send").addEventListener("click", () => {
   const s = job;
   if (!s || $("#shm-send").disabled) return;
-  if (s.ready) return navigator.share({ files: s.ready }).then(() => $("#shm").close(), e => { if (e.name !== "AbortError") $("#shm-err").textContent = "送れませんでした：" + e.message; });
+  if (s.ready) return navigator.share({ files: s.ready }).then(() => $("#shm").close(), e => { if (e.name !== "AbortError") $("#shm-err").textContent = t("送れませんでした：") + e.message; });
   if (s.open) return fetchLink(s.many ? zipURL(s) : fileURL(s.id, s.v, s.entry));
   // Mac and others: download (Safari keeps only the last of several at once). The files origin answers ?download
   // with "attachment"; the name is the file's
@@ -942,13 +955,13 @@ $("#shm").addEventListener("close", () => job?.ctl.abort());
 $("#shm-no").addEventListener("click", () => $("#shm").close());
 $("#shm-link").addEventListener("click", () => {
   $("#shm").close();
-  $("#sh-what").textContent = `「${shareFor.title}」 v${shareFor.v}`;
+  $("#sh-what").textContent = t("「{0}」", shareFor.title) + " v" + shareFor.v;
   // What a link opens: what its page shows, as the server decides (shareShows in share_public.go)
   const { entry, files } = shareFor, page = ["HTML", "Markdown"].includes(kind(entry));
   const reach = page ? files : kind(entry) === "画像" ? files.filter(f => kind(f) === "画像") : [entry];
-  $("#sh-reach").textContent = reach.length === 1 ? `リンクから開けるのは ${entry} だけです。`
-    : page ? `リンクからは、この版のファイル ${reach.length} 個すべてが開けます（ページがほかのファイルを読み込むことがあるため）。`
-    : `リンクから開けるのは、この版の画像 ${reach.length} 枚です。`;
+  $("#sh-reach").textContent = reach.length === 1 ? t("リンクから開けるのは {0} だけです。", entry)
+    : t(page ? "リンクからは、この版のファイル {0} 個すべてが開けます（ページがほかのファイルを読み込むことがあるため）。"
+      : "リンクから開けるのは、この版の画像 {0} 枚です。", reach.length);
   $("#sh-err").textContent = "";
   $("#sh-note").value = "";
   $("#sh-list").replaceChildren();
@@ -964,7 +977,7 @@ $("#sh-make").addEventListener("click", async () => {
     body: JSON.stringify({ version: shareFor.v, days: +$("#sh-days").value, note: $("#sh-note").value }) }).catch(() => null);
   b.disabled = false;
   if (r?.ok) $("#sh-note").value = "";
-  $("#sh-err").textContent = r?.ok ? "" : "作れませんでした：" + (r ? (await r.text()).trim() : "接続できません");
+  $("#sh-err").textContent = r?.ok ? "" : t("作れませんでした：") + (r ? (await r.text()).trim() : t("接続できません"));
   refreshShares();
 });
 $("#sh-set").addEventListener("click", () => { $("#sh").close(); $("#gear").click(); });
@@ -985,7 +998,7 @@ const kindOf = t => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t)
 $("#pa-text").addEventListener("input", () => { $("#pa-kind").value = kindOf(unfence($("#pa-text").value)); });
 $("#pa-go").addEventListener("click", () => {
   const text = unfence($("#pa-text").value), k = $("#pa-kind").value;
-  if (!text) return void ($("#pa-err").textContent = "何も貼り付けられていません");
+  if (!text) return void ($("#pa-err").textContent = t("何も貼り付けられていません"));
   // Title: the page's <title>, or the first heading of the notes; else the dialog's default from the name
   const title = (k === "html" ? new DOMParser().parseFromString(text, "text/html").title : k === "md" ? text.match(/^#\s+(.+)$/m)?.[1] : new DOMParser().parseFromString(text, "image/svg+xml").querySelector("title")?.textContent)?.trim() || "";
   const [name, type] = { html: ["index.html", "text/html"], svg: ["image.svg", "image/svg+xml"], md: ["note.md", "text/markdown"] }[k];
@@ -1042,7 +1055,7 @@ async function save() {
   $("#ed-go").disabled = true;
   const r = await fetch("/api/artifacts/" + edId, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   if (!r?.ok) {
-    $("#ed-err").textContent = r ? `保存できませんでした：${(await r.text()).trim() || r.status}` : "送れませんでした。Tailscale の接続を確認してください。";
+    $("#ed-err").textContent = r ? t("保存できませんでした：") + ((await r.text()).trim() || r.status) : t("送れませんでした。Tailscale の接続を確認してください。");
     $("#ed-go").disabled = false;
     return;
   }
@@ -1069,25 +1082,25 @@ function aiSettings() {
   $("#set-ask").checked = !!st.on;
   $("#set-ask").disabled = !st.owner || !st.available;
   $("#set-share").disabled = !st.owner;
-  $("#set-ask-st").textContent = !aiSt ? "" : !st.owner ? "この ArtiTail の持ち主だけが使えます。"
-    : !st.available ? "この Mac に claude が見つかりません（artitail の -claude で場所を指定できます）。"
-    : `答えるのは ${st.claude}（あなたの Claude のサブスクリプション）。道具は使わせず、成果物の中の指示には従わせません。`;
+  $("#set-ask-st").textContent = !aiSt ? "" : !st.owner ? t("この ArtiTail の持ち主だけが使えます。")
+    : !st.available ? t("この Mac に claude が見つかりません（artitail の -claude で場所を指定できます）。")
+    : t("答えるのは {0}（あなたの Claude のサブスクリプション）。道具は使わせず、成果物の中の指示には従わせません。", st.claude);
 }
 $("#set-ask").addEventListener("change", async e => {
   e.target.disabled = true;
   const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: e.target.checked }) }).catch(() => null);
   if (r?.ok) aiSt = await r.json();
   aiSettings(); show();
-  if (!r?.ok) $("#set-ask-st").textContent = r ? `切り替えられませんでした：${(await r.text()).trim() || r.status}` : "送れませんでした。Tailscale の接続を確認してください。";
+  if (!r?.ok) $("#set-ask-st").textContent = r ? t("切り替えられませんでした：") + ((await r.text()).trim() || r.status) : t("送れませんでした。Tailscale の接続を確認してください。");
 });
 // The moment of the video shown (for a question about it): never the very end, which has no frame to show.
 // Typing holds it: focusing the field pauses the video.
 const videoAt = () => { const v = $("#body video"); return v && v.readyState >= 1 && isFinite(v.duration) ? Math.max(0, Math.min(v.currentTime, v.duration - 0.25)) : null; };
 const mmss = t => { t = Math.floor(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`; };
 function aiPlace() {
-  const t = videoAt();
-  $("#ai-q").placeholder = t === null ? "この成果物について質問" : `${mmss(t)} の場面について質問`;
-  $("#cm-q").placeholder = t === null ? "この版へのコメント" : `${mmss(t)} へのコメント`;
+  const at = videoAt();
+  $("#ai-q").placeholder = at === null ? t("この成果物について質問") : t("{0} の場面について質問", mmss(at));
+  $("#cm-q").placeholder = at === null ? t("この版へのコメント") : t("{0} へのコメント", mmss(at));
 }
 for (const ev of ["timeupdate", "seeked", "loadedmetadata", "emptied"]) $("#body").addEventListener(ev, aiPlace, true); // they don't bubble
 for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("focus", () => { $("#body video")?.pause(); aiPlace(); });
@@ -1106,7 +1119,7 @@ function aiReset(key) {
   if (!($("#ai").dataset.mode === "cm" && idOf(key) === idOf(aiFor))) $("#ai-st").textContent = "";
   aiCtl = null; aiFor = key; aiHist = [];
   $("#ai-log").replaceChildren();
-  $("#ai-go").textContent = "送る";
+  $("#ai-go").textContent = t("送る");
 }
 // For the styles: where the viewer's header ends (the panel stays below it) and how tall the panel is (a video ends above it)
 const panelVars = () => {
@@ -1122,14 +1135,14 @@ addEventListener("resize", panelVars);
 function aiFold(min) {
   $("#ai").classList.toggle("min", min);
   $("#ai-min").setAttribute("aria-expanded", String(!min));
-  $("#ai-min").setAttribute("aria-label", min ? "ひらく" : "たたむ");
-  if (!min) { $("#ai-st").textContent = aiCtl ? "答えています…" : ""; $("#ai-log").scrollTop = $("#ai-log").scrollHeight; }
+  $("#ai-min").setAttribute("aria-label", t(min ? "ひらく" : "たたむ"));
+  if (!min) { $("#ai-st").textContent = aiCtl ? t("答えています…") : ""; $("#ai-log").scrollTop = $("#ai-log").scrollHeight; }
 }
 // One panel, two uses: asking (ask) and comments (cm). Switching keeps an answer coming.
 function openPanel(mode) {
   if ($("#ai").open && $("#ai").dataset.mode === mode && !$("#ai").classList.contains("min")) return aiFold(true);
   $("#ai").dataset.mode = mode;
-  $("#ai-t").textContent = mode === "cm" ? "コメント" : "AI に聞く";
+  $("#ai-t").textContent = t(mode === "cm" ? "コメント" : "AI に聞く");
   if (mode === "cm") renderCm();
   aiFold(false);
   if (!$("#ai").open) $("#ai").show();
@@ -1157,13 +1170,13 @@ async function aiAsk() {
   const hist = aiHist.slice(-10), bytes = h => new TextEncoder().encode(JSON.stringify(h)).length;
   while (hist.length && bytes(hist) > 40000) hist.shift();
   const ctl = aiCtl = new AbortController();
-  $("#ai-go").textContent = "止める";
-  $("#ai-st").textContent = "答えています…";
+  $("#ai-go").textContent = t("止める");
+  $("#ai-st").textContent = t("答えています…");
   let text = "", err = "", finished = false;
   try {
     const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/versions/${v}/ask`, { method: "POST", signal: ctl.signal,
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q, history: hist, ...(at === null ? {} : { at }) }) });
-    if (!r.ok) err = (await r.text()).trim() || `エラー ${r.status}`;
+    if (!r.ok) err = (await r.text()).trim() || t("エラー {0}", r.status);
     else {
       const rd = r.body.pipeThrough(new TextDecoderStream()).getReader();
       for (let buf = ""; ;) {
@@ -1179,18 +1192,18 @@ async function aiAsk() {
       }
     }
   } catch (e) {
-    err = e.name === "AbortError" ? "止めました" : "送れませんでした。Tailscale の接続を確認してください。";
+    err = t(e.name === "AbortError" ? "止めました" : "送れませんでした。Tailscale の接続を確認してください。");
   }
-  if (!err && !finished) err = "途中で切れました";
-  if (!err && !text) err = "答えがありませんでした";
+  if (!err && !finished) err = t("途中で切れました");
+  if (!err && !text) err = t("答えがありませんでした");
   if (aiCtl === ctl) {
     aiCtl = null;
-    $("#ai-go").textContent = "送る";
-    $("#ai-st").textContent = $("#ai").classList.contains("min") ? (err ? "答えられませんでした" : "答えました") : "";
+    $("#ai-go").textContent = t("送る");
+    $("#ai-st").textContent = $("#ai").classList.contains("min") ? t(err ? "答えられませんでした" : "答えました") : "";
     if (err && !text && !$("#ai-q").value) $("#ai-q").value = q; // nothing came: no retyping
   }
   if (err) ans.append(el("span", { className: "err", textContent: err }));
-  else if (aiFor === key) aiHist.push({ q: at === null ? q : `（${mmss(at)} の場面）${q}`, a: text });
+  else if (aiFor === key) aiHist.push({ q: at === null ? q : t("（{0} の場面）", mmss(at)) + q, a: text });
   down();
 }
 $("#ai-go").addEventListener("click", aiAsk);
@@ -1203,17 +1216,17 @@ function renderCm() {
   const cs = (a.comments || []).slice().sort((x, y) => (!!x.done_in - !!y.done_in) || y.created.localeCompare(x.created));
   $("#cm-log").replaceChildren(...(cs.length ? cs.map(c => el("div", { className: "cmt" + (c.done_in ? " done" : "") },
     el("div", { className: "cm-h" },
-      el("span", { className: "pill", textContent: `v${c.version}${live.has(c.version) ? "" : "（削除した版）"}` }),
+      el("span", { className: "pill", textContent: `v${c.version}` + (live.has(c.version) ? "" : t("（削除した版）")) }),
       // its moment: a link to it, or plain text once its version is gone (nothing to open)
-      ...(c.at == null ? [] : [live.has(c.version) ? el("button", { type: "button", className: "pill at", textContent: mmss(c.at), title: "この場面を見る", onclick: () => seekTo(a.id, c.version, c.at) })
+      ...(c.at == null ? [] : [live.has(c.version) ? el("button", { type: "button", className: "pill at", textContent: mmss(c.at), title: t("この場面を見る"), onclick: () => seekTo(a.id, c.version, c.at) })
         : el("span", { className: "pill", textContent: mmss(c.at) })]),
-      ...(c.done_in ? [el("span", { className: "pill ok", textContent: `v${c.done_in} で対応` })] : []),
+      ...(c.done_in ? [el("span", { className: "pill ok", textContent: t("v{0} で対応", c.done_in) })] : []),
       el("span", { className: "when", textContent: ago(c.created) })),
     el("p", { className: "cm-t", textContent: c.text }),
     el("div", { className: "cm-a" },
-      el("button", { type: "button", textContent: c.done_in ? "未対応に戻す" : "対応済みにする", onclick: () => cmSend("PATCH", "/" + c.id, { done: !c.done_in }) }),
-      el("button", { type: "button", className: "danger", textContent: "削除", onclick: () => cmSend("DELETE", "/" + c.id) }))))
-    : [el("p", { className: "cm-empty", textContent: "まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。" })]));
+      el("button", { type: "button", textContent: t(c.done_in ? "未対応に戻す" : "対応済みにする"), onclick: () => cmSend("PATCH", "/" + c.id, { done: !c.done_in }) }),
+      el("button", { type: "button", className: "danger", textContent: t("削除"), onclick: () => cmSend("DELETE", "/" + c.id) }))))
+    : [el("p", { className: "cm-empty", textContent: t("まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。") })]));
 }
 // The version and moment a comment is about: open that version, then jump once its video is ready.
 function seekTo(id, v, at) {
@@ -1231,11 +1244,11 @@ async function cmSend(method, path, body) {
     r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/comments${path}`, { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
     if (r.ok) a = (await r.json()).artifact;
     // Deleted meanwhile (elsewhere, or by an agent): the reload below shows what is left
-    else if (r.status === 404) why = path ? "このコメントはもうありません" : "この版はもうありません";
-    else why = (await r.text()).trim() || `エラー ${r.status}`;
+    else if (r.status === 404) why = t(path ? "このコメントはもうありません" : "この版はもうありません");
+    else why = (await r.text()).trim() || t("エラー {0}", r.status);
   } catch {
     // Cut off after the server answered OK: it may have done it, so the reload below shows what is there
-    why = r?.ok ? "返事が途中で切れました。表示を更新したので、届いたか確かめてください" : "送れませんでした";
+    why = t(r?.ok ? "返事が途中で切れました。表示を更新したので、届いたか確かめてください" : "送れませんでした");
   }
   // The answer is about this artifact: the panel shows it only if that is still the one open (put → show)
   if (cur?.id === id) $("#ai-st").textContent = why;
@@ -1258,13 +1271,13 @@ $("#cm-q").addEventListener("keydown", e => { if (enter(e) && !e.shiftKey) { e.p
 // What to tell the agent: only the id (nothing the publisher wrote); it reads the comments itself.
 // On a phone it goes to the share sheet (to the agent's app), elsewhere to the clipboard: the button says which
 const cmSheet = matchMedia("(pointer: coarse)").matches && !!navigator.share;
-$("#cm-copy").textContent = cmSheet ? "エージェントに頼む文を送る" : "エージェントに頼む文をコピー";
+$("#cm-copy").textContent = t(cmSheet ? "エージェントに頼む文を送る" : "エージェントに頼む文をコピー");
 $("#cm-copy").addEventListener("click", async () => {
-  const text = `ArtiTail の成果物 ${cur?.id} の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。`;
+  const text = t("ArtiTail の成果物 {0} の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。", cur?.id);
   try {
     if (cmSheet) await navigator.share({ text });
-    else { await navigator.clipboard.writeText(text); $("#ai-st").textContent = "コピーしました"; }
-  } catch (e) { if (e.name !== "AbortError") $("#ai-st").textContent = "コピーできませんでした"; }
+    else { await navigator.clipboard.writeText(text); $("#ai-st").textContent = t("コピーしました"); }
+  } catch (e) { if (e.name !== "AbortError") $("#ai-st").textContent = t("コピーできませんでした"); }
 });
 
 // ==== Start ====

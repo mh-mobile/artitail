@@ -293,10 +293,10 @@ ul:has(> li > input[type=checkbox]) { list-style:none; }
 `
 
 // serveMarkdown sends a .md file as a script-free HTML page. public: a share link's, which the internet reads.
-func serveMarkdown(w http.ResponseWriter, f *os.File, title, origin string, public bool) {
+func serveMarkdown(w http.ResponseWriter, r *http.Request, f *os.File, title, origin string, public bool) {
 	src, err := io.ReadAll(f)
 	if err != nil {
-		http.Error(w, "この Markdown を表示できませんでした", http.StatusInternalServerError)
+		http.Error(w, words{"この Markdown を表示できませんでした", "Couldn't show this Markdown"}.in(r), http.StatusInternalServerError)
 		return
 	}
 	out, diagram, ok := renderBounded(f.Name(), src, title, origin+"/_/")

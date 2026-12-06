@@ -119,7 +119,7 @@ func TestDiskErrorsNameNoPath(t *testing.T) {
 	if rec := do(app, "PATCH", "/api/artifacts/"+m.ID, `{"title":"y"}`); rec.Code != 500 || strings.Contains(rec.Body.String(), "/") {
 		t.Errorf("PATCH: %d %s", rec.Code, rec.Body)
 	}
-	if text, isErr := call(t, mcpClient(t, a), "update_artifact", map[string]any{"id": m.ID, "title": "y"}); !isErr || text != diskErrMsg {
+	if text, isErr := call(t, mcpClient(t, a), "update_artifact", map[string]any{"id": m.ID, "title": "y"}); !isErr || text != diskErrMsg.en {
 		t.Errorf("update_artifact: %v %s", isErr, text)
 	}
 	body, ct := multipartBody(t, nil, map[string]string{strings.Repeat("n", 300) + ".html": "x"}) // too long for the disk
@@ -202,7 +202,7 @@ func TestToolPanicIsAnError(t *testing.T) {
 	cs := mcpClient(t, a)
 	store := a.store
 	a.store = nil // list_artifacts reads through it: a nil pointer
-	if text, isErr := call(t, cs, "list_artifacts", map[string]any{}); !isErr || !strings.Contains(text, "内部エラー") {
+	if text, isErr := call(t, cs, "list_artifacts", map[string]any{}); !isErr || !strings.Contains(text, "internal error") {
 		t.Errorf("after a panic: %v %s", isErr, text)
 	}
 	a.store = store

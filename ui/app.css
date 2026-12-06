@@ -257,6 +257,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #ai-log .a + .q { margin-top:22px; }
 #ai-log .a { margin:0; font-size:14px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
 #ai-log .a:empty::after { content:"考えています…"; color:var(--muted); }
+:lang(en) #ai-log .a:empty::after { content:"Thinking…"; }
 #ai-log .err { display:block; color:var(--danger); font-size:12.5px; }
 /* Comments: open ones first; each with its version, its moment in a video, and what addressed it */
 .linkbtn { padding:0; color:var(--link); font-size:inherit; text-decoration:underline; }

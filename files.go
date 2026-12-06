@@ -92,11 +92,13 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 		w.Header().Set("Cache-Control", cache)
 	}
 	if (render || source) && st.Size() > mdMax { // not the file as it is: HTML would run instead of showing its text
-		serveSource(w, strings.NewReader(fmt.Sprintf("このファイルは大きすぎるので（%d MB まで）、ここには表示できません。", mdMax>>20)), title)
+		n := mdMax >> 20
+		serveSource(w, strings.NewReader(words{fmt.Sprintf("このファイルは大きすぎるので（%d MB まで）、ここには表示できません。", n),
+			fmt.Sprintf("This file is too large to show here (%d MB at most).", n)}.in(r)), title)
 		return
 	}
 	if render {
-		serveMarkdown(w, f, title, origin, public)
+		serveMarkdown(w, r, f, title, origin, public)
 		return
 	}
 	if source {
