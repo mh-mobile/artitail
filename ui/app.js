@@ -117,7 +117,8 @@ function apply() {
   }));
   $("#proj").replaceChildren(badge(proj), el("span", { className: "pl", textContent: `${label(proj)}（${count(proj)}）` }), icon("down"));
   items = all.filter(a => inProj(a) && [...picked].every(t => (a.tags || []).includes(t)) &&
-    (tagOnly || !q || [a.title, a.description || "", (a.tags || []).join(" "), kind(a.entry), a.entry, a.project || ""].join("\n").toLowerCase().includes(q)));
+    (!q || (tagOnly ? (a.tags || []).some(t => t.toLowerCase().includes(q))
+      : [a.title, a.description || "", (a.tags || []).join(" "), kind(a.entry), a.entry, a.project || ""].join("\n").toLowerCase().includes(q))));
   const n = new Map();
   for (const a of all) for (const t of a.tags || []) n.set(t, (n.get(t) || 0) + 1);
   sugs = raw ? [...n.keys()].filter(t => !picked.has(t) && t.toLowerCase().includes(q))
