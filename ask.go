@@ -297,7 +297,7 @@ type askEvent struct {
 // make that impossible, and this catches a future CLI that quietly behaves otherwise.
 func readAnswer(r io.Reader, out func(string) error) error {
 	dec := json.NewDecoder(r) // lines can be long: no line buffer limit
-	started := false
+	started, sent := false, false
 	for {
 		var e askEvent
 		if err := dec.Decode(&e); err != nil {
@@ -325,6 +325,7 @@ func readAnswer(r io.Reader, out func(string) error) error {
 				if err := out(d.Text); err != nil {
 					return err
 				}
+				sent = true
 			}
 		case "assistant":
 			if e.Message != nil {
@@ -337,6 +338,14 @@ func readAnswer(r io.Reader, out func(string) error) error {
 		case "result":
 			if e.IsError || e.Subtype != "success" {
 				return askFailure(e.Result)
+			}
+			if !sent && e.Result != "" { // no deltas came (a CLI that doesn't stream this one): the result holds the answer
+				if !started {
+					return errAskTool
+				}
+				if err := out(e.Result); err != nil {
+					return err
+				}
 			}
 			return errAskDone
 		}

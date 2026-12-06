@@ -124,6 +124,23 @@ func TestAskRunsClaudeWithNothingToUse(t *testing.T) {
 	}
 }
 
+// A stream with no text deltas, only the final result: the result is the answer (not an empty one).
+// With deltas, the result (the same text again) isn't added.
+func TestAskResultOnly(t *testing.T) {
+	for name, c := range map[string]struct{ script, want string }{
+		"result only": {askInit + "\n" + `echo '{"type":"result","subtype":"success","is_error":false,"result":"答え"}'`, "答え"},
+		"deltas too":  {askInit + "\n" + fmt.Sprintf(askDelta, "答え") + "\n" + `echo '{"type":"result","subtype":"success","is_error":false,"result":"答え"}'`, "答え"},
+		"no init":     {`echo '{"type":"result","subtype":"success","is_error":false,"result":"leak"}'`, ""},
+	} {
+		_, app, _ := askApp(t, c.script)
+		m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
+		_, lines := ask(app, fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID), `{"question":"q"}`)
+		if text, e, done := answer(lines); text != c.want || done != (c.want != "") || (e == "") != (c.want != "") {
+			t.Errorf("%s: %q %q %v", name, text, e, done)
+		}
+	}
+}
+
 // Anything tool-shaped stops it, and no text after that reaches the page
 func TestAskStopsOnTools(t *testing.T) {
 	for name, script := range map[string]string{
