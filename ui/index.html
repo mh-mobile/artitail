@@ -16,7 +16,7 @@
 </head>
 <body>
 <section id="list" aria-label="成果物一覧">
-  <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="add" class="iconbtn" aria-label="アップロード" title="アップロード（ファイルやフォルダのドロップでも）"></button><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button><button id="gear" class="iconbtn" aria-label="設定" title="設定"></button></div>
+  <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="add" class="iconbtn" aria-label="追加" title="追加（ファイルやフォルダのドロップでも）"></button><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button><button id="gear" class="iconbtn" aria-label="設定" title="設定"></button></div>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="検索（#でタグ）" aria-label="検索（タイトル・説明・タグ）"></div>
   <button id="proj" type="button" popovertarget="projm" title="プロジェクトで絞り込み" hidden></button>
   <div id="projm" popover role="group" aria-label="プロジェクト"></div>
@@ -34,9 +34,9 @@
       <button id="src" class="pill" type="button" hidden aria-pressed="false" title="中身のテキストを表示">ソース</button>
       <a id="full" class="iconbtn" target="_blank" rel="noopener" aria-label="全画面で開く" title="全画面で開く"></a>
       <button id="ask" class="iconbtn" hidden aria-label="AI に聞く" title="AI に聞く（この Mac の Claude Code が答えます）" aria-controls="ai"></button>
-      <button id="cmt" class="iconbtn" type="button" hidden aria-label="コメント" title="コメント（次の版への要望。あなたのエージェントが拾います）" aria-controls="ai"><span class="n" hidden></span></button>
-      <button id="share" class="iconbtn" hidden aria-label="共有" title="共有（Tailscale を使っていない人に見せる）"></button>
-      <button id="addv" class="iconbtn" type="button" hidden aria-label="新しい版を登録" title="新しい版を登録（ファイルを選ぶか貼り付け）"></button>
+      <button id="cmt" class="iconbtn" type="button" hidden aria-label="コメント" title="コメント（次の版への要望。エージェントに頼むと読みます）" aria-controls="ai"><span class="n" hidden></span></button>
+      <button id="share" class="iconbtn" hidden aria-label="共有" title="共有（送る・保存する・公開リンク）"></button>
+      <button id="addv" class="iconbtn" type="button" hidden aria-label="新しい版を追加" title="新しい版を追加（ファイルを選ぶか貼り付け）"></button>
       <button id="edit" class="iconbtn" hidden aria-label="編集" title="タイトル・タグ・説明を編集"></button>
       <button id="del" class="iconbtn" hidden aria-label="削除" title="削除"></button>
     </div>
@@ -44,27 +44,27 @@
   <div id="body"></div>
 </section>
 <div id="offline" hidden role="status">この Mac に接続できません。Tailscale の接続を確認してください。<button id="retry">再試行</button></div>
-<div id="drop" hidden>ドロップして登録</div>
+<div id="drop" hidden>ドロップして追加</div>
 <dialog id="ai" aria-labelledby="ai-h" data-mode="ask">
   <div class="aih"><h2 id="ai-h"><span id="ai-t">AI に聞く</span><small id="ai-st" aria-live="polite"></small></h2><button id="ai-min" class="iconbtn" type="button" aria-label="たたむ" aria-expanded="true" aria-controls="ai-log"></button><button id="ai-x" class="iconbtn" type="button" aria-label="閉じる（答えも止める）">✕</button></div>
-  <p class="note ask-only">この Mac の Claude Code が、見ている版について答えます。版の文字のファイル（画面に出ていないものも）と題名・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。</p>
+  <p class="note ask-only">この Mac の Claude Code が、見ている版について答えます。版のテキストファイル（画面に出ていないものも）とタイトル・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。</p>
   <div id="ai-log" class="ask-only" aria-live="polite"></div>
   <div class="aif ask-only"><textarea id="ai-q" rows="1" maxlength="2000" placeholder="この成果物について質問" aria-label="質問" enterkeyhint="send"></textarea><button id="ai-go" type="button">送る</button></div>
-  <p class="note cm-only">次の版への要望を書いておくと、あなたのエージェント（Claude Code など）が ArtiTail の MCP で読んで直し、対応した版がここに出ます。<button id="cm-copy" type="button" class="linkbtn">エージェントに頼む文をコピー</button></p>
+  <p class="note cm-only">次の版への要望を書いておけます。あなたのエージェント（Claude Code など）に頼むと、ArtiTail の MCP で読んで直し、対応した版がここに出ます。<button id="cm-copy" type="button" class="linkbtn">エージェントに頼む文をコピー</button></p>
   <div id="cm-log" class="cm-only"></div>
   <div class="aif cm-only"><textarea id="cm-q" rows="1" maxlength="1000" placeholder="この版へのコメント" aria-label="コメント" enterkeyhint="send"></textarea><button id="cm-go" type="button">付ける</button></div>
 </dialog>
 <dialog id="addm" class="dlg" aria-labelledby="addm-h">
   <h2 id="addm-h">追加</h2>
-  <div class="choices"><label id="addm-file">ファイルを選ぶ<small>写真・動画・ファイル（いくつでも）</small><input id="pick" type="file" multiple></label><button id="addm-paste" type="button">貼り付けて登録<small>コピーした HTML・SVG・Markdown</small></button></div>
+  <div class="choices"><label id="addm-file">ファイルを選ぶ<small>写真・動画・ファイル（いくつでも）</small><input id="pick" type="file" multiple></label><button id="addm-paste" type="button">貼り付けて追加<small>コピーした HTML・SVG・Markdown</small></button></div>
   <div class="row"><button id="addm-no" type="button">やめる</button></div>
 </dialog>
 <dialog id="set" class="dlg" aria-labelledby="set-h">
   <h2 id="set-h">設定</h2>
   <h2 class="sub">バックアップ</h2>
-  <div class="choices"><a id="set-export" href="/api/export" download>書き出す<small>すべての成果物と版を zip に</small></a><label id="set-import">読み込む<small>書き出した zip から。ここにある成果物はそのまま（ここで消した版は戻りません）</small><input id="imp" type="file" accept=".zip,application/zip"></label></div>
+  <div class="choices"><a id="set-export" href="/api/export" download>書き出す<small>すべての成果物と版を zip に</small></a><label id="set-import">読み込む<small>書き出した zip から。ここにある成果物はそのまま（ここで削除した版は戻りません）</small><input id="imp" type="file" accept=".zip,application/zip"></label></div>
   <p class="err" id="set-msg" role="alert"></p>
-  <h2 class="sub">共有</h2>
+  <h2 class="sub">公開リンク</h2>
   <label class="sw"><input type="checkbox" id="set-share"> Tailscale を使っていない人にも見せる</label>
   <p class="files" id="set-share-st"></p>
   <ul class="shl" id="set-shares"></ul>
@@ -81,7 +81,7 @@
   <div class="row"><button id="shm-no" type="button">やめる</button></div>
 </dialog>
 <dialog id="sh" class="dlg" aria-labelledby="sh-h" tabindex="-1" autofocus>
-  <h2 id="sh-h">共有</h2>
+  <h2 id="sh-h">公開リンク</h2>
   <p class="files" id="sh-what"></p>
   <p class="files">リンクを知っている人はだれでも、Tailscale なしで見られます。検索エンジンには載りません。あとで作った版はリンクに出ません。</p>
   <p class="files" id="sh-reach"></p>
@@ -94,14 +94,14 @@
   <div class="row"><button id="sh-no" type="button">閉じる</button></div>
 </dialog>
 <dialog id="pa" class="dlg" aria-labelledby="pa-h">
-  <h2 id="pa-h">貼り付けて登録</h2>
+  <h2 id="pa-h">貼り付けて追加</h2>
   <textarea id="pa-text" placeholder="ここに貼り付け（長押し →「ペースト」）" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
   <label>種類<select id="pa-kind"><option value="html">HTML</option><option value="svg">SVG</option><option value="md">Markdown</option></select></label>
   <p class="err" id="pa-err" role="alert"></p>
   <div class="row"><button id="pa-no" type="button">やめる</button><button id="pa-go" class="go" type="button">次へ</button></div>
 </dialog>
 <dialog id="up" class="dlg" aria-labelledby="up-h">
-  <h2 id="up-h">登録</h2>
+  <h2 id="up-h">追加</h2>
   <p class="files" id="up-files"></p>
   <div class="mode" id="up-mode">
     <label><input type="radio" name="up-mode" id="up-new" checked> 新しい成果物</label>
@@ -109,17 +109,17 @@
   </div>
   <div id="up-meta">
     <label>タイトル<input type="text" id="up-title" enterkeyhint="send"></label>
-    <label for="up-tags">タグ</label><div class="tagbox"><input type="text" id="up-tags" placeholder="入力して Enter で追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
+    <label for="up-tags">タグ</label><div class="tagbox"><input type="text" id="up-tags" placeholder="入力して改行キーで追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
     <label>プロジェクト<input type="text" id="up-proj" placeholder="なし" enterkeyhint="send" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   </div>
   <progress id="up-bar" max="1" hidden></progress>
   <p class="err" id="up-err" role="alert"></p>
-  <div class="row"><button id="up-no" type="button">やめる</button><button id="up-go" class="go" type="button">登録</button></div>
+  <div class="row"><button id="up-no" type="button">やめる</button><button id="up-go" class="go" type="button">追加</button></div>
 </dialog>
 <dialog id="ed" class="dlg" aria-labelledby="ed-h">
   <h2 id="ed-h">編集</h2>
   <label>タイトル<input type="text" id="ed-title" enterkeyhint="done"></label>
-  <label for="ed-tags">タグ</label><div class="tagbox"><input type="text" id="ed-tags" placeholder="入力して Enter で追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
+  <label for="ed-tags">タグ</label><div class="tagbox"><input type="text" id="ed-tags" placeholder="入力して改行キーで追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
   <label>説明<textarea id="ed-desc" rows="3"></textarea></label>
   <label>プロジェクト<input type="text" id="ed-proj" placeholder="なし" enterkeyhint="done" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   <p class="err" id="ed-err" role="alert"></p>

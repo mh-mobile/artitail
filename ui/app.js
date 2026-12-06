@@ -670,7 +670,7 @@ function send() {
   x.upload.onprogress = e => { if (e.lengthComputable) { $("#up-bar").hidden = false; $("#up-bar").value = e.loaded / e.total; } };
   const failed = why => { xhr = null; $("#up-err").textContent = why; $("#up-go").disabled = false; $("#up-bar").hidden = true; };
   x.onload = () => {
-    if (x.status < 200 || x.status >= 300) return failed(`登録できませんでした：${x.responseText.trim() || x.status}`);
+    if (x.status < 200 || x.status >= 300) return failed(`追加できませんでした：${x.responseText.trim() || x.status}`);
     xhr = null;
     $("#up").close();
     const m = JSON.parse(x.responseText).artifact;
@@ -756,13 +756,13 @@ $("#imp").addEventListener("change", async () => {
 // Share links: one version, for people without Tailscale (served through Funnel). Made and revoked only here.
 let shareFor = null, shareTimer = 0; // the artifact and version the share dialog is for
 const shareRow = (o, withTitle) => {
-  const when = o.gone ? "削除済み" : o.expired ? "期限切れ" : o.expires ? new Date(o.expires).toLocaleDateString() + " まで" : "無期限";
+  const when = o.gone ? "削除した版" : o.expired ? "期限切れ" : o.expires ? new Date(o.expires).toLocaleDateString() + " まで" : "無期限";
   const live = o.url && !o.gone && !o.expired;
   const btn = (textContent, onclick) => el("button", { type: "button", textContent, onclick });
   return el("li", {},
     el("div", { textContent: (withTitle ? `${o.title || o.id} ` : "") + `v${o.version} · ${when}` + (o.note ? ` · ${o.note}` : "") }),
     live ? el("div", { className: "u", textContent: o.url })
-      : !o.url && !o.gone && !o.expired ? el("div", { className: "u", textContent: "共有がオンになるとリンクが出ます" }) : "",
+      : !o.url && !o.gone && !o.expired ? el("div", { className: "u", textContent: "公開リンクがオンになると URL が出ます" }) : "",
     el("div", { className: "b" },
       live ? btn("コピー", e => navigator.clipboard.writeText(o.url).then(() => e.target.textContent = "コピーしました", () => e.target.textContent = "コピーできませんでした")) : "",
       live && navigator.share ? btn("送る", () => navigator.share({ url: o.url }).catch(() => {})) : "",
@@ -789,8 +789,8 @@ function shareState(st) {
   $("#set-share-st").replaceChildren(...{
     off: ["オンにすると、作ったリンクだけがインターネットから見られます。"],
     starting: ["起動しています…"],
-    login: login ? ["初回だけ、共有用のノードを Tailscale に登録します：", el("a", { href: st.auth_url, target: "_blank", rel: "noopener", textContent: "ログインする" })] : ["ログインを待っています…"],
-    approve: ["Tailscale の管理画面で、共有用のノード（名前が -share で終わるもの）を承認してください。"],
+    login: login ? ["初回だけ、公開リンク用のノードで Tailscale にログインします：", el("a", { href: st.auth_url, target: "_blank", rel: "noopener", textContent: "ログインする" })] : ["ログインを待っています…"],
+    approve: ["Tailscale の管理画面で、公開リンク用のノード（名前が -share で終わるもの）を承認してください。"],
     on: ["公開先：" + st.url],
     error: ["起動できませんでした：" + st.error + "（Tailscale の管理画面で Funnel を許可してください。README を参照）"],
   }[st.state] || [st.state]);
@@ -807,13 +807,13 @@ async function refreshShares() {
   const r = await fetch("/api/shares" + (id ? "?id=" + encodeURIComponent(id) : "")).catch(() => null);
   if (seq !== shareSeq) return;
   const say = inDlg ? t => $("#sh-err").textContent = t : impSay;
-  if (!r?.ok) return say("共有の状態を読めませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
+  if (!r?.ok) return say("公開リンクの状態を読めませんでした：" + (r ? (await r.text()).trim() : "接続できません"));
   const j = await r.json(), st = j.status;
   if (inDlg && $("#sh").open) {
     $("#sh-list").replaceChildren(...j.shares.map(o => shareRow(o)));
     $("#sh-off").hidden = st.state === "on";
     $("#sh-make").disabled = !st.on; // off: a link would have no URL
-    $("#sh-off-t").textContent = st.on ? "共有の準備ができていません（設定で状態を確認）。" : "共有がオフです。";
+    $("#sh-off-t").textContent = st.on ? "公開リンクの準備ができていません（設定で状態を確認）。" : "公開リンクがオフです。";
   }
   if ($("#set").open) {
     shareState(st);
@@ -1176,7 +1176,7 @@ function renderCm() {
   const cs = (a.comments || []).slice().sort((x, y) => (!!x.done_in - !!y.done_in) || y.created.localeCompare(x.created));
   $("#cm-log").replaceChildren(...(cs.length ? cs.map(c => el("div", { className: "cmt" + (c.done_in ? " done" : "") },
     el("div", { className: "cm-h" },
-      el("span", { className: "pill", textContent: `v${c.version}${live.has(c.version) ? "" : "（消した版）"}` }),
+      el("span", { className: "pill", textContent: `v${c.version}${live.has(c.version) ? "" : "（削除した版）"}` }),
       // its moment: a link to it, or plain text once its version is gone (nothing to open)
       ...(c.at == null ? [] : [live.has(c.version) ? el("button", { type: "button", className: "pill at", textContent: mmss(c.at), title: "この場面を見る", onclick: () => seekTo(a.id, c.version, c.at) })
         : el("span", { className: "pill", textContent: mmss(c.at) })]),
@@ -1186,7 +1186,7 @@ function renderCm() {
     el("div", { className: "cm-a" },
       el("button", { type: "button", textContent: c.done_in ? "未対応に戻す" : "対応済みにする", onclick: () => cmSend("PATCH", "/" + c.id, { done: !c.done_in }) }),
       el("button", { type: "button", className: "danger", textContent: "削除", onclick: () => cmSend("DELETE", "/" + c.id) }))))
-    : [el("p", { className: "cm-empty", textContent: "まだありません。見ていて気づいたことを書いておくと、エージェントに次の版で直してもらえます。" })]));
+    : [el("p", { className: "cm-empty", textContent: "まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。" })]));
 }
 // The version and moment a comment is about: open that version, then jump once its video is ready.
 function seekTo(id, v, at) {
@@ -1229,10 +1229,13 @@ async function cmAdd() {
 $("#cm-go").addEventListener("click", cmAdd);
 $("#cm-q").addEventListener("keydown", e => { if (enter(e) && !e.shiftKey) { e.preventDefault(); cmAdd(); } });
 // What to tell the agent: only the id (nothing the publisher wrote); it reads the comments itself.
+// On a phone it goes to the share sheet (to the agent's app), elsewhere to the clipboard: the button says which
+const cmSheet = matchMedia("(pointer: coarse)").matches && !!navigator.share;
+$("#cm-copy").textContent = cmSheet ? "エージェントに頼む文を送る" : "エージェントに頼む文をコピー";
 $("#cm-copy").addEventListener("click", async () => {
   const text = `ArtiTail の成果物 ${cur?.id} の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。`;
   try {
-    if (matchMedia("(pointer: coarse)").matches && navigator.share) await navigator.share({ text });
+    if (cmSheet) await navigator.share({ text });
     else { await navigator.clipboard.writeText(text); $("#ai-st").textContent = "コピーしました"; }
   } catch (e) { if (e.name !== "AbortError") $("#ai-st").textContent = "コピーできませんでした"; }
 });

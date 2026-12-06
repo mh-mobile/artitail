@@ -62,6 +62,16 @@ func TestUIAssembled(t *testing.T) {
 	}
 }
 
+// One word per concept in the page: 追加, タイトル, この Mac, テキスト, 公開リンク (the share sheet stays 共有), 削除した版;
+// and comments wait for the agent to be asked (it doesn't pick them up by itself).
+func TestUIWords(t *testing.T) {
+	for _, w := range []string{"アップロード", "登録", "題名", "サーバ", "Mac のログ", "文字のファイル", "消した版", "削除済み", "Enter で追加", "共有用", "共有がオ", "共有の", "拾います", "書いておくと"} {
+		if strings.Contains(indexSrc, w) || strings.Contains(appJS, w) {
+			t.Errorf("the page says %q", w)
+		}
+	}
+}
+
 // The page's list is rows, not whole artifacts: every version's files and the comments of a large library ran to
 // megabytes on every open. The viewer reads those from GET /api/artifacts/{id}.
 func TestListRows(t *testing.T) {
