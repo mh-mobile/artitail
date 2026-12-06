@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	_ "embed"
+	"errors"
 	"html"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -51,6 +53,13 @@ func renderBounded(key string, src []byte, title, assets string) (out []byte, di
 	done := make(chan result, 1)
 	go func() {
 		defer func() { <-mdSlot }() // when it's done, however long it takes
+		defer func() {
+			// A bug in goldmark must not stop the server: net/http recovers its own goroutines, not this one
+			if p := recover(); p != nil {
+				log.Printf("markdown %s: panic: %v", key, p)
+				done <- result{err: errors.New("render panicked")}
+			}
+		}()
 		out, diagram, err := renderMarkdown(src, title, assets)
 		done <- result{out, diagram, err}
 	}()
@@ -167,7 +176,7 @@ func serveMarkdown(w http.ResponseWriter, f *os.File, title, origin string) {
 		}
 	}
 	if err != nil {
-		http.Error(w, "render failed", http.StatusInternalServerError)
+		http.Error(w, "この Markdown を表示できませんでした", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

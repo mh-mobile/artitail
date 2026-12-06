@@ -6,6 +6,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 func TestMarkdownRender(t *testing.T) {
@@ -95,6 +101,33 @@ func TestMermaid(t *testing.T) {
 		t.Errorf("unknown asset: %d", rr.Code)
 	}
 }
+
+// A panic in goldmark answers 500 for that page; the server stays up and the next page renders.
+func TestMarkdownPanic(t *testing.T) {
+	_, app, files := newTestApp(t)
+	body, ct := multipartBody(t, nil, map[string]string{"a.md": "# A"})
+	var out struct{ Artifact Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	get := func() *httptest.ResponseRecorder {
+		rr, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/"+out.Artifact.ID+"/v1/a.md?render", nil)
+		req.Host = "example.com:8081"
+		files.ServeHTTP(rr, req)
+		return rr
+	}
+	defer func(m goldmark.Markdown) { md = m }(md)
+	md = goldmark.New(goldmark.WithParserOptions(parser.WithASTTransformers(util.Prioritized(panicky{}, 1))))
+	if rr := get(); rr.Code != 500 || strings.Contains(rr.Body.String(), "<h1>") {
+		t.Errorf("%d %s", rr.Code, rr.Body)
+	}
+	md = goldmark.New()
+	if rr := get(); rr.Code != 200 || !strings.Contains(rr.Body.String(), "<h1>A</h1>") {
+		t.Errorf("after: %d %s", rr.Code, rr.Body)
+	}
+}
+
+type panicky struct{}
+
+func (panicky) Transform(*ast.Document, text.Reader, parser.Context) { panic("boom") }
 
 // A Markdown file that takes too long to render is shown as source, at once from then on; others still render.
 func TestMarkdownTooSlow(t *testing.T) {
