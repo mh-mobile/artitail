@@ -81,7 +81,7 @@ private struct AddFlow: ViewModifier {
         do {
             let files = uploadable(try await get())
             guard !files.isEmpty else { error = String(localized: "追加できるファイルがありません（. で始まる名前は送りません）"); return }
-            let t = !title.isEmpty ? title : files.count == 1 ? (files[0].name as NSString).deletingPathExtension : ""
+            let t = defaultTitle(files, pasted: title)
             try? await Task.sleep(for: .milliseconds(400)) // the picker's sheet goes first: one sheet at a time
             adding = Adding(files: files, title: t)
         } catch {

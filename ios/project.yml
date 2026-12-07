@@ -41,12 +41,53 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: io.github.mh-mobile.artitail
             CFBundleURLSchemes: [artitail]
+    entitlements:
+      path: ArtiTail/ArtiTail.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.mh-mobile.artitail] # the server's address, read by the share extension
+    dependencies:
+      - target: ArtiTailShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.mh-mobile.artitail
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor # the page's --accent
+  ArtiTailShare: # the share sheet's "ArtiTail": what was shared, as a new artifact
+    type: app-extension
+    platform: iOS
+    sources:
+      - ArtiTailShare
+      - ArtiTail/Domain
+      - ArtiTail/Network
+      - ArtiTail/Localizable.xcstrings
+    info:
+      path: ArtiTailShare/Info.plist
+      properties:
+        CFBundleDisplayName: ArtiTail
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ja
+        CFBundleLocalizations: [ja, en]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 50
+              NSExtensionActivationSupportsMovieWithMaxCount: 10
+              NSExtensionActivationSupportsFileWithMaxCount: 50
+              NSExtensionActivationSupportsText: true
+    entitlements:
+      path: ArtiTailShare/ArtiTailShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.mh-mobile.artitail]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mh-mobile.artitail.share
+        TARGETED_DEVICE_FAMILY: "1,2"
   ArtiTailTests:
     type: bundle.unit-test
     platform: iOS

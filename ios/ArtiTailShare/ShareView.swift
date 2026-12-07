@@ -1,0 +1,37 @@
+import SwiftUI
+
+/// One screen: what goes, its title, 登録
+struct ShareView: View {
+    @Bindable var share: Share
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                switch share.phase {
+                case .loading:
+                    ProgressView { Text("読み込んでいます…") }
+                case .done:
+                    Label("登録しました", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                default:
+                    if !share.files.isEmpty {
+                        Section {
+                            ForEach(share.files.prefix(5), id: \.self) { Text($0.name).lineLimit(1) }
+                            if share.files.count > 5 { Text("ほか \(share.files.count - 5) 個").foregroundStyle(.secondary) }
+                        }
+                        Section { TextField("タイトル", text: $share.title) }
+                    }
+                    if case .sending(let p) = share.phase {
+                        ProgressView(value: p) { Text("送っています…") }
+                    }
+                    if case .failed(let why) = share.phase { Text(why).foregroundStyle(.red) }
+                }
+            }
+            .navigationTitle("ArtiTail に登録")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("やめる") { share.cancel() } }
+                ToolbarItem(placement: .confirmationAction) { Button("登録") { share.send() }.disabled(!share.canSend) }
+            }
+        }
+    }
+}

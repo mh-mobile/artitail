@@ -167,9 +167,5 @@ import Observation
     }
 
     /// What to tell the person: the server's words, or that the tailnet isn't reached
-    static func say(_ error: any Error) -> String {
-        if let e = error as? APIError { return e.message.isEmpty ? "HTTP \(e.status)" : e.message }
-        if error is URLError { return String(localized: "つながりません。Tailscale がオンか確かめてください。") }
-        return error.localizedDescription
-    }
+    static func say(_ error: any Error) -> String { ArtiTail.say(error) }
 }

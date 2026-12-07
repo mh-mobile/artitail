@@ -315,3 +315,32 @@ import Testing
     try await Task.sleep(for: .milliseconds(100)) // the cancelled task ends
     #expect(!talk.answering && talk.turns.isEmpty)
 }
+
+/// The address moves to the app group (the share extension reads it there), once: forgetting it doesn't bring
+/// the old one back
+@MainActor @Test func serverAddressMovesToTheGroup() throws {
+    let names = ["test-group-\(UUID())", "test-old-\(UUID())"]
+    defer { names.forEach { UserDefaults().removePersistentDomain(forName: $0) } }
+    let group = try #require(UserDefaults(suiteName: names[0])), old = try #require(UserDefaults(suiteName: names[1]))
+    old.set("https://a.example", forKey: serverKey)
+    let s = Server(defaults: group, old: old)
+    #expect(s.url?.absoluteString == "https://a.example" && savedServer(group)?.absoluteString == "https://a.example")
+    s.forget()
+    #expect(Server(defaults: group, old: old).url == nil)
+}
+
+/// A link alone (a chat app's share) has nothing to register; text with a link in it does
+@Test func onlyALink() {
+    #expect(Pasted("https://chatgpt.com/share/abc").onlyLink)
+    #expect(Pasted("  https://a.example/x \n").onlyLink)
+    #expect(!Pasted("see https://a.example").onlyLink)
+    #expect(!Pasted("# notes").onlyLink)
+}
+
+/// A new artifact's title unless typed: the pasted text's, a lone file's name, none for several
+@Test func defaultTitles() {
+    let f = { (n: String) in UploadFile(url: URL(filePath: "/x"), name: n) }
+    #expect(defaultTitle([f("report.pdf")]) == "report")
+    #expect(defaultTitle([f("index.html")], pasted: "My page") == "My page")
+    #expect(defaultTitle([f("a.jpg"), f("b.jpg")]) == "")
+}

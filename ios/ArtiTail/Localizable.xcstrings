@@ -1269,6 +1269,76 @@
           }
         }
       }
+    },
+    "ArtiTail に登録": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to ArtiTail"
+          }
+        }
+      }
+    },
+    "登録": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        }
+      }
+    },
+    "登録しました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added"
+          }
+        }
+      }
+    },
+    "読み込んでいます…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading…"
+          }
+        }
+      }
+    },
+    "先に ArtiTail アプリでサーバーに接続してください": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect to your server in the ArtiTail app first"
+          }
+        }
+      }
+    },
+    "リンクだけでは登録できません。ページの中身（HTML、画像、ファイル）を共有してください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A link alone can't be added. Share the page itself (HTML, an image, a file)."
+          }
+        }
+      }
+    },
+    "登録できるものがありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing here can be added"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

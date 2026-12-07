@@ -87,6 +87,19 @@ struct Pasted: Equatable, Sendable {
     }
 }
 
+extension Pasted {
+    /// Only a link (what a chat app's share button sends): the page behind it can't be had, so nothing to register
+    var onlyLink: Bool {
+        guard !text.contains(where: \.isWhitespace), let u = URL(string: text) else { return false }
+        return u.scheme == "http" || u.scheme == "https"
+    }
+}
+
+/// The title a new artifact gets unless one is typed: the pasted text's own, else a lone file's name
+func defaultTitle(_ files: [UploadFile], pasted: String = "") -> String {
+    !pasted.isEmpty ? pasted : files.count == 1 ? (files[0].name as NSString).deletingPathExtension : ""
+}
+
 /// The request's body as a file (a long video never sits in memory): the fields, then each file part.
 /// Returns the boundary for the Content-Type.
 func writeMultipart(fields: [(String, String)], files: [UploadFile], to out: URL) throws -> String {

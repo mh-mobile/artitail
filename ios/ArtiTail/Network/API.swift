@@ -263,3 +263,17 @@ private extension ISO8601DateFormatter {
     }()
     nonisolated(unsafe) static let whole = ISO8601DateFormatter()
 }
+
+/// The app and its share extension keep the server's address here (the app group). UserDefaults is thread-safe; the SDK doesn't say Sendable
+nonisolated(unsafe) let groupDefaults = UserDefaults(suiteName: "group.io.github.mh-mobile.artitail") ?? .standard
+let serverKey = "server"
+
+/// The address the app was connected to, if any
+func savedServer(_ d: UserDefaults = groupDefaults) -> URL? { d.string(forKey: serverKey).flatMap(URL.init(string:)) }
+
+/// An error as a person reads it: the server's words, or what to check
+func say(_ error: any Error) -> String {
+    if let e = error as? APIError { return e.message.isEmpty ? "HTTP \(e.status)" : e.message }
+    if error is URLError { return String(localized: "つながりません。Tailscale がオンか確かめてください。") }
+    return error.localizedDescription
+}
