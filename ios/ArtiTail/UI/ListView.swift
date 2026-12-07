@@ -30,7 +30,7 @@ struct ListView: View {
                 if let rs = days[day] {
                     Section(day.label) {
                         ForEach(rs) { row in
-                            RowView(row: row, hit: library.hits[row.id], showProject: project.isEmpty, showBot: device.isEmpty, showDone: !done) { pick($0) }
+                            RowView(row: row, hit: library.hits[row.id], showProject: project.isEmpty, showBot: device.isEmpty, showDone: library.shown?.done == false) { pick($0) }
                                 .tag(row.id)
                                 .swipeActions(edge: .trailing) {
                                     if library.isOwner {
@@ -275,7 +275,8 @@ struct RowView: View {
     let hit: Hit?
     let showProject: Bool
     let showBot: Bool
-    /// The 完了 mark on a done one (a search finds them among the rest)
+    /// The 完了 mark on a done one (a search finds them among the rest): not in the done ones' list, nor in its rows
+    /// still shown while the rest's first page comes
     let showDone: Bool
     let onTag: (String) -> Void
 

@@ -88,8 +88,10 @@ function show() {
   $("#vrel").replaceChildren(...rs.map(x => el("a", { href: "#" + x.id, textContent: x.title })));
   $("#vrel").hidden = !rs.length;
   $("#vdone").setAttribute("aria-pressed", String(!!a.done));
-  const dl = t(a.done ? "完了を外す（一覧に戻す）" : "完了にする（一覧から外す）");
-  $("#vdone").title = dl; $("#vdone").setAttribute("aria-label", dl);
+  // In words, as ソース: an icon among the others wasn't found (on a phone "完了": filled when done)
+  $("#vdone").replaceChildren(icon("check"), el("span", { className: "long", textContent: t(a.done ? "完了を外す" : "完了にする") }),
+    el("span", { className: "short", textContent: t("完了") }));
+  $("#vdone").title = t(a.done ? "完了を外す（一覧に戻す）" : "完了にする（一覧から外す）");
   const pics = ver.files.filter(f => kind(f) === "画像").length;
   $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? t("画像 {0} 枚", pics) : t(kind(ver.entry)), `v${ver.version}`, ago(ver.created), ver.created_by && (ver.bot ? t("{0}（{1}）", ver.created_by, t("ボット")) : ver.created_by), a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
   // The files origin comes with the list: nothing is built before it (a frame of "" is refused, and shown would keep it)

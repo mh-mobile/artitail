@@ -3,6 +3,8 @@
 const EN = {
   "完了（{0}）": "Done ({0})",
   "完了": "Done",
+  "完了にする": "Mark done",
+  "完了を外す": "Not done",
   "完了にする（一覧から外す）": "Mark done (off the list)",
   "完了を外す（一覧に戻す）": "Not done (back on the list)",
   "完了にした成果物を表示": "Show the artifacts marked done",
