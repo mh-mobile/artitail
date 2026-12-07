@@ -1339,7 +1339,36 @@
           }
         }
       }
-    }
-  },
+    },
+    "最近のアーティファクト": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent artifacts"
+          }
+        }
+      }
+    },
+    "新しいものから並べます。タップで開きます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The newest first. Tap one to open it."
+          }
+        }
+      }
+    },
+    "つながりません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not connected"
+          }
+        }
+      }
+    }  },
   "version": "1.0"
 }

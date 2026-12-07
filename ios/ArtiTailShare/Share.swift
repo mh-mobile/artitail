@@ -2,6 +2,7 @@ import Foundation
 import ImageIO
 import Observation
 import UniformTypeIdentifiers
+import WidgetKit
 
 /// What was shared, read into files this extension may send, then sent as a new artifact
 @MainActor @Observable final class Share {
@@ -65,6 +66,7 @@ import UniformTypeIdentifiers
                 _ = try await api.upload(files, as: target) { p in Task { @MainActor in if case .sending = self.phase { self.phase = .sending(p) } } }
                 phase = .done
                 cleanUp()
+                WidgetCenter.shared.reloadAllTimelines()
                 try? await Task.sleep(for: .milliseconds(700)) // the check, seen
                 finish(true)
             } catch is CancellationError {

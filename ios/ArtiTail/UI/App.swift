@@ -1,5 +1,6 @@
 import AVFoundation
 import SwiftUI
+import WidgetKit
 
 @main
 struct ArtiTailApp: App {
@@ -50,6 +51,7 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, now in
             if now == .active { Task { await library.refresh() } }
+            if now == .background { WidgetCenter.shared.reloadAllTimelines() } // what was added or done here, on the home screen
         }
         .onOpenURL { url in // artitail://open?id=<id> (a notification)
             if let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value {
@@ -98,13 +100,5 @@ struct SetupView: View {
             do { try await server.connect(text) } catch { self.error = Library.say(error) }
             trying = false
         }
-    }
-}
-
-extension Color {
-    /// "#rrggbb" (the server's colors); anything else: gray
-    init(hex: String) {
-        let v = UInt32(hex.dropFirst(), radix: 16) ?? 0x8e8e93
-        self.init(red: Double(v >> 16 & 0xff) / 255, green: Double(v >> 8 & 0xff) / 255, blue: Double(v & 0xff) / 255)
     }
 }

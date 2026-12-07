@@ -203,7 +203,7 @@ struct API: Sendable {
 
     private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
-    private func request(_ method: String, _ url: URL) -> URLRequest {
+    func request(_ method: String, _ url: URL) -> URLRequest {
         var r = URLRequest(url: url)
         r.httpMethod = method
         r.setValue("1", forHTTPHeaderField: "Artitail-App") // the server's uiOnly: this app is the page
@@ -224,7 +224,7 @@ struct API: Sendable {
         return try (decode(await send(r)) as ArtifactResponse).artifact
     }
 
-    private func send(_ r: URLRequest) async throws -> Data {
+    func send(_ r: URLRequest) async throws -> Data {
         let (data, http) = try await transport.send(r)
         return try check(data, http)
     }

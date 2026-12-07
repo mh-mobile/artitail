@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Testing
 @testable import ArtiTail
 
@@ -352,4 +353,44 @@ import Testing
     #expect(defaultTitle([f("report.pdf")]) == "report")
     #expect(defaultTitle([f("index.html")], pasted: "My page") == "My page")
     #expect(defaultTitle([f("a.jpg"), f("b.jpg")]) == "")
+}
+
+/// The widget's rows: in the list's order with their kinds' colors, a thumbnail asked only for a row that has one,
+/// shrunk; one that fails leaves the icon
+@Test func widgetRows() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var asked: [String] = []
+        let picture: Data
+        init(_ p: Data) { picture = p }
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let path = r.url!.path()
+            asked.append(path)
+            func ok(_ d: Data, _ s: Int = 200) -> (Data, HTTPURLResponse) { (d, HTTPURLResponse(url: r.url!, statusCode: s, httpVersion: nil, headerFields: nil)!) }
+            if path == "/api/artifacts" {
+                return ok(Data(#"""
+                {"files_url":"https://f.example","colors":{"html":"#123456"},"artifacts":[
+                 {"id":"a","title":"A","entry":"p.jpg","version":2,"updated":"2026-12-07T00:00:00Z","image":"p.jpg"},
+                 {"id":"b","title":"B","entry":"v.mp4","version":1,"updated":"2026-12-06T00:00:00Z"},
+                 {"id":"c","title":"C","entry":"index.html","version":1,"updated":"2026-12-05T00:00:00Z"}]}
+                """#.utf8))
+            }
+            return path == "/api/artifacts/a/thumb" ? ok(picture) : ok(Data("no thumbnail".utf8), 404)
+        }
+    }
+    let ctx = CGContext(data: nil, width: 400, height: 300, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    ctx.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+    ctx.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
+    let png = NSMutableData()
+    let dst = CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil)!
+    CGImageDestinationAddImage(dst, ctx.makeImage()!, nil)
+    #expect(CGImageDestinationFinalize(dst))
+
+    let server = Server(png as Data)
+    let rows = try await API(base: URL(string: "https://a.example")!, transport: server).recent(limit: 6)
+    #expect(rows.map(\.id) == ["a", "b", "c"])
+    #expect(rows.map(\.color) == [Kind.image.defaultColor, Kind.video.defaultColor, "#123456"])
+    #expect(rows[1].thumb == nil && rows[2].thumb == nil)
+    let thumb = try #require(rows[0].thumb.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+    #expect(thumb.width == 200 && thumb.height == 150)
+    #expect(Set(server.asked) == ["/api/artifacts", "/api/artifacts/a/thumb", "/api/artifacts/b/thumb"]) // not c's
 }
