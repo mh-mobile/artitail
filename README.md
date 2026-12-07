@@ -97,7 +97,7 @@ A tailnet device that joined with a tag is a bot: Grok Bot as `tag:grokbot`, say
 - A bot may publish new artifacts, and list, read, edit and publish new versions of the ones it made, over MCP or the HTTP API. The creator is recorded by node identity (the device's stable ID, which outlives renames). Artifacts from before this, and ones restored from a backup, belong to no bot.
 - A bot may not delete, comment, share, use Ask AI, or import or export backups.
 - What a bot made stays its own to read, also the versions you publish of it later and your open comments on it. A bot is told no device names but its own: those of your versions and comments are left out.
-- A version a bot published is marked "bot" in the list and the viewer: the device name next to it is whatever the bot calls itself.
+- A version a bot published is marked with a robot in the list (left out while the list is narrowed to that bot) and "bot" in the viewer: the device name next to it is whatever the bot calls itself.
 - Bots are bounded. All of them together make one upload and two MCP calls at a time (more wait up to 10 s, then get 503). A bot's upload is 1 GB at most, and each bot's artifacts take 4 GB of disk at most, every version counted (a file kept into a later version with `keep_files` counts once, as it takes the room once): past that, it publishes nothing until you delete some.
 - In the tailnet ACL, allow bots only the app host on port 443. The files host keeps a bot to its own artifacts too, but has nothing a bot needs.
   ```json

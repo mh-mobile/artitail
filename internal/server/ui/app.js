@@ -45,6 +45,7 @@ const ICONS = {
   gear: `<svg ${P}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
   share: `<svg ${P}><path d="M12 15V3M8 7l4-4 4 4M7 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/></svg>`,
   edit: `<svg ${P}><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`,
+  bot: `<svg ${P}><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v1.5M15 13v1.5"/></svg>`,
   comment: `<svg ${P}><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>`,
 };
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
@@ -272,13 +273,31 @@ const pressable = (e, f) => {
   e.addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); k.stopPropagation(); f(); } });
   return e;
 };
+const botMark = () => { const b = icon("bot"); b.classList.add("botm"); b.title = t("ボット（タグ付きの端末）が公開しました"); b.setAttribute("role", "img"); b.setAttribute("aria-label", t("ボット")); return b; };
 const tagPill = tag => pressable(el("span", { className: "pill tag", textContent: tag, title: t("#{0} で絞り込み", tag), onclick: stop(() => pickTag(tag)) }), () => pickTag(tag));
+// All the tags, whole; fitTags hides those past the row's end and counts them in "+N", which shows them all
 function tagPills(tags) {
-  if (tags.length <= 2) return tags.map(tagPill);
-  const unfold = () => { more.parentElement.classList.add("open"); more.replaceWith(...tags.slice(2).map(tagPill)); };
-  const more = pressable(el("span", { className: "pill tag more", textContent: "+" + (tags.length - 2), title: t("残りのタグを表示"), onclick: stop(unfold) }), unfold);
-  return [...tags.slice(0, 2).map(tagPill), more];
+  if (!tags.length) return [];
+  const pills = tags.map(tagPill);
+  const unfold = () => { more.parentElement.classList.add("open"); pills.forEach(p => p.hidden = false); more.remove(); };
+  const more = pressable(el("span", { className: "pill tag more", title: t("残りのタグを表示"), onclick: stop(unfold) }), unfold);
+  return [...pills, more];
 }
+// Reads every row first, then writes: two layouts for the whole list, not one per tag
+function fitTags() {
+  const rows = [...document.querySelectorAll("#items .m:not(.open)")].map(m => ({ m, more: m.querySelector(".more"), tags: [...m.querySelectorAll(".tag:not(.more)")] })).filter(r => r.more);
+  for (const r of rows) { r.tags.forEach(p => p.hidden = false); r.more.hidden = false; r.more.textContent = "+" + r.tags.length; }
+  for (const r of rows) { // positions, so gaps and margins count as laid out
+    const end = r.m.getBoundingClientRect().right, x = [...r.tags, r.more].map(e => e.getBoundingClientRect().left);
+    const mw = r.more.getBoundingClientRect().width;
+    let n = r.tags.length;
+    if (r.tags.at(-1).getBoundingClientRect().right > end) for (n = 0; n < r.tags.length && x[n + 1] + mw <= end; n++);
+    r.n = r.m.clientWidth ? n : r.tags.length; // a hidden list (a phone showing the viewer) is fitted when it shows
+  }
+  for (const r of rows) { r.tags.forEach((p, i) => p.hidden = i >= r.n); r.more.hidden = r.n === r.tags.length; r.more.textContent = "+" + (r.tags.length - r.n); }
+}
+let itemsW = 0;
+new ResizeObserver(([e]) => { if (e.contentRect.width !== itemsW) { itemsW = e.contentRect.width; fitTags(); } }).observe($("#items"));
 
 // Rebuilt only on load (not on selection) so video thumbnails aren't refetched.
 function render() {
@@ -292,18 +311,20 @@ function render() {
     rows.push(el("li", {}, el("a", { href: "#" + a.id },
       lead(a),
       el("div", { className: "info" },
-        el("div", { className: "t", textContent: a.title }),
+        // the time beside the title only: the line under it is all the row's width
+        el("div", { className: "tl" }, el("div", { className: "t", textContent: a.title }), el("span", { className: "when", textContent: ago(a.updated) })),
         el("div", { className: "m" }, // the open comments first: a long row cuts off its end
           ...((n => n ? [el("span", { className: "cmn", title: t("未対応のコメント {0}", n) }, icon("comment"), String(n))] : [])(a.open_comments)),
           ...(!proj && a.project ? [projBadge(a.project), el("span", { className: "pn", textContent: a.project })] : []),
-          ...(a.bot ? [el("span", { className: "pill bot", textContent: t("ボット"), title: t("ボット（タグ付きの端末）が公開しました") })] : []), ...tagPills(a.tags || []),
-          el("span", { textContent: `${t(kind(a.entry))}${a.version > 1 ? " · v" + a.version : ""}` }))),
-      el("span", { className: "when", textContent: ago(a.updated) }))));
+          // with a device picked every row is from it: the mark would say nothing
+          ...(a.bot && !dev ? [botMark()] : []),
+          el("span", { textContent: `${t(kind(a.entry))}${a.version > 1 ? " · v" + a.version : ""}` }), ...tagPills(a.tags || []))))));
   }
   if (!items.length && !sugs.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
     el("div", { textContent: t($("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません"
       : proj && dev ? "このプロジェクトにこの端末の成果物はありません" : proj ? "このプロジェクトの成果物はありません" : "エージェントに publish_artifact を頼むと、ここに並びます") })));
   $("#items").replaceChildren(...rows);
+  fitTags();
 }
 
 // ==== Viewer: the artifact shown, photos ====
