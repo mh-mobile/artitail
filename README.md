@@ -188,20 +188,20 @@ HTML thumbnails, native iOS app.
 
 ## Code map
 
-One Go package (`package main`); each file is one part, and `foo_test.go` tests `foo.go`.
+Three Go packages: `main` (the root) starts the service, `internal/store` keeps the artifacts on the disk, and `internal/server` answers HTTP and MCP, through store's exported API. Each file is one part, and `foo_test.go` tests `foo.go`; a test that goes through HTTP is in `internal/server`, even for a part of store.
 
 | | Files |
 |---|---|
-| Start | `main.go`: flags, the tsnet nodes and who a request comes from (WhoIs), the data-folder lock |
-| App origin | `http.go`: the `App`, the route table (`Handler`), guards (host, CSRF, bots, owner), the page's error texts in Japanese and English (`words`, `japanese`) and JSON helpers · `ui.go`: the page, its CSP, manifest and icons · `api.go`: list, get, edit, delete, upload · `backup.go`: export, import (also `-export`, `-import`), a version as a zip · `mcp.go`: the MCP tools · `ask.go`: Ask AI (routes, running `claude`) · `ask_input.go`: what `claude` is given · `comments.go`: comments for the next version · `settings.go`: the settings switches · `thumb.go`: video and photo thumbnails, and a video's frame for Ask AI |
-| Files origin | `files.go`: serving stored files · `markdown.go`: rendered Markdown and Mermaid |
-| Share links | `share.go`: the links and the app's share API · `share_public.go`: the public server and its Funnel node |
-| Disk | `store.go`: artifacts, versions, names, limits, and what a bot may touch |
-| UI | `ui/index.html`, `ui/app.css`, `ui/en.js`, `ui/app.js`: edited apart, served as one page (the script stays inline, pinned by hash). `app.js` runs top to bottom, so keep its order. Its texts are Japanese, through `t()`; `en.js` has the English for each, which `i18n_test.go` checks. |
+| Start | `main.go`: flags, the tsnet nodes and who a request comes from (WhoIs), the data-folder lock, `-export` and `-import` |
+| App origin | `internal/server/`: `http.go`: the `App`, the route table (`Handler`), guards (host, CSRF, bots, owner), the page's error texts in Japanese and English (`words`, `japanese`) and JSON helpers · `ui.go`: the page, its CSP, manifest and icons · `api.go`: list, get, edit, delete, upload · `backup.go`: export, import, a version as a zip · `mcp.go`: the MCP tools · `ask.go`: Ask AI (routes, running `claude`) · `ask_input.go`: what `claude` is given · `comments.go`: the comment routes |
+| Files origin | `internal/server/`: `files.go`: serving stored files · `markdown.go`: rendered Markdown and Mermaid |
+| Share links | `internal/server/`: `share.go`: the links and the app's share API · `share_public.go`: the public server and its Funnel node |
+| Disk | `internal/store/`: `store.go`: artifacts, versions, names, limits, what a bot may touch, and the errors a person can cause (with their Japanese, `Words`) · `comments.go`: comments for the next version · `backup.go`: the backup zip (also `-export`, `-import`) · `settings.go`: the settings switches · `thumb.go`: video and photo thumbnails, and a video's frame for Ask AI |
+| UI | `internal/server/ui/`: `index.html`, `app.css`, `en.js`, `app.js`: edited apart, served as one page (the script stays inline, pinned by hash). `app.js` runs top to bottom, so keep its order. Its texts are Japanese, through `t()`; `en.js` has the English for each, which `i18n_test.go` checks. |
 | Release | `scripts/release.sh <version>`: the release gate (gofmt, vet, tests and govulncheck on a clean export of HEAD), then the tag, the Homebrew formula, a restart of the service and a check that it's live. `GATE_ONLY=1` runs the gate only. |
 
-A new route goes in the `*Routes` function of its part; a check for every request goes in `http.go`, and a route bots may use also in `botRoutes` (`http.go`).
+A new route goes in the `*Routes` function of its part; a check for every request goes in `internal/server/http.go`, and a route bots may use also in `botRoutes` (`http.go`).
 
 ## Third-party
 
-`ui/vendor/mermaid-12.3.0.min.js.gz` is [Mermaid](https://github.com/mermaid-js/mermaid) 12.3.0 (MIT, see `ui/vendor/mermaid-LICENSE`; bundled libraries' notices are kept inside the file). It is loaded only by rendered Markdown pages that contain a ```` ```mermaid ```` block.
+`internal/server/ui/vendor/mermaid-12.3.0.min.js.gz` is [Mermaid](https://github.com/mermaid-js/mermaid) 12.3.0 (MIT, see `internal/server/ui/vendor/mermaid-LICENSE`; bundled libraries' notices are kept inside the file). It is loaded only by rendered Markdown pages that contain a ```` ```mermaid ```` block.

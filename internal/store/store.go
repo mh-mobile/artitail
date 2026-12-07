@@ -1,0 +1,981 @@
+package store
+
+import (
+	"cmp"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
+)
+
+// Meta is one artifact. Files live in <data>/<id>/v<Version>/.
+// Entry/Files/Version describe the latest version; Versions lists all of them.
+type Meta struct {
+	ID          string        `json:"id"`
+	Title       string        `json:"title"`
+	Description string        `json:"description,omitempty"`
+	Tags        []string      `json:"tags,omitempty"`
+	Project     string        `json:"project,omitempty"` // where it belongs (a repository name); "": none
+	Entry       string        `json:"entry"`
+	Version     int           `json:"version"`
+	Files       []string      `json:"files"`
+	Created     time.Time     `json:"created"`
+	Updated     time.Time     `json:"updated"`
+	Versions    []VersionInfo `json:"versions"`
+	CreatedBy   string        `json:"created_by,omitempty"` // of the latest version; set by the server, never by clients
+	// Highest version number ever used, once the latest was deleted. Numbers are never reused:
+	// files are served as immutable, so a reused v3 URL would show the deleted v3 from caches.
+	// A deleted artifact's is kept in <data>/.deleted/<id>, for a backup of it restored later.
+	LastVersion int       `json:"last_version,omitempty"`
+	Comments    []Comment `json:"comments,omitempty"` // comments.go
+	// Resolves: ids of comments a new version addresses (set by an owner's publish; never stored)
+	Resolves []string `json:"-"`
+	// OpenComments counts the open comments, in what MCP's list_artifacts returns (instead of them)
+	OpenComments int `json:"open_comments,omitempty"`
+	// Creator: the stable id (WhoIs) of the device that made it, so a bot is held to its own. Kept in meta.json
+	// (metaFile), never in a response or a backup. In a publish: the device publishing.
+	Creator string `json:"-"`
+	// Bot: a publish from a bot (a tagged device): a new version only of what it made; never stored
+	Bot bool `json:"-"`
+	// KeepFiles: a new version also keeps the files of the previous one it isn't sent (MCP keep_files); never stored
+	KeepFiles bool `json:"-"`
+}
+
+// metaFile is a meta as meta.json holds it: with its creator, which Meta leaves out of everything sent.
+type metaFile struct {
+	*Meta
+	Creator string `json:"creator_node,omitempty"`
+}
+
+// writeMeta writes m as the meta of artifact id (its folder's name: a copied folder's meta holds another).
+func (s *Store) writeMeta(id string, m *Meta) error {
+	return writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), metaFile{m, m.Creator})
+}
+
+// BotMay says whether a caller (node: its device's stable id) may touch m: anyone but a bot may, a bot only
+// what it made. An artifact from before creators were kept has none: no bot's.
+func BotMay(m *Meta, node string, bot bool) bool { return !bot || node != "" && node == m.Creator }
+
+// Device is who asks for a change: a bot only changes what it made (BotMay). The zero value is a person.
+type Device struct {
+	Node string
+	Bot  bool
+}
+
+func (d Device) may(m *Meta) bool { return BotMay(m, d.Node, d.Bot) }
+
+// ForBot leaves out of m what a bot isn't told: the names of the people's devices that published its later
+// versions or wrote its comments. m is the caller's copy (Store.get reads it afresh).
+func ForBot(m *Meta, bot bool) *Meta {
+	if !bot {
+		return m
+	}
+	for i := range m.Versions {
+		if !m.Versions[i].Bot {
+			m.Versions[i].CreatedBy = ""
+		}
+	}
+	if v, ok := m.At(0); !ok || !v.Bot {
+		m.CreatedBy = ""
+	}
+	for i := range m.Comments { // a bot writes none
+		m.Comments[i].By = ""
+	}
+	return m
+}
+
+// BotsView is list as a caller sees it: a bot, only what it made, as ForBot leaves it.
+func BotsView(list []*Meta, node string, bot bool) []*Meta {
+	list = slices.DeleteFunc(list, func(m *Meta) bool { return !BotMay(m, node, bot) })
+	for _, m := range list {
+		ForBot(m, bot)
+	}
+	return list
+}
+
+// botQuota is the most a bot's artifacts take on the disk, every version counted: past it, it publishes
+// nothing more until some are deleted. The publish that crosses it still lands (at most server's botUploadMax over).
+var botQuota int64 = 4 << 30
+
+var ErrBotFull = Words{"このボットの成果物が上限（4 GB）に達しました。いくつか削除するまで、このボットは公開できません", "This bot's artifacts have reached their limit (4 GB): it can't publish until some are deleted"}
+
+// usedBy sums the size on disk of the artifacts node made: a file kept into later versions (keep_files, a
+// hard link) once, as it takes the room once.
+func (s *Store) usedBy(node string) int64 {
+	ents, _ := os.ReadDir(s.dir)
+	var n int64
+	seen := map[[2]uint64]bool{}
+	for _, e := range ents {
+		if m, err := s.get(e.Name()); err != nil || m.Creator != node {
+			continue
+		}
+		filepath.WalkDir(filepath.Join(s.dir, e.Name()), func(_ string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				if i, err := d.Info(); err == nil {
+					if st, ok := i.Sys().(*syscall.Stat_t); ok {
+						k := [2]uint64{uint64(st.Dev), st.Ino}
+						if seen[k] {
+							return nil
+						}
+						seen[k] = true
+					}
+					n += i.Size()
+				}
+			}
+			return nil
+		})
+	}
+	return n
+}
+
+// ErrNotYours is what a bot is told of an artifact it didn't make: not found, as of one that doesn't exist, so
+// it can't tell which ids are in use. Logged as a refusal (refused).
+var ErrNotYours = notYours{}
+
+type notYours struct{}
+
+func (notYours) Error() string        { return ErrNotFound.Error() }
+func (notYours) Is(target error) bool { return target == ErrNotFound }
+
+type VersionInfo struct {
+	Version   int       `json:"version"`
+	Entry     string    `json:"entry"`
+	Files     []string  `json:"files"`
+	Created   time.Time `json:"created"`
+	CreatedBy string    `json:"created_by,omitempty"` // tailnet device that published it
+	Bot       bool      `json:"bot,omitempty"`        // published by a bot: its device name is whatever the bot calls itself
+}
+
+// At returns version n (0 = latest).
+func (m *Meta) At(n int) (VersionInfo, bool) {
+	if n <= 0 {
+		n = m.Version
+	}
+	for _, v := range m.Versions {
+		if v.Version == n {
+			return v, true
+		}
+	}
+	return VersionInfo{}, false
+}
+
+// ponytail: meta.json per artifact + directory scan, no DB. Fine for thousands; add SQLite when listing gets slow.
+type Store struct {
+	dir string
+	mu  sync.Mutex
+	// deleted hears of every version about to be deleted (v 0: the whole artifact), so share links to it die
+	// with it and can't come back if the same id is imported later. If it fails, nothing is deleted (a link
+	// only dropped in memory would come back after a restart). nil: nothing to tell.
+	Deleted func(id string, v int) error
+}
+
+// Dir is the data folder.
+func (s *Store) Dir() string { return s.dir }
+
+var ErrNotFound = errors.New("not found")
+
+// Words is a text for a person, in the page's two languages. As an error it says the English (agents, logs);
+// the server picks the request's (JaText: the Japanese).
+type Words struct{ Ja, En string }
+
+func (m Words) Error() string  { return m.En }
+func (m Words) JaText() string { return m.Ja }
+
+// ErrWhoIs is the answer while the tailnet can't say which device asks (botOf: no node). It would count as a
+// bot, and a person would get an empty list, a bot's quota and their uploads marked as a bot's: ask again.
+var ErrWhoIs = Words{"この端末を確かめられませんでした（tailnet から応答がありません）。少し待ってから、もう一度試してください", "Couldn't tell which device this is (no answer from the tailnet): try again in a moment"}
+
+// Errors a person can cause from the page; the server says them in Japanese (jaErrs), agents get these.
+var (
+	ErrNoFiles     = errors.New("no files")
+	ErrNoTitle     = errors.New("title can't be empty")
+	ErrBadProject  = errors.New("invalid project name")
+	ErrMetaText    = fmt.Errorf("title, description and tags are too long (%d KB together at most)", MetaMaxText>>10)
+	ErrMetaSize    = errors.New("too many versions and files: delete old versions first")
+	ErrOnlyVersion = errors.New("it is the only version: delete the artifact instead")
+)
+
+// ErrStale: a version was published since the one the request names (nothing was changed).
+var ErrStale = errors.New("a newer version was published meanwhile; nothing was deleted")
+
+func NewStore(dir string) (*Store, error) {
+	dir = filepath.Clean(dir) // error paths are clean; redacting them (import) compares against this
+	// Leftovers from a crash mid-upload or mid-thumbnail go; the folder stays: on a full disk it couldn't be made
+	// again, and the service wouldn't start to delete anything
+	tmp := filepath.Join(dir, ".tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		return nil, err
+	}
+	ents, _ := os.ReadDir(tmp)
+	for _, e := range ents {
+		os.RemoveAll(filepath.Join(tmp, e.Name()))
+	}
+	s := &Store{dir: dir}
+	s.sweep()
+	return s, nil
+}
+
+// sweep removes the version folders and thumbnails of versions no meta lists: a publish that crashed before its
+// meta was written, or a deleted version whose files couldn't be removed. Numbers are never reused, so none of
+// them can become listed. An artifact whose meta can't be read, or is another's (a copy of its folder), is left
+// alone, and so is any name the store doesn't make (v2.bak).
+// An artifact's folder without meta is removed if empty (a first publish that crashed used to leave one);
+// one that holds anything is left for a person to look at, and said so.
+func (s *Store) sweep() {
+	ents, _ := os.ReadDir(s.dir)
+	for _, e := range ents {
+		m, err := s.get(e.Name())
+		if errors.Is(err, ErrNotFound) && validID(e.Name()) && e.IsDir() {
+			if os.Remove(filepath.Join(s.dir, e.Name())) != nil { // only an empty folder
+				log.Printf("start: %s has files but no meta.json: not listed, and backups fail until it is moved out of the data folder", e.Name())
+			}
+			continue
+		}
+		if err != nil || m.ID != e.Name() {
+			continue
+		}
+		files, _ := os.ReadDir(filepath.Join(s.dir, m.ID))
+		for _, f := range files {
+			if n, old := versionOf(f.Name()); n > 0 {
+				if _, listed := m.At(n); old || !listed {
+					log.Printf("start: removing %s/%q (no such version, or an old thumbnail)", m.ID, f.Name())
+					os.RemoveAll(filepath.Join(s.dir, m.ID, f.Name()))
+				}
+			}
+		}
+	}
+}
+
+// versionOf is the version a name in an artifact's folder belongs to, exactly as the store writes it: v<N> (its
+// files) or its thumbnail; old: a thumbnail of a kind no longer used. 0 for any other name.
+func versionOf(name string) (n int, old bool) {
+	for i, f := range []string{"v%d", thumbFile, thumbFailed, "thumb-v%d.jpg", "thumb-v%d.failed"} {
+		if _, err := fmt.Sscanf(name, f, &n); err == nil && n > 0 && fmt.Sprintf(f, n) == name {
+			return n, i >= 3
+		}
+	}
+	return 0, false
+}
+
+func validID(id string) bool {
+	if len(id) != 12 {
+		return false
+	}
+	_, err := hex.DecodeString(id)
+	// Lowercase only: on a case-insensitive disk "ABC…" would alias "abc…" under a second name.
+	return err == nil && id == strings.ToLower(id)
+}
+
+// cleanPath validates an artifact-relative file path (slash separated).
+func cleanPath(p string) (string, error) {
+	p = path.Clean(strings.TrimPrefix(strings.ReplaceAll(p, "\\", "/"), "./"))
+	if p == "." || !filepath.IsLocal(filepath.FromSlash(p)) {
+		return "", fmt.Errorf("invalid file path %q", p)
+	}
+	if strings.HasPrefix(p, ".") || strings.Contains(p, "/.") {
+		return "", fmt.Errorf("invalid file path %q: names starting with a dot are not accepted", p)
+	}
+	return p, nil
+}
+
+// cleanProject checks a project name: trimmed, no control characters, at most 64 characters. "" is none.
+func cleanProject(p string) (string, error) {
+	p = strings.TrimSpace(p)
+	if utf8.RuneCountInString(p) > 64 || strings.ContainsFunc(p, unicode.IsControl) {
+		return "", fmt.Errorf("%w %q (at most 64 characters, no control characters)", ErrBadProject, p)
+	}
+	return p, nil
+}
+
+// projectSpelling returns p as an existing project spells it, ignoring case, so "ArtiTail" joins "artitail"
+// (there is no rename screen to merge them later). Not as self spells it: then its own case can change.
+// p itself wins when some artifact already spells it so: else one other spelling would take over the project.
+// Only the projects of artifacts d may touch: a bot doesn't learn how the owner spells theirs. And a person's
+// don't join a bot's spelling (a bot spells as it likes; the owner's stays the owner's).
+// Called under s.mu, with the write that stores it: two first publishes spelled differently get one spelling.
+func (s *Store) projectSpelling(p, self string, d Device) string {
+	if p == "" {
+		return ""
+	}
+	found := p
+	ents, _ := os.ReadDir(s.dir)
+	for _, e := range ents {
+		m, err := s.get(e.Name())
+		if err != nil || !d.may(m) || m.ID == self || !strings.EqualFold(m.Project, p) || !d.Bot && m.Versions[0].Bot {
+			continue
+		}
+		if m.Project == p {
+			return p
+		}
+		if found == p {
+			found = m.Project
+		}
+	}
+	return found
+}
+
+// Limits of a meta, the same for publishing, editing and importing a backup: what's published can be restored.
+const MetaMaxText = 64 << 10 // title, description and tags together: List sends them all each time
+
+var metaMax = 8 << 20 // meta.json as compact JSON, which grows with versions × files (List reads every one)
+
+func checkMeta(m *Meta) error {
+	if len(m.Title)+len(m.Description)+len(strings.Join(m.Tags, "")) > MetaMaxText {
+		return ErrMetaText
+	}
+	if err := checkComments(m); err != nil {
+		return fmt.Errorf("comments: %w", err)
+	}
+	if b, _ := json.Marshal(m); len(b) > metaMax {
+		return ErrMetaSize
+	}
+	return nil
+}
+
+// cleanTags trims tags and drops empty and repeated ones.
+func cleanTags(tags []string) []string {
+	var out []string
+	for _, t := range tags {
+		if t = strings.TrimSpace(t); t != "" && !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// FoldName is a file name as the disk tells names apart: macOS ignores case and Unicode normal form
+// (café typed two ways is one file).
+func FoldName(p string) string { return strings.ToLower(norm.NFC.String(p)) }
+
+// pathless keeps this Mac's paths (the data folder is in the home folder, named after the user) out of an
+// error the client caused, which goes back to it; the whole error is logged. Other disk errors are the
+// server's: httpErr answers them 500 without their text.
+func pathless(err error) error {
+	if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+		log.Printf("store: %q", err)
+		return fmt.Errorf("%s failed: %w", pe.Op, pe.Err)
+	}
+	return err
+}
+
+// Publish creates a new artifact (in.ID == "") or a new version of in.ID.
+// add is called with put to stream files in; in is read after add returns so
+// callers may fill metadata while parsing (multipart field order is arbitrary).
+func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) error) error) (*Meta, error) {
+	if in.Bot && in.Creator == "" { // botGuard answers first; never count the artifacts with no creator as its
+		return nil, ErrWhoIs
+	}
+	if in.Bot && s.usedBy(in.Creator) >= botQuota {
+		return nil, ErrBotFull
+	}
+	tmp, err := os.MkdirTemp(filepath.Join(s.dir, ".tmp"), "up-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+
+	var files []string
+	seen := map[string]bool{}
+	put := func(name string, r io.Reader) error {
+		p, err := cleanPath(name)
+		if err != nil {
+			return err
+		}
+		if k := FoldName(p); seen[k] {
+			return fmt.Errorf("duplicate file name: %s", p)
+		} else {
+			seen[k] = true
+		}
+		dst := filepath.Join(tmp, filepath.FromSlash(p))
+		// Errors here are the name's, most likely (too long, a file where a folder is wanted): said without the path
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return pathless(err)
+		}
+		// O_EXCL: a name this disk folds onto an earlier one (σ and ς, say) that FoldName missed is refused,
+		// never written over it
+		f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("duplicate file name: %s (this Mac sees it as the same name as another file)", p)
+		} else if err != nil {
+			return pathless(err)
+		}
+		if _, err := io.Copy(f, r); err != nil {
+			f.Close()
+			return err
+		}
+		files = append(files, p)
+		return f.Close()
+	}
+	if err := add(put); err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, ErrNoFiles
+	}
+	// On the disk before any meta lists them (synced in the order they are committed)
+	if err := syncTree(tmp); err != nil {
+		return nil, err
+	}
+	sort.Strings(files)
+	id := in.ID
+	if id != "" && !validID(id) {
+		return nil, ErrNotFound
+	}
+	// Only a new artifact takes a project: agents pass theirs on every publish, and a new version from
+	// another repository must not move it (moving is an edit)
+	var project string
+	if id == "" {
+		if project, err = cleanProject(in.Project); err != nil {
+			return nil, err
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := time.Now().UTC()
+	m := &Meta{Created: now, Creator: in.Creator}
+	if id != "" {
+		if m, err = s.get(id); err != nil {
+			return nil, err
+		}
+		if m.ID != id { // a folder copied by hand: its meta names the original, whose files the new version would replace
+			return nil, fmt.Errorf("the folder of %s holds the meta.json of %s (a copy?): move it out of the data folder", id, m.ID)
+		}
+		if !BotMay(m, in.Creator, in.Bot) { // here, under the lock: a multipart id arrives with the files
+			return nil, ErrNotYours
+		}
+		if in.KeepFiles {
+			if err := s.keep(m, tmp, seen, &files); err != nil {
+				return nil, err
+			}
+			if i := slices.IndexFunc(files, func(f string) bool { return FoldName(f) == FoldName(m.Entry) }); in.Entry == "" && i >= 0 {
+				in.Entry = files[i] // the entry stays: kept, or sent again (Index.html for index.html)
+			}
+		}
+	} else {
+		b := make([]byte, 6)
+		rand.Read(b)
+		m.ID = hex.EncodeToString(b)
+		m.Project = s.projectSpelling(project, "", Device{in.Creator, in.Bot})
+	}
+	if t := strings.TrimSpace(in.Title); t != "" {
+		m.Title = t
+	}
+	// A new version keeps them unless they are sent (the owner may have edited them): empty is not sent
+	if d := strings.TrimSpace(in.Description); d != "" {
+		m.Description = d
+	}
+	if t := cleanTags(in.Tags); t != nil {
+		m.Tags = t
+	}
+	m.Entry = pickEntry(in.Entry, files)
+	if m.Entry == "" {
+		return nil, fmt.Errorf("entry %q is not among uploaded files", in.Entry)
+	}
+	if m.Title == "" { // what opens: image.jpg of image.jpg and image-2.jpg, not the first by name
+		m.Title = m.Entry
+	}
+	m.Version = max(m.Version, m.LastVersion) + 1
+	m.Files = files
+	m.Updated = now
+	m.CreatedBy = in.CreatedBy
+	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy, Bot: in.Bot})
+	if id != "" {
+		resolve(m, in.Resolves) // in the same write as the version: never marked done by one that didn't land
+	}
+	if err := checkMeta(m); err != nil {
+		return nil, err
+	}
+
+	if id == "" {
+		if err := s.create(m, tmp); err != nil {
+			return nil, err
+		}
+		return m, nil
+	}
+	vdir := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version))
+	// A crash between this rename and the meta write leaves an orphan v<N> that meta doesn't know; clear it.
+	if err := os.RemoveAll(vdir); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(tmp, vdir); err != nil {
+		return nil, err
+	}
+	err = syncDir(filepath.Dir(vdir))
+	if err == nil {
+		err = s.writeMeta(m.ID, m)
+	}
+	if err != nil {
+		os.RemoveAll(vdir) // not published: nothing lists it
+		return nil, err
+	}
+	return m, nil
+}
+
+// create puts a new artifact in place: its folder, with files (from tmp) and meta, is made in .tmp and goes in
+// with one rename, so a crash can't leave the folder without its meta (unlisted, and left out of backups).
+// Under s.mu.
+func (s *Store) create(m *Meta, tmp string) error {
+	stage, err := os.MkdirTemp(filepath.Join(s.dir, ".tmp"), "new-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	dir := filepath.Join(s.dir, m.ID)
+	err = os.Rename(tmp, filepath.Join(stage, fmt.Sprintf("v%d", m.Version)))
+	if err == nil {
+		err = writeMetaSynced(filepath.Join(stage, "meta.json"), m) // and stage's entries: nothing is in place yet
+	}
+	if err == nil {
+		err = os.Rename(stage, dir) // never over another folder: one that isn't empty fails this
+	}
+	if err == nil {
+		if err = syncDir(s.dir); err != nil {
+			os.Rename(dir, stage) // not published: taken back out
+		}
+	}
+	return err
+}
+
+// keep adds the files of m's latest version that weren't sent (seen holds those, folded) to tmp, as hard links:
+// a version's files never change, so they can share them, and take no more room. Under the lock, so it is the
+// version the new one follows.
+func (s *Store) keep(m *Meta, tmp string, seen map[string]bool, files *[]string) error {
+	n := len(*files)
+	for _, f := range m.Files {
+		if seen[FoldName(f)] {
+			continue
+		}
+		dst := filepath.Join(tmp, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return pathless(err)
+		}
+		src := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version), filepath.FromSlash(f))
+		if err := hardLink(src, dst); errors.Is(err, fs.ErrExist) {
+			return err
+		} else if err != nil { // a disk without hard links (exFAT, FAT): a copy, which takes the room again
+			if err := copyNew(src, dst); err != nil {
+				return err
+			}
+		}
+		*files = append(*files, f)
+	}
+	if len(*files) == n {
+		return nil
+	}
+	sort.Strings(*files)
+	return syncTree(tmp) // the new names, before a meta lists them
+}
+
+// copyNew copies file src to a new file dst, never over another.
+func copyNew(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func pickEntry(want string, files []string) string {
+	if want != "" {
+		if p, err := cleanPath(want); err == nil {
+			for _, f := range files {
+				if f == p {
+					return f
+				}
+			}
+		}
+		return ""
+	}
+	// Prefer what a viewer would open: index.html, then by kind, shallowest path first, then the first in the
+	// order the viewer shows photos (image-2 before image-10).
+	rank := func(f string) int {
+		if f == "index.html" {
+			return 0
+		}
+		for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg .heic .heif .avif"} {
+			if strings.Contains(exts+" ", strings.ToLower(path.Ext(f))+" ") && path.Ext(f) != "" {
+				return 1 + i
+			}
+		}
+		return 9
+	}
+	return slices.MinFunc(files, func(a, b string) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(strings.Count(a, "/"), strings.Count(b, "/")), NatCompare(a, b))
+	})
+}
+
+// NatCompare orders file names as the viewer's gallery does: by name without the extension, numbers by value
+// (image, image-2, image-10).
+func NatCompare(a, b string) int {
+	x, y := strings.TrimSuffix(a, path.Ext(a)), strings.TrimSuffix(b, path.Ext(b))
+	for x != "" && y != "" {
+		i, j := digits(x), digits(y)
+		if i > 0 && j > 0 {
+			nx, ny := strings.TrimLeft(x[:i], "0"), strings.TrimLeft(y[:j], "0")
+			if c := cmp.Or(cmp.Compare(len(nx), len(ny)), strings.Compare(nx, ny)); c != 0 {
+				return c
+			}
+			x, y = x[i:], y[j:]
+		} else if x[0] != y[0] {
+			return cmp.Compare(x[0], y[0])
+		} else {
+			x, y = x[1:], y[1:]
+		}
+	}
+	return cmp.Or(cmp.Compare(len(x), len(y)), strings.Compare(a, b))
+}
+
+// digits is the length of s's leading run of ASCII digits.
+func digits(s string) int {
+	if i := strings.IndexFunc(s, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
+		return i
+	}
+	return len(s)
+}
+
+// ErrUnsynced: written and in place, but its folder couldn't be synced: a power loss may bring back what it replaced.
+var ErrUnsynced = errors.New("written, but not synced")
+
+// writeJSONAtomic writes v to name, readable by this user only (share tokens, comments). A failed sync of the
+// folder after the rename is logged, not an error: the new content is in place, and callers undo on errors.
+func writeJSONAtomic(name string, v any) error {
+	if err := WriteJSONSynced(name, v); !errors.Is(err, ErrUnsynced) {
+		return err
+	}
+	return nil
+}
+
+// writeMetaSynced writes an artifact's meta.json as WriteJSONSynced does: the one place for meta writes that must
+// know they're synced (a first publish, a version delete).
+func writeMetaSynced(name string, m *Meta) error {
+	return WriteJSONSynced(name, metaFile{m, m.Creator})
+}
+
+// WriteJSONSynced is writeJSONAtomic that says ErrUnsynced when the folder's sync fails, for callers that remove
+// what the old content lists once the new one is written.
+func WriteJSONSynced(name string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := name + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil { // a power loss must not leave a truncated meta.json (artifact would vanish)
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, name); err != nil {
+		return err
+	}
+	if err := syncDir(filepath.Dir(name)); err != nil { // the rename itself, for a power loss
+		log.Printf("sync %s: %v", filepath.Base(name), err)
+		return fmt.Errorf("%w: %w", ErrUnsynced, err)
+	}
+	return nil
+}
+
+// fsync puts a file's data or a folder's entries on the drive. os.File.Sync (F_FULLFSYNC on macOS) also
+// flushes the drive's cache, with all that was fsynced before it in it. A variable for a test to watch.
+var fsync = func(f *os.File) error { return syscall.Fsync(int(f.Fd())) }
+
+// syncTree makes everything under dir durable before a rename makes it visible: each file and folder is
+// fsynced, then one full sync of dir flushes the drive's cache (one per file would take ~6 ms each).
+func syncTree(dir string) error {
+	err := filepath.WalkDir(dir, func(p string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		return fsync(f)
+	})
+	if err != nil {
+		return err
+	}
+	return syncDir(dir)
+}
+
+// syncDir makes a folder's entries (what was renamed into it) durable. A variable for a test to fail.
+var syncDir = func(dir string) error {
+	f, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
+}
+
+func (s *Store) get(id string) (*Meta, error) {
+	if !validID(id) {
+		return nil, ErrNotFound
+	}
+	b, err := os.ReadFile(filepath.Join(s.dir, id, "meta.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	var m Meta
+	f := metaFile{Meta: &m}
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, err
+	}
+	m.Creator = f.Creator
+	m.OpenComments = 0        // counted for list_artifacts only; one in a meta.json (a backup's) isn't believed
+	if len(m.Versions) == 0 { // written before version history existed (all were v1)
+		m.Versions = []VersionInfo{{Version: m.Version, Entry: m.Entry, Files: m.Files, Created: m.Updated}}
+	}
+	return &m, nil
+}
+
+// Delete removes an artifact and all its versions if latest is still its newest version; ErrStale if not.
+func (s *Store) Delete(id string, latest int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.get(id) // also validates id, so RemoveAll can't escape the data dir
+	if err != nil {
+		return err
+	}
+	if m.Version != latest {
+		return ErrStale
+	}
+	// Its numbers stay used: a backup restored later must not serve other files under them
+	if err := os.MkdirAll(filepath.Join(s.dir, ".deleted"), 0o700); err != nil {
+		return err
+	}
+	if err := writeJSONAtomic(filepath.Join(s.dir, ".deleted", id), max(m.Version, m.LastVersion)); err != nil {
+		return err
+	}
+	// Moved aside in one step (the delete itself), then removed: a removal that fails halfway can't leave a
+	// listed artifact without some of its files. What's left in .tmp goes on the next start. The links go just
+	// before it, so nothing that can fail for other reasons comes between them.
+	tmp, err := os.MkdirTemp(filepath.Join(s.dir, ".tmp"), "del-*")
+	if err != nil {
+		return err
+	}
+	if err := s.forget(id, 0); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(filepath.Join(s.dir, id), filepath.Join(tmp, id)); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	// The move, for a power loss: else the artifact could come back without its links, which are gone for good
+	if err := syncDir(s.dir); err != nil { // it's out of the list, so not an error
+		log.Printf("delete %s: sync: %v", id, err)
+	}
+	if err := os.RemoveAll(tmp); err != nil {
+		log.Printf("delete %s: %q", id, err)
+	}
+	return nil
+}
+
+// DeleteVersion removes one version. The previous one becomes the latest if it was the latest;
+// the others keep their numbers. The only version can't go (delete the artifact).
+func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.get(id)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(m.Versions, func(x VersionInfo) bool { return x.Version == v })
+	if i < 0 {
+		return nil, ErrNotFound
+	}
+	if len(m.Versions) == 1 {
+		return nil, ErrOnlyVersion
+	}
+	if err := s.forget(id, v); err != nil {
+		return nil, err
+	}
+	m.LastVersion = max(m.LastVersion, m.Version)
+	m.Versions = slices.Delete(m.Versions, i, i+1)
+	reconcileDone(m)
+	if v == m.Version {
+		l := m.Versions[len(m.Versions)-1]
+		m.Version, m.Entry, m.Files, m.CreatedBy = l.Version, l.Entry, l.Files, l.CreatedBy
+	}
+	// Meta first: this write is the delete. Its files go after; what can't is unlisted (never served) and
+	// cleared at the next start (sweep), so the delete succeeded either way. They stay while the write may not
+	// survive a power loss, which would bring the version back without them.
+	if err := writeMetaSynced(filepath.Join(s.dir, id, "meta.json"), m); errors.Is(err, ErrUnsynced) {
+		return m, nil
+	} else if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(s.dir, id)
+	for _, f := range []string{fmt.Sprintf(thumbFile, v), fmt.Sprintf(thumbFailed, v)} {
+		os.Remove(filepath.Join(dir, f))
+	}
+	if err := os.RemoveAll(filepath.Join(dir, fmt.Sprintf("v%d", v))); err != nil {
+		log.Printf("delete %s v%d: %q (cleared at the next start)", id, v, err)
+	}
+	return m, nil
+}
+
+func (s *Store) forget(id string, v int) error {
+	if s.Deleted == nil {
+		return nil
+	}
+	if err := s.Deleted(id, v); err != nil {
+		log.Printf("delete %s v%d: share links: %v", id, v, err)
+		return Words{"公開リンクを削除できなかったので、削除をやめました", "Couldn't delete its share links, so nothing was deleted"}
+	}
+	return nil
+}
+
+// Edit changes an artifact's title, description and tags; nil keeps one. Files and versions stay, and so does
+// Updated (the list's order is by new versions, not by edits).
+// d: who edits; checked here, under the lock, on the artifact written (a bot only edits what it made).
+func (s *Store) Edit(id string, d Device, title, description *string, tags *[]string, project *string) (*Meta, error) {
+	var p string
+	if project != nil {
+		var err error
+		if p, err = cleanProject(*project); err != nil {
+			return nil, err
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.get(id)
+	if err != nil {
+		return nil, err
+	}
+	if !d.may(m) {
+		return nil, ErrNotYours
+	}
+	if title != nil {
+		if m.Title = strings.TrimSpace(*title); m.Title == "" {
+			return nil, ErrNoTitle
+		}
+	}
+	if description != nil {
+		m.Description = strings.TrimSpace(*description)
+	}
+	if project != nil {
+		m.Project = s.projectSpelling(p, id, d)
+	}
+	if tags != nil {
+		m.Tags = cleanTags(*tags)
+	}
+	if err := checkMeta(m); err != nil {
+		return nil, err
+	}
+	return m, s.writeMeta(id, m)
+}
+
+// InArtifact runs f under the store lock if version v of the artifact still exists, so writes into its
+// directory can't race Delete or DeleteVersion (a thumbnail of a deleted version would stay behind).
+func (s *Store) InArtifact(id string, v int, f func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m, err := s.get(id); err == nil {
+		if _, ok := m.At(v); ok {
+			f()
+		}
+	}
+}
+
+func (s *Store) Get(id string) (*Meta, error) { return s.get(id) }
+
+// List returns artifacts newest first, filtered by a substring query and/or tag.
+func (s *Store) List(q, tag, project string) ([]*Meta, error) {
+	ents, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, err
+	}
+	q = strings.ToLower(q)
+	out := []*Meta{}
+	for _, e := range ents {
+		m, err := s.get(e.Name())
+		if err != nil {
+			continue
+		}
+		if tag != "" && !slices.Contains(m.Tags, tag) || project != "" && !strings.EqualFold(m.Project, project) {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(m.Title+"\n"+m.Description+"\n"+strings.Join(m.Tags, " ")+"\n"+m.Entry+"\n"+m.Project), q) {
+			continue
+		}
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
+	return out, nil
+}
+
+// Open opens a file of a version; version 0 means latest.
+func (s *Store) Open(id string, version int, name string) (*os.File, error) {
+	m, err := s.get(id)
+	if err != nil {
+		return nil, err
+	}
+	if version <= 0 {
+		version = m.Version
+	}
+	p, err := cleanPath(name)
+	if _, ok := m.At(version); err != nil || !ok {
+		return nil, ErrNotFound
+	}
+	f, err := os.Open(filepath.Join(s.dir, id, fmt.Sprintf("v%d", version), filepath.FromSlash(p)))
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	if st, err := f.Stat(); err != nil || st.IsDir() {
+		f.Close()
+		return nil, ErrNotFound
+	}
+	return f, nil
+}
+
+var DiskSpare int64 = 2 << 30 // left free after an upload
+
+func FreeSpace(dir string) (int64, bool) {
+	var st syscall.Statfs_t
+	if syscall.Statfs(dir, &st) != nil {
+		return 0, false
+	}
+	return int64(st.Bavail) * int64(st.Bsize), true
+}

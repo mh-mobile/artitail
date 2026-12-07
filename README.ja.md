@@ -188,20 +188,20 @@ HTML のサムネイル、ネイティブの iOS アプリ。
 
 ## コードの地図
 
-Go のパッケージは 1 つです（`package main`）。ファイル 1 つが 1 つの部分で、`foo_test.go` が `foo.go` をテストします。
+Go のパッケージは 3 つです。`main`（ルート）がサービスを起動し、`internal/store` が成果物をディスクに保存し、`internal/server` が HTTP と MCP に答えます。server がディスクに触れるのは、store が公開している API を通してだけです。ファイル 1 つが 1 つの部分で、`foo_test.go` が `foo.go` をテストします。HTTP を通すテストは、store の部分のものでも `internal/server` にあります。
 
 | | ファイル |
 |---|---|
-| 起動 | `main.go`: フラグ、tsnet のノードと、リクエストがだれから来たか（WhoIs）、データフォルダのロック |
-| アプリのオリジン | `http.go`: `App`、ルートの表（`Handler`）、ガード（ホスト、CSRF、ボット、持ち主）、ページのエラー文の日本語と英語（`words`、`japanese`）、JSON のヘルパー · `ui.go`: ページ、その CSP、マニフェスト、アイコン · `api.go`: 一覧、取得、編集、削除、アップロード · `backup.go`: 書き出し、読み込み（`-export`、`-import` も）、1 つの版の zip · `mcp.go`: MCP のツール · `ask.go`: 「AI に聞く」（ルート、`claude` の実行） · `ask_input.go`: `claude` に渡すもの · `comments.go`: 次の版へのコメント · `settings.go`: 設定のスイッチ · `thumb.go`: 動画と写真のサムネイル、「AI に聞く」用の動画の 1 コマ |
-| ファイルのオリジン | `files.go`: 保存したファイルの配信 · `markdown.go`: レンダリングした Markdown と Mermaid |
-| 公開リンク | `share.go`: リンクと、アプリの共有 API · `share_public.go`: 公開サーバーと、その Funnel ノード |
-| ディスク | `store.go`: 成果物、版、名前、上限、ボットが触れてよいもの |
-| UI | `ui/index.html`、`ui/app.css`、`ui/en.js`、`ui/app.js`: 別々に編集し、1 つのページとして配信します（スクリプトはインラインのままで、ハッシュで固定します）。`app.js` は上から下へ実行されるので、順序を保ってください。テキストは日本語で、`t()` を通します。`en.js` にそれぞれの英語があり、`i18n_test.go` が確認します。 |
+| 起動 | `main.go`: フラグ、tsnet のノードと、リクエストがだれから来たか（WhoIs）、データフォルダのロック、`-export` と `-import` |
+| アプリのオリジン | `internal/server/`: `http.go`: `App`、ルートの表（`Handler`）、ガード（ホスト、CSRF、ボット、持ち主）、ページのエラー文の日本語と英語（`words`、`japanese`）、JSON のヘルパー · `ui.go`: ページ、その CSP、マニフェスト、アイコン · `api.go`: 一覧、取得、編集、削除、アップロード · `backup.go`: 書き出し、読み込み、1 つの版の zip · `mcp.go`: MCP のツール · `ask.go`: 「AI に聞く」（ルート、`claude` の実行） · `ask_input.go`: `claude` に渡すもの · `comments.go`: コメントのルート |
+| ファイルのオリジン | `internal/server/`: `files.go`: 保存したファイルの配信 · `markdown.go`: レンダリングした Markdown と Mermaid |
+| 公開リンク | `internal/server/`: `share.go`: リンクと、アプリの共有 API · `share_public.go`: 公開サーバーと、その Funnel ノード |
+| ディスク | `internal/store/`: `store.go`: 成果物、版、名前、上限、ボットが触れてよいもの、人が起こせるエラー（日本語つき、`Words`） · `comments.go`: 次の版へのコメント · `backup.go`: バックアップの zip（`-export`、`-import` も） · `settings.go`: 設定のスイッチ · `thumb.go`: 動画と写真のサムネイル、「AI に聞く」用の動画の 1 コマ |
+| UI | `internal/server/ui/`: `index.html`、`app.css`、`en.js`、`app.js`: 別々に編集し、1 つのページとして配信します（スクリプトはインラインのままで、ハッシュで固定します）。`app.js` は上から下へ実行されるので、順序を保ってください。テキストは日本語で、`t()` を通します。`en.js` にそれぞれの英語があり、`i18n_test.go` が確認します。 |
 | リリース | `scripts/release.sh <version>`: リリースのゲート（HEAD のきれいな書き出しに対する gofmt、vet、テスト、govulncheck）のあと、タグ、Homebrew の formula、サービスの再起動、動いていることの確認を行います。`GATE_ONLY=1` はゲートだけを実行します。 |
 
-新しいルートは、その部分の `*Routes` 関数に入れます。すべてのリクエストに対するチェックは `http.go` に入れます。ボットが使ってよいルートは、`botRoutes`（`http.go`）にも入れます。
+新しいルートは、その部分の `*Routes` 関数に入れます。すべてのリクエストに対するチェックは `internal/server/http.go` に入れます。ボットが使ってよいルートは、`botRoutes`（`http.go`）にも入れます。
 
 ## サードパーティ
 
-`ui/vendor/mermaid-12.3.0.min.js.gz` は [Mermaid](https://github.com/mermaid-js/mermaid) 12.3.0 です（MIT。`ui/vendor/mermaid-LICENSE` を参照。同梱ライブラリの表示は、ファイルの中に残してあります）。```` ```mermaid ```` のブロックを含む、レンダリングした Markdown のページだけが読み込みます。
+`internal/server/ui/vendor/mermaid-12.3.0.min.js.gz` は [Mermaid](https://github.com/mermaid-js/mermaid) 12.3.0 です（MIT。`internal/server/ui/vendor/mermaid-LICENSE` を参照。同梱ライブラリの表示は、ファイルの中に残してあります）。```` ```mermaid ```` のブロックを含む、レンダリングした Markdown のページだけが読み込みます。

@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -16,17 +15,14 @@ import (
 	"time"
 
 	"tailscale.com/client/tailscale/apitype"
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
+
+	"artitail/internal/server"
+	"artitail/internal/store"
 )
 
 var version = "dev" // set by -ldflags "-X main.version=..."
-
-func init() {
-	// Not in Go's builtin table; without them, hosts lacking a system MIME DB serve octet-stream (nosniff => won't play/render).
-	for ext, typ := range map[string]string{".mov": "video/quicktime", ".m4v": "video/mp4", ".md": "text/markdown; charset=utf-8", ".markdown": "text/markdown; charset=utf-8"} {
-		mime.AddExtensionType(ext, typ)
-	}
-}
 
 func main() {
 	cfg, err := os.UserConfigDir()
@@ -54,9 +50,7 @@ func main() {
 		}
 	}
 	if *export != "" {
-		// Not NewStore: that clears .tmp, which the running service may be uploading into.
-		// Reading alongside it is safe: it writes meta and versions with renames.
-		if err := exportTo(&Store{dir: filepath.Clean(*dataDir)}, *export); err != nil {
+		if err := store.ExportTo(*dataDir, *export); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -67,22 +61,23 @@ func main() {
 		log.Fatal(err)
 	}
 	defer lock.Close() // held while running
-	store, err := NewStore(*dataDir)
+	st, err := store.NewStore(*dataDir)
 	if err != nil {
 		log.Fatal(err)
 	}
 	if *importZip != "" {
-		if err := importFrom(store, *importZip); err != nil {
+		if err := store.ImportFrom(st, *importZip); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
-	shares, err := loadShares(filepath.Join(*dataDir, ".shares.json"))
+	shares, err := server.LoadShares(filepath.Join(*dataDir, ".shares.json"))
 	if err != nil {
 		log.Fatal(err)
 	}
-	store.deleted = shares.Forget
-	app := &App{store: store, shares: shares, settings: &settingsFile{path: filepath.Join(*dataDir, ".settings.json")}}
+	st.Deleted = shares.Forget
+	server.Version = version
+	app := &server.App{Store: st, Shares: shares, Settings: &store.SettingsFile{Path: filepath.Join(*dataDir, ".settings.json")}}
 	// claude's empty work folder: nowhere near the tsnet keys (it looks at parent folders for project files)
 	cache, err := os.UserCacheDir()
 	if err != nil {
@@ -92,32 +87,32 @@ func main() {
 	if *dev {
 		askDir += "-dev" // each run empties it: never the service's while it answers
 	}
-	app.ask = newAsker(*claude, askDir)
+	app.Ask = server.NewAsker(*claude, askDir)
 	go func() { // claude runs in a process group of its own: stop it with the service, which then exits as the signal would
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 		s := <-sig
-		app.ask.stopAll()
+		app.Ask.StopAll()
 		signal.Reset()
 		syscall.Kill(os.Getpid(), s.(syscall.Signal))
 	}()
-	app.share = &shareNode{settings: app.settings, handler: app.ShareHandler,
-		listen: funnelListener(*hostname+"-share", filepath.Join(*stateDir, *hostname+"-share"))}
+	app.Share = &server.ShareNode{Settings: app.Settings, Handler: app.ShareHandler,
+		Listen: server.FunnelListener(*hostname+"-share", filepath.Join(*stateDir, *hostname+"-share"))}
 
 	var appLn, filesLn net.Listener
 	if *dev {
-		app.appURL, app.filesURL = "http://localhost:8080", "http://localhost:8081"
+		app.AppURL, app.FilesURL = "http://localhost:8080", "http://localhost:8081"
 		appLn = must(net.Listen("tcp", "localhost:8080"))
 		filesLn = must(net.Listen("tcp", "localhost:8081"))
-		app.share.listen = devShareListener                  // localhost:8082
-		app.owner = func(*http.Request) bool { return true } // localhost: only this Mac reaches it
+		app.Share.Listen = server.DevShareListener           // localhost:8082
+		app.Owner = func(*http.Request) bool { return true } // localhost: only this Mac reaches it
 	} else {
 		// Two tailnet nodes = two origins, so artifact HTML can't touch the app.
 		var appNode, filesNode *tsnet.Server
-		appLn, app.appURL, appNode = listenTailnet(*hostname, *stateDir)
-		filesLn, app.filesURL, filesNode = listenTailnet(*hostname+"-files", *stateDir)
+		appLn, app.AppURL, appNode = listenTailnet(*hostname, *stateDir)
+		filesLn, app.FilesURL, filesNode = listenTailnet(*hostname+"-files", *stateDir)
 		lc := must(appNode.LocalClient())
-		app.who = func(r *http.Request) string {
+		app.Who = func(r *http.Request) string {
 			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
 			if err != nil || w.Node == nil {
 				return "unknown" // never fail an upload over attribution
@@ -126,7 +121,7 @@ func main() {
 			return w.Node.ComputedName
 		}
 		// The owner is the tailnet user this node belongs to (see isOwnerOf)
-		app.owner = func(r *http.Request) bool {
+		app.Owner = func(r *http.Request) bool {
 			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
 			if err != nil {
 				return false
@@ -145,22 +140,40 @@ func main() {
 				return botOf(w)
 			}
 		}
-		app.node, app.filesNode = nodeOf(lc), nodeOf(must(filesNode.LocalClient()))
+		app.Node, app.FilesNode = nodeOf(lc), nodeOf(must(filesNode.LocalClient()))
 	}
 
-	log.Printf("app:   %s  (MCP: %s/mcp)", app.appURL, app.appURL)
-	log.Printf("files: %s", app.filesURL)
+	log.Printf("app:   %s  (MCP: %s/mcp)", app.AppURL, app.AppURL)
+	log.Printf("files: %s", app.FilesURL)
 	// No WriteTimeout: videos stream for as long as they play.
 	serve := func(ln net.Listener, h http.Handler) error {
 		return (&http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).Serve(ln)
 	}
 	go func() { log.Fatal(serve(filesLn, app.FilesHandler())) }()
-	app.share.Resume() // in the background; the app doesn't wait for it
+	app.Share.Resume() // in the background; the app doesn't wait for it
 	log.Fatal(serve(appLn, app.Handler(app.MCPHandler())))
 }
 
 type whoIser interface {
 	WhoIs(context.Context, string) (*apitype.WhoIsResponse, error)
+}
+
+// botOf reads a WhoIs answer: the device's stable id (it outlives renames), and whether it is a bot, a tagged
+// device (Grok Bot joins as tag:grokbot). No answer counts as a bot: a failed lookup never opens more.
+func botOf(w *apitype.WhoIsResponse) (id string, bot bool) {
+	if w == nil || w.Node == nil {
+		return "", true
+	}
+	return string(w.Node.StableID), w.Node.IsTagged()
+}
+
+// isOwnerOf says whether the device behind a request (WhoIs) belongs to the user this node belongs to.
+// A tagged node belongs to no one, and every tagged device shares one placeholder user: then no one is.
+func isOwnerOf(w *apitype.WhoIsResponse, self *ipnstate.PeerStatus) bool {
+	if w == nil || w.Node == nil || w.Node.IsTagged() || self == nil || self.UserID == 0 || self.Tags != nil && self.Tags.Len() > 0 {
+		return false
+	}
+	return w.Node.User == self.UserID
 }
 
 // listenTailnet joins the tailnet as its own node and listens on :443 with a

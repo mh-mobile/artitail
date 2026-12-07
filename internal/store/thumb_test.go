@@ -1,0 +1,235 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A photo stored turned, with an EXIF orientation that says how to show it (a phone held upright), gets an
+// upright thumbnail, as browsers show the photo itself.
+func TestImageThumbUpright(t *testing.T) {
+	s := newTestStore(t)
+	img := image.NewRGBA(image.Rect(0, 0, 300, 300)) // stored: red top left, green top right, the rest blue
+	for x := range 300 {
+		for y := range 300 {
+			c := color.RGBA{0, 0, 255, 255}
+			if y < 150 && x < 150 {
+				c = color.RGBA{255, 0, 0, 255}
+			} else if y < 150 {
+				c = color.RGBA{0, 255, 0, 255}
+			}
+			img.Set(x, y, c)
+		}
+	}
+	var stored bytes.Buffer
+	jpeg.Encode(&stored, img, nil)
+	b := stored.String()
+	at := map[string]image.Point{"TL": {40, 40}, "TR": {136, 40}, "BL": {40, 136}, "BR": {136, 136}}
+	// For each orientation: where the stored top left (red) and top right (green) show
+	for o, want := range map[byte][2]string{1: {"TL", "TR"}, 2: {"TR", "TL"}, 3: {"BR", "BL"}, 4: {"BL", "BR"},
+		5: {"TL", "BL"}, 6: {"TR", "BR"}, 7: {"BR", "TR"}, 8: {"BL", "TL"}} {
+		// An APP1 Exif segment right after the start: big-endian TIFF, one tag, Orientation o
+		tiff := "MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00" + string([]byte{o}) + "\x00\x00\x00\x00\x00\x00"
+		app1 := "\xFF\xE1\x00" + string([]byte{byte(2 + 6 + len(tiff))}) + "Exif\x00\x00" + tiff
+		m := publish(t, s, "", map[string]string{"p.jpg": b[:2] + app1 + b[2:]})
+		p, err := s.Thumb(context.Background(), m.ID, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := jpeg.Decode(f)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _, _, _ := got.At(at[want[0]].X, at[want[0]].Y).RGBA()
+		_, g, _, _ := got.At(at[want[1]].X, at[want[1]].Y).RGBA()
+		if r>>8 < 200 || g>>8 < 200 {
+			t.Errorf("orientation %d: red at %s %d, green at %s %d", o, want[0], r>>8, want[1], g>>8)
+		}
+	}
+	// Little-endian (most cameras but Apple's); none; cut short
+	if jpegOrientation([]byte("\xFF\xD8\xFF\xE1\x00\x22Exif\x00\x00II\x2a\x00\x08\x00\x00\x00\x01\x00"+"\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00"+"\x00\x00\x00\x00")) != 6 ||
+		jpegOrientation([]byte(b)) != 1 || jpegOrientation([]byte(b[:2]+"\xFF\xE1\x00\x22Exif\x00\x00MM")) != 1 {
+		t.Error("orientation of a JPEG without one")
+	}
+}
+
+// A failure is tried again after thumbRetry (ffmpeg installed or upgraded, or a busy Mac ran out of time).
+func TestThumbFailureRetried(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	s := newTestStore(t)
+	m := publish(t, s, "", map[string]string{"broken.mp4": "not a video"})
+	s.Thumb(context.Background(), m.ID, 1)
+	failed := filepath.Join(s.dir, m.ID, "thumb2-v1.failed")
+	old := time.Now().Add(-thumbRetry - time.Minute)
+	os.Chtimes(failed, old, old)
+	s.Thumb(context.Background(), m.ID, 1)
+	if fi, err := os.Stat(failed); err != nil || !fi.ModTime().After(old.Add(time.Minute)) {
+		t.Errorf("not tried again: %v", err)
+	}
+}
+
+// Only the decoders phones and common tools need run, on frames of a sane size: anything else gets no
+// thumbnail (the list then shows the video itself). An audio track (not decoded) doesn't get in the way.
+func TestThumbDecoders(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	// clip encodes a 1 s 64×36 video with sound, with the first of these encoder settings this ffmpeg has
+	clip := func(name string, tries ...[]string) string {
+		out := filepath.Join(dir, name)
+		for _, enc := range tries {
+			args := append([]string{"-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=64x36:d=1",
+				"-f", "lavfi", "-i", "sine=d=1", "-shortest"}, enc...)
+			if exec.Command(ffmpeg, append(args, out)...).Run() == nil {
+				b, _ := os.ReadFile(out)
+				return string(b)
+			}
+		}
+		return ""
+	}
+	s := newTestStore(t)
+	thumb := func(name, data string) int {
+		m := publish(t, s, "", map[string]string{name: data})
+		return thumbCode(s, m.ID)
+	}
+	h264 := clip("h264.mp4", []string{"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"})
+	for _, c := range []struct {
+		name, data string
+		want       int
+	}{
+		{"phone.mp4", h264, 200},
+		{"phone.mov", clip("hevc.mov", []string{"-c:v", "libx265", "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-c:a", "aac"},
+			[]string{"-c:v", "hevc_videotoolbox", "-tag:v", "hvc1", "-c:a", "aac"}), 200},
+		{"anim.mov", clip("qtrle.mov", []string{"-c:v", "qtrle", "-c:a", "aac"}), 404}, // QuickTime Animation: not listed
+	} {
+		if c.data == "" {
+			t.Logf("%s: this ffmpeg can't make one", c.name)
+			continue
+		}
+		if got := thumb(c.name, c.data); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
+	defer func(n int) { videoMaxPixels = n }(videoMaxPixels)
+	videoMaxPixels = 64*36 - 1
+	if h264 != "" && thumb("big.mp4", h264) != 404 {
+		t.Error("a frame over the pixel limit was decoded")
+	}
+}
+
+// A photo whose decoding would take more memory than thumbMaxBytes (bytes per pixel by its kind) gets no
+// thumbnail: the list shows the file itself. 16-bit takes twice what 8-bit does, a progressive JPEG more still.
+func TestImageThumbMemoryBound(t *testing.T) {
+	s := newTestStore(t)
+	defer func(n int64) { thumbMaxBytes = n }(thumbMaxBytes)
+	thumbMaxBytes = 60_000 // 100×100: 40,000 bytes in 8 bits, 80,000 in 16
+	enc := func(img image.Image) string { var b bytes.Buffer; png.Encode(&b, img); return b.String() }
+	eight, sixteen := image.NewNRGBA(image.Rect(0, 0, 100, 100)), image.NewRGBA64(image.Rect(0, 0, 100, 100))
+	for name, c := range map[string]struct {
+		data string
+		want int
+	}{"8-bit.png": {enc(eight), 200}, "16-bit.png": {enc(sixteen), 404}} {
+		m := publish(t, s, "", map[string]string{name: c.data})
+		if got := thumbCode(s, m.ID); got != c.want {
+			t.Errorf("%s: %d, want %d", name, got, c.want)
+		}
+	}
+
+	var j bytes.Buffer
+	jpeg.Encode(&j, image.NewGray(image.Rect(0, 0, 100, 100)), nil)
+	base := j.Bytes()
+	sof := bytes.Index(base, []byte{0xFF, 0xC0})
+	prog := bytes.Clone(base)
+	prog[sof+1] = 0xC2
+	fill := slices.Concat(base[:sof], []byte{0xFF}, base[sof:]) // a fill byte before the frame header
+	cfg := image.Config{ColorModel: color.GrayModel, Width: 100, Height: 100}
+	for name, c := range map[string]struct {
+		b    []byte
+		want int64
+	}{"baseline": {base, 10_000}, "progressive": {prog, 50_000}, "fill byte": {fill, 50_000}} {
+		if got := decodeBytes(cfg, "jpeg", bytes.NewReader(c.b)); got != c.want {
+			t.Errorf("%s: %d bytes, want %d", name, got, c.want)
+		}
+	}
+
+	// A gray PNG with a tRNS chunk (one shade see-through) decodes as NRGBA, though DecodeConfig says gray
+	var g, g16 bytes.Buffer
+	png.Encode(&g, image.NewGray(image.Rect(0, 0, 100, 100)))
+	png.Encode(&g16, image.NewGray16(image.Rect(0, 0, 100, 100)))
+	idat := bytes.Index(g.Bytes(), []byte("IDAT")) - 4
+	trns := []byte{0, 0, 0, 2, 't', 'R', 'N', 'S', 0, 0}
+	trns = binary.BigEndian.AppendUint32(trns, crc32.ChecksumIEEE(trns[4:]))
+	if img, _, err := image.Decode(bytes.NewReader(slices.Concat(g.Bytes()[:idat], trns, g.Bytes()[idat:]))); err != nil {
+		t.Error(err)
+	} else if _, ok := img.(*image.NRGBA); !ok {
+		t.Errorf("gray with tRNS decoded as %T", img)
+	}
+	interlaced := bytes.Clone(g.Bytes())
+	interlaced[28] = 1
+	for name, c := range map[string]struct {
+		b    []byte
+		cm   color.Model
+		want int64
+	}{"gray": {g.Bytes(), color.GrayModel, 40_000}, "gray16": {g16.Bytes(), color.Gray16Model, 80_000}, "interlaced gray": {interlaced, color.GrayModel, 80_000}} {
+		if got := decodeBytes(image.Config{ColorModel: c.cm, Width: 100, Height: 100}, "png", bytes.NewReader(c.b)); got != c.want {
+			t.Errorf("%s: %d bytes, want %d", name, got, c.want)
+		}
+	}
+}
+
+// ffmpeg that exits 0 and writes nothing (past the end, with some versions) gives no frame, not an empty image.
+func TestVideoFrameEmpty(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
+	t.Setenv("PATH", dir)
+	if b, err := videoFrame(context.Background(), "x.mp4", "mov", 1, "null"); err == nil || b != nil {
+		t.Errorf("%d bytes, %v", len(b), err)
+	}
+}
+
+// A client that gave up must not wait for the ffmpeg slot. (Was part of server's TestRound3Regressions.)
+func TestCanceledThumbNotQueued(t *testing.T) {
+	s := newTestStore(t)
+	thumbSem <- struct{}{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		m, _ := s.Publish(&Meta{CreatedBy: "local"}, func(put func(string, io.Reader) error) error {
+			return put("v.mp4", strings.NewReader("x"))
+		})
+		if m != nil {
+			s.Thumb(ctx, m.ID, 1)
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Error("canceled thumbnail request queued behind the ffmpeg slot")
+	}
+	<-thumbSem
+}
