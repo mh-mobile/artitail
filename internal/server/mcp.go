@@ -48,8 +48,9 @@ type PublishOut struct {
 	EntryURL string   `json:"entry_url"`
 	Resolved []string `json:"resolved,omitempty" jsonschema:"comment ids now marked addressed by this version"`
 	// The rest of resolves: unknown ids, ones addressed before, or all of them when the caller isn't the owner's
-	NotResolved []string `json:"not_resolved,omitempty" jsonschema:"ids from resolves not marked: unknown, already addressed, or (when you are not the owner's agent) all"`
-	Dropped     []string `json:"dropped,omitempty" jsonschema:"files of the previous version this one doesn't have, because files left them out. If that was a mistake, publish again with keep_files"`
+	NotResolved []string          `json:"not_resolved,omitempty" jsonschema:"ids from resolves not marked: unknown, already addressed, or (when you are another member's agent) all; why says which"`
+	Why         map[string]string `json:"why,omitempty" jsonschema:"for each id of not_resolved, why it wasn't marked"`
+	Dropped     []string          `json:"dropped,omitempty" jsonschema:"files of the previous version this one doesn't have, because files left them out. If that was a mistake, publish again with keep_files"`
 }
 
 type EditIn struct {
@@ -149,9 +150,12 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 		meta.Creator, meta.Bot = caller(req) // a bot's new version only of its own: Publish checks
 		if req.Extra != nil && req.Extra.Header != nil {
 			meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request
-			if req.Extra.Header.Get(ownerHeader) != "" {     // so is this: only the owner's agents mark comments done
-				meta.Resolves = in.Resolves
-			}
+		}
+		// Comments are marked done by the owner's agents, and by a bot on its own artifact (Publish keeps it to
+		// those): the owner asked it, and it made the version. Another member's agent can't close them.
+		mayResolve := meta.Bot || req.Extra != nil && req.Extra.Header != nil && req.Extra.Header.Get(ownerHeader) != "" // set by the /mcp wrapper
+		if mayResolve {
+			meta.Resolves = in.Resolves
 		}
 		m, err := a.Store.Publish(meta, func(put func(string, io.Reader) error) error {
 			for _, f := range in.Files {
@@ -175,6 +179,7 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 		out := PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}
 		if in.ID != "" {
 			out.Resolved, out.NotResolved = store.Resolved(m, in.Resolves)
+			out.Why = notResolvedWhy(m, out.NotResolved, mayResolve)
 		}
 		if n := len(m.Versions); n > 1 { // the one before this: the latest when it was published
 			for _, f := range m.Versions[n-2].Files { // names as the disk tells them apart: Deck.html replaces deck.html

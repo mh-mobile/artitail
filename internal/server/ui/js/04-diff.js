@@ -35,7 +35,7 @@ function diffView(ops) {
   return pre;
 }
 const STATUS = { changed: "変更", added: "新規", removed: "なくなった" };
-$("#dif").addEventListener("click", async () => {
+async function openDiff() {
   const a = cur, ver = a && a.versions.find(x => x.version === (parseHash().v || a.version));
   if (!ver) return;
   $("#df-what").textContent = t("読み込み中…");
@@ -66,7 +66,7 @@ $("#dif").addEventListener("click", async () => {
     }
     return li;
   }), ...(same ? [el("li", { className: "files", textContent: t("同じファイル {0}", same) })] : []));
-});
+}
 $("#df-no").addEventListener("click", () => $("#df").close());
 $("#src").addEventListener("click", () => { srcFor = srcFor === cur?.id ? "" : cur?.id || ""; show(); });
 // Several photos, one under another. Tap one: the viewer opens on it.

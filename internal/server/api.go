@@ -111,7 +111,7 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 					return fmt.Errorf("field base_version: a version number")
 				}
 			case "resolves": // only the owner's agents say a comment is done (comments.go)
-				if asked = splitTags(s); owner {
+				if asked = splitTags(s); owner || in.Bot { // and a bot on its own artifact (mcp.go mayResolve)
 					in.Resolves = asked
 				}
 			}
@@ -127,7 +127,8 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	out := a.describe(r, m)
 	if asked != nil { // someone else's ids all come back not resolved
-		out["resolved"], out["not_resolved"] = store.Resolved(m, asked)
+		done, not := store.Resolved(m, asked)
+		out["resolved"], out["not_resolved"], out["why"] = done, not, notResolvedWhy(m, not, owner || in.Bot)
 	}
 	writeJSON(w, out)
 }

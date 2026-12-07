@@ -59,14 +59,17 @@ function show() {
   const canSrc = ver && (["HTML", "Markdown"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
   const src = canSrc && srcFor === a.id;
   $("#src").hidden = !canSrc;
-  $("#dif").hidden = !ver || a.versions.indexOf(ver) < 1; // the first has nothing before it
   $("#src").setAttribute("aria-pressed", String(!!src));
   // Rebuilt on every show so a version published while viewing an old one appears.
   $("#ver").hidden = !a || a.versions.length < 2;
-  // One pane: the menu shares its row with every button, so its labels are shorter (v3（最新）, v2 · 12/5)
-  const day = x => new Date(x.created).toLocaleDateString(LANG, { month: narrow.matches ? "numeric" : "short", day: "numeric" });
+  // A narrow viewer (one pane, or beside the list on an unfolded phone): the menu shares its row with every button,
+  // so its labels are shorter (v3（最新）, v2 · 12/5)
+  const short = narrow.matches || $("#viewer").clientWidth < 640;
+  const day = x => new Date(x.created).toLocaleDateString(LANG, { month: short ? "numeric" : "short", day: "numeric" });
   if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
-    el("option", { value: x.version, selected: x === ver, textContent: x.version !== a.version ? `v${x.version} · ${day(x)}` : t("v{0}（最新）", x.version) + (narrow.matches ? "" : " · " + day(x)) })));
+    el("option", { value: x.version, selected: x === ver, textContent: x.version !== a.version ? `v${x.version} · ${day(x)}` : t("v{0}（最新）", x.version) + (short ? "" : " · " + day(x)) })),
+    // The diff of the one shown, as the menu's last item: a button of its own didn't fit the row beside two panes
+    ...(ver && a.versions.indexOf(ver) > 0 ? [el("option", { value: "diff", textContent: t("前の版との差分…") })] : []));
   if (!ver) {
     shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = $("#vrel").hidden = true;
     $("#vt").textContent = a || gone === id ? "" : all.find(x => x.id === id)?.title || ""; // its row's title while it comes

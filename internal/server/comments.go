@@ -1,7 +1,11 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
+
+	"artitail/internal/store"
 )
 
 // commentRoutes: the owner writes, marks and deletes comments from the page.
@@ -48,4 +52,27 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, a.describe(r, m))
 	})))
+}
+
+// notResolvedWhy says, for each id of a publish's resolves not marked done, why: the caller may not mark them
+// (may false), no comment has it, or it was done in an earlier version. nil for none.
+func notResolvedWhy(m *store.Meta, not []string, may bool) map[string]string {
+	if len(not) == 0 {
+		return nil
+	}
+	why := map[string]string{}
+	for _, id := range not {
+		i := slices.IndexFunc(m.Comments, func(c store.Comment) bool { return c.ID == id })
+		switch {
+		case !may:
+			why[id] = "only the owner's agents, or a bot on its own artifact, mark comments addressed"
+		case i < 0:
+			why[id] = "no comment with this id on this artifact (get_artifact lists the open ones)"
+		case m.Comments[i].DoneIn == 0: // a retry's answer (request_id) for other ids, say
+			why[id] = "not marked by this publish"
+		default:
+			why[id] = fmt.Sprintf("already addressed in v%d", m.Comments[i].DoneIn)
+		}
+	}
+	return why
 }

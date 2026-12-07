@@ -2,6 +2,7 @@
 $("#ver").addEventListener("change", e => {
   const a = cur;
   if (!a) return;
+  if (e.target.value === "diff") { e.target.value = String(parseHash().v || a.version); openDiff(); return; } // still the one shown
   location.hash = a.id + (+e.target.value === a.version ? "" : "/v" + e.target.value);
 });
 // With several versions, deleting the one shown is the default; all of them is the other choice.
