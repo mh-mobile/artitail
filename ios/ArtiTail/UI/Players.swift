@@ -20,50 +20,32 @@ struct WebView: UIViewRepresentable {
         v.uiDelegate = context.coordinator
         v.allowsBackForwardNavigationGestures = true
         v.isInspectable = false
-        inset(v, context.coordinator)
+        inset(v)
         v.load(URLRequest(url: url))
         context.coordinator.home = url
-        context.coordinator.watch(v)
         return v
     }
 
     func updateUIView(_ v: WKWebView, context: Context) {
-        inset(v, context.coordinator)
+        inset(v)
         guard context.coordinator.home != url else { return }
         context.coordinator.home = url
-        context.coordinator.pinned = true
         v.load(URLRequest(url: url))
     }
 
-    /// The page starts under the bars and scrolls up beneath them: WebKit is told what covers it
-    private func inset(_ v: WKWebView, _ c: Coordinator) {
-        let i = UIEdgeInsets(top: covered.top, left: 0, bottom: covered.bottom, right: covered.trailing)
-        guard v.obscuredContentInsets != i else { return }
-        v.obscuredContentInsets = i
-        if c.pinned { v.scrollView.contentOffset.y = -i.top } // the description grew (or shrank) over a page at its top
+    /// The page runs under the side column and the bottom: WebKit is told what covers it there. Not the top: WebKit
+    /// puts a page back at offset 0 while it loads, which a top inset leaves under the bars.
+    private func inset(_ v: WKWebView) {
+        let i = UIEdgeInsets(top: 0, left: 0, bottom: covered.bottom, right: covered.trailing)
+        if v.obscuredContentInsets != i { v.obscuredContentInsets = i }
     }
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var home: URL?
-        /// At the page's top (-the inset over it): WebKit drops that when the insets change (a fold), so it's put back
-        var pinned = true
-        private var watching: NSKeyValueObservation?
-
-        func watch(_ v: WKWebView) {
-            watching = v.scrollView.observe(\.contentOffset) { [weak self, weak v] sv, _ in
-                MainActor.assumeIsolated {
-                    guard let self, let v else { return }
-                    let top = -v.obscuredContentInsets.top
-                    if sv.isTracking || sv.isDragging || sv.isDecelerating || sv.isZooming { self.pinned = sv.contentOffset.y <= top + 1 } // the person scrolled
-                    else if self.pinned, sv.contentOffset.y > top + 1 { sv.contentOffset.y = top }
-                }
-            }
-        }
 
         // The artifact's own pages stay here; any other site opens in Safari
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let u = action.request.url else { return .cancel }
-            if action.navigationType == .linkActivated { pinned = false } // a link (one in the page too) moves it where it says
             let ours = u.host() == home?.host() && u.port == home?.port || u.scheme == "about" || u.scheme == "blob" || u.scheme == "data"
             if ours || action.targetFrame?.isMainFrame == false { return .allow }
             if u.scheme == "http" || u.scheme == "https" || u.scheme == "mailto" { await UIApplication.shared.open(u) }

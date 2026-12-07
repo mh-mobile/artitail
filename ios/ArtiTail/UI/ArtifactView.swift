@@ -181,13 +181,13 @@ private struct Content: View {
     let files: URL
     let title: String
     let playhead: Playhead
-    @State private var covered = EdgeInsets() // the bars (and the description) over a page that runs under them
+    @State private var covered = EdgeInsets() // the side column and the bottom, over a page that runs under them
 
     var body: some View {
         let url = fileURL(files, id, ver.version, ver.entry)
         switch Kind(of: ver.entry) {
         case .html, .pdf:
-            page(url) // to the screen's edges, under the bars (as Kindle): the page scrolls in from under them
+            page(url) // to the screen's edges beside and below (as Kindle): under the side column's buttons
         case .doc: // the server's script-free rendering
             page(url.appending(queryItems: [URLQueryItem(name: "render", value: nil)]))
         case .video:
@@ -211,7 +211,7 @@ private struct Content: View {
 extension Content {
     func page(_ url: URL) -> some View {
         WebView(url: url, covered: covered)
-            .ignoresSafeArea(edges: [.top, .bottom, .trailing])
+            .ignoresSafeArea(edges: [.bottom, .trailing]) // from under the bars (WebKit won't keep a page's top below them)
             .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { covered = $0 }
     }
 }
