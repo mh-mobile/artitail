@@ -359,11 +359,25 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 	if p, err := cleanProject(m.Project); err != nil || p != m.Project {
 		return errors.New("bad project name")
 	}
+	// A file kept into the next version (keep_files) is one file on the disk the backup came from, and in the
+	// zip once per version: put back as a link to the earlier one, it takes the room once here too.
+	// ponytail: the same name, size and CRC-32 as the version before is taken as the same file.
+	entry := func(i int, f string) *zip.File { return byName[fmt.Sprintf("%s/v%d/%s", id, m.Versions[i].Version, f)] }
+	kept := func(i int, f string) bool {
+		if i == 0 || !slices.Contains(m.Versions[i-1].Files, f) {
+			return false
+		}
+		a, b := entry(i, f), entry(i-1, f)
+		return a != nil && b != nil && a.CRC32 == b.CRC32 && a.UncompressedSize64 == b.UncompressedSize64
+	}
 	// Declared sizes are the zip's word (archive/zip fails a file holding more): checked one by one, as a
 	// sum of huge ones would wrap around
 	var size uint64
-	for _, v := range m.Versions {
+	for i, v := range m.Versions {
 		for _, f := range v.Files {
+			if kept(i, f) {
+				continue
+			}
 			if zf := byName[fmt.Sprintf("%s/v%d/%s", id, v.Version, f)]; zf != nil {
 				if zf.UncompressedSize64 > 1<<62-size {
 					return errors.New("too large")
@@ -405,7 +419,20 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 			if zf == nil {
 				return fmt.Errorf("v%d: %q is missing", v.Version, f)
 			}
-			if err := extract(ctx, zf, filepath.Join(tmp, fmt.Sprintf("v%d", v.Version), filepath.FromSlash(p))); err != nil {
+			dst := filepath.Join(tmp, fmt.Sprintf("v%d", v.Version), filepath.FromSlash(p))
+			if kept(i, f) {
+				if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+					return err
+				}
+				if hardLink(filepath.Join(tmp, fmt.Sprintf("v%d", m.Versions[i-1].Version), filepath.FromSlash(p)), dst) == nil {
+					continue
+				}
+				// a disk without hard links: a copy after all, which the room check above didn't count
+				if free, ok := FreeSpace(s.dir); ok && free-int64(zf.UncompressedSize64) < DiskSpare {
+					return fmt.Errorf("not enough free disk for it (%d MB more)", zf.UncompressedSize64>>20)
+				}
+			}
+			if err := extract(ctx, zf, dst); err != nil {
 				return err
 			}
 		}

@@ -31,7 +31,7 @@ func newShareApp(t *testing.T) (*App, http.Handler, http.Handler) {
 	}
 	a.Store.Deleted = a.Shares.Forget
 	a.Share = &ShareNode{st: ShareStatus{On: true, State: "on", URL: shareBase}}
-	a.Owner = func(r *http.Request) bool { return r.Header.Get("X-Owner") != "no" } // links are the owner's
+	a.Owner = func(r *http.Request) (bool, error) { return r.Header.Get("X-Owner") != "no", nil } // links are the owner's
 	return a, a.Handler(nil), a.ShareHandler(shareBase)
 }
 
@@ -353,7 +353,7 @@ func (a *App) mustFind(t *testing.T, token string) Share {
 func TestShareLoginLinkOwnerOnly(t *testing.T) {
 	a, app, _ := newShareApp(t)
 	a.Share = &ShareNode{st: ShareStatus{State: "login", AuthURL: "https://login.tailscale.com/a/secret"}}
-	a.Owner = func(r *http.Request) bool { return r.Header.Get("X-Owner") == "yes" }
+	a.Owner = func(r *http.Request) (bool, error) { return r.Header.Get("X-Owner") == "yes", nil }
 	for _, p := range []string{"/api/share", "/api/shares"} {
 		if b := do(app, "GET", "http://example.com"+p, "").Body.String(); strings.Contains(b, "secret") {
 			t.Errorf("%s gave the link to someone else: %s", p, b)

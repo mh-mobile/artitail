@@ -34,28 +34,32 @@ func TestSourceView(t *testing.T) {
 	}
 }
 
-// Files are readable by the artifacts (sandboxed: origin "null") and the app, not by any other site.
+// Files are readable by the artifacts (sandboxed: origin "null", from a page of the files host) and the app, not by
+// any other site: one whose page sandboxes itself is "null" too, but its Referer isn't the files host.
 func TestFilesCORS(t *testing.T) {
 	a, app, sh := newShareApp(t)
 	files := a.FilesHandler()
 	m := publish(t, app, "", map[string]string{"index.html": "x", "data.json": "{}"})
 	link := "/s/" + makeShare(t, app, m.ID, `{"days":1}`).Token + "/data.json"
 	for _, c := range []struct {
-		h            http.Handler
-		path, origin string
-		want         string
+		h                     http.Handler
+		path, origin, referer string
+		want                  string
 	}{
-		{files, "/" + m.ID + "/v1/data.json", "null", "null"},
-		{files, "/" + m.ID + "/v1/data.json", a.AppURL, a.AppURL},
-		{files, "/" + m.ID + "/v1/data.json", "http://evil.example", ""},
-		{files, "/" + m.ID + "/v1/data.json", "", ""},
-		{sh, link, "null", "null"},
-		{sh, link, a.AppURL, ""},
-		{sh, link, "http://evil.example", ""},
+		{files, "/" + m.ID + "/v1/data.json", "null", a.FilesURL + "/" + m.ID + "/v1/index.html", "null"},
+		{files, "/" + m.ID + "/v1/data.json", "null", "http://evil.example/", ""},
+		{files, "/" + m.ID + "/v1/data.json", "null", "", ""},
+		{files, "/" + m.ID + "/v1/data.json", "null", a.FilesURL + ".evil.example/", ""},
+		{files, "/" + m.ID + "/v1/data.json", a.AppURL, "", a.AppURL},
+		{files, "/" + m.ID + "/v1/data.json", "http://evil.example", "", ""},
+		{files, "/" + m.ID + "/v1/data.json", "", "", ""},
+		{sh, link, "null", "", "null"}, // public anyway, and no Referer is sent there
+		{sh, link, a.AppURL, "", ""},
+		{sh, link, "http://evil.example", "", ""},
 	} {
-		rec := do(c.h, "GET", c.path, "", "Origin", c.origin)
+		rec := do(c.h, "GET", c.path, "", "Origin", c.origin, "Referer", c.referer)
 		if got := rec.Header().Get("Access-Control-Allow-Origin"); rec.Code != 200 || got != c.want || !strings.Contains(rec.Header().Get("Vary"), "Origin") {
-			t.Errorf("%s from %q: %d, allowed %q, Vary %q", c.path, c.origin, rec.Code, got, rec.Header().Get("Vary"))
+			t.Errorf("%s from %q (%q): %d, allowed %q, Vary %q", c.path, c.origin, c.referer, rec.Code, got, rec.Header().Get("Vary"))
 		}
 	}
 }
@@ -116,12 +120,13 @@ func TestTooLargeToShow(t *testing.T) {
 }
 
 // A page on the files origin can't send its URL (with the artifact's id, the key to it) to the sites it links
-// to or loads from; the share origin says the same on every answer (TestShareLinks).
+// to or loads from: same-origin sends it to this host only (where it lets the page read its files, TestFilesCORS);
+// the share origin says no-referrer on every answer (TestShareLinks).
 func TestFilesNoReferrer(t *testing.T) {
 	_, app, files := newTestApp(t)
 	m := publish(t, app, "", map[string]string{"index.html": "<a href=https://example.org>x</a>", "a.md": "![](https://example.org/x.png)"})
 	for _, p := range []string{"/" + m.ID + "/v1/index.html", "/" + m.ID + "/latest/a.md?render", "/" + m.ID + "/v1/nope"} {
-		if rec := do(files, "GET", p, ""); rec.Header().Get("Referrer-Policy") != "no-referrer" {
+		if rec := do(files, "GET", p, ""); rec.Header().Get("Referrer-Policy") != "same-origin" {
 			t.Errorf("%s: %d %v", p, rec.Code, rec.Header())
 		}
 	}

@@ -167,6 +167,13 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 			http.Error(w, "send the zip with Content-Type: application/zip", http.StatusUnsupportedMediaType)
 			return
 		}
+		// Asked once, first: a lookup that fails is a 503, not "not the owner", which would import without the
+		// comments, for good (a second import skips what is here)
+		owner, err := a.owner(r)
+		if err != nil {
+			whoIsDown(w, r)
+			return
+		}
 		select { // one at a time: each can take gigabytes of disk while it's checked
 		case importSem <- struct{}{}:
 			defer func() { <-importSem }()
@@ -195,7 +202,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 			http.Error(w, "upload cut short", http.StatusBadRequest)
 			return
 		}
-		res, err := a.Store.ImportContext(r.Context(), f, n, a.isOwner(r))
+		res, err := a.Store.ImportContext(r.Context(), f, n, owner)
 		if err != nil && r.Context().Err() != nil { // the client went away: stopped, and what went in stays
 			if res != nil {
 				audit(a.whoami(r), "imported part of a backup (the client went away): %d added", len(res.Added))

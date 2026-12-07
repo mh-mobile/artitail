@@ -370,7 +370,7 @@ func TestRefusalsInJapanese(t *testing.T) {
 func botApp(t *testing.T) (*App, http.Handler) {
 	a, _, _ := newTestApp(t)
 	a.Node = func(r *http.Request) (string, bool) { return r.Header.Get("X-Node"), r.Header.Get("X-Bot") != "" }
-	a.Owner = func(r *http.Request) bool { return r.Header.Get("X-Bot") == "" }
+	a.Owner = func(r *http.Request) (bool, error) { return r.Header.Get("X-Bot") == "", nil }
 	return a, a.Handler(nil)
 }
 

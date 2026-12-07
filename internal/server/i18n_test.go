@@ -108,7 +108,7 @@ func TestJapanese(t *testing.T) {
 func TestErrorsInEnglish(t *testing.T) {
 	a, app, _ := newTestApp(t)
 	m := pub(t, app, map[string]string{"title": "x"}, map[string]string{"index.html": "x"})
-	a.Owner = func(*http.Request) bool { return false }
+	a.Owner = func(*http.Request) (bool, error) { return false, nil }
 	for _, c := range []struct{ method, path, body string }{
 		{"GET", "/api/artifacts/nope", ""},                     // jaErrs
 		{"PATCH", "/api/artifacts/" + m.ID, `{"title":" "}`},   // jaErrs, 400

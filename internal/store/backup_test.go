@@ -508,3 +508,64 @@ func TestLinkNewWithoutHardLinks(t *testing.T) {
 		t.Errorf("renamed: %q", b)
 	}
 }
+
+// A file kept into later versions (keep_files) is one file on disk; restored, it is one again (links), so a backup
+// goes back into the room it was made from. One of the same name that changed is its own file.
+func TestImportKeepsKeptFilesOne(t *testing.T) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := func(id string, files map[string]string) *Meta {
+		m, err := s.Publish(&Meta{ID: id, Title: "t", KeepFiles: id != ""}, func(put func(string, io.Reader) error) error {
+			for name, body := range files {
+				if err := put(name, strings.NewReader(body)); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	big := strings.Repeat("v", 1<<20)
+	m := pub("", map[string]string{"video.mp4": big, "index.html": "1", "data.json": "a"})
+	for i := range 4 {
+		m = pub(m.ID, map[string]string{"index.html": fmt.Sprint(i + 2)})
+	}
+	m = pub(m.ID, map[string]string{"data.json": "b"}) // same name, new content
+	var zipped bytes.Buffer
+	if _, err := s.Export(&zipped); err != nil {
+		t.Fatal(err)
+	}
+	defer func(f func(string) (int64, bool)) { FreeSpace = f }(FreeSpace)
+	FreeSpace = func(string) (int64, bool) { return DiskSpare + 2<<20, true } // room for the video once, not six times
+	d, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := d.Import(bytes.NewReader(zipped.Bytes()), int64(zipped.Len()), true); err != nil || len(res.Added) != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	inode := func(v int, f string) uint64 {
+		st, err := os.Stat(filepath.Join(d.dir, m.ID, fmt.Sprintf("v%d", v), f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Sys().(*syscall.Stat_t).Ino
+	}
+	read := func(v int, f string) string {
+		b, _ := os.ReadFile(filepath.Join(d.dir, m.ID, fmt.Sprintf("v%d", v), f))
+		return string(b)
+	}
+	for v := 2; v <= 6; v++ {
+		if inode(v, "video.mp4") != inode(1, "video.mp4") || read(v, "video.mp4") != big {
+			t.Errorf("v%d: the video isn't the one file", v)
+		}
+	}
+	if inode(6, "data.json") == inode(5, "data.json") || read(6, "data.json") != "b" || read(5, "data.json") != "a" || read(6, "index.html") != "5" {
+		t.Errorf("a changed file: %q %q %q", read(5, "data.json"), read(6, "data.json"), read(6, "index.html"))
+	}
+}

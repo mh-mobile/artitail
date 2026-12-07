@@ -305,8 +305,9 @@ func TestStartKeepsTmp(t *testing.T) {
 func TestKeptFilesCountOnce(t *testing.T) {
 	for _, links := range []bool{true, false} {
 		if !links {
-			defer func(f func(string, string) error) { hardLink = f }(hardLink)
+			defer func(f func(string, string) error, free func(string) (int64, bool)) { hardLink, FreeSpace = f, free }(hardLink, FreeSpace)
 			hardLink = func(string, string) error { return syscall.ENOTSUP }
+			FreeSpace = func(string) (int64, bool) { return 1 << 50, true } // the copies' room check passes on any machine
 		}
 		s, err := NewStore(t.TempDir())
 		if err != nil {
@@ -389,8 +390,10 @@ func TestPathlessLogQuoted(t *testing.T) {
 
 // On a disk without hard links, a kept file is copied: that room is checked too, as the upload's was.
 func TestKeptCopyNeedsRoom(t *testing.T) {
-	defer func(f func(string, string) error, spare int64) { hardLink, DiskSpare = f, spare }(hardLink, DiskSpare)
+	defer func(f func(string, string) error, free func(string) (int64, bool)) { hardLink, FreeSpace = f, free }(hardLink, FreeSpace)
 	hardLink = func(string, string) error { return syscall.ENOTSUP }
+	// room for what is sent, not for the copy: fixed, as tests running beside this one free and take room
+	FreeSpace = func(string) (int64, bool) { return DiskSpare + 1<<19, true }
 	s, err := NewStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -409,12 +412,35 @@ func TestKeptCopyNeedsRoom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	free, _ := FreeSpace(s.dir)
-	DiskSpare = free - 1<<19 // room for what is sent, not for the copy
 	if _, err := pub(m.ID, map[string]string{"index.html": "2"}); err != ErrDiskFull {
 		t.Errorf("published: %v", err)
 	}
 	if m, _ := s.Get(m.ID); m.Version != 1 {
 		t.Errorf("version %d", m.Version)
+	}
+}
+
+// A kept file named as a folder that was sent (a, and a/x.txt) is the sender's mistake, said as one: not a disk fault (500)
+func TestKeptFileClashesWithSentFolder(t *testing.T) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := func(id, name string) (*Meta, error) {
+		return s.Publish(&Meta{ID: id, Title: "t", KeepFiles: id != ""}, func(put func(string, io.Reader) error) error {
+			return put(name, strings.NewReader("x"))
+		})
+	}
+	m, err := pub("", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = pub(m.ID, "a/x.txt")
+	if err == nil || !strings.Contains(err.Error(), "duplicate file name: a") {
+		t.Fatalf("got %v", err)
+	}
+	var le *os.LinkError
+	if errors.As(err, &le) {
+		t.Errorf("a link error, which the server answers as a disk fault: %v", err)
 	}
 }

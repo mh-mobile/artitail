@@ -57,6 +57,10 @@ func (a *App) uiCSP() string {
 		"connect-src 'self' " + f + "; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }
 
+// pageRoutes are the page, its manifest and icons (uiRoutes): all botGuard lets anyone have, a bot or a device it
+// can't tell.
+var pageRoutes = []string{"GET /{$}", "GET /manifest.webmanifest", "GET /icon-180.png", "GET /icon-192.png", "GET /icon-512.png"}
+
 // uiRoutes serve the app page, its manifest and icons.
 func (a *App) uiRoutes(mux *http.ServeMux) {
 	csp := a.uiCSP()
@@ -82,9 +86,9 @@ func (a *App) uiRoutes(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Write(manifest)
 	})
-	for _, n := range []string{"icon-180.png", "icon-192.png", "icon-512.png"} {
-		b, _ := icons.ReadFile("ui/" + n)
-		mux.HandleFunc("GET /"+n, func(w http.ResponseWriter, r *http.Request) {
+	for _, p := range pageRoutes[2:] {
+		b, _ := icons.ReadFile("ui/" + strings.TrimPrefix(p, "GET /"))
+		mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "image/png")
 			w.Header().Set("Cache-Control", "public, max-age=86400")
 			w.Write(b)

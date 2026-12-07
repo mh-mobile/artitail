@@ -59,7 +59,7 @@ func askApp(t *testing.T, script string) (*App, http.Handler, string) {
 	a.Settings = &store.SettingsFile{Path: filepath.Join(t.TempDir(), "settings.json")}
 	a.Settings.Update(func(s *store.Settings) { s.Ask = true })
 	a.Ask = NewAsker(bin, filepath.Join(t.TempDir(), "ask"))
-	a.Owner = func(r *http.Request) bool { return r.Header.Get("X-Owner") != "no" }
+	a.Owner = func(r *http.Request) (bool, error) { return r.Header.Get("X-Owner") != "no", nil }
 	return a, a.Handler(nil), rec
 }
 

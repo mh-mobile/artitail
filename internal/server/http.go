@@ -34,8 +34,9 @@ type App struct {
 	Share    *ShareNode // the public server they're served from
 	Settings *store.SettingsFile
 	Ask      *asker // AI questions about an artifact; nil: off (tests)
-	// Owner says whether a request comes from the person who owns this ArtiTail (its tailnet node). nil: no one.
-	Owner func(*http.Request) bool
+	// Owner says whether a request comes from the person who owns this ArtiTail (its tailnet node); an error:
+	// the lookup failed (not "no": an import would drop the comments). nil: no one.
+	Owner func(*http.Request) (bool, error)
 	// Node gives the device behind a request: its stable id, and whether it is a bot (botOf). nil: this Mac.
 	Node func(*http.Request) (id string, bot bool)
 	// FilesNode is Node for the files host (its own tailnet node). nil: this Mac.
@@ -119,17 +120,16 @@ func unknownDevice(w http.ResponseWriter, r *http.Request, node string, bot bool
 	if !bot || node != "" {
 		return false
 	}
-	w.Header().Set("Retry-After", "5")
-	http.Error(w, pageText(r, store.ErrWhoIs), http.StatusServiceUnavailable)
+	whoIsDown(w, r)
 	return true
 }
 
-// botGuard refuses a bot every other route, including any added later; the page itself (GET, outside /api/)
-// still loads, also while the device can't be told (its own retry then takes over, on the API's 503).
+// botGuard refuses a bot every other route, including any added later; the page itself (pageRoutes) still
+// loads, also while the device can't be told (its own retry then takes over, on the API's 503).
 func (a *App) botGuard(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, p := mux.Handler(r)
-		page := strings.HasPrefix(p, "GET /") && !strings.Contains(p, "/api/")
+		page := slices.Contains(pageRoutes, p) // named: a GET route added later isn't one by its shape
 		node, bot := a.device(r)
 		if !page && unknownDevice(w, r, node, bot) {
 			return
@@ -507,7 +507,10 @@ func (a *App) httpErr(w http.ResponseWriter, r *http.Request, err error) {
 // their agent).
 func (a *App) ownerOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !a.isOwner(r) {
+		if ok, err := a.owner(r); err != nil {
+			whoIsDown(w, r) // not refused as someone else: can't tell yet
+			return
+		} else if !ok {
 			audit(a.whoami(r), "refused %s (owner only)", r.Pattern) // the pattern: a path can hold a link's token
 			http.Error(w, words{"これは、この ArtiTail の持ち主だけができます", "Only the owner of this ArtiTail can do this"}.in(r), http.StatusForbidden)
 			return
@@ -522,4 +525,17 @@ func audit(who, format string, args ...any) {
 	log.Printf("audit: %q "+format, append([]any{who}, args...)...)
 }
 
-func (a *App) isOwner(r *http.Request) bool { return a.Owner != nil && a.Owner(r) }
+func (a *App) isOwner(r *http.Request) bool { ok, _ := a.owner(r); return ok }
+
+func (a *App) owner(r *http.Request) (bool, error) {
+	if a.Owner == nil {
+		return false, nil
+	}
+	return a.Owner(r)
+}
+
+// whoIsDown answers 503 when a device or owner lookup failed: tried again, it is told (the page retries on 503).
+func whoIsDown(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Retry-After", "5")
+	http.Error(w, pageText(r, store.ErrWhoIs), http.StatusServiceUnavailable)
+}

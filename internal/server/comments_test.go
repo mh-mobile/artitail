@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,7 +19,7 @@ import (
 // commentApp: the owner is whoever doesn't say X-Owner: no.
 func commentApp(t *testing.T) (*App, http.Handler) {
 	a, _, _ := newTestApp(t)
-	a.Owner = func(r *http.Request) bool { return r.Header.Get("X-Owner") != "no" }
+	a.Owner = func(r *http.Request) (bool, error) { return r.Header.Get("X-Owner") != "no", nil }
 	return a, a.Handler(nil)
 }
 
@@ -207,6 +208,26 @@ func TestImportComments(t *testing.T) {
 	b, _ := commentApp(t)
 	if res, err := b.Store.Import(bytes.NewReader(ok), int64(len(ok)), true); err != nil || len(res.Added) != 1 || len(comments(t, b, badID)) != 1 {
 		t.Errorf("the owner's backup: %v %v", res, err)
+	}
+	// The owner lookup failing (tailnet trouble): 503 and nothing imported, not imported without the comments
+	// (a second import would skip it, and they'd be gone for good)
+	d, app := commentApp(t)
+	d.Owner = func(*http.Request) (bool, error) { return false, errors.New("whois: timeout") }
+	r = httptest.NewRequest("POST", "/api/import", bytes.NewReader(ok))
+	r.Header.Set("Content-Type", "application/zip")
+	rec = httptest.NewRecorder()
+	app.ServeHTTP(rec, r)
+	if list, _ := d.Store.List("", "", ""); rec.Code != 503 || len(list) != 0 {
+		t.Errorf("owner lookup failed: %d %s, %d imported", rec.Code, rec.Body, len(list))
+	}
+	// and an owner-only route says the same, not "only the owner"
+	rec = httptest.NewRecorder()
+	r = httptest.NewRequest("POST", "/api/artifacts/"+badID+"/comments", strings.NewReader(`{"version":1,"text":"t"}`))
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.Header.Set("Content-Type", "application/json")
+	app.ServeHTTP(rec, r)
+	if rec.Code != 503 {
+		t.Errorf("owner-only route while the lookup fails: %d %s", rec.Code, rec.Body)
 	}
 }
 

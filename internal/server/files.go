@@ -30,7 +30,9 @@ func (a *App) FilesHandler() http.Handler {
 	return hostGuard(a.FilesURL, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A reader that stops taking data is dropped: it would hold the file open (a deleted one's space too)
 		w = idleWriter{w, http.NewResponseController(w)}
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		// Its pages name themselves only to this host (serveStored lets "null" read a file on that); other sites
+		// get nothing, as with no-referrer
+		w.Header().Set("Referrer-Policy", "same-origin")
 		if strings.HasPrefix(r.URL.Path, "/_/") { // our own assets; artifact ids are hex, never "_"
 			serveAsset(w, r)
 			return
@@ -129,10 +131,13 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 		return
 	}
 	// Artifacts run in an opaque origin (sandbox without allow-same-origin): their module scripts, fonts and
-	// fetch() of sibling files come from "null". The app reads files to send them (the share sheet). Not *:
-	// another site's page can't read a file, though one that sandboxes itself is "null" too (the id stays the key).
+	// fetch() of sibling files come from "null". The app reads files to send them (the share sheet). Not *.
+	// "null" only from a page of this host (its Referer, which same-origin sends here and nowhere else): another
+	// site's page that sandboxes itself is "null" too, and could read any artifact whose id it learned. A shared
+	// page is public anyway.
 	w.Header().Add("Vary", "Origin")
-	if o := r.Header.Get("Origin"); o == "null" || o == app && app != "" {
+	w.Header().Add("Vary", "Referer")
+	if o := r.Header.Get("Origin"); o == "null" && (public || origin != "" && strings.HasPrefix(r.Referer(), origin+"/")) || o == app && app != "" {
 		w.Header().Set("Access-Control-Allow-Origin", o)
 	}
 	// Type by extension only (no sniffing), so HTML can't slip past the sandbox header.

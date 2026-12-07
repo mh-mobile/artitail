@@ -104,8 +104,8 @@ func main() {
 		app.AppURL, app.FilesURL = "http://localhost:8080", "http://localhost:8081"
 		appLn = must(net.Listen("tcp", "localhost:8080"))
 		filesLn = must(net.Listen("tcp", "localhost:8081"))
-		app.Share.Listen = server.DevShareListener           // localhost:8082
-		app.Owner = func(*http.Request) bool { return true } // localhost: only this Mac reaches it
+		app.Share.Listen = server.DevShareListener                         // localhost:8082
+		app.Owner = func(*http.Request) (bool, error) { return true, nil } // localhost: only this Mac reaches it
 	} else {
 		// Two tailnet nodes = two origins, so artifact HTML can't touch the app.
 		var appNode, filesNode *tsnet.Server
@@ -121,13 +121,13 @@ func main() {
 			return w.Node.ComputedName
 		}
 		// The owner is the tailnet user this node belongs to (see isOwnerOf)
-		app.Owner = func(r *http.Request) bool {
+		app.Owner = func(r *http.Request) (bool, error) {
 			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
 			if err != nil {
-				return false
+				return false, err
 			}
 			st, err := lc.StatusWithoutPeers(r.Context())
-			return err == nil && isOwnerOf(w, st.Self)
+			return err == nil && isOwnerOf(w, st.Self), err
 		}
 		// A tagged device (Grok Bot) is a bot: it may only publish, and see and change what it made (botOf);
 		// on the files host too, asked of that node

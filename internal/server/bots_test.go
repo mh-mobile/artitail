@@ -192,6 +192,26 @@ func TestUnknownDeviceTriesAgain(t *testing.T) {
 	}
 }
 
+// Only the page's own routes are let through as the page: a GET route added later outside /api/ (an export, say)
+// is refused to a bot and to a device that can't be told, as the API is.
+func TestOnlyPageRoutesPass(t *testing.T) {
+	a, _ := botApp(t)
+	mux := http.NewServeMux()
+	a.uiRoutes(mux)
+	mux.HandleFunc("GET /export.zip", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("everything")) })
+	h := a.botGuard(mux)
+	for _, hdr := range [][]string{bot1, {"X-Bot", "1"}} {
+		if rec := do(h, "GET", "/export.zip", "", hdr...); rec.Code == http.StatusOK {
+			t.Errorf("%v: a new GET route let through: %d %s", hdr, rec.Code, rec.Body)
+		}
+		for _, p := range pageRoutes {
+			if rec := do(h, "GET", strings.TrimPrefix(strings.ReplaceAll(p, "{$}", ""), "GET "), "", hdr...); rec.Code != http.StatusOK {
+				t.Errorf("%v %s: %d", hdr, p, rec.Code)
+			}
+		}
+	}
+}
+
 // A request is one device throughout: a lookup after botGuard's that fails (the tailnet stopped answering
 // just then) doesn't make a person a bot halfway.
 func TestOneLookupPerRequest(t *testing.T) {

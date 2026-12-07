@@ -569,8 +569,8 @@ func (s *Store) keep(m *Meta, tmp string, seen map[string]bool, files *[]string)
 			return pathless(err)
 		}
 		src := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version), filepath.FromSlash(f))
-		if err := hardLink(src, dst); errors.Is(err, fs.ErrExist) {
-			return err
+		if err := hardLink(src, dst); errors.Is(err, fs.ErrExist) { // a folder sent by its name (a/x.txt, and a kept)
+			return fmt.Errorf("duplicate file name: %s (a file kept from the last version, and a folder of that name was sent)", f)
 		} else if err != nil { // a disk without hard links (exFAT, FAT): a copy, which takes the room again
 			// Its room wasn't in the caller's check, which counted only what was sent.
 			// ponytail: copied under the lock (other writes wait); a disk without links is rare.
@@ -982,7 +982,8 @@ var DiskSpare int64 = 2 << 30 // left free after an upload
 // ErrDiskFull: the disk would have less than DiskSpare left.
 var ErrDiskFull = Words{"この Mac のディスクの空きが足りません", "This Mac is short of free disk space"}
 
-func FreeSpace(dir string) (int64, bool) {
+// FreeSpace: what the disk holding dir has left (a variable, so tests don't hang on the disk's real room).
+var FreeSpace = func(dir string) (int64, bool) {
 	var st syscall.Statfs_t
 	if syscall.Statfs(dir, &st) != nil {
 		return 0, false
