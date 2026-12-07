@@ -97,13 +97,21 @@ struct ListView: View {
     }
 
     /// The filters as T3 Code's: a menu button each under the title, filled when it narrows the list, and ⓧ to let
-    /// them go; then the done ones' switch. A project or device picked stays picked with none of the status shown.
+    /// them go; before them the done ones' switch. A project or device picked stays picked with none of the status shown.
     @ViewBuilder
     private var filters: some View {
         let facets = library.facets
         let devices = facets.devices
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                // First: in the narrow side column the last one is cut off
+                if facets.done > 0 || done {
+                    let b = Button { still { done.toggle() } } label: {
+                        Label("完了（\(facets.done)）", systemImage: "checkmark.circle").font(.subheadline.weight(done ? .semibold : .regular))
+                    }
+                    .accessibilityHint(Text("完了にした成果物を表示"))
+                    if done { b.buttonStyle(.glassProminent) } else { b.buttonStyle(.glass) }
+                }
                 pill(on: !project.isEmpty,
                      project.isEmpty ? String(localized: "プロジェクト") : project == Filter.noProject ? String(localized: "プロジェクトなし") : facets.spelled(project),
                      badge: project.isEmpty || project == Filter.noProject ? nil : facets.spelled(project)) {
@@ -134,13 +142,6 @@ struct ListView: View {
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(Text("絞り込みを解除"))
-                }
-                if facets.done > 0 || done {
-                    let b = Button { still { done.toggle() } } label: {
-                        Label("完了（\(facets.done)）", systemImage: "checkmark.circle").font(.subheadline.weight(done ? .semibold : .regular))
-                    }
-                    .accessibilityHint(Text("完了にした成果物を表示"))
-                    if done { b.buttonStyle(.glassProminent) } else { b.buttonStyle(.glass) }
                 }
             }
         }

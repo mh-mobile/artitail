@@ -65,6 +65,8 @@ import Observation
         let s = seq, f = filter
         if rows.isEmpty { phase = .loading }
         do {
+            // ponytail: read again as far as it was read, 200 at most (as the page): past that, the rest comes again
+            // as the end comes in sight
             let p = try await api.list(f, limit: f == shown ? min(200, max(50, rows.count)) : 50)
             filesURL = p.filesURL
             colors = p.colors ?? [:]
