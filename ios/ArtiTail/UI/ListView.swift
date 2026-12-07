@@ -20,7 +20,6 @@ struct ListView: View {
         let rows = library.visible(f)
         let days = Dictionary(grouping: rows) { Day($0.updated, now: .now, calendar: .current) }
         List(selection: $selected) {
-            filters
             suggestions(f)
             ForEach(Day.allCases, id: \.self) { day in
                 if let rs = days[day] {
@@ -34,6 +33,7 @@ struct ListView: View {
             }
         }
         .listStyle(.plain)
+        .safeAreaBar(edge: .top) { filters } // under the title, still as the list scrolls (always there: a bar emptied and filled again drew nothing)
         .overlay { empty(rows.isEmpty) }
         .safeAreaInset(edge: .bottom) {
             // Shown over a list already read: it stays, the reason is a line under it
@@ -69,7 +69,7 @@ struct ListView: View {
     }
 
     /// The filters as T3 Code's: a menu button each under the title, filled when it narrows the list, and ⓧ to let
-    /// them go. A list row: a bar over the list drew nothing once emptied and filled again.
+    /// them go
     @ViewBuilder
     private var filters: some View {
         let devices = library.deviceCounts
@@ -91,7 +91,7 @@ struct ListView: View {
                     }
                 }
                 if !project.isEmpty || !device.isEmpty {
-                    Button { project = ""; device = "" } label: {
+                    Button { still { project = ""; device = "" } } label: {
                         Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(Color.secondary)
                     }
                     .buttonStyle(.borderless)
@@ -99,8 +99,8 @@ struct ListView: View {
                 }
             }
         }
-        .listRowSeparator(.hidden)
-        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+        .padding(.vertical, 4)
     }
 
     private func pill<Items: View>(on: Bool, _ name: String, @ViewBuilder items: () -> Items) -> some View {
@@ -120,9 +120,16 @@ struct ListView: View {
         .buttonStyle(.plain)
     }
 
+    /// The list shown anew, not animated: its rows sliding in and out made it jump
+    private func still(_ change: () -> Void) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t, change)
+    }
+
     /// One choice in the filter menu, checked when it's the one (a Picker's inline section drops the menu's heading)
     private func pick(_ value: Binding<String>, _ v: String, _ label: String) -> some View {
-        Button { value.wrappedValue = v } label: {
+        Button { still { value.wrappedValue = v } } label: {
             if value.wrappedValue == v { Label(label, systemImage: "checkmark") } else { Text(label) }
         }
     }
