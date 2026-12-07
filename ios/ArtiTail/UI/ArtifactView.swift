@@ -110,6 +110,12 @@ struct ArtifactView: View {
                         Label("Web で開く", systemImage: "safari")
                     }
                 }
+                if library.isOwner { // off the list until a new version (the list's 完了 shows it), or back
+                    let on = a.done == true
+                    Button { run { try await library.markDone(a.id, latest: a.version, done: !on) } } label: {
+                        Label(on ? "完了を外す" : "完了にする", systemImage: on ? "arrow.uturn.backward.circle" : "checkmark.circle")
+                    }
+                }
                 Button(role: .destructive) { askDelete = true } label: { Label("削除", systemImage: "trash") }
             } label: {
                 Label("その他", systemImage: "ellipsis")
@@ -132,6 +138,7 @@ private func subtitle(_ a: Artifact, _ ver: VersionInfo) -> String {
                  ver.created.formatted(.relative(presentation: .named))]
     if let by = ver.createdBy { parts.append(ver.bot == true ? String(localized: "\(by)（ボット）") : by) }
     if let p = a.project { parts.append(p) }
+    if a.done == true { parts.append(String(localized: "完了")) }
     parts += (a.tags ?? []).map { "#\($0)" }
     return parts.joined(separator: " · ")
 }
@@ -146,8 +153,8 @@ private struct Header: View {
 
     var body: some View {
         let a = artifact
-        // Related both ways: those it names, and those naming it
-        let related = library.rows.filter { $0.id != a.id && ((a.related ?? []).contains($0.id) || ($0.related ?? []).contains(a.id)) }
+        // Related both ways, as the server finds them: those it names, and those naming it
+        let related = library.related[a.id] ?? []
         let d = a.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !d.isEmpty || !related.isEmpty {
             VStack(alignment: .leading, spacing: 6) {

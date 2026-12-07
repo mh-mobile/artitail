@@ -1,25 +1,28 @@
 import SwiftUI
 
-/// The artifacts, newest first, by day: narrowed by project, by the device that first published them, by tags
-/// (tokens in the search field: type "#"), and by the search text (their fields, and their files' text).
+/// The artifacts, newest first, by day, 50 at a time (the next as the end comes in sight): narrowed by the server to
+/// the done ones or the rest, a project, the device that first published them, tags (tokens in the search field: type
+/// "#"), and the search text (their fields, and their files' text).
 struct ListView: View {
     @Environment(Library.self) private var library
     @Binding var selected: Row.ID?
     // Remembered on this phone, as the page remembers them
     @AppStorage("filter.project") private var project = ""
     @AppStorage("filter.device") private var device = ""
+    @State private var done = false
     @State private var tags: [TagToken] = []
     @State private var query = ""
+    @State private var error: String?
     @State private var showSettings = false
     @State private var add: AddSource?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
 
-    private var filter: Filter { Filter(project: project, device: device, tags: tags.map(\.id), query: query) }
+    private var filter: Filter { Filter(done: done, project: project, device: device, tags: tags.map(\.id), query: query) }
 
     var body: some View {
         let f = filter
-        let rows = library.visible(f)
+        let rows = library.rows
         let days = Dictionary(grouping: rows) { Day($0.updated, now: .now, calendar: .current) }
         List(selection: $selected) {
             suggestions(f)
@@ -27,11 +30,24 @@ struct ListView: View {
                 if let rs = days[day] {
                     Section(day.label) {
                         ForEach(rs) { row in
-                            RowView(row: row, hit: library.hit(row.id, f), showProject: project.isEmpty, showBot: device.isEmpty) { pick($0) }
+                            RowView(row: row, hit: library.hits[row.id], showProject: project.isEmpty, showBot: device.isEmpty, showDone: !done) { pick($0) }
                                 .tag(row.id)
+                                .swipeActions(edge: .trailing) {
+                                    if library.isOwner {
+                                        let on = row.done == true
+                                        Button { mark(row, done: !on) } label: {
+                                            Label(on ? "戻す" : "完了", systemImage: on ? "arrow.uturn.backward" : "checkmark")
+                                        }
+                                        .tint(on ? .orange : .green)
+                                    }
+                                }
                         }
                     }
                 }
+            }
+            if library.next != nil { // the list's end in sight: the next page
+                ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
+                    .task(id: library.next) { await library.loadMore() }
             }
         }
         .listStyle(.plain)
@@ -45,9 +61,12 @@ struct ListView: View {
         }
         .searchable(text: $query, tokens: $tags, prompt: Text("検索（#タグ、@端末）")) { Text("#\($0.id)") }
         .textInputAutocapitalization(.never)
-        .task(id: f.scoped.text) {
-            try? await Task.sleep(for: .milliseconds(300)) // typing on: this one is cancelled
-            if !Task.isCancelled { await library.search(f) }
+        .task(id: f) {
+            if f.query != library.filter.query {
+                try? await Task.sleep(for: .milliseconds(300)) // typing on: this one is cancelled
+                if Task.isCancelled { return }
+            }
+            await library.load(f)
         }
         .refreshable { await library.refresh() }
         .navigationTitle("ArtiTail")
@@ -63,32 +82,40 @@ struct ListView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .adding($add, project: project.isEmpty || project == Filter.noProject ? nil : project) { a in
+        .adding($add, project: project.isEmpty || project == Filter.noProject ? nil : library.facets.spelled(project)) { a in
             follow(a)
             selected = a.id
         }
-        .onChange(of: library.rows) { forgetGone() }
+        .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+    }
+
+    /// Done (off the list), or back
+    private func mark(_ row: Row, done: Bool) {
+        Task {
+            do { try await library.markDone(row.id, latest: row.version, done: done) } catch { self.error = Library.say(error) }
+        }
     }
 
     /// The filters as T3 Code's: a menu button each under the title, filled when it narrows the list, and ⓧ to let
-    /// them go
+    /// them go; then the done ones' switch. A project or device picked stays picked with none of the status shown.
     @ViewBuilder
     private var filters: some View {
-        let devices = library.deviceCounts
-        let none = library.rows.filter { $0.project == nil }.count
+        let facets = library.facets
+        let devices = facets.devices
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 pill(on: !project.isEmpty,
-                     project.isEmpty ? String(localized: "プロジェクト") : project == Filter.noProject ? String(localized: "プロジェクトなし") : project,
-                     badge: project.isEmpty || project == Filter.noProject ? nil : project) {
-                    // With their marks, as the page's: a Picker checks the one picked beside its mark
-                    Picker(selection: Binding(get: { project }, set: { p in still { project = p } })) {
-                        Label { Text("すべて（\(library.rows.count)）") } icon: { Image(systemName: "square.grid.2x2") }.tag("")
-                        ForEach(projectCounts(library.rows), id: \.self) { c in
+                     project.isEmpty ? String(localized: "プロジェクト") : project == Filter.noProject ? String(localized: "プロジェクトなし") : facets.spelled(project),
+                     badge: project.isEmpty || project == Filter.noProject ? nil : facets.spelled(project)) {
+                    // With their marks, as the page's: a Picker checks the one picked beside its mark (spelled as the
+                    // server spells it: any case is the project)
+                    Picker(selection: Binding(get: { facets.spelled(project) }, set: { p in still { project = p } })) {
+                        Label { Text("すべて（\(facets.all)）") } icon: { Image(systemName: "square.grid.2x2") }.tag("")
+                        ForEach(facets.projects, id: \.self) { c in
                             Label { Text("\(c.name)（\(c.n)）") } icon: { mark(c.name) }.tag(c.name)
                         }
-                        if none > 0 {
-                            Label { Text("プロジェクトなし（\(none)）") } icon: { Image(systemName: "square.dashed") }.tag(Filter.noProject)
+                        if facets.noProject > 0 {
+                            Label { Text("プロジェクトなし（\(facets.noProject)）") } icon: { Image(systemName: "square.dashed") }.tag(Filter.noProject)
                         }
                     } label: { EmptyView() }
                     .pickerStyle(.inline)
@@ -96,7 +123,7 @@ struct ListView: View {
                 if devices.count > 1 || !device.isEmpty {
                     pill(on: !device.isEmpty, device.isEmpty ? String(localized: "端末") : "@\(device)") {
                         Section("最初の版を追加した端末") {
-                            pick($device, "", "すべて（\(library.rows.count)）")
+                            pick($device, "", "すべて（\(facets.all)）")
                             ForEach(devices, id: \.self) { c in pick($device, c.name, "@\(c.name)（\(c.n)）") }
                         }
                     }
@@ -107,6 +134,13 @@ struct ListView: View {
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(Text("絞り込みを解除"))
+                }
+                if facets.done > 0 || done {
+                    let b = Button { still { done.toggle() } } label: {
+                        Label("完了（\(facets.done)）", systemImage: "checkmark.circle").font(.subheadline.weight(done ? .semibold : .regular))
+                    }
+                    .accessibilityHint(Text("完了にした成果物を表示"))
+                    if done { b.buttonStyle(.glassProminent) } else { b.buttonStyle(.glass) }
                 }
             }
         }
@@ -159,7 +193,7 @@ struct ListView: View {
     private func suggestions(_ f: Filter) -> some View {
         let (by, q) = f.scoped
         if let by {
-            let all = by == "#" ? library.tagCounts.filter { c in !tags.contains { $0.id == c.name } } : library.deviceCounts.filter { $0.name != device }
+            let all = by == "#" ? library.facets.tags.filter { c in !tags.contains { $0.id == c.name } } : library.facets.devices.filter { $0.name != device }
             let found = all.filter { q.isEmpty || $0.name.localizedStandardContains(q) }
             if !found.isEmpty {
                 Section(by == "#" ? "タグ" : "端末") {
@@ -182,7 +216,7 @@ struct ListView: View {
 
     @ViewBuilder
     private func empty(_ none: Bool) -> some View {
-        if library.rows.isEmpty {
+        if none {
             switch library.phase {
             case .idle, .loading: ProgressView()
             case .failed(let why):
@@ -191,16 +225,25 @@ struct ListView: View {
                 } description: { Text(why) } actions: {
                     Button("もう一度") { Task { await library.refresh() } }
                 }
-            case .loaded: ContentUnavailableView("まだありません", systemImage: "tray", description: Text("エージェントに publish_artifact を頼むと、ここに並びます。"))
-            }
-        } else if none && filter.scoped.by == nil {
-            if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                ContentUnavailableView.search(text: query)
-            } else {
-                ContentUnavailableView {
-                    Label("この絞り込みの成果物はありません", systemImage: "line.3.horizontal.decrease.circle")
-                } actions: {
-                    Button("絞り込みを解除") { project = ""; device = ""; tags = [] }
+            case .loaded:
+                if library.shown != filter {
+                    ProgressView() // the filter's first page on its way
+                } else if filter.scoped.by != nil {
+                    EmptyView() // the suggestions say what there is
+                } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    ContentUnavailableView.search(text: query)
+                } else if !project.isEmpty || !device.isEmpty || !tags.isEmpty {
+                    ContentUnavailableView {
+                        Label("この絞り込みの成果物はありません", systemImage: "line.3.horizontal.decrease.circle")
+                    } actions: {
+                        Button("絞り込みを解除") { project = ""; device = ""; tags = [] }
+                    }
+                } else if done {
+                    ContentUnavailableView("完了にした成果物はありません", systemImage: "checkmark.circle")
+                } else if library.facets.done > 0 {
+                    ContentUnavailableView("ほかはすべて完了です", systemImage: "checkmark.circle", description: Text("完了にしたものは「完了」で表示します。"))
+                } else {
+                    ContentUnavailableView("まだありません", systemImage: "tray", description: Text("エージェントに publish_artifact を頼むと、ここに並びます。"))
                 }
             }
         }
@@ -216,19 +259,8 @@ struct ListView: View {
         if !device.isEmpty, a.versions.first?.createdBy != device { device = "" }
         if !project.isEmpty, a.project?.lowercased() != project.lowercased(), !(project == Filter.noProject && a.project == nil) { project = "" }
         if !tags.allSatisfy({ (a.tags ?? []).contains($0.id) }) { tags = [] }
+        if (a.done ?? false) != done { done = a.done ?? false } // a new version is never done
         query = ""
-    }
-
-    /// A project or device whose last artifact went: back to all
-    private func forgetGone() {
-        guard case .loaded = library.phase else { return }
-        if project == Filter.noProject {
-            if !library.rows.contains(where: { $0.project == nil }) { project = "" }
-        } else if !project.isEmpty {
-            // Any case is the project: kept as it's spelled now (a person's spelling replaced a bot's)
-            project = library.projects.first { $0.lowercased() == project.lowercased() } ?? ""
-        }
-        if !device.isEmpty, !library.rows.contains(where: { $0.device == device }) { device = "" }
     }
 }
 
@@ -242,6 +274,8 @@ struct RowView: View {
     let hit: Hit?
     let showProject: Bool
     let showBot: Bool
+    /// The 完了 mark on a done one (a search finds them among the rest)
+    let showDone: Bool
     let onTag: (String) -> Void
 
     var body: some View {
@@ -278,6 +312,10 @@ struct RowView: View {
                 Image(systemName: "gearshape.2").accessibilityLabel(Text("ボット"))
             }
             Text(Kind(of: row.entry).label + (row.version > 1 ? " · v\(row.version)" : "")).lineLimit(1).fixedSize()
+            if showDone, row.done == true {
+                Text("完了").foregroundStyle(.tint).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(.tint.opacity(0.12), in: Capsule())
+            }
             // As many whole tags as fit (two at most), the rest as "+N": a tag cut to "r…" says nothing
             ViewThatFits(in: .horizontal) {
                 tags(2)

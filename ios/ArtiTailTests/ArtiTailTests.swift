@@ -27,8 +27,19 @@ import Testing
     #expect(a.at(nil)?.version == 2 && a.at(1)?.version == 1 && a.at(3) == nil)
     #expect(a.versions[1].bot == true)
 
-    let s = try API.decoder.decode(SearchResponse.self, from: Data(#"{"hits":{"a1":{"file":"index.html","text":"…words…"}},"partial":false}"#.utf8))
-    #expect(s.hits["a1"]?.file == "index.html")
+    // A page, and the artifact's related rows (an older server sends neither: decoded above without them)
+    let page = #"""
+    {"files_url":"https://files.example","artifacts":[{"id":"a1","title":"T","entry":"i.html","version":1,"updated":"2026-12-07T00:00:00Z","done":true}],
+     "next":"2026-12-07T00:00:00Z a1","total":3,"hits":{"a1":{"file":"index.html","text":"…words…"}},
+     "facets":{"all":3,"projects":[{"name":"ArtiTail","n":2}],"no_project":1,"devices":[{"name":"mac","n":3}],"tags":[],"open":3,"done":1}}
+    """#
+    let p = try API.decoder.decode(ListResponse.self, from: Data(page.utf8))
+    #expect(p.artifacts[0].done == true && l.artifacts[0].done == nil)
+    #expect(p.next == "2026-12-07T00:00:00Z a1" && l.next == nil)
+    #expect(p.facets?.noProject == 1 && p.facets?.spelled("artitail") == "ArtiTail" && p.facets?.spelled("x") == "x")
+    #expect(p.hits?["a1"]?.file == "index.html")
+    let r = try API.decoder.decode(ArtifactResponse.self, from: Data(#"{"artifact":{"id":"a1","title":"T","entry":"i.html","version":1,"versions":[],"done":true},"related":[{"id":"b2","title":"U"}]}"#.utf8))
+    #expect(r.artifact.done == true && r.related == [Related(id: "b2", title: "U")])
 }
 
 @Test func kinds() {
@@ -51,12 +62,6 @@ import Testing
     #expect(Server.address("http://localhost:8080")?.absoluteString == "http://localhost:8080")
     #expect(Server.address("ftp://a.example") == nil)
     #expect(Server.address("") == nil)
-}
-
-@Test func searchesTheRowsFields() {
-    let r = Row(id: "a", title: "設計メモ", description: "Tailnet の図", tags: ["arch"], project: "artitail", entry: "i.html", version: 1, updated: .now)
-    #expect(matches(r, "メモ") && matches(r, "TAILNET") && matches(r, "arch") && matches(r, "Artitail") && matches(r, " "))
-    #expect(!matches(r, "動画"))
 }
 
 /// The app's requests carry its header (the server's uiOnly) and JSON
@@ -193,37 +198,69 @@ import Testing
     #expect(d.files[3].was == "o.txt")
 }
 
-/// The list's filter, as the page's: a project (any case, or none), the first version's device, every tag picked,
-/// and the query ("#" tags only, "@" the device only, else the fields or the files' text)
-@Test func filtering() {
-    let a = Row(id: "a", title: "設計メモ", tags: ["arch", "ios"], project: "ArtiTail", device: "mac", entry: "i.html", version: 1, updated: .now)
-    let b = Row(id: "b", title: "議事録", tags: ["memo"], device: "iphone", entry: "n.md", version: 1, updated: .now)
-    let both = [a, b]
-    func ids(_ f: Filter, hits: Set<String> = []) -> [String] { both.filter { f.keeps($0, hit: hits.contains($0.id)) }.map(\.id) }
-    #expect(ids(Filter()) == ["a", "b"])
-    #expect(ids(Filter(project: "artitail")) == ["a"])
-    #expect(ids(Filter(project: Filter.noProject)) == ["b"])
-    #expect(ids(Filter(device: "iphone")) == ["b"])
-    #expect(ids(Filter(tags: ["arch", "ios"])) == ["a"])
-    #expect(ids(Filter(tags: ["arch", "memo"])) == [])
-    #expect(ids(Filter(query: "#mem")) == ["b"])
-    #expect(ids(Filter(query: "#")) == ["a", "b"])
-    #expect(ids(Filter(query: "@ma")) == ["a"])
-    #expect(ids(Filter(query: "議事")) == ["b"])
-    #expect(ids(Filter(query: "#議事")) == []) // a tag, not the title
-    #expect(ids(Filter(query: "zz"), hits: ["a"]) == ["a"]) // the files' text
-    #expect(Filter(query: "zz").searchesFiles && !Filter(query: "#zz").searchesFiles && !Filter(query: "@zz").searchesFiles && !Filter(query: "z").searchesFiles)
+/// The list's query, as the server reads it: every tag, none for what's not narrowed, and each value escaped (Go
+/// reads a "+" as a space)
+@Test func listQuery() {
+    let api = API(base: URL(string: "https://a.example")!)
+    func q(_ f: Filter, after: String? = nil) -> String { api.url("api/artifacts", items: f.items(after: after, limit: 50)).query(percentEncoded: true) ?? "" }
+    #expect(q(Filter()) == "limit=50")
+    #expect(q(Filter(done: true, project: Filter.noProject, device: "mac", tags: ["c++", "図解"], query: " a&b "), after: "2026-12-07T00:00:00Z a1")
+        == "limit=50&status=done&project=%0A&device=mac&tag=c%2B%2B&tag=%E5%9B%B3%E8%A7%A3&q=a%26b&after=2026-12-07T00%3A00%3A00Z%20a1")
 }
 
-/// One project per name whatever its case, spelled as a person spelled it; devices and tags most used first
-@Test func pickerCounts() {
-    func row(_ id: String, _ p: String?, bot: Bool = false, device: String? = nil) -> Row {
-        Row(id: id, title: id, project: p, device: device, bot: bot, entry: "i.html", version: 1, updated: .now)
+/// Pages follow one another (a row twice is kept once); a page asked for an older filter is dropped
+@MainActor @Test func paging() async {
+    final class Pages: Transport, @unchecked Sendable {
+        var asked: [String] = []
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let q = r.url?.query() ?? ""
+            asked.append(q)
+            func row(_ id: String) -> String { #"{"id":"\#(id)","title":"\#(id)","entry":"i.html","version":1,"updated":"2026-12-07T00:00:00Z"}"# }
+            let rows = q.contains("after=") ? [row("b"), row("c")] : q.contains("status=done") ? [row("d")] : [row("a"), row("b")]
+            let next = q.contains("after=") || q.contains("status=done") ? #","next":"""# : #","next":"t b""# // the last: "", as the server
+            let body = #"{"files_url":"https://f.example","artifacts":[\#(rows.joined(separator: ","))]\#(next)}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
     }
-    let rows = [row("1", "ARTITAIL", bot: true, device: "m"), row("2", "ArtiTail", device: "p"), row("3", "zeta", device: "p"), row("4", nil)]
-    #expect(projectCounts(rows) == [Count(name: "ArtiTail", n: 2), Count(name: "zeta", n: 1)])
-    #expect(projectCounts(rows.reversed()) == [Count(name: "ArtiTail", n: 2), Count(name: "zeta", n: 1)])
-    #expect(counts(["m", "p", "p", "a"]) == [Count(name: "p", n: 2), Count(name: "a", n: 1), Count(name: "m", n: 1)])
+    let t = Pages()
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: t))
+    await lib.load(Filter())
+    #expect(lib.rows.map(\.id) == ["a", "b"] && lib.next == "t b")
+    await lib.loadMore()
+    #expect(lib.rows.map(\.id) == ["a", "b", "c"] && lib.next == nil)
+    await lib.loadMore() // all read: nothing asked
+    #expect(t.asked.count == 2)
+    await lib.load(Filter(done: true))
+    #expect(lib.rows.map(\.id) == ["d"] && lib.shown == Filter(done: true))
+}
+
+/// Marking one done sends the version seen, and takes it off the list shown at once (the list read again after
+/// it fails here); a search keeps it, marked
+@MainActor @Test func markingDone() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var patched: URLRequest?
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            var body = #"{"files_url":"https://f.example","artifacts":[{"id":"a","title":"a","entry":"i.html","version":2,"updated":"2026-12-07T00:00:00Z"}]}"#
+            if r.httpMethod == "PATCH" {
+                patched = r
+                body = #"{"artifact":{"id":"a","title":"a","entry":"i.html","version":2,"versions":[],"done":true}}"#
+            } else if patched != nil {
+                throw URLError(.notConnectedToInternet)
+            }
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    for (f, kept) in [(Filter(), false), (Filter(query: "a"), true)] {
+        let server = Server()
+        let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
+        await lib.load(f)
+        try await lib.markDone("a", latest: 2, done: true)
+        let p = try #require(server.patched)
+        #expect(p.url?.path() == "/api/artifacts/a/done" && p.httpMethod == "PATCH" && p.value(forHTTPHeaderField: "Artitail-App") == "1")
+        #expect(try JSONSerialization.jsonObject(with: p.httpBody ?? Data()) as? [String: AnyHashable] == ["done": true, "latest": 2])
+        #expect(lib.rows.map(\.id) == (kept ? ["a"] : []) && lib.details["a"]?.done == true)
+        if kept { #expect(lib.rows[0].done == true) }
+    }
 }
 
 /// The list's sections by day, in the calendar's days (not 24-hour spans)

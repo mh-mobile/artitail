@@ -76,9 +76,12 @@ struct API: Sendable {
 
     // MARK: reads
 
-    func list() async throws -> ListResponse { try await get("api/artifacts") }
-    func artifact(_ id: String) async throws -> Artifact { try await (get("api/artifacts/\(id)") as ArtifactResponse).artifact }
-    func search(_ q: String) async throws -> SearchResponse { try await get("api/search", query: ["q": q]) }
+    /// A page of the list for f, limit rows after the cursor
+    func list(_ f: Filter, after: String? = nil, limit: Int) async throws -> ListResponse {
+        try decode(await send(request("GET", url("api/artifacts", items: f.items(after: after, limit: limit)))))
+    }
+
+    func artifact(_ id: String) async throws -> ArtifactResponse { try await get("api/artifacts/\(id)") }
 
     /// Whether this phone is the owner's (only the owner comments and asks AI), and Ask AI is on
     func askStatus() async throws -> AskStatus { try await get("api/ask") }
@@ -139,6 +142,13 @@ struct API: Sendable {
         return try await write("PATCH", "api/artifacts/\(id)/comments/\(comment)", In(done: done))
     }
 
+    /// The artifact done (off the list until a new version) or back; latest: the newest version seen (a newer one
+    /// meanwhile: 409, not marked)
+    func markDone(_ id: String, latest: Int, done: Bool) async throws -> Artifact {
+        struct In: Encodable { let done: Bool; let latest: Int }
+        return try await write("PATCH", "api/artifacts/\(id)/done", In(done: done, latest: latest))
+    }
+
     func deleteComment(_ id: String, comment: String) async throws -> Artifact {
         try await write("DELETE", "api/artifacts/\(id)/comments/\(comment)", Optional<Int>.none)
     }
@@ -180,9 +190,18 @@ struct API: Sendable {
     // MARK: plumbing
 
     func url(_ path: String, query: [String: String] = [:]) -> URL {
-        let u = base.appending(path: path)
-        return query.isEmpty ? u : u.appending(queryItems: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
+        url(path, items: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) })
     }
+
+    /// Each value escaped but for the unreserved characters: Go reads a "+" left as it is as a space
+    func url(_ path: String, items: [URLQueryItem]) -> URL {
+        let u = base.appending(path: path)
+        guard !items.isEmpty, var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return u }
+        c.percentEncodedQueryItems = items.map { URLQueryItem(name: $0.name, value: $0.value?.addingPercentEncoding(withAllowedCharacters: API.unreserved)) }
+        return c.url ?? u
+    }
+
+    private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
     private func request(_ method: String, _ url: URL) -> URLRequest {
         var r = URLRequest(url: url)

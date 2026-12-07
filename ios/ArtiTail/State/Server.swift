@@ -18,7 +18,7 @@ import Observation
     /// Tries the address (the list must come), then keeps it
     func connect(_ text: String) async throws {
         guard let u = Server.address(text) else { throw APIError(status: 0, message: String(localized: "https:// から始まるアドレスを入れてください")) }
-        _ = try await API(base: u).list()
+        _ = try await API(base: u).list(Filter(), limit: 1)
         defaults.set(u.absoluteString, forKey: Server.key)
         use(u)
     }

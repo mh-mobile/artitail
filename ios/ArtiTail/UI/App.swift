@@ -41,10 +41,11 @@ struct RootView: View {
             }
         }
         .task {
-            // A new artifact or version shows up within half a minute while the app is open
+            // A new artifact or version shows up within half a minute while the app is open (the list reads its
+            // first page itself, with its filters)
             while !Task.isCancelled {
-                await library.refresh()
                 try? await Task.sleep(for: .seconds(30))
+                await library.refresh()
             }
         }
         .onChange(of: scenePhase) { _, now in

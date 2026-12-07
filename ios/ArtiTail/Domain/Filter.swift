@@ -1,8 +1,11 @@
 import Foundation
 
-/// What the list is narrowed to, as the page's (ui/js/02-list.js): a project, the device that first published it,
-/// tags a row has all of, and the search text ("#foo" looks at tags only, "@foo" at the device).
+/// What the list is narrowed to, as the page's (ui/js/02-list.js): done or not, a project, the device that first
+/// published it, tags a row has all of, and the search text ("#foo" looks at tags only, "@foo" at the device). The
+/// server narrows it (GET /api/artifacts?limit=…): the app holds a page at a time, not every artifact.
 struct Filter: Equatable, Sendable {
+    /// The done ones (else the rest; a search finds both)
+    var done = false
     /// "" all, Filter.noProject the rows without one, else a project (any case)
     var project = ""
     /// "" all, else the device
@@ -20,53 +23,46 @@ struct Filter: Equatable, Sendable {
         return (nil, q)
     }
 
-    /// Whether the server's full-text search answers this query (not one for tags or devices, two characters or more)
-    var searchesFiles: Bool { scoped.by == nil && scoped.text.count >= 2 }
-
-    func keeps(_ r: Row, hit: Bool) -> Bool {
-        guard inProject(r), device.isEmpty || r.device == device, tags.allSatisfy({ (r.tags ?? []).contains($0) }) else { return false }
-        let (by, q) = scoped
-        if q.isEmpty { return true }
-        switch by {
-        case "#": return (r.tags ?? []).contains { $0.localizedStandardContains(q) }
-        case "@": return (r.device ?? "").localizedStandardContains(q)
-        default: return matches(r, q) || hit
-        }
-    }
-
-    /// Names differing only in case are one project, as the server finds them
-    private func inProject(_ r: Row) -> Bool {
-        if project.isEmpty { return true }
-        if project == Filter.noProject { return r.project == nil }
-        return r.project?.lowercased() == project.lowercased()
+    /// The list's query for a page of these: limit rows after the cursor (nil: from the start)
+    func items(after: String? = nil, limit: Int) -> [URLQueryItem] {
+        var q = [URLQueryItem(name: "limit", value: String(limit))]
+        if done { q.append(URLQueryItem(name: "status", value: "done")) }
+        if !project.isEmpty { q.append(URLQueryItem(name: "project", value: project)) }
+        if !device.isEmpty { q.append(URLQueryItem(name: "device", value: device)) }
+        q += tags.map { URLQueryItem(name: "tag", value: $0) }
+        let t = query.trimmingCharacters(in: .whitespaces)
+        if !t.isEmpty { q.append(URLQueryItem(name: "q", value: t)) }
+        if let after { q.append(URLQueryItem(name: "after", value: after)) }
+        return q
     }
 }
 
 /// A name and how many rows have it, for a picker
-struct Count: Hashable, Sendable {
+struct Count: Hashable, Sendable, Decodable {
     let name: String
     let n: Int
 }
 
-/// The projects, one per name whatever its case: spelled as a person spelled it if one did (a bot's spelling never
-/// takes it over), by name
-func projectCounts(_ rows: [Row]) -> [Count] {
-    var spelling: [String: Row] = [:], n: [String: Int] = [:]
-    for r in rows {
-        guard let p = r.project else { continue }
-        let k = p.lowercased()
-        n[k, default: 0] += 1
-        if let s = spelling[k], !(s.bot == true && r.bot != true) { continue }
-        spelling[k] = r
-    }
-    return n.map { Count(name: spelling[$0.key]?.project ?? $0.key, n: $0.value) }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-}
+/// What the pickers offer, counted by the server over the artifacts of the status shown (the other filters left
+/// out); open and done count both
+struct Facets: Equatable, Sendable, Decodable {
+    var all = 0
+    /// By name, spelled as a person spelled it
+    var projects: [Count] = []
+    var noProject = 0
+    /// Most used first
+    var devices: [Count] = []
+    var tags: [Count] = []
+    var open = 0
+    var done = 0
 
-/// The devices (or the tags), most used first
-func counts(_ names: [String]) -> [Count] {
-    Dictionary(names.map { ($0, 1) }, uniquingKeysWith: +).map { Count(name: $0.key, n: $0.value) }
-        .sorted { $0.n != $1.n ? $0.n > $1.n : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    enum CodingKeys: String, CodingKey {
+        case all, projects, devices, tags, open, done
+        case noProject = "no_project"
+    }
+
+    /// A project as the server spells it (any case is the project)
+    func spelled(_ p: String) -> String { projects.first { $0.name.lowercased() == p.lowercased() }?.name ?? p }
 }
 
 /// The list's sections, as the page's group()

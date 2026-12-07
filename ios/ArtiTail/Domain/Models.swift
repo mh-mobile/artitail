@@ -17,21 +17,29 @@ struct Row: Identifiable, Hashable, Sendable, Codable {
     var image: String?
     var openComments: Int?
     var related: [String]?
+    /// The owner has finished with it: off the list until a new version (the done filter and a search show it)
+    var done: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, description, tags, project, device, bot, entry, version, updated, image, related
+        case id, title, description, tags, project, device, bot, entry, version, updated, image, related, done
         case openComments = "open_comments"
     }
 }
 
+/// A page of the list (GET /api/artifacts?limit=…). An older server sends every row and none of the rest.
 struct ListResponse: Sendable, Decodable {
     let filesURL: URL
     let artifacts: [Row]
     let version: String?
     let colors: [String: String]?
+    /// The cursor for the page after; nil: the last
+    var next: String?
+    var facets: Facets?
+    /// The words a text search found in the files, by row
+    var hits: [String: Hit]?
 
     enum CodingKeys: String, CodingKey {
-        case artifacts, version, colors
+        case artifacts, version, colors, next, facets, hits
         case filesURL = "files_url"
     }
 }
@@ -80,23 +88,27 @@ struct Artifact: Identifiable, Hashable, Sendable, Codable {
     let versions: [VersionInfo]
     var comments: [Comment]?
     var related: [String]?
+    var done: Bool?
 
     func at(_ v: Int?) -> VersionInfo? { versions.first { $0.version == (v ?? version) } }
     var openComments: Int { (comments ?? []).filter(\.isOpen).count }
 }
 
-struct ArtifactResponse: Sendable, Decodable { let artifact: Artifact }
+struct ArtifactResponse: Sendable, Decodable {
+    let artifact: Artifact
+    /// What's related to it both ways, of what this phone sees (the list's page doesn't hold them all)
+    var related: [Related]?
+}
 
-/// A full-text hit (GET /api/search): the file the words are in, and the words around them
+struct Related: Identifiable, Hashable, Sendable, Decodable {
+    let id: String
+    let title: String
+}
+
+/// A full-text hit: the file the words are in, and the words around them
 struct Hit: Sendable, Decodable, Hashable {
     let file: String
     let text: String
-}
-
-/// hits: by artifact id
-struct SearchResponse: Sendable, Decodable {
-    let hits: [String: Hit]
-    var partial: Bool?
 }
 
 /// What a file is, by its name: as the page's kind() (ui/js/01-shared.js)
@@ -155,14 +167,6 @@ func fileURL(_ files: URL, _ id: String, _ version: Int, _ name: String) -> URL 
     var u = files.appending(path: id).appending(path: "v\(version)")
     for part in name.split(separator: "/") { u = u.appending(path: String(part)) }
     return u
-}
-
-/// Local search over the list's own fields (the server searches the files: Hit)
-func matches(_ r: Row, _ q: String) -> Bool {
-    let q = q.trimmingCharacters(in: .whitespaces)
-    if q.isEmpty { return true }
-    let fields = [r.title, r.description ?? "", r.project ?? "", r.device ?? ""] + (r.tags ?? [])
-    return fields.contains { $0.localizedStandardContains(q) }
 }
 
 // MARK: Ask AI (internal/server/ask.go)

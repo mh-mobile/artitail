@@ -6,65 +6,101 @@ import Observation
     enum Phase: Equatable { case idle, loading, loaded(Date), failed(String) }
 
     private(set) var phase: Phase = .idle
+    /// The page read so far of the list for shown, newest first
     private(set) var rows: [Row] = []
+    /// What the list is narrowed to (the server narrows it): set by the list, read again by refresh
+    private(set) var filter = Filter()
+    /// The filter rows answer (until a new filter's first page comes, the last one's rows stay)
+    private(set) var shown: Filter?
+    /// The cursor for the next page; nil: all read
+    private(set) var next: String?
+    /// What the pickers offer, of the status shown
+    private(set) var facets = Facets()
+    /// The words a text search found in the files of rows read
+    private(set) var hits: [String: Hit] = [:]
     private(set) var filesURL: URL?
     private(set) var colors: [String: String] = [:]
     private(set) var ask: AskStatus?
     var isOwner: Bool { ask?.owner == true }
     /// The artifacts opened, with their versions and comments (the list's rows have neither)
     private(set) var details: [String: Artifact] = [:]
+    /// What's related to the artifacts opened, both ways
+    private(set) var related: [String: [Related]] = [:]
     /// Ones that couldn't be read, and why (deleted elsewhere: not found)
     private(set) var detailErrors: [String: String] = [:]
-    /// Full-text hits for hitsFor (the query they answer)
-    private(set) var hits: [String: Hit] = [:]
-    private(set) var hitsFor = ""
 
     @ObservationIgnored let api: API
+    /// The newest read of the list: an older one's answer (another filter, or overtaken) is dropped
+    @ObservationIgnored private var seq = 0
+    @ObservationIgnored private var reading = false
 
     init(api: API) { self.api = api }
 
-    /// Each project once, whatever its case
-    var projects: [String] { projectCounts(rows).map(\.name) }
-    var deviceCounts: [Count] { counts(rows.compactMap(\.device)) }
-    var tagCounts: [Count] { counts(rows.flatMap { $0.tags ?? [] }) }
-
-    /// The rows to show: by the filter (the list's fields, or the files' text for the query searched)
-    func visible(_ f: Filter) -> [Row] {
-        let hit = f.searchesFiles && hitsFor == f.scoped.text
-        return rows.filter { f.keeps($0, hit: hit && hits[$0.id] != nil) }
-    }
-
-    /// The words found in a row's files, for the query shown
-    func hit(_ id: String, _ f: Filter) -> Hit? { f.searchesFiles && hitsFor == f.scoped.text ? hits[id] : nil }
+    /// Each project once, whatever its case (of the status shown)
+    var projects: [String] { facets.projects.map(\.name) }
 
     func color(_ kind: Kind) -> String { colors[kind.rawValue] ?? kind.defaultColor }
 
     // MARK: reading
 
+    /// The list for f, from its first page
+    func load(_ f: Filter) async {
+        filter = f
+        await read()
+    }
+
+    /// The list again, as far as it was read; an opened artifact with a new version, read again
     func refresh() async {
+        await read()
+        for (id, a) in details {
+            if let r = rows.first(where: { $0.id == id }), r.version != a.version || (r.openComments ?? 0) != a.openComments {
+                await open(id)
+            }
+        }
+        if let a = try? await api.askStatus() { ask = a }
+    }
+
+    private func read() async {
+        seq += 1
+        let s = seq, f = filter
         if rows.isEmpty { phase = .loading }
         do {
-            let list = try await api.list()
-            rows = list.artifacts
-            filesURL = list.filesURL
-            colors = list.colors ?? [:]
+            let p = try await api.list(f, limit: f == shown ? min(200, max(50, rows.count)) : 50)
+            filesURL = p.filesURL
+            colors = p.colors ?? [:]
+            guard s == seq else { return }
+            rows = p.artifacts
+            next = p.next?.isEmpty == false ? p.next : nil // the last page: "" (or none)
+            facets = p.facets ?? Facets()
+            hits = p.hits ?? [:]
+            shown = f
             phase = .loaded(.now)
-            // An opened one with a new version (or one less): read again
-            for (id, a) in details {
-                if let r = rows.first(where: { $0.id == id }), r.version != a.version || (r.openComments ?? 0) != a.openComments {
-                    await open(id)
-                }
-            }
-            if let a = try? await api.askStatus() { ask = a }
-        } catch is CancellationError {
         } catch {
-            phase = .failed(Library.say(error))
+            // Cancelled (the list asked anew, or gone): URLSession says so with its own error
+            if s == seq, !Task.isCancelled, (error as? URLError)?.code != .cancelled, !(error is CancellationError) {
+                phase = .failed(Library.say(error))
+            }
         }
+    }
+
+    /// The page after the last read (the list's end in sight); failed, it's tried again when the end comes back
+    func loadMore() async {
+        guard let after = next, !reading, shown == filter else { return }
+        reading = true
+        defer { reading = false }
+        let s = seq
+        guard let p = try? await api.list(filter, after: after, limit: 50), s == seq else { return }
+        let have = Set(rows.map(\.id))
+        rows += p.artifacts.filter { !have.contains($0.id) }
+        next = p.next?.isEmpty == false ? p.next : nil // the last page: "" (or none)
+        hits.merge(p.hits ?? [:]) { $1 }
     }
 
     func open(_ id: String) async {
         do {
-            details[id] = try await api.artifact(id)
+            let r = try await api.artifact(id)
+            details[id] = r.artifact
+            related[id] = r.related ?? []
             detailErrors[id] = nil
         } catch is CancellationError {
         } catch let e as APIError where e.status == 404 {
@@ -75,17 +111,6 @@ import Observation
         }
     }
 
-    /// The files' text: asked of the server for two characters or more (not for "#tag" or "@device")
-    func search(_ f: Filter) async {
-        guard f.searchesFiles else { hits = [:]; hitsFor = ""; return }
-        let q = f.scoped.text
-        do {
-            let r = try await api.search(q)
-            hits = r.hits
-            hitsFor = q
-        } catch {}
-    }
-
     // MARK: changing (each answers with the artifact as it is now)
 
     func addComment(_ id: String, version: Int, at: Double?, text: String) async throws {
@@ -94,6 +119,12 @@ import Observation
 
     func setDone(_ id: String, comment: String, done: Bool) async throws {
         put(try await api.setDone(id, comment: comment, done: done))
+    }
+
+    /// Done: off the list shown at once (a search keeps it, marked), until a new version; or back again
+    func markDone(_ id: String, latest: Int, done: Bool) async throws {
+        put(try await api.markDone(id, latest: latest, done: done))
+        await refresh()
     }
 
     func deleteComment(_ id: String, comment: String) async throws {
@@ -127,7 +158,10 @@ import Observation
 
     private func put(_ a: Artifact) {
         details[a.id] = a
-        if let i = rows.firstIndex(where: { $0.id == a.id }) { rows[i].openComments = a.openComments }
+        guard let i = rows.firstIndex(where: { $0.id == a.id }) else { return }
+        rows[i].openComments = a.openComments
+        rows[i].done = a.done
+        if (a.done ?? false) != filter.done, filter.query.trimmingCharacters(in: .whitespaces).isEmpty { rows.remove(at: i) }
     }
 
     /// What to tell the person: the server's words, or that the tailnet isn't reached
