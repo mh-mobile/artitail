@@ -95,16 +95,6 @@
     "v%lld → v%lld": {
       "shouldTranslate": false
     },
-    "v%lld について質問": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ask about v%lld"
-          }
-        }
-      }
-    },
     "v%lld へのコメント": {
       "localizations": {
         "en": {
@@ -190,16 +180,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete only this version (v%lld)"
-          }
-        }
-      }
-    },
-    "この版（v%lld）について質問できます。質問と中身は Claude Code を通して Anthropic に送られます。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ask about this version (v%lld). The question and its contents go to Anthropic through Claude Code."
           }
         }
       }
@@ -314,16 +294,6 @@
         }
       }
     },
-    "エージェントが登録すると、ここに並びます。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "What your agents publish shows up here."
-          }
-        }
-      }
-    },
     "コピーした HTML などを貼り付け": {
       "localizations": {
         "en": {
@@ -344,32 +314,12 @@
         }
       }
     },
-    "コメントはまだありません。書いたコメントは、エージェントが次の版で対応します。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No comments yet. Your agent addresses what you write in its next version."
-          }
-        }
-      }
-    },
     "タイトル": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Title"
-          }
-        }
-      }
-    },
-    "タイトルや本文で検索": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search titles and text"
           }
         }
       }
@@ -400,16 +350,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "The files are the same"
-          }
-        }
-      }
-    },
-    "ファイルを共有": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Share the file"
           }
         }
       }
@@ -953,6 +893,302 @@
           }
         }
       }
+    },
+    "ArtiTail の成果物 %@ の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read the open comments on ArtiTail artifact %@ with get_artifact, and publish a next version that addresses them with publish_artifact (give the id, and list the comment ids it addresses in resolves)."
+          }
+        }
+      }
+    },
+    "エージェントに頼む文を送る": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send a request for your agent"
+          }
+        }
+      }
+    },
+    "#%@ で絞り込み": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter by #%@"
+          }
+        }
+      }
+    },
+    "%@（%lld）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (%lld)"
+          }
+        }
+      }
+    },
+    "7日以内": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Past 7 days"
+          }
+        }
+      }
+    },
+    "@%@（%lld）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "@%@ (%lld)"
+          }
+        }
+      }
+    },
+    "v%lld で対応": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done in v%lld"
+          }
+        }
+      }
+    },
+    "v%lld へのコメント（次の版への要望）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comment on v%lld (what the next version should do)"
+          }
+        }
+      }
+    },
+    "この Mac の Claude Code が、見ている版（v%lld）について答えます。版のテキストファイル（画面に出ていないものも）とタイトル・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code on this Mac answers about the version shown (v%lld). Claude gets its text files (those not on screen too), the title, description and tags, and for a video the frame at the time shown. Answers can be swayed by what the artifact says."
+          }
+        }
+      }
+    },
+    "この成果物について質問": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask about this artifact"
+          }
+        }
+      }
+    },
+    "この絞り込みの成果物はありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing matches these filters"
+          }
+        }
+      }
+    },
+    "すべて（%lld）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All (%lld)"
+          }
+        }
+      }
+    },
+    "それ以前": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Earlier"
+          }
+        }
+      }
+    },
+    "エージェントに publish_artifact を頼むと、ここに並びます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask an agent to publish_artifact, and it shows up here."
+          }
+        }
+      }
+    },
+    "タグ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tags"
+          }
+        }
+      }
+    },
+    "プロジェクトなし": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No project"
+          }
+        }
+      }
+    },
+    "プロジェクトなし（%lld）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No project (%lld)"
+          }
+        }
+      }
+    },
+    "ボット": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bot"
+          }
+        }
+      }
+    },
+    "今日": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today"
+          }
+        }
+      }
+    },
+    "共有": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share"
+          }
+        }
+      }
+    },
+    "対応済み %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done %lld"
+          }
+        }
+      }
+    },
+    "昨日": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yesterday"
+          }
+        }
+      }
+    },
+    "最初の版を追加した端末": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Device that added the first version"
+          }
+        }
+      }
+    },
+    "未対応 %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open %lld"
+          }
+        }
+      }
+    },
+    "検索（#タグ、@端末）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search (# tags, @ devices)"
+          }
+        }
+      }
+    },
+    "次の版への要望を書いておけます。あなたのエージェント（Claude Code など）に頼むと、ArtiTail の MCP で読んで直し、対応した版がここに出ます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write what you want in the next version. Ask your agent (Claude Code, say): it reads them over ArtiTail's MCP, and the fixed version shows up here."
+          }
+        }
+      }
+    },
+    "端末": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devices"
+          }
+        }
+      }
+    },
+    "絞り込み": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter"
+          }
+        }
+      }
+    },
+    "絞り込みを解除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear filters"
+          }
+        }
+      }
+    },
+    "#%@": {
+      "shouldTranslate": false
+    },
+    "+%lld": {
+      "shouldTranslate": false
     }
   },
   "version": "1.0"

@@ -23,15 +23,19 @@ import Observation
 
     init(api: API) { self.api = api }
 
-    var projects: [String] { Array(Set(rows.compactMap(\.project))).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+    /// Each project once, whatever its case
+    var projects: [String] { projectCounts(rows).map(\.name) }
+    var deviceCounts: [Count] { counts(rows.compactMap(\.device)) }
+    var tagCounts: [Count] { counts(rows.flatMap { $0.tags ?? [] }) }
 
-    /// The rows to show: by the search (the list's fields, or the files' text) and the project picked
-    func visible(query: String, project: String?) -> [Row] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        return rows.filter { r in
-            (project == nil || r.project == project) && (matches(r, q) || hitsFor == q && hits[r.id] != nil)
-        }
+    /// The rows to show: by the filter (the list's fields, or the files' text for the query searched)
+    func visible(_ f: Filter) -> [Row] {
+        let hit = f.searchesFiles && hitsFor == f.scoped.text
+        return rows.filter { f.keeps($0, hit: hit && hits[$0.id] != nil) }
     }
+
+    /// The words found in a row's files, for the query shown
+    func hit(_ id: String, _ f: Filter) -> Hit? { f.searchesFiles && hitsFor == f.scoped.text ? hits[id] : nil }
 
     func color(_ kind: Kind) -> String { colors[kind.rawValue] ?? kind.defaultColor }
 
@@ -71,10 +75,10 @@ import Observation
         }
     }
 
-    /// The files' text: asked of the server for two characters or more
-    func search(_ query: String) async {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard q.count >= 2 else { hits = [:]; hitsFor = ""; return }
+    /// The files' text: asked of the server for two characters or more (not for "#tag" or "@device")
+    func search(_ f: Filter) async {
+        guard f.searchesFiles else { hits = [:]; hitsFor = ""; return }
+        let q = f.scoped.text
         do {
             let r = try await api.search(q)
             hits = r.hits
@@ -108,9 +112,6 @@ import Observation
         put(try await api.edit(id, title: title, description: description, tags: tags, project: project))
         await refresh()
     }
-
-    /// Tags anyone has used, for picking
-    var tags: [String] { Array(Set(rows.flatMap { $0.tags ?? [] })).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
 
     func deleteVersion(_ id: String, _ v: Int) async throws {
         put(try await api.deleteVersion(id, v))

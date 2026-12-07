@@ -18,33 +18,52 @@ struct CommentsView: View {
         let open = all.filter(\.isOpen), done = all.filter { !$0.isOpen }
         NavigationStack {
             List {
-                if all.isEmpty {
-                    Text("コメントはまだありません。書いたコメントは、エージェントが次の版で対応します。").foregroundStyle(.secondary)
+                Section {
+                    Text("次の版への要望を書いておけます。あなたのエージェント（Claude Code など）に頼むと、ArtiTail の MCP で読んで直し、対応した版がここに出ます。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if !open.isEmpty {
+                        // As the page: only the id goes (the agent reads the comments itself); the sheet also copies
+                        ShareLink(item: String(localized: "ArtiTail の成果物 \(id) の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。")) {
+                            Label("エージェントに頼む文を送る", systemImage: "square.and.arrow.up")
+                        }
+                    }
                 }
-                if !open.isEmpty { Section("未対応") { ForEach(open) { row($0) } } }
-                if !done.isEmpty { Section("対応済み") { ForEach(done) { row($0) } } }
+                if !open.isEmpty { Section("未対応 \(open.count)") { ForEach(open) { row($0) } } }
+                if !done.isEmpty { Section("対応済み \(done.count)") { ForEach(done) { row($0) } } }
             }
-            .safeAreaInset(edge: .bottom) { compose }
+            .safeAreaBar(edge: .bottom) { compose }
             .navigationTitle("コメント")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { dismiss() } } }
             .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(uiColor: .systemGroupedBackground)) // glass let the page show through the comments
     }
 
     private func row(_ c: Comment) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(c.text).foregroundStyle(c.isOpen ? .primary : .secondary)
-            HStack(spacing: 4) {
-                Text("v\(c.version)")
-                if let at = c.at { Text("· \(Duration.seconds(at).formatted(.time(pattern: .minuteSecond)))") }
-                if let d = c.doneIn { Text("· v\(d) で対応") }
-                Text("·")
-                Text(c.created, format: .relative(presentation: .named))
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            // As Reminders: the circle marks it done (and back)
+            Button { run { try await library.setDone(id, comment: c.id, done: c.isOpen) } } label: {
+                Image(systemName: c.isOpen ? "circle" : "checkmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(c.isOpen ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text(c.isOpen ? "対応済みにする" : "未対応に戻す"))
+            VStack(alignment: .leading, spacing: 6) {
+                Text(c.text).foregroundStyle(c.isOpen ? .primary : .secondary)
+                HStack(spacing: 6) {
+                    chip("v\(c.version)")
+                    if let at = c.at { chip(Duration.seconds(at).formatted(.time(pattern: .minuteSecond))) }
+                    if let d = c.doneIn { chip(String(localized: "v\(d) で対応")) }
+                    Spacer(minLength: 0)
+                    Text(c.created, format: .relative(presentation: .named, unitsStyle: .narrow)).monospacedDigit()
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
         }
+        .padding(.vertical, 2)
         .contextMenu { // the same as the swipes, for one who doesn't know them
             Button { run { try await library.setDone(id, comment: c.id, done: c.isOpen) } } label: {
                 c.isOpen ? Label("対応済みにする", systemImage: "checkmark") : Label("未対応に戻す", systemImage: "arrow.uturn.backward")
@@ -62,13 +81,13 @@ struct CommentsView: View {
         }
     }
 
+    private func chip(_ s: String) -> some View {
+        Text(s).padding(.horizontal, 7).padding(.vertical, 1).background(.fill.tertiary, in: Capsule())
+    }
+
     private var compose: some View {
-        HStack(alignment: .bottom) {
-            TextField("v\(shown) へのコメント", text: $text, axis: .vertical)
-                .lineLimit(1...5)
-                .focused($typing)
-                .textFieldStyle(.roundedBorder)
-            Button {
+        ComposeBar(text: $text, prompt: Text("v\(shown) へのコメント（次の版への要望）")) {
+            RoundButton(symbol: "arrow.up", label: "送る") {
                 let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 sending = true
                 run {
@@ -76,14 +95,10 @@ struct CommentsView: View {
                     try await library.addComment(id, version: shown, at: playhead?.seconds, text: t)
                     text = ""
                 }
-            } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.title2)
             }
             .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel(Text("送る"))
         }
-        .padding()
-        .background(.bar)
+        .focused($typing)
     }
 
     private func run(_ f: @escaping () async throws -> Void) {

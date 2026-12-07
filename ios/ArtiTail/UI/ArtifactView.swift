@@ -21,10 +21,11 @@ struct ArtifactView: View {
     var body: some View {
         Group {
             if let a = library.details[id], let files = library.filesURL, let ver = a.at(version) {
-                VStack(spacing: 0) {
-                    Header(artifact: a, ver: ver, select: select)
-                    Content(id: a.id, ver: ver, files: files, title: a.title, playhead: playhead)
-                }
+                // The description over the page, as a bar the page scrolls under
+                Content(id: a.id, ver: ver, files: files, title: a.title, playhead: playhead)
+                    .safeAreaBar(edge: .top) { Header(artifact: a, ver: ver, select: select) }
+                    .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
+                .navigationSubtitle(subtitle(a, ver)) // under the title, as Mail's: the page gets the rest
                 .toolbar { toolbar(a, ver) }
                 .sheet(isPresented: $showComments) { CommentsView(id: a.id, shown: ver.version, playhead: Kind(of: ver.entry) == .video ? playhead : nil) }
                 .sheet(isPresented: $asking) {
@@ -91,23 +92,27 @@ struct ArtifactView: View {
                 .badge(a.openComments)
             }
         }
+        if let files = library.filesURL {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(item: fileURL(files, a.id, ver.version, ver.entry)) { Label("共有", systemImage: "square.and.arrow.up") }
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu { AddItems(source: $add) } label: { Label("新しい版を追加", systemImage: "plus.square.on.square") }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { editing = true } label: { Label("編集", systemImage: "pencil") }
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                if let files = library.filesURL {
-                    let url = fileURL(files, a.id, ver.version, ver.entry)
-                    ShareLink(item: url) { Label("ファイルを共有", systemImage: "square.and.arrow.up") }
-                }
                 if let u = server.url {
                     Button { openURL(URL(string: "#\(a.id)" + (version.map { "/v\($0)" } ?? ""), relativeTo: u) ?? u) } label: {
                         Label("Web で開く", systemImage: "safari")
                     }
                 }
-                Button { editing = true } label: { Label("編集", systemImage: "pencil") }
-                Menu { AddItems(source: $add) } label: { Label("新しい版を追加", systemImage: "plus.square.on.square") }
-                Divider()
                 Button(role: .destructive) { askDelete = true } label: { Label("削除", systemImage: "trash") }
             } label: {
-                Label("その他", systemImage: "ellipsis.circle")
+                Label("その他", systemImage: "ellipsis")
             }
         }
     }
@@ -119,7 +124,19 @@ struct ArtifactView: View {
     }
 }
 
-/// Under the title: what it is and from where, its description, and the artifacts related to it.
+/// What it is and from where: its kind, version, when, who, its project and tags
+private func subtitle(_ a: Artifact, _ ver: VersionInfo) -> String {
+    let pics = ver.files.filter { Kind(of: $0) == .image }.count
+    let kind = Kind(of: ver.entry)
+    var parts = [kind == .image && pics > 1 ? String(localized: "画像 \(pics) 枚") : kind.label, "v\(ver.version)",
+                 ver.created.formatted(.relative(presentation: .named))]
+    if let by = ver.createdBy { parts.append(ver.bot == true ? String(localized: "\(by)（ボット）") : by) }
+    if let p = a.project { parts.append(p) }
+    parts += (a.tags ?? []).map { "#\($0)" }
+    return parts.joined(separator: " · ")
+}
+
+/// Over the page, when it has them: its description (two lines; a tap shows all) and the artifacts related to it.
 private struct Header: View {
     @Environment(Library.self) private var library
     let artifact: Artifact
@@ -131,36 +148,28 @@ private struct Header: View {
         let a = artifact
         // Related both ways: those it names, and those naming it
         let related = library.rows.filter { $0.id != a.id && ((a.related ?? []).contains($0.id) || ($0.related ?? []).contains(a.id)) }
-        VStack(alignment: .leading, spacing: 4) {
-            Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            if let d = a.description?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty {
-                Text(d).font(.footnote).lineLimit(expanded ? nil : 2)
-                    .onTapGesture { expanded.toggle() }
-            }
-            if !related.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        Text("関連").font(.caption).foregroundStyle(.secondary)
-                        ForEach(related) { r in
-                            Button(r.title) { select(r.id) }.font(.caption).buttonStyle(.bordered).buttonBorderShape(.capsule)
+        let d = a.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !d.isEmpty || !related.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                if !d.isEmpty {
+                    Text(d).font(.footnote).foregroundStyle(.secondary).lineLimit(expanded ? nil : 2)
+                        .onTapGesture { withAnimation { expanded.toggle() } }
+                }
+                if !related.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack {
+                            Text("関連").font(.caption).foregroundStyle(.secondary)
+                            ForEach(related) { r in
+                                Button(r.title) { select(r.id) }.font(.caption).buttonStyle(.bordered).buttonBorderShape(.capsule)
+                            }
                         }
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal).padding(.vertical, 8)
+            .background(.bar)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal).padding(.vertical, 6)
-    }
-
-    private var subtitle: String {
-        let pics = ver.files.filter { Kind(of: $0) == .image }.count
-        let kind = Kind(of: ver.entry)
-        var parts = [kind == .image && pics > 1 ? String(localized: "画像 \(pics) 枚") : kind.label, "v\(ver.version)",
-                     ver.created.formatted(.relative(presentation: .named))]
-        if let by = ver.createdBy { parts.append(ver.bot == true ? String(localized: "\(by)（ボット）") : by) }
-        if let p = artifact.project { parts.append(p) }
-        parts += artifact.tags ?? []
-        return parts.joined(separator: " · ")
     }
 }
 
@@ -172,18 +181,19 @@ private struct Content: View {
     let files: URL
     let title: String
     let playhead: Playhead
+    @State private var covered = EdgeInsets() // the bars (and the description) over a page that runs under them
 
     var body: some View {
         let url = fileURL(files, id, ver.version, ver.entry)
         switch Kind(of: ver.entry) {
         case .html, .pdf:
-            WebView(url: url)
+            page(url) // to the screen's edges, under the bars (as Kindle): the page scrolls in from under them
         case .doc: // the server's script-free rendering
-            WebView(url: url.appending(queryItems: [URLQueryItem(name: "render", value: nil)]))
+            page(url.appending(queryItems: [URLQueryItem(name: "render", value: nil)]))
         case .video:
-            VideoView(url: url, playhead: playhead)
+            VideoView(url: url, playhead: playhead).ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture
         case .image where ver.entry.lowercased().hasSuffix(".svg"):
-            WebView(url: url)
+            page(url)
         case .image:
             Photos(urls: ver.files.filter { Kind(of: $0) == .image && !$0.lowercased().hasSuffix(".svg") }
                 .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -195,6 +205,14 @@ private struct Content: View {
                 ShareLink(item: url) { Text("開く・共有") }
             }
         }
+    }
+}
+
+extension Content {
+    func page(_ url: URL) -> some View {
+        WebView(url: url, covered: covered)
+            .ignoresSafeArea(edges: [.top, .bottom, .trailing])
+            .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { covered = $0 }
     }
 }
 

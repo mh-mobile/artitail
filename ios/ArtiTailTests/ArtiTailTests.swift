@@ -192,3 +192,60 @@ import Testing
     #expect(d.files.map(\.comparable) == [false, true, false, false])
     #expect(d.files[3].was == "o.txt")
 }
+
+/// The list's filter, as the page's: a project (any case, or none), the first version's device, every tag picked,
+/// and the query ("#" tags only, "@" the device only, else the fields or the files' text)
+@Test func filtering() {
+    let a = Row(id: "a", title: "設計メモ", tags: ["arch", "ios"], project: "ArtiTail", device: "mac", entry: "i.html", version: 1, updated: .now)
+    let b = Row(id: "b", title: "議事録", tags: ["memo"], device: "iphone", entry: "n.md", version: 1, updated: .now)
+    let both = [a, b]
+    func ids(_ f: Filter, hits: Set<String> = []) -> [String] { both.filter { f.keeps($0, hit: hits.contains($0.id)) }.map(\.id) }
+    #expect(ids(Filter()) == ["a", "b"])
+    #expect(ids(Filter(project: "artitail")) == ["a"])
+    #expect(ids(Filter(project: Filter.noProject)) == ["b"])
+    #expect(ids(Filter(device: "iphone")) == ["b"])
+    #expect(ids(Filter(tags: ["arch", "ios"])) == ["a"])
+    #expect(ids(Filter(tags: ["arch", "memo"])) == [])
+    #expect(ids(Filter(query: "#mem")) == ["b"])
+    #expect(ids(Filter(query: "#")) == ["a", "b"])
+    #expect(ids(Filter(query: "@ma")) == ["a"])
+    #expect(ids(Filter(query: "議事")) == ["b"])
+    #expect(ids(Filter(query: "#議事")) == []) // a tag, not the title
+    #expect(ids(Filter(query: "zz"), hits: ["a"]) == ["a"]) // the files' text
+    #expect(Filter(query: "zz").searchesFiles && !Filter(query: "#zz").searchesFiles && !Filter(query: "@zz").searchesFiles && !Filter(query: "z").searchesFiles)
+}
+
+/// One project per name whatever its case, spelled as a person spelled it; devices and tags most used first
+@Test func pickerCounts() {
+    func row(_ id: String, _ p: String?, bot: Bool = false, device: String? = nil) -> Row {
+        Row(id: id, title: id, project: p, device: device, bot: bot, entry: "i.html", version: 1, updated: .now)
+    }
+    let rows = [row("1", "ARTITAIL", bot: true, device: "m"), row("2", "ArtiTail", device: "p"), row("3", "zeta", device: "p"), row("4", nil)]
+    #expect(projectCounts(rows) == [Count(name: "ArtiTail", n: 2), Count(name: "zeta", n: 1)])
+    #expect(projectCounts(rows.reversed()) == [Count(name: "ArtiTail", n: 2), Count(name: "zeta", n: 1)])
+    #expect(counts(["m", "p", "p", "a"]) == [Count(name: "p", n: 2), Count(name: "a", n: 1), Count(name: "m", n: 1)])
+}
+
+/// The list's sections by day, in the calendar's days (not 24-hour spans)
+@Test func days() {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+    let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 0, minute: 30))!
+    func day(_ hoursAgo: Double) -> Day { Day(now.addingTimeInterval(-hoursAgo * 3600), now: now, calendar: cal) }
+    #expect(day(0.25) == .today)
+    #expect(day(1) == .yesterday) // 23:30 the day before
+    #expect(day(24) == .yesterday)
+    #expect(day(25) == .week)
+    #expect(day(24 * 7) == .older)
+    #expect(Day(now.addingTimeInterval(60), now: now, calendar: cal) == .today) // a clock a little ahead
+}
+
+/// A project's mark as the page's projBadge
+@Test func projectMarks() {
+    #expect(projectMark("tailscale_archifact").text == "TA")
+    #expect(projectMark("sharp-vision").text == "SV")
+    #expect(projectMark("artitail").text == "AR")
+    #expect(projectMark("図解").text == "図")
+    #expect(projectMark("ArtiTail").hue == projectMark("artitail").hue)
+    #expect(projectMark("artitail").hue == "artitail".unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % 360 })
+}

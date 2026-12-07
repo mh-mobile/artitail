@@ -78,17 +78,16 @@ struct AskView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if talk.turns.isEmpty {
-                        Text("この版（v\(version)）について質問できます。質問と中身は Claude Code を通して Anthropic に送られます。")
+                        Text("この Mac の Claude Code が、見ている版（v\(version)）について答えます。版のテキストファイル（画面に出ていないものも）とタイトル・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     ForEach(talk.turns) { turn in
-                        HStack {
-                            Spacer(minLength: 40)
+                        HStack { // the question: a bubble its own size, on the right
+                            Spacer(minLength: 48)
                             Text("\(Text(turn.at.map { "\(mmss($0))  " } ?? "").foregroundStyle(.secondary))\(turn.q)")
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(.tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 16))
                         }
-                        .padding(10)
-                        .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                        .frame(maxWidth: .infinity, alignment: .trailing)
                         if !turn.a.isEmpty {
                             Text(markdown(turn.a)).textSelection(.enabled)
                         }
@@ -102,22 +101,15 @@ struct AskView: View {
                 .padding()
             }
             .defaultScrollAnchor(.bottom)
-            .safeAreaInset(edge: .bottom) {
-                HStack(alignment: .bottom) {
-                    TextField("v\(version) について質問", text: $q, axis: .vertical)
-                        .lineLimit(1...5)
-                        .textFieldStyle(.roundedBorder)
+            .safeAreaBar(edge: .bottom) {
+                ComposeBar(text: $q, prompt: Text("この成果物について質問")) {
                     if talk.answering {
-                        Button { talk.stop() } label: { Image(systemName: "stop.circle.fill").font(.title2) }
-                            .accessibilityLabel(Text("止める"))
+                        RoundButton(symbol: "stop.fill", label: "止める") { talk.stop() }
                     } else {
-                        Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                        RoundButton(symbol: "arrow.up", label: "送る", action: send)
                             .disabled(q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            .accessibilityLabel(Text("送る"))
                     }
                 }
-                .padding()
-                .background(.bar)
             }
             .navigationTitle("AI に聞く")
             .navigationBarTitleDisplayMode(.inline)
