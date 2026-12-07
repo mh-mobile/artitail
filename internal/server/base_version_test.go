@@ -55,4 +55,14 @@ func TestBaseVersion(t *testing.T) {
 	if out, text, isErr := pub(map[string]any{"id": v1.ID}); isErr || out.Version != 4 { // not checked without it
 		t.Errorf("without base_version: %s", text)
 	}
+	// The latest deleted by the owner: a change made from it is refused too
+	if _, err := a.Store.DeleteVersion(v1.ID, 4); err != nil {
+		t.Fatal(err)
+	}
+	if _, text, isErr := pub(map[string]any{"id": v1.ID, "base_version": 4}); !isErr || !strings.Contains(text, "the latest is v3") {
+		t.Errorf("from deleted v4: %v %s", isErr, text)
+	}
+	if _, text, isErr := pub(map[string]any{"id": v1.ID, "base_version": -1}); !isErr || !strings.Contains(text, "a version number") {
+		t.Errorf("base_version -1: %v %s", isErr, text)
+	}
 }

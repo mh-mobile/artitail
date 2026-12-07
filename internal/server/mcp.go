@@ -129,6 +129,9 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
   curl -F title="..." -F description="..." -F tags="a,b" -F project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
 (add -F id=<id> for a new version, leaving out title, description and tags to keep them; -F base_version=<n> as base_version; -F resolves=<id1>,<id2> for the comments it addresses; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.AppURL),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
+		if in.BaseVersion < 0 {
+			return nil, PublishOut{}, errors.New("base_version: a version number")
+		}
 		var size int64 // base64 decodes smaller: at most this
 		for _, f := range in.Files {
 			size += int64(len(f.Content))

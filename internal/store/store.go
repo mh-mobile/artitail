@@ -215,8 +215,8 @@ var (
 	ErrOnlyVersion = errors.New("it is the only version: delete the artifact instead")
 )
 
-// ErrBehind: a new version was made from an older one than the latest (BaseVersion); nothing was published.
-var ErrBehind = Words{"この成果物には、base_version より新しい版が出ています。公開していません。読み直して（get_artifact）変更を取り込み、その版を base_version にして公開してください", "a newer version of this artifact was published since base_version: nothing was published. Read it again (get_artifact), merge your change into it, and publish with its version as base_version"}
+// ErrBehind: a new version was made from another than the latest (BaseVersion); nothing was published.
+var ErrBehind = Words{"base_version が最新の版ではありません（その後に版が公開されたか、削除されました）。公開していません。読み直して（get_artifact）変更を取り込み、その版を base_version にして公開してください", "base_version is not the latest version (one was published or deleted since): nothing was published. Read it again (get_artifact), merge your change into it, and publish with its version as base_version"}
 
 // ErrStale: a version was published since the one the request names (nothing was changed).
 var ErrStale = errors.New("a newer version was published meanwhile; nothing was deleted")
