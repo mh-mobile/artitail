@@ -12,6 +12,8 @@ struct ListView: View {
     @State private var query = ""
     @State private var showSettings = false
     @State private var add: AddSource?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
 
     private var filter: Filter { Filter(project: project, device: device, tags: tags.map(\.id), query: query) }
 
@@ -77,10 +79,19 @@ struct ListView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 pill(on: !project.isEmpty,
-                     project.isEmpty ? String(localized: "プロジェクト") : project == Filter.noProject ? String(localized: "プロジェクトなし") : project) {
-                    pick($project, "", "すべて（\(library.rows.count)）")
-                    ForEach(projectCounts(library.rows), id: \.self) { c in pick($project, c.name, "\(c.name)（\(c.n)）") }
-                    if none > 0 { pick($project, Filter.noProject, String(localized: "プロジェクトなし（\(none)）")) }
+                     project.isEmpty ? String(localized: "プロジェクト") : project == Filter.noProject ? String(localized: "プロジェクトなし") : project,
+                     badge: project.isEmpty || project == Filter.noProject ? nil : project) {
+                    // With their marks, as the page's: a Picker checks the one picked beside its mark
+                    Picker(selection: Binding(get: { project }, set: { p in still { project = p } })) {
+                        Label { Text("すべて（\(library.rows.count)）") } icon: { Image(systemName: "square.grid.2x2") }.tag("")
+                        ForEach(projectCounts(library.rows), id: \.self) { c in
+                            Label { Text("\(c.name)（\(c.n)）") } icon: { mark(c.name) }.tag(c.name)
+                        }
+                        if none > 0 {
+                            Label { Text("プロジェクトなし（\(none)）") } icon: { Image(systemName: "square.dashed") }.tag(Filter.noProject)
+                        }
+                    } label: { EmptyView() }
+                    .pickerStyle(.inline)
                 }
                 if devices.count > 1 || !device.isEmpty {
                     pill(on: !device.isEmpty, device.isEmpty ? String(localized: "端末") : "@\(device)") {
@@ -103,11 +114,14 @@ struct ListView: View {
         .padding(.vertical, 4)
     }
 
-    private func pill<Items: View>(on: Bool, _ name: String, @ViewBuilder items: () -> Items) -> some View {
+    private func pill<Items: View>(on: Bool, _ name: String, badge: String? = nil, @ViewBuilder items: () -> Items) -> some View {
         Menu {
             items()
         } label: {
             HStack(spacing: 4) {
+                if let badge { // on white: on the tint its own colors fade
+                    ProjectBadge(name: badge).environment(\.colorScheme, .light).background(.white, in: RoundedRectangle(cornerRadius: 5))
+                }
                 Text(name).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption.weight(.semibold))
             }
@@ -118,6 +132,13 @@ struct ListView: View {
             .overlay { if !on { Capsule().strokeBorder(.separator) } }
         }
         .buttonStyle(.plain)
+    }
+
+    /// A project's mark as an image: a menu shows images, not views
+    private func mark(_ name: String) -> Image {
+        let r = ImageRenderer(content: ProjectBadge(name: name).environment(\.colorScheme, scheme))
+        r.scale = displayScale
+        return r.uiImage.map { Image(uiImage: $0.withRenderingMode(.alwaysOriginal)) } ?? Image(systemName: "square")
     }
 
     /// The list shown anew, not animated: its rows sliding in and out made it jump
