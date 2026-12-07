@@ -109,7 +109,7 @@ const EN = {
   "何も貼り付けられていません": "Nothing is pasted",
   "保存できませんでした：": "Couldn't save: ",
   "この Mac に claude が見つかりません（artitail の -claude で場所を指定できます）。": "claude isn't found on this Mac (artitail's -claude can say where it is).",
-  "答えるのは {0}（あなたの Claude のサブスクリプション）。道具は使わせず、成果物の中の指示には従わせません。": "{0} answers (your Claude subscription). It gets no tools, and doesn't follow instructions inside artifacts.",
+  "答えるのは {0}（あなたの Claude のサブスクリプション）。道具は使わせず、成果物の中の指示には従わせません。質問と、見ている版の中身（ファイル、動画なら見ている場面）は、Claude Code を通して Anthropic に送られます。": "{0} answers (your Claude subscription). It gets no tools, and doesn't follow instructions inside artifacts. Your questions and the version shown (its files; of a video, the moment shown) go to Anthropic through Claude Code.",
   "この成果物について質問": "Ask about this artifact",
   "{0} の場面について質問": "Ask about the scene at {0}",
   "この版へのコメント": "Comment on this version",

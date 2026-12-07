@@ -259,7 +259,7 @@ func TestMarkdownTooLarge(t *testing.T) {
 	if err := cmd.Run(); err == nil {
 		t.Error("the padded table rendered")
 	}
-	if rss := cmd.ProcessState.SysUsage().(*syscall.Rusage).Maxrss; rss > mdMemMax+256<<20 { // bytes on macOS
+	if rss := cmd.ProcessState.SysUsage().(*syscall.Rusage).Maxrss; !raceOn && rss > mdMemMax+256<<20 { // bytes on macOS
 		t.Errorf("the render child took %d MB", rss>>20)
 	}
 }
