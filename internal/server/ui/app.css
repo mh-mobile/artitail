@@ -103,7 +103,8 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .info { min-width:0; }
 .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tl { display:flex; gap:8px; align-items:baseline; }
-.tl .t { flex:1; }
+/* Two lines, then "…": a bot's titles often differ only at the end (… (11/30〜12/6) / … (X調査まとめ)) */
+.tl .t { flex:1; white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; }
 .tl .when { align-self:auto; margin:0; }
 /* One line (rows keep one height): tags are whole, those past the end counted in "+N" (fitTags); wraps only once it is tapped. */
 .m { color:var(--muted); font-size:12px; display:flex; gap:3px 4px; align-items:center; margin-top:2px; overflow:hidden; }
