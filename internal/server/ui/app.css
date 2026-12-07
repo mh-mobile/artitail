@@ -60,6 +60,12 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 #proj[hidden], #dev[hidden] { display:none; }
 #proj .pl, #dev .pl { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #proj .ic svg, #dev .ic svg { width:14px; height:14px; color:var(--muted); }
+#morem { position:fixed; inset:auto; margin:0; padding:6px; min-width:190px; border:0; border-radius:12px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
+#morem a, #morem button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:6px 10px; border-radius:8px; font-size:14px; text-align:left; color:inherit; text-decoration:none; cursor:pointer; }
+#morem a:hover, #morem button:hover { background:var(--fill); }
+#morem .ic { display:grid; color:var(--muted); }
+#morem .ic svg { width:18px; height:18px; }
+#morem .danger, #morem .danger .ic { color:var(--danger); }
 #projm, #devm { position:fixed; inset:auto; margin:0; padding:6px; max-height:60vh; overflow:auto; border:0; border-radius:12px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
 #projm button, #devm button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:6px 10px; border-radius:8px; font-size:14px; text-align:left; cursor:pointer; }
 #projm button:hover, #projm button[aria-current], #devm button:hover, #devm button[aria-current] { background:var(--fill); }
@@ -156,7 +162,17 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 #vh .titles { flex:1 1 9em; min-width:0; }
 #vh .acts { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:inherit; margin-left:auto; min-width:0; }
 #vh .acts > * { flex:none; }
-#vh .acts #ver { flex:1 1 6em; max-width:max-content; min-width:0; text-overflow:ellipsis; } /* shrinks first; the buttons wrap only if that isn't enough */
+#vh { container:vh / inline-size; }
+/* A narrow viewer (a phone, or beside the list): the row tighter, 完了 in one word, then the check alone */
+@container vh (max-width:479px) {
+  #vh .acts { gap:0; }
+  #vh .iconbtn { width:36px; }
+  #src, #vdone { padding:0 9px; margin:0 2px; }
+  #vdone .long { display:none; }
+  #vdone .short { display:inline; }
+}
+@container vh (max-width:379px) { #vdone .short { display:none; } #vdone { padding:0 7px; } }
+#vh .acts #ver { flex:none; } /* whole: "v2（最…" said nothing (the rarer buttons are in ⋯ to make room) */
 #vh .t { font-size:15px; }
 #vsub { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 /* The description: two lines; a longer one unfolds on a tap (aria-expanded), scrolling past a third of the screen */
@@ -223,8 +239,6 @@ html.ptr #vdesc:focus { outline:none; }
   #vh { gap:0; padding-left:4px; }
   #vh .iconbtn { width:36px; }
   #src, #vdone { padding:0 9px; margin:0 2px; }
-  #vdone .long { display:none; }
-  #vdone .short { display:inline; }
   body.collapsed #list { width:100%; margin:0; opacity:1; pointer-events:auto; visibility:visible; } /* collapsing only applies to two panes */
 }
 /* Manual upload */
@@ -260,7 +274,6 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg textarea { display:block; width:100%; height:min(40vh, 280px); margin-top:4px; font:12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; resize:vertical; }
 .dlg #ed-desc { height:auto; font:inherit; font-size:16px; padding:8px 10px; resize:vertical; }
 /* iPhone zooms into a field under 16px */
-@media (max-width:380px) { #vdone .short { display:none; } #vdone { padding:0 7px; } } /* the smallest phones: the check alone */
 @media (pointer: coarse) { #q, .dlg textarea { font-size:16px; } }
 .dlg select { display:block; width:100%; margin-top:4px; font:inherit; font-size:16px; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; }
 .dlg input[type=text] { display:block; width:100%; margin-top:4px; font:inherit; font-size:16px; color:var(--fg); background:var(--fill); border:0; border-radius:8px; padding:8px 10px; }

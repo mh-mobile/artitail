@@ -37,7 +37,7 @@ function show() {
   }
   const moved = location.hash !== seenHash; // not a refresh: another artifact or version was picked
   seenHash = location.hash;
-  $("#del").hidden = $("#edit").hidden = $("#addv").hidden = $("#share").hidden = $("#full").hidden = !ver;
+  $("#more").hidden = $("#share").hidden = !ver;
   const aiKey = ver ? `${a.id}/${ver.version}` : "";
   const cm = $("#ai").dataset.mode === "cm";
   if (aiKey !== aiFor) { // the talk belongs to one version; comments to the artifact (a new version is when they matter)
@@ -71,6 +71,7 @@ function show() {
     el("option", { value: x.version, selected: x === ver, textContent: x.version !== a.version ? `v${x.version} · ${day(x)}` : t("v{0}（最新）", x.version) + (short ? "" : " · " + day(x)) })),
     // The diff of the one shown, as the menu's last item: a button of its own didn't fit the row beside two panes
     ...(ver && a.versions.indexOf(ver) > 0 ? [el("option", { value: "diff", textContent: t("前の版との差分…") })] : []));
+  if (a) fitSelect($("#ver"));
   if (!ver) {
     shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = $("#vrel").hidden = true;
     $("#vt").textContent = a || gone === id ? "" : all.find(x => x.id === id)?.title || ""; // its row's title while it comes
@@ -154,3 +155,19 @@ const descToggle = () => { const d = $("#vdesc"); if (d.hasAttribute("role")) d.
 $("#vdesc").addEventListener("click", descToggle);
 $("#vdesc").addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); descToggle(); } });
 addEventListener("resize", descFit);
+// The ⋯ menu (full screen, editing, a new version, delete: used less, so the version menu and the rest keep one row): under
+// its button, its right edge on the button's; a choice closes it
+$("#morem").addEventListener("beforetoggle", e => {
+  if (e.newState !== "open") return;
+  const b = $("#more").getBoundingClientRect();
+  Object.assign($("#morem").style, { right: innerWidth - b.right + "px", top: b.bottom + 4 + "px" });
+});
+$("#morem").addEventListener("click", e => { if (e.target.closest("a, button")) $("#morem").hidePopover(); });
+// A select as wide as its choice, not its longest item (前の版との差分… took the row's room)
+let measure;
+function fitSelect(s) {
+  measure ??= document.createElement("canvas").getContext("2d");
+  measure.font = getComputedStyle(s).font;
+  const cs = getComputedStyle(s);
+  s.style.width = Math.ceil(measure.measureText(s.selectedOptions[0]?.textContent || "").width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)) + 2 + "px";
+}
