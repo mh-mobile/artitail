@@ -1,0 +1,121 @@
+import Foundation
+import Observation
+
+/// Everything the screens read about one server: the list, the artifacts opened, the owner's colors.
+@MainActor @Observable final class Library {
+    enum Phase: Equatable { case idle, loading, loaded(Date), failed(String) }
+
+    private(set) var phase: Phase = .idle
+    private(set) var rows: [Row] = []
+    private(set) var filesURL: URL?
+    private(set) var colors: [String: String] = [:]
+    private(set) var isOwner = false
+    /// The artifacts opened, with their versions and comments (the list's rows have neither)
+    private(set) var details: [String: Artifact] = [:]
+    /// Ones that couldn't be read, and why (deleted elsewhere: not found)
+    private(set) var detailErrors: [String: String] = [:]
+    /// Full-text hits for hitsFor (the query they answer)
+    private(set) var hits: [String: Hit] = [:]
+    private(set) var hitsFor = ""
+
+    @ObservationIgnored let api: API
+
+    init(api: API) { self.api = api }
+
+    var projects: [String] { Array(Set(rows.compactMap(\.project))).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+
+    /// The rows to show: by the search (the list's fields, or the files' text) and the project picked
+    func visible(query: String, project: String?) -> [Row] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return rows.filter { r in
+            (project == nil || r.project == project) && (matches(r, q) || hitsFor == q && hits[r.id] != nil)
+        }
+    }
+
+    func color(_ kind: Kind) -> String { colors[kind.rawValue] ?? kind.defaultColor }
+
+    // MARK: reading
+
+    func refresh() async {
+        if rows.isEmpty { phase = .loading }
+        do {
+            let list = try await api.list()
+            rows = list.artifacts
+            filesURL = list.filesURL
+            colors = list.colors ?? [:]
+            phase = .loaded(.now)
+            // An opened one with a new version (or one less): read again
+            for (id, a) in details {
+                if let r = rows.first(where: { $0.id == id }), r.version != a.version || (r.openComments ?? 0) != a.openComments {
+                    await open(id)
+                }
+            }
+            if let owner = try? await api.isOwner() { isOwner = owner }
+        } catch is CancellationError {
+        } catch {
+            phase = .failed(Library.say(error))
+        }
+    }
+
+    func open(_ id: String) async {
+        do {
+            details[id] = try await api.artifact(id)
+            detailErrors[id] = nil
+        } catch is CancellationError {
+        } catch let e as APIError where e.status == 404 {
+            details[id] = nil
+            detailErrors[id] = String(localized: "見つかりません")
+        } catch {
+            if details[id] == nil { detailErrors[id] = Library.say(error) }
+        }
+    }
+
+    /// The files' text: asked of the server for two characters or more
+    func search(_ query: String) async {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2 else { hits = [:]; hitsFor = ""; return }
+        do {
+            let r = try await api.search(q)
+            hits = r.hits
+            hitsFor = q
+        } catch {}
+    }
+
+    // MARK: changing (each answers with the artifact as it is now)
+
+    func addComment(_ id: String, version: Int, text: String) async throws {
+        put(try await api.addComment(id, version: version, at: nil, text: text))
+    }
+
+    func setDone(_ id: String, comment: String, done: Bool) async throws {
+        put(try await api.setDone(id, comment: comment, done: done))
+    }
+
+    func deleteComment(_ id: String, comment: String) async throws {
+        put(try await api.deleteComment(id, comment: comment))
+    }
+
+    func deleteVersion(_ id: String, _ v: Int) async throws {
+        put(try await api.deleteVersion(id, v))
+        await refresh()
+    }
+
+    func delete(_ id: String, latest: Int) async throws {
+        try await api.delete(id, latest: latest)
+        details[id] = nil
+        rows.removeAll { $0.id == id }
+        await refresh()
+    }
+
+    private func put(_ a: Artifact) {
+        details[a.id] = a
+        if let i = rows.firstIndex(where: { $0.id == a.id }) { rows[i].openComments = a.openComments }
+    }
+
+    /// What to tell the person: the server's words, or that the tailnet isn't reached
+    static func say(_ error: any Error) -> String {
+        if let e = error as? APIError { return e.message.isEmpty ? "HTTP \(e.status)" : e.message }
+        if error is URLError { return String(localized: "つながりません。Tailscale がオンか確かめてください。") }
+        return error.localizedDescription
+    }
+}

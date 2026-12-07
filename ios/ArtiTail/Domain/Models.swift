@@ -1,0 +1,166 @@
+import Foundation
+
+// What the server sends (internal/server/api.go, internal/store): values only, decoded at the edge.
+
+/// A row of the list (GET /api/artifacts): enough to find it; versions and comments come with the artifact.
+struct Row: Identifiable, Hashable, Sendable, Codable {
+    let id: String
+    let title: String
+    var description: String?
+    var tags: [String]?
+    var project: String?
+    var device: String?
+    var bot: Bool?
+    let entry: String
+    let version: Int
+    let updated: Date
+    var image: String?
+    var openComments: Int?
+    var related: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, description, tags, project, device, bot, entry, version, updated, image, related
+        case openComments = "open_comments"
+    }
+}
+
+struct ListResponse: Sendable, Decodable {
+    let filesURL: URL
+    let artifacts: [Row]
+    let version: String?
+    let colors: [String: String]?
+
+    enum CodingKeys: String, CodingKey {
+        case artifacts, version, colors
+        case filesURL = "files_url"
+    }
+}
+
+struct VersionInfo: Identifiable, Hashable, Sendable, Codable {
+    var id: Int { version }
+    let version: Int
+    let entry: String
+    let files: [String]
+    let created: Date
+    var createdBy: String?
+    var bot: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case version, entry, files, created, bot
+        case createdBy = "created_by"
+    }
+}
+
+struct Comment: Identifiable, Hashable, Sendable, Codable {
+    let id: String
+    let version: Int
+    var at: Double?
+    let text: String
+    let by: String
+    let created: Date
+    var doneIn: Int?
+
+    var isOpen: Bool { (doneIn ?? 0) == 0 }
+
+    enum CodingKeys: String, CodingKey {
+        case id, version, at, text, by, created
+        case doneIn = "done_in"
+    }
+}
+
+/// One artifact with its history (GET /api/artifacts/{id} → .artifact).
+struct Artifact: Identifiable, Hashable, Sendable, Codable {
+    let id: String
+    let title: String
+    var description: String?
+    var tags: [String]?
+    var project: String?
+    let entry: String
+    let version: Int
+    let versions: [VersionInfo]
+    var comments: [Comment]?
+    var related: [String]?
+
+    func at(_ v: Int?) -> VersionInfo? { versions.first { $0.version == (v ?? version) } }
+    var openComments: Int { (comments ?? []).filter(\.isOpen).count }
+}
+
+struct ArtifactResponse: Sendable, Decodable { let artifact: Artifact }
+
+/// A full-text hit (GET /api/search): the file the words are in, and the words around them
+struct Hit: Sendable, Decodable, Hashable {
+    let file: String
+    let text: String
+}
+
+/// hits: by artifact id
+struct SearchResponse: Sendable, Decodable {
+    let hits: [String: Hit]
+    var partial: Bool?
+}
+
+/// What a file is, by its name: as the page's kind() (ui/js/01-shared.js)
+enum Kind: String, Sendable, CaseIterable {
+    case html, video, pdf, doc, image, file
+
+    init(of name: String) {
+        let ext = (name as NSString).pathExtension.lowercased()
+        switch ext {
+        case "html", "htm": self = .html
+        case "mp4", "mov", "m4v", "webm": self = .video
+        case "pdf": self = .pdf
+        case "md", "markdown": self = .doc
+        case "png", "jpg", "jpeg", "gif", "webp", "svg", "heic", "heif", "avif": self = .image
+        default: self = .file
+        }
+    }
+
+    /// The page's default colors (KINDS); the owner's from settings win
+    var defaultColor: String {
+        switch self {
+        case .html: "#ff6b3d"
+        case .video: "#8b5cf6"
+        case .pdf: "#e5484d"
+        case .doc: "#3b82f6"
+        case .image: "#30a46c"
+        case .file: "#8e8e93"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .html: "chevron.left.forwardslash.chevron.right"
+        case .video: "play.rectangle.fill"
+        case .pdf: "doc.richtext"
+        case .doc: "doc.text"
+        case .image: "photo"
+        case .file: "doc"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .html: "HTML"
+        case .video: String(localized: "動画")
+        case .pdf: "PDF"
+        case .doc: "Markdown"
+        case .image: String(localized: "画像")
+        case .file: String(localized: "ファイル")
+        }
+    }
+}
+
+/// Where a file of a version is served (the files host): /<id>/v<n>/<path, each part escaped>
+func fileURL(_ files: URL, _ id: String, _ version: Int, _ name: String) -> URL {
+    var u = files.appending(path: id).appending(path: "v\(version)")
+    for part in name.split(separator: "/") { u = u.appending(path: String(part)) }
+    return u
+}
+
+/// Local search over the list's own fields (the server searches the files: Hit)
+func matches(_ r: Row, _ q: String) -> Bool {
+    let q = q.trimmingCharacters(in: .whitespaces)
+    if q.isEmpty { return true }
+    let fields = [r.title, r.description ?? "", r.project ?? "", r.device ?? ""] + (r.tags ?? [])
+    return fields.contains { $0.localizedStandardContains(q) }
+}

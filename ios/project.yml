@@ -1,0 +1,63 @@
+# The Xcode project is made from this: `xcodegen` here (brew install xcodegen), then open ArtiTail.xcodeproj.
+# Signing: put your team in Config/Local.xcconfig (DEVELOPMENT_TEAM = XXXXXXXXXX); it isn't committed.
+name: ArtiTail
+options:
+  bundleIdPrefix: io.github.mh-mobile
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: ja
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_STRICT_CONCURRENCY: complete
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+targets:
+  ArtiTail:
+    type: application
+    platform: iOS
+    sources:
+      - ArtiTail
+    info:
+      path: ArtiTail/Info.plist
+      properties:
+        CFBundleDisplayName: ArtiTail
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ja
+        CFBundleLocalizations: [ja, en]
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: io.github.mh-mobile.artitail
+            CFBundleURLSchemes: [artitail]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mh-mobile.artitail
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  ArtiTailTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - ArtiTailTests
+    dependencies:
+      - target: ArtiTail
+schemes:
+  ArtiTail:
+    build:
+      targets:
+        ArtiTail: all
+    test:
+      targets:
+        - ArtiTailTests

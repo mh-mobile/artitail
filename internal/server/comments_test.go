@@ -41,13 +41,14 @@ func TestComments(t *testing.T) {
 		hdr  []string
 		code int
 	}{
-		"not the owner":   {`{"version":1,"text":"x"}`, append([]string{"X-Owner", "no"}, page...), 403},
-		"not the page":    {`{"version":1,"text":"x"}`, nil, 403},
-		"latest (v0)":     {`{"version":0,"text":"x"}`, page, 404},
-		"missing version": {`{"version":2,"text":"x"}`, page, 404},
-		"empty":           {`{"version":1,"text":"  "}`, page, 400},
-		"too long":        {`{"version":1,"text":"` + strings.Repeat("あ", store.CommentMaxText+1) + `"}`, page, 400},
-		"forged author":   {`{"version":1,"text":"x","by":"someone"}`, page, 400},
+		"not the owner":     {`{"version":1,"text":"x"}`, append([]string{"X-Owner", "no"}, page...), 403},
+		"not the page":      {`{"version":1,"text":"x"}`, nil, 403},
+		"the app, not JSON": {`{"version":1,"text":"x"}`, []string{"Artitail-App", "1"}, 403},
+		"latest (v0)":       {`{"version":0,"text":"x"}`, page, 404},
+		"missing version":   {`{"version":2,"text":"x"}`, page, 404},
+		"empty":             {`{"version":1,"text":"  "}`, page, 400},
+		"too long":          {`{"version":1,"text":"` + strings.Repeat("あ", store.CommentMaxText+1) + `"}`, page, 400},
+		"forged author":     {`{"version":1,"text":"x","by":"someone"}`, page, 400},
 	} {
 		if rec := do(app, "POST", p, c.body, c.hdr...); rec.Code != c.code {
 			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
@@ -90,6 +91,14 @@ func TestComments(t *testing.T) {
 	}
 	if rec := do(app, "DELETE", cp, "", page...); rec.Code != 200 || len(comments(t, a, m.ID)) != 0 {
 		t.Errorf("delete: %d", rec.Code)
+	}
+	// The iOS app is the page too: its header in place of the browser's
+	app1 := []string{"Artitail-App", "1", "Content-Type", "application/json"}
+	if rec := do(app, "POST", p, `{"version":2,"text":"from the app"}`, app1...); rec.Code != 200 || len(comments(t, a, m.ID)) != 1 {
+		t.Fatalf("the app's comment: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(app, "DELETE", p+"/"+comments(t, a, m.ID)[0].ID, "", app1...); rec.Code != 200 {
+		t.Fatalf("the app's delete: %d", rec.Code)
 	}
 	// At most store.CommentsMax: refused, nothing dropped
 	for i := range store.CommentsMax {

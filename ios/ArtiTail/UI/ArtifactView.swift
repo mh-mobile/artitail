@@ -1,0 +1,195 @@
+import SwiftUI
+
+/// One artifact: the version picked (the latest unless another is), what it is, and its comments.
+struct ArtifactView: View {
+    @Environment(Library.self) private var library
+    @Environment(Server.self) private var server
+    @Environment(\.openURL) private var openURL
+    let id: String
+    let select: (String?) -> Void // another artifact (a related one), or none (this one deleted)
+    @State private var version: Int? // nil: the latest, which follows new versions
+    @State private var showComments = false
+    @State private var askDelete = false
+    @State private var error: String?
+
+    var body: some View {
+        Group {
+            if let a = library.details[id], let files = library.filesURL, let ver = a.at(version) {
+                VStack(spacing: 0) {
+                    Header(artifact: a, ver: ver, select: select)
+                    Content(id: a.id, ver: ver, files: files, title: a.title)
+                }
+                .toolbar { toolbar(a, ver) }
+                .sheet(isPresented: $showComments) { CommentsView(id: a.id, shown: ver.version) }
+                .confirmationDialog("「\(a.title)」を削除しますか？", isPresented: $askDelete, titleVisibility: .visible) {
+                    if a.versions.count > 1 {
+                        Button("この版（v\(ver.version)）だけ削除", role: .destructive) { run { try await library.deleteVersion(a.id, ver.version); version = nil } }
+                    }
+                    Button(a.versions.count > 1 ? "すべての版を削除" : "削除", role: .destructive) { run { try await library.delete(a.id, latest: a.version); select(nil) } }
+                }
+                .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+            } else if let why = library.detailErrors[id] {
+                ContentUnavailableView(why, systemImage: "questionmark.folder")
+            } else {
+                ProgressView()
+            }
+        }
+        .navigationTitle(library.details[id]?.title ?? library.rows.first { $0.id == id }?.title ?? "")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await library.open(id) }
+        .onChange(of: library.details[id]?.versions) { _, now in
+            if let v = version, !(now ?? []).contains(where: { $0.version == v }) { version = nil } // deleted elsewhere
+        }
+    }
+
+    @ToolbarContentBuilder
+    private func toolbar(_ a: Artifact, _ ver: VersionInfo) -> some ToolbarContent {
+        if a.versions.count > 1 {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("版", selection: Binding(get: { ver.version }, set: { version = $0 == a.version ? nil : $0 })) {
+                        ForEach(a.versions.reversed()) { v in
+                            Text(v.version == a.version ? "v\(v.version)（最新）" : "v\(v.version)")
+                                .tag(v.version)
+                        }
+                    }
+                } label: {
+                    Text("v\(ver.version)").monospacedDigit()
+                }
+                .accessibilityLabel(Text("版 v\(ver.version)"))
+            }
+        }
+        if library.isOwner {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showComments = true } label: {
+                    Label("コメント", systemImage: a.openComments > 0 ? "text.bubble.fill" : "text.bubble")
+                }
+                .badge(a.openComments)
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                if let files = library.filesURL {
+                    let url = fileURL(files, a.id, ver.version, ver.entry)
+                    ShareLink(item: url) { Label("ファイルを共有", systemImage: "square.and.arrow.up") }
+                }
+                if let u = server.url {
+                    Button { openURL(URL(string: "#\(a.id)" + (version.map { "/v\($0)" } ?? ""), relativeTo: u) ?? u) } label: {
+                        Label("Web で開く", systemImage: "safari")
+                    }
+                }
+                Button(role: .destructive) { askDelete = true } label: { Label("削除", systemImage: "trash") }
+            } label: {
+                Label("その他", systemImage: "ellipsis.circle")
+            }
+        }
+    }
+
+    private func run(_ f: @escaping () async throws -> Void) {
+        Task {
+            do { try await f() } catch { self.error = Library.say(error) }
+        }
+    }
+}
+
+/// Under the title: what it is and from where, its description, and the artifacts related to it.
+private struct Header: View {
+    @Environment(Library.self) private var library
+    let artifact: Artifact
+    let ver: VersionInfo
+    let select: (String?) -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        let a = artifact
+        // Related both ways: those it names, and those naming it
+        let related = library.rows.filter { $0.id != a.id && ((a.related ?? []).contains($0.id) || ($0.related ?? []).contains(a.id)) }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if let d = a.description?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty {
+                Text(d).font(.footnote).lineLimit(expanded ? nil : 2)
+                    .onTapGesture { expanded.toggle() }
+            }
+            if !related.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        Text("関連").font(.caption).foregroundStyle(.secondary)
+                        ForEach(related) { r in
+                            Button(r.title) { select(r.id) }.font(.caption).buttonStyle(.bordered).buttonBorderShape(.capsule)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal).padding(.vertical, 6)
+    }
+
+    private var subtitle: String {
+        let pics = ver.files.filter { Kind(of: $0) == .image }.count
+        let kind = Kind(of: ver.entry)
+        var parts = [kind == .image && pics > 1 ? String(localized: "画像 \(pics) 枚") : kind.label, "v\(ver.version)",
+                     ver.created.formatted(.relative(presentation: .named))]
+        if let by = ver.createdBy { parts.append(ver.bot == true ? String(localized: "\(by)（ボット）") : by) }
+        if let p = artifact.project { parts.append(p) }
+        parts += artifact.tags ?? []
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// The version's entry, shown as its kind is: a page or notes in a web view (the files host's own sandbox),
+/// a video in the system player (picture in picture), photos one under another.
+private struct Content: View {
+    let id: String
+    let ver: VersionInfo
+    let files: URL
+    let title: String
+
+    var body: some View {
+        let url = fileURL(files, id, ver.version, ver.entry)
+        switch Kind(of: ver.entry) {
+        case .html, .pdf:
+            WebView(url: url)
+        case .doc: // the server's script-free rendering
+            WebView(url: url.appending(queryItems: [URLQueryItem(name: "render", value: nil)]))
+        case .video:
+            VideoView(url: url)
+        case .image where ver.entry.lowercased().hasSuffix(".svg"):
+            WebView(url: url)
+        case .image:
+            Photos(urls: ver.files.filter { Kind(of: $0) == .image && !$0.lowercased().hasSuffix(".svg") }
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                .map { fileURL(files, id, ver.version, $0) })
+        case .file:
+            ContentUnavailableView {
+                Label(ver.entry, systemImage: Kind.file.symbol)
+            } actions: {
+                ShareLink(item: url) { Text("開く・共有") }
+            }
+        }
+    }
+}
+
+/// Photos uploaded together: all of them, in order
+private struct Photos: View {
+    let urls: [URL]
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 8) {
+                ForEach(urls, id: \.self) { u in
+                    AsyncImage(url: u) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFit()
+                        } else if phase.error != nil {
+                            Link(u.lastPathComponent, destination: u).padding()
+                        } else {
+                            ProgressView().frame(height: 200)
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 8)
+        }
+    }
+}

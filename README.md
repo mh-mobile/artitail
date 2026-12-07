@@ -118,6 +118,21 @@ Send or save: the share button in the viewer offers the version's files. On iPho
 
 Icon colors: in Settings, the owner picks each kind's color (HTML, video, PDF, Markdown, image, other files) for the list's icons; Reset puts the default back. They are kept on the Mac (`.settings.json` in the data folder), so every device shows them.
 
+## iOS app
+
+`ios/` has a SwiftUI app for iPhone (and an unfolded iPhone Duo or an iPad: the list and the artifact side by side). It isn't on the App Store; build it yourself with Xcode. It reaches ArtiTail over Tailscale, as Safari does: turn Tailscale on, then type the address on first launch (the app keeps only that, on the phone).
+
+It shows the list (search by fields and by the files' text, projects), the artifact (pages and Markdown in a web view that keeps nothing between artifacts, videos in the system player with picture in picture, PDFs, photos), its versions, description and related artifacts, and the owner's comments (swipe or long-press one to mark it addressed or delete it), and it deletes. The rest (Ask AI, diffs, share links, adding, settings) is on the web page: Settings → Open on the Web.
+
+```sh
+brew install xcodegen
+cd ios && xcodegen        # makes ArtiTail.xcodeproj from project.yml
+echo 'DEVELOPMENT_TEAM = <your team id>' > Config/Local.xcconfig   # not committed
+open ArtiTail.xcodeproj   # run on your phone
+```
+
+The app sends `Artitail-App: 1`, which the server takes as its page for what only the page does (comments, as the browser's `Sec-Fetch-Site: same-origin`). Another site's page can't send that header (it would need CORS).
+
 ## Backup
 
 The gear (Settings) exports every artifact and version as a zip, and imports one. Exporting there needs about as much free disk as the artifacts take.
@@ -188,7 +203,7 @@ Each render runs in a child process. A file whose render is too slow (5 s), too 
 
 ## Not yet
 
-HTML thumbnails, native iOS app.
+HTML thumbnails.
 
 ## Code map
 
@@ -202,6 +217,7 @@ Three Go packages: `main` (the root) starts the service, `internal/store` keeps 
 | Share links | `internal/server/`: `share.go`: the links and the app's share API · `share_public.go`: the public server and its Funnel node |
 | Disk | `internal/store/`: `store.go`: artifacts, versions, names, limits, what a bot may touch, and the errors a person can cause (with their Japanese, `Words`) · `comments.go`: comments for the next version · `backup.go`: the backup zip (also `-export`, `-import`) · `settings.go`: the settings switches · `thumb.go`: video and photo thumbnails, and a video's frame for Ask AI |
 | UI | `internal/server/ui/`: `index.html`, `app.css`, `en.js`, `js/*.js`: edited apart, served as one page (the script stays inline, pinned by hash). `js/`'s files (list, viewer, diff, upload, share, ask, comments…) are joined in their names' order and run top to bottom, so keep it. Its texts are Japanese, through `t()`; `en.js` has the English for each, which `i18n_test.go` checks. |
+| iOS app | `ios/`: `project.yml` (XcodeGen), `ArtiTail/Domain` (the server's JSON as values), `Network/API.swift` (the requests), `State/` (`Library`: what the screens read; `Server`: the address), `UI/` (list, artifact, players, comments). Tests: `ArtiTailTests`, run with `xcodebuild test`. |
 | Release | `scripts/release.sh <version>`: the release gate (gofmt, vet, tests and govulncheck on a clean export of HEAD), then the tag, the Homebrew formula, a restart of the service and a check that it's live. `GATE_ONLY=1` runs the gate only. |
 
 A new route goes in the `*Routes` function of its part; a check for every request goes in `internal/server/http.go`, and a route bots may use also in `botRoutes` (`http.go`).

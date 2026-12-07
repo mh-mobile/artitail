@@ -48,6 +48,9 @@ var Version = "dev"
 
 const whoHeader, ownerHeader, nodeHeader, botHeader = "Artitail-Who", "Artitail-Owner", "Artitail-Node", "Artitail-Bot"
 
+// appHeader: sent by the iOS app (ios/), which is the page for uiOnly
+const appHeader = "Artitail-App"
+
 func (a *App) device(r *http.Request) (id string, bot bool) {
 	if d, ok := r.Context().Value(deviceKey{}).(store.Device); ok {
 		return d.Node, d.Bot
@@ -292,13 +295,14 @@ func escapePath(p string) string {
 }
 
 // decodeBody reads a small JSON body; false means it answered 400.
-// uiOnly lets a request through only from the ArtiTail page: a browser says same-origin and JSON. Used for
-// what a person decides (making something public, spending their AI plan). An agent's curl can fake it, but
-// won't do it by mistake. (The tailnet is the trust boundary, as everywhere here.)
+// uiOnly lets a request through only from the ArtiTail page or app: a browser says same-origin, the iOS app
+// sends appHeader, and both JSON. Used for what a person decides (making something public, spending their AI
+// plan). An agent's curl can fake it, but won't do it by mistake. (The tailnet is the trust boundary, as
+// everywhere here.) Another site's page can't send appHeader: a custom header needs CORS, which isn't answered.
 func uiOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if r.Header.Get("Sec-Fetch-Site") != "same-origin" || ct != "application/json" {
+		if r.Header.Get("Sec-Fetch-Site") != "same-origin" && r.Header.Get(appHeader) == "" || ct != "application/json" {
 			http.Error(w, "this is done from the ArtiTail page only", http.StatusForbidden)
 			return
 		}

@@ -1,0 +1,48 @@
+import Foundation
+import Observation
+
+/// Which ArtiTail this app shows: its address, typed once (a tailnet's name is never in the code).
+@MainActor @Observable final class Server {
+    private static let key = "server"
+
+    private(set) var url: URL?
+    private(set) var library: Library?
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let s = defaults.string(forKey: Server.key), let u = URL(string: s) { use(u) }
+    }
+
+    /// Tries the address (the list must come), then keeps it
+    func connect(_ text: String) async throws {
+        guard let u = Server.address(text) else { throw APIError(status: 0, message: String(localized: "https:// から始まるアドレスを入れてください")) }
+        _ = try await API(base: u).list()
+        defaults.set(u.absoluteString, forKey: Server.key)
+        use(u)
+    }
+
+    func forget() {
+        defaults.removeObject(forKey: Server.key)
+        url = nil
+        library = nil
+    }
+
+    private func use(_ u: URL) {
+        url = u
+        library = Library(api: API(base: u))
+    }
+
+    /// "artitail.example.ts.net" or a full URL; only the scheme and host (and a port) are kept
+    nonisolated static func address(_ text: String) -> URL? {
+        var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.isEmpty { return nil }
+        if !s.contains("://") { s = "https://" + s }
+        guard var c = URLComponents(string: s), let host = c.host, !host.isEmpty, c.scheme == "https" || c.scheme == "http" else { return nil }
+        c.path = ""
+        c.query = nil
+        c.fragment = nil
+        return c.url
+    }
+}
