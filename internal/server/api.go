@@ -203,8 +203,24 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		for i, m := range list {
 			rows[i] = listRowOf(m)
 		}
-		writeBigJSON(w, r, map[string]any{"files_url": a.FilesURL, "artifacts": rows, "version": Version})
+		writeBigJSON(w, r, map[string]any{"files_url": a.FilesURL, "artifacts": rows, "version": Version, "colors": a.Settings.Load().Colors})
 	})
+	// {kind, color}: the list's icon color for a kind ("" the default); the page reads them with the list
+	mux.HandleFunc("POST /api/colors", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Kind, Color string }
+		if !decodeBody(w, r, &in) {
+			return
+		}
+		var bad error
+		if err := a.Settings.Update(func(s *store.Settings) { bad = s.KindColor(in.Kind, in.Color) }); bad != nil {
+			http.Error(w, bad.Error(), http.StatusBadRequest)
+			return
+		} else if err != nil {
+			serverErr(w, r, "colors", err)
+			return
+		}
+		writeJSON(w, map[string]any{"colors": a.Settings.Load().Colors})
+	})))
 	// ?v=: that version's files against the version before it (the page diffs the text itself)
 	mux.HandleFunc("GET /api/artifacts/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
 		node, bot := a.device(r)

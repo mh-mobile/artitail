@@ -50,3 +50,22 @@ $("#imp").addEventListener("change", async () => {
     load(); // what went in before a failure shows too
   }
 });
+// The list's kind icons in the owner's colors: kept on the Mac, so every device shows them
+function colorRows(owner) {
+  $("#set-colors-st").textContent = aiSt && !owner ? t("この ArtiTail の持ち主だけが変えられます。") : "";
+  $("#set-colors").replaceChildren(...Object.entries(KINDS).map(([k, [i, def]]) => {
+    const pick = el("input", { type: "color", value: kindColors[i] || def, disabled: !owner });
+    pick.setAttribute("aria-label", t("{0} の色", t(k)));
+    const back = el("button", { type: "button", className: "kreset", textContent: t("元に戻す"), hidden: !kindColors[i], disabled: !owner });
+    const save = async color => {
+      const r = await fetch("/api/colors", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: i, color }) }).catch(() => null);
+      if (r?.ok) kindColors = (await r.json()).colors || {};
+      $("#set-colors-st").textContent = r?.ok ? "" : r ? t("保存できませんでした：") + ((await r.text()).trim() || r.status) : t("送れませんでした。Tailscale の接続を確認してください。");
+      paintKinds(); colorRows(owner); // not saved: back to the saved one
+    };
+    pick.oninput = () => document.documentElement.style.setProperty("--k-" + i, pick.value); // seen while picking
+    pick.onchange = () => save(pick.value);
+    back.onclick = () => save("");
+    return el("div", { className: "kcol" }, capsule(k), el("span", { textContent: t(k) }), pick, back);
+  }));
+}

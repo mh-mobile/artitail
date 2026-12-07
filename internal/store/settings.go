@@ -5,6 +5,9 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"regexp"
+	"slices"
+	"strings"
 	"sync"
 )
 
@@ -13,6 +16,34 @@ import (
 type Settings struct {
 	Share bool `json:"share"`
 	Ask   bool `json:"ask"`
+	// Colors: the owner's colors for the list's kind icons, by kind (KindColor); a kind left out has the page's own
+	Colors map[string]string `json:"colors,omitempty"`
+}
+
+// The kinds a color may be set for (the page's icon names: ui/js KINDS), and how a color is written.
+var (
+	ColorKinds = []string{"html", "video", "pdf", "doc", "image", "file"}
+	reColor    = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+)
+
+// ErrColor: a kind not in ColorKinds, or a color not #rrggbb.
+var ErrColor = errors.New("a kind of html, video, pdf, doc, image or file, and a color as #rrggbb (empty: the default)")
+
+// KindColor sets kind's color in s; "" puts back the default.
+func (s *Settings) KindColor(kind, color string) error {
+	color = strings.ToLower(color)
+	if !slices.Contains(ColorKinds, kind) || color != "" && !reColor.MatchString(color) {
+		return ErrColor
+	}
+	if color == "" {
+		delete(s.Colors, kind)
+		return nil
+	}
+	if s.Colors == nil {
+		s.Colors = map[string]string{}
+	}
+	s.Colors[kind] = color
+	return nil
 }
 
 type SettingsFile struct {
@@ -22,6 +53,9 @@ type SettingsFile struct {
 
 // Load returns the switches; all off if the file can't be read.
 func (f *SettingsFile) Load() Settings {
+	if f == nil { // none kept (tests)
+		return Settings{}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s, _ := f.Read()

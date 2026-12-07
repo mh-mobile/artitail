@@ -127,6 +127,7 @@ async function load() {
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
     filesURL = j.files_url; all = j.artifacts; loaded = true; $("#ver-app").textContent = j.version || "";
+    kindColors = j.colors || {}; paintKinds();
     if (all.some(x => x.id === gone)) gone = ""; // back (a backup read in): it opens again
     for (const k of failedLeads) leads.delete(k); // thumbnails that failed get another try
     failedLeads.clear();
