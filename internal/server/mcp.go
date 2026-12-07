@@ -69,7 +69,7 @@ type DeleteVersionIn struct {
 
 type ListIn struct {
 	Query   string `json:"query,omitempty" jsonschema:"case-insensitive substring of title, description, tags or the entry file name (e.g. pdf)"`
-	InFiles bool   `json:"in_files,omitempty" jsonschema:"with query: also find it in the latest version's text (pages, Markdown, code, subtitles); in_files says where"`
+	InFiles bool   `json:"in_files,omitempty" jsonschema:"with query (2 to 100 characters): also find it in the latest version's text (pages, Markdown, code, subtitles); in_files says where"`
 	Tag     string `json:"tag,omitempty" jsonschema:"exact tag filter"`
 	Project string `json:"project,omitempty" jsonschema:"only this project (repository name, case-insensitive)"`
 	Device  string `json:"device,omitempty" jsonschema:"only those first published from this tailnet device (its name, as in versions[0].created_by; case-insensitive)"`

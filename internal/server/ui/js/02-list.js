@@ -33,8 +33,9 @@ const follow = a => {
   const r = a && brief(a);
   if (!r) return;
   if ([...picked].some(tag => !(r.tags || []).includes(tag))) picked.clear();
-  const q = $("#q").value.trim().toLowerCase().replace(/^[#@]/, "");
-  if (q && ![r.title, r.description, ...(r.tags || []), r.project, r.entry, r.device].join("\n").toLowerCase().includes(q)) $("#q").value = "";
+  const raw = $("#q").value.trim().toLowerCase(), by = raw[0], q = raw.replace(/^[#@]/, ""); // as list.go's matches
+  const fields = by === "#" ? r.tags || [] : by === "@" ? [r.device] : [r.title, r.description, ...(r.tags || []), r.project, r.entry];
+  if (q && !fields.join("\n").toLowerCase().includes(q)) $("#q").value = "";
   if (!inDev(r)) { dev = r.device || ""; try { localStorage.setItem("artitail.device", dev); } catch {} }
   if (!inProj(r)) { proj = r.project || NONE; try { localStorage.setItem("artitail.project", proj); } catch {} }
   if (!!r.done !== done) done = !!r.done;
