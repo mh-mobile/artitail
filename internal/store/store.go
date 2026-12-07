@@ -65,6 +65,8 @@ type Meta struct {
 	// RequestID: the caller's id for this publish (MCP request_id, HTTP Idempotency-Key); the same again, from
 	// the same device, gets the first one's result (a retry after a lost answer). Never stored
 	RequestID string `json:"-"`
+	// IDLater: ID comes with the files (HTTP's multipart), so a request id is matched only once they are read
+	IDLater bool `json:"-"`
 }
 
 // metaFile is a meta as meta.json holds it: with its creator, which Meta leaves out of everything sent.
@@ -225,7 +227,7 @@ func (s *Store) replayed(in *Meta, early bool) (m *Meta, ok bool, err error) {
 	if !done || time.Since(d.at) >= reqKeep {
 		return nil, false, nil
 	}
-	if d.asked != in.ID {
+	if d.asked != in.ID || early && in.IDLater {
 		if early {
 			return nil, false, errLater
 		}
@@ -294,14 +296,15 @@ var ErrBehind = Words{"base_version が最新の版ではありません（そ�
 const MaxRelated = 20
 
 // related checks ids for the artifact self (under s.mu): ones d may touch, not self, each once; nil for none.
-// An id unknown and a bot's not its own are refused alike: a bot doesn't learn what else exists.
-func (s *Store) related(self string, ids []string, d Device) ([]string, error) {
+// An id unknown and a bot's not its own are refused alike: a bot doesn't learn what else exists. by made self:
+// a bot's artifact names only that bot's (it reads its related ids), whoever links them.
+func (s *Store) related(self string, ids []string, d, by Device) ([]string, error) {
 	out := []string{}
 	for _, id := range ids {
 		if id = strings.TrimSpace(id); id == "" || id == self || slices.Contains(out, id) {
 			continue
 		}
-		if m, err := s.get(id); err != nil || !d.may(m) {
+		if m, err := s.get(id); err != nil || !d.may(m) || !by.may(m) {
 			return nil, fmt.Errorf("related: no artifact with id %q", id)
 		}
 		out = append(out, id)
@@ -615,7 +618,11 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		m.Tags = t
 	}
 	if in.Related != nil { // nil: kept
-		if m.Related, err = s.related(m.ID, in.Related, Device{in.Creator, in.Bot}); err != nil {
+		by := Device{m.Creator, in.Bot} // who made it: a new one's maker is this publish's
+		if len(m.Versions) > 0 {
+			by.Bot = m.Versions[0].Bot
+		}
+		if m.Related, err = s.related(m.ID, in.Related, Device{in.Creator, in.Bot}, by); err != nil {
 			return nil, err
 		}
 	}
@@ -1044,7 +1051,7 @@ func (s *Store) Edit(id string, d Device, title, description *string, tags *[]st
 		m.Tags = cleanTags(*tags)
 	}
 	if related != nil {
-		if m.Related, err = s.related(id, *related, d); err != nil {
+		if m.Related, err = s.related(id, *related, d, Device{m.Creator, m.Versions[0].Bot}); err != nil {
 			return nil, err
 		}
 	}

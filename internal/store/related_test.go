@@ -31,6 +31,13 @@ func TestRelated(t *testing.T) {
 	if unknown == nil || notOwn == nil || strings.Replace(notOwn.Error(), a.ID, "000000000000", 1) != unknown.Error() {
 		t.Errorf("a bot: %v / %v", unknown, notOwn)
 	}
+	// The owner can't make a bot's artifact name theirs (the bot reads its related ids); theirs may name the bot's
+	if _, err := s.Edit(b.ID, Device{}, nil, nil, nil, nil, &[]string{a.ID}); err == nil {
+		t.Error("a bot's artifact named the owner's")
+	}
+	if b2, err := pub("", []string{b.ID}, bot); err != nil || !slices.Equal(b2.Related, []string{b.ID}) {
+		t.Errorf("a bot's new one naming its own: %v", err)
+	}
 	if m, err := s.Edit(c.ID, Device{}, nil, nil, nil, nil, &[]string{c.ID, b.ID}); err != nil || !slices.Equal(m.Related, []string{b.ID}) {
 		t.Errorf("edit: %v %v", err, m.Related)
 	}

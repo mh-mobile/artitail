@@ -99,14 +99,16 @@ function apply() {
 }
 // Words in the artifacts' text (pages, Markdown, code, subtitles): the server reads their files, once typing pauses.
 // The hits are of hitQ: another query's never pick rows.
-let hits = new Map(), hitQ = "", hitSeq = 0, hitTimer = 0;
+let hits = new Map(), hitQ = "", hitSeq = 0, hitTimer = 0, hitStop = null;
 function findText(again) {
   clearTimeout(hitTimer);
+  hitStop?.abort(); // the server stops reading for a search no one waits for
   const q = $("#q").value.trim().toLowerCase(), seq = ++hitSeq;
   if (/^[#@]/.test(q) || [...q].length < 2) { if (hitQ) { hits = new Map(); hitQ = ""; apply(); } return; }
   if (q === hitQ && !again) return;
   hitTimer = setTimeout(async () => {
-    const r = await fetch("/api/search?q=" + encodeURIComponent(q)).catch(() => null);
+    hitStop = new AbortController();
+    const r = await fetch("/api/search?q=" + encodeURIComponent(q), { signal: hitStop.signal }).catch(() => null);
     const j = r?.ok ? await r.json().catch(() => null) : null;
     if (seq !== hitSeq || !j) return; // typed on since, or failed: the list's own matches stay
     hits = new Map(Object.entries(j.hits || {})); hitQ = q; apply();

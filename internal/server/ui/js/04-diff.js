@@ -50,7 +50,8 @@ $("#dif").addEventListener("click", async () => {
   $("#df-what").textContent = `v${j.from} → v${j.to}` + " · " + (files.length === same ? t("ファイルの中身は同じです") : t("変わったファイル {0}", files.length - same));
   $("#df-list").replaceChildren(...files.filter(f => f.status !== "same").map(f => {
     const li = el("li", {}, el("span", { className: "st " + f.status, textContent: t(STATUS[f.status]) }), el("span", { className: "fn", textContent: f.was ? f.was + " → " + f.name : f.name }));
-    if (f.status === "changed" && TEXTY.test(f.name)) {
+    if (f.status === "changed" && TEXTY.test(f.name) && Math.max(f.size, f.was_size) > 1 << 20) li.append(el("span", { className: "files", textContent: t("長すぎて、ここでは比べられません") }));
+    else if (f.status === "changed" && TEXTY.test(f.name)) { // a big one fetched whole could hang a phone
       const b = el("button", { type: "button", textContent: t("行の差分") });
       b.onclick = async () => {
         b.disabled = true;

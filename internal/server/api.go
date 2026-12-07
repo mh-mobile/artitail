@@ -63,7 +63,7 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	in := store.Meta{CreatedBy: a.whoami(r)} // multipart fields can't override these
 	in.Creator, in.Bot = a.device(r)
-	in.RequestID = r.Header.Get("Idempotency-Key")
+	in.RequestID, in.IDLater = r.Header.Get("Idempotency-Key"), true
 	owner, asked := a.isOwner(r), []string(nil)
 	m, err := a.Store.Publish(&in, func(put func(string, io.Reader) error) error {
 		for {

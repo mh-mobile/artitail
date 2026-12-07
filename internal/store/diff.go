@@ -15,6 +15,9 @@ type FileDiff struct {
 	Name   string `json:"name"`
 	Was    string `json:"was,omitempty"`
 	Status string `json:"status"`
+	// Of a changed one, the bytes now and before (the page compares lines of small ones only)
+	Size    int64 `json:"size,omitempty"`
+	WasSize int64 `json:"was_size,omitempty"`
 }
 
 // Diff compares version v of artifact id with the version before it in its history (numbers skip deleted
@@ -49,6 +52,9 @@ func (s *Store) Diff(id string, v int) (from int, out []FileDiff, err error) {
 		} else if sameFile(file(a.Version, w), file(b.Version, f)) {
 			d.Status = "same"
 		}
+		if d.Status == "changed" {
+			d.Size, d.WasSize = size(file(b.Version, f)), size(file(a.Version, w))
+		}
 		out = append(out, d)
 	}
 	for _, f := range a.Files {
@@ -57,6 +63,13 @@ func (s *Store) Diff(id string, v int) (from int, out []FileDiff, err error) {
 		}
 	}
 	return a.Version, out, nil
+}
+
+func size(p string) int64 {
+	if fi, err := os.Stat(p); err == nil {
+		return fi.Size()
+	}
+	return 0
 }
 
 // sameFile: p and q hold the same bytes; at once for a file kept from the last version (one file, linked).

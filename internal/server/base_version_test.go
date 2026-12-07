@@ -103,4 +103,16 @@ func TestRequestIDOverMCPAndHTTP(t *testing.T) {
 	if m, _ := a.Store.Get(v1.ID); m.Version != 2 {
 		t.Errorf("v%d", m.Version)
 	}
+	// A key that made a new artifact, sent again with another's id: refused, not that artifact's answer
+	b, ct := multipartBody(t, map[string]string{"title": "new"}, map[string]string{"index.html": "z"})
+	if rec := post(app, b, ct, "Idempotency-Key", "c"); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	b, ct = multipartBody(t, map[string]string{"id": v1.ID}, map[string]string{"index.html": "w"})
+	if rec := post(app, b, ct, "Idempotency-Key", "c"); rec.Code != 400 || !strings.Contains(rec.Body.String(), "request_id") {
+		t.Errorf("reused for another: %d %s", rec.Code, rec.Body)
+	}
+	if m, _ := a.Store.Get(v1.ID); m.Version != 2 {
+		t.Errorf("published: v%d", m.Version)
+	}
 }
