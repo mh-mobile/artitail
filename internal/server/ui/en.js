@@ -215,5 +215,19 @@ const EN = {
   "前の写真": "Previous photo",
   "次の写真": "Next photo",
   "すべての版（成果物ごと）": "Every version (the whole artifact)",
-  "元に戻せません。": "This can't be undone."
+  "元に戻せません。": "This can't be undone.",
+  "差分": "Diff",
+  "前の版から変わったところ": "What changed since the version before",
+  "前の版との差分": "Changes since the version before",
+  "差分を読み込めませんでした：": "Couldn't load the changes: ",
+  "読み込めませんでした": "Couldn't load it",
+  "ファイルの中身は同じです": "The files are the same",
+  "変わったファイル {0}": "Files changed: {0}",
+  "同じファイル {0}": "Unchanged: {0}",
+  "変更": "Changed",
+  "新規": "New",
+  "なくなった": "Removed",
+  "行の差分": "Line changes",
+  "長すぎて、ここでは比べられません": "Too long to compare here",
+  "{0} 行": "{0} lines"
 };

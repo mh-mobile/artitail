@@ -421,6 +421,7 @@ function show() {
   const canSrc = ver && (["HTML", "Markdown"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
   const src = canSrc && srcFor === a.id;
   $("#src").hidden = !canSrc;
+  $("#dif").hidden = !ver || a.versions.indexOf(ver) < 1; // the first has nothing before it
   $("#src").setAttribute("aria-pressed", String(!!src));
   // Rebuilt on every show so a version published while viewing an old one appears.
   $("#ver").hidden = !a || a.versions.length < 2;
@@ -506,6 +507,75 @@ const descToggle = () => { const d = $("#vdesc"); if (d.hasAttribute("role")) d.
 $("#vdesc").addEventListener("click", descToggle);
 $("#vdesc").addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); descToggle(); } });
 addEventListener("resize", descFit);
+// ==== Diff: the version shown against the one before it in its history ====
+// The server says which files changed; the text of a changed one is compared here, line by line
+const TEXTY = /\.(html?|css|m?js|cjs|jsx|tsx?|mdx?|markdown|txt|json|ya?ml|toml|py|go|rs|swift|sh|srt|vtt|csv|svg|xml)$/i;
+// The lines of y against x: [" ", line] kept, ["-", line] gone, ["+", line] new. null: too long to compare here
+function lineDiff(x, y) {
+  let p = 0, s = 0;
+  while (p < x.length && p < y.length && x[p] === y[p]) p++;
+  while (s < x.length - p && s < y.length - p && x[x.length - 1 - s] === y[y.length - 1 - s]) s++;
+  const a = x.slice(p, x.length - s), b = y.slice(p, y.length - s), n = a.length, m = b.length, w = m + 1;
+  if (n * m > 4e6) return null;
+  const L = new Uint16Array((n + 1) * w); // L[i*w+j]: the longest common lines of a[i:] and b[j:] (at most 2000)
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    L[i * w + j] = a[i] === b[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1]);
+  const ops = x.slice(0, p).map(l => [" ", l]);
+  for (let i = 0, j = 0; i < n || j < m;) {
+    if (i < n && j < m && a[i] === b[j]) { ops.push([" ", a[i]]); i++; j++; }
+    else if (i < n && (j === m || L[(i + 1) * w + j] >= L[i * w + j + 1])) ops.push(["-", a[i++]]); // the old line first
+    else ops.push(["+", b[j++]]);
+  }
+  return ops.concat(x.slice(x.length - s).map(l => [" ", l]));
+}
+// The changes with three lines around each; the rest as "⋯ N 行". Text only: the artifact's lines never become markup
+function diffView(ops) {
+  const near = ops.map(() => false);
+  ops.forEach((o, k) => { if (o[0] !== " ") for (let d = -3; d <= 3; d++) if (ops[k + d]) near[k + d] = true; });
+  const pre = el("pre", { className: "df" });
+  let skip = 0;
+  const skipped = () => { if (skip) pre.append(el("span", { className: "skip", textContent: "⋯ " + t("{0} 行", skip) + "\n" })); skip = 0; };
+  ops.forEach((o, k) => {
+    if (!near[k]) { skip++; return; }
+    skipped();
+    pre.append(el("span", { className: o[0] === "+" ? "add" : o[0] === "-" ? "del" : "", textContent: o[0] + " " + o[1] + "\n" }));
+  });
+  skipped();
+  return pre;
+}
+const STATUS = { changed: "変更", added: "新規", removed: "なくなった" };
+$("#dif").addEventListener("click", async () => {
+  const a = cur, ver = a && a.versions.find(x => x.version === (parseHash().v || a.version));
+  if (!ver) return;
+  $("#df-what").textContent = t("読み込み中…");
+  $("#df-list").replaceChildren();
+  $("#df").showModal();
+  const r = await fetch(`/api/artifacts/${a.id}/diff?v=${ver.version}`).catch(() => null);
+  const j = r?.ok ? await r.json().catch(() => null) : null;
+  if (cur !== a) return;
+  if (!j) { $("#df-what").textContent = r ? t("差分を読み込めませんでした：") + ((await r.text().catch(() => "")).trim() || r.status) : t("送れませんでした。Tailscale の接続を確認してください。"); return; }
+  const order = ["changed", "added", "removed", "same"], files = j.files.sort((x, y) => order.indexOf(x.status) - order.indexOf(y.status) || byName(x.name, y.name));
+  const same = files.filter(f => f.status === "same").length;
+  $("#df-what").textContent = `v${j.from} → v${j.to}` + " · " + (files.length === same ? t("ファイルの中身は同じです") : t("変わったファイル {0}", files.length - same));
+  $("#df-list").replaceChildren(...files.filter(f => f.status !== "same").map(f => {
+    const li = el("li", {}, el("span", { className: "st " + f.status, textContent: t(STATUS[f.status]) }), el("span", { className: "fn", textContent: f.was ? f.was + " → " + f.name : f.name }));
+    if (f.status === "changed" && TEXTY.test(f.name)) {
+      const b = el("button", { type: "button", textContent: t("行の差分") });
+      b.onclick = async () => {
+        b.disabled = true;
+        const get = (v, n) => fetch(fileURL(a.id, v, n)).then(r => r.ok ? r.text() : Promise.reject(r.status));
+        try {
+          const [x, y] = await Promise.all([get(j.from, f.was || f.name), get(j.to, f.name)]);
+          const ops = lineDiff(x.split("\n"), y.split("\n"));
+          b.replaceWith(ops ? diffView(ops) : el("p", { className: "files", textContent: t("長すぎて、ここでは比べられません") }));
+        } catch { b.replaceWith(el("p", { className: "files", textContent: t("読み込めませんでした") })); }
+      };
+      li.append(b);
+    }
+    return li;
+  }), ...(same ? [el("li", { className: "files", textContent: t("同じファイル {0}", same) })] : []));
+});
+$("#df-no").addEventListener("click", () => $("#df").close());
 $("#src").addEventListener("click", () => { srcFor = srcFor === cur?.id ? "" : cur?.id || ""; show(); });
 // Several photos, one under another. Tap one: the viewer opens on it.
 function gallery(srcs, names) {

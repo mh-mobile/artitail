@@ -205,6 +205,22 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		}
 		writeBigJSON(w, r, map[string]any{"files_url": a.FilesURL, "artifacts": rows, "version": Version})
 	})
+	// ?v=: that version's files against the version before it (the page diffs the text itself)
+	mux.HandleFunc("GET /api/artifacts/{id}/diff", func(w http.ResponseWriter, r *http.Request) {
+		node, bot := a.device(r)
+		m, err := a.mayTouch(r.PathValue("id"), node, bot)
+		if err != nil {
+			a.httpErr(w, r, err)
+			return
+		}
+		v, _ := strconv.Atoi(r.URL.Query().Get("v"))
+		from, files, err := a.Store.Diff(m.ID, v)
+		if err != nil {
+			a.httpErr(w, r, err)
+			return
+		}
+		writeJSON(w, map[string]any{"from": from, "to": v, "files": files})
+	})
 	// ?q=: the artifacts whose latest version's text holds it (the list's own fields are searched in the page)
 	mux.HandleFunc("GET /api/search", func(w http.ResponseWriter, r *http.Request) {
 		list, err := a.Store.List("", "", "")

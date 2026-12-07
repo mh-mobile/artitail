@@ -110,7 +110,7 @@ A tailnet device that joined with a tag is a bot: Grok Bot as `tag:grokbot`, say
 
 ## In the app
 
-By hand: the + button in the list (files or photos on iPhone, or paste HTML, SVG or Markdown copied from a chat app), or drop files or a folder onto the window. "Add a version" in the viewer adds a version to the artifact shown, the same two ways. Added by hand, an artifact goes in the project the list shows (none when it shows all). The pencil in the viewer edits the title, tags, description and project. The trash deletes the version shown, or (if you choose) every version. "Source" shows the text of an HTML, Markdown or SVG artifact (escaped, nothing runs).
+By hand: the + button in the list (files or photos on iPhone, or paste HTML, SVG or Markdown copied from a chat app), or drop files or a folder onto the window. "Add a version" in the viewer adds a version to the artifact shown, the same two ways. Added by hand, an artifact goes in the project the list shows (none when it shows all). The pencil in the viewer edits the title, tags, description and project. The trash deletes the version shown, or (if you choose) every version. "Source" shows the text of an HTML, Markdown or SVG artifact (escaped, nothing runs). "Diff" lists the files of the version shown that changed since the version before it (the one before in its history: a deleted one is skipped), with the lines that changed in a text file (`GET /api/artifacts/{id}/diff?v=` has the list).
 
 The viewer shows the description under the title: two lines, tap for the rest. The open artifact is read again every 30 s while the page is in view, so a version published meanwhile appears. In one pane (a phone), the viewer has its own reload button.
 

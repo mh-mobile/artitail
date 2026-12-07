@@ -34,6 +34,7 @@
     <div class="acts">
       <select id="ver" hidden aria-label="版"></select>
       <button id="src" class="pill" type="button" hidden aria-pressed="false" title="中身のテキストを表示">ソース</button>
+      <button id="dif" class="pill" type="button" hidden title="前の版から変わったところ" aria-controls="df">差分</button>
       <a id="full" class="iconbtn" target="_blank" rel="noopener" aria-label="全画面で開く" title="全画面で開く"></a>
       <button id="ask" class="iconbtn" hidden aria-label="AI に聞く" title="AI に聞く（この Mac の Claude Code が答えます）" aria-controls="ai"></button>
       <button id="cmt" class="iconbtn" type="button" hidden aria-label="コメント" title="コメント（次の版への要望。エージェントに頼むと読みます）" aria-controls="ai"><span class="n" hidden></span></button>
@@ -74,6 +75,12 @@
   <label class="sw"><input type="checkbox" id="set-ask"> 見ている成果物について、この Mac の Claude Code に聞く</label>
   <p class="files" id="set-ask-st"></p>
   <div class="row"><button id="set-no" type="button">閉じる</button></div>
+</dialog>
+<dialog id="df" class="dlg wide" aria-labelledby="df-h" tabindex="-1">
+  <h2 id="df-h">前の版との差分</h2>
+  <p class="files" id="df-what"></p>
+  <ul class="dfl" id="df-list"></ul>
+  <div class="row"><button id="df-no" type="button">閉じる</button></div>
 </dialog>
 <dialog id="shm" class="dlg" aria-labelledby="shm-h" tabindex="-1">
   <h2 id="shm-h">共有</h2>

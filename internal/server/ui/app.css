@@ -40,7 +40,7 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 .lh h1 { flex:1; margin:0; font-size:15px; font-weight:700; letter-spacing:-.01em; }
 .lh h1 small { font-size:11px; font-weight:500; color:var(--muted); }
 .iconbtn { width:44px; height:44px; border-radius:10px; display:grid; place-items:center; color:var(--muted); transition:background .15s var(--ease), color .15s var(--ease); }
-#src { height:30px; padding:0 12px; margin:0 4px; border-radius:999px; font-size:12.5px; font-weight:600; color:var(--muted); background:var(--fill); cursor:pointer; flex:none; }
+#src, #dif { height:30px; padding:0 12px; margin:0 4px; border-radius:999px; font-size:12.5px; font-weight:600; color:var(--muted); background:var(--fill); cursor:pointer; flex:none; }
 #src[aria-pressed="true"] { color:#fff; background:var(--accent); }
 .iconbtn:hover { background:var(--hover); color:var(--fg); }
 #reload.spin svg, #vreload.spin svg { animation:spin .7s linear infinite; }
@@ -202,7 +202,7 @@ html.ptr #vdesc:focus { outline:none; }
   /* Seven buttons and a title on a phone: narrower buttons (still 44px tall to tap) */
   #vh { gap:0; padding-left:4px; }
   #vh .iconbtn { width:36px; }
-  #src { padding:0 9px; margin:0 2px; }
+  #src, #dif { padding:0 9px; margin:0 2px; }
   body.collapsed #list { width:100%; margin:0; opacity:1; pointer-events:auto; visibility:visible; } /* collapsing only applies to two panes */
 }
 /* Manual upload */
@@ -213,6 +213,18 @@ html.ptr #vdesc:focus { outline:none; }
 /* A tap or click leaves no focus ring behind (the iPhone draws one on buttons); the keyboard still shows it. */
 html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg::backdrop { background:rgba(0,0,0,.35); }
+.dlg.wide { width:min(900px, calc(100vw - 16px)); max-height:calc(100dvh - 32px); }
+.dfl { list-style:none; margin:0; padding:0; }
+.dfl li { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:6px 0; border-top:1px solid var(--line); font-size:13px; }
+.dfl .fn { flex:1; min-width:0; overflow-wrap:anywhere; }
+.dfl .st { flex:none; font-size:11px; line-height:18px; padding:0 7px; border-radius:999px; background:var(--fill); }
+.dfl .st.added { color:#1f883d; } .dfl .st.removed { color:var(--danger); }
+.dfl button { flex:none; font-size:12px; padding:2px 10px; border-radius:999px; background:var(--fill); }
+.dfl .df { flex-basis:100%; margin:4px 0 0; padding:8px 0; max-height:60dvh; overflow:auto; font:12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background:var(--fill); border-radius:8px; }
+.df span { display:block; padding:0 8px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.df .add { background:color-mix(in srgb, #2da44e 22%, transparent); }
+.df .del { background:color-mix(in srgb, #cf222e 20%, transparent); }
+.df .skip { color:var(--muted); }
 .dlg h2 { margin:0 0 6px; font-size:16px; overflow-wrap:anywhere; } /* a title with no spaces (a URL, a file name) */
 .dlg .files { margin:0 0 12px; color:var(--muted); font-size:12.5px; overflow-wrap:anywhere; }
 .dlg label { display:block; margin:10px 0 0; font-size:12.5px; color:var(--muted); }
