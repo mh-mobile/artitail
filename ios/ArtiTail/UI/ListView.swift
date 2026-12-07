@@ -75,23 +75,17 @@ struct ListView: View {
     /// Project and device: a menu each, with how many are in it. A device only with two or more to pick from.
     private var filters: some View {
         let devices = library.deviceCounts
+        let none = library.rows.filter { $0.project == nil }.count
         return Menu {
             Section("プロジェクト") {
-                Picker("プロジェクト", selection: $project) {
-                    Text("すべて（\(library.rows.count)）").tag("")
-                    ForEach(projectCounts(library.rows), id: \.self) { c in Text("\(c.name)（\(c.n)）").tag(c.name) }
-                    let none = library.rows.filter { $0.project == nil }.count
-                    if none > 0 { Text("プロジェクトなし（\(none)）").tag(Filter.noProject) }
-                }
-                .pickerStyle(.inline)
+                pick($project, "", "すべて（\(library.rows.count)）")
+                ForEach(projectCounts(library.rows), id: \.self) { c in pick($project, c.name, "\(c.name)（\(c.n)）") }
+                if none > 0 { pick($project, Filter.noProject, String(localized: "プロジェクトなし（\(none)）")) }
             }
             if devices.count > 1 || !device.isEmpty {
                 Section("最初の版を追加した端末") {
-                    Picker("端末", selection: $device) {
-                        Text("すべて（\(library.rows.count)）").tag("")
-                        ForEach(devices, id: \.self) { c in Text("@\(c.name)（\(c.n)）").tag(c.name) }
-                    }
-                    .pickerStyle(.inline)
+                    pick($device, "", "すべて（\(library.rows.count)）")
+                    ForEach(devices, id: \.self) { c in pick($device, c.name, "@\(c.name)（\(c.n)）") }
                 }
             }
             if !project.isEmpty || !device.isEmpty || !tags.isEmpty {
@@ -101,6 +95,13 @@ struct ListView: View {
         } label: {
             let on = !project.isEmpty || !device.isEmpty
             Label("絞り込み", systemImage: on ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
+    }
+
+    /// One choice in the filter menu, checked when it's the one (a Picker's inline section drops the menu's heading)
+    private func pick(_ value: Binding<String>, _ v: String, _ label: String) -> some View {
+        Button { value.wrappedValue = v } label: {
+            if value.wrappedValue == v { Label(label, systemImage: "checkmark") } else { Text(label) }
         }
     }
 
@@ -172,7 +173,12 @@ struct ListView: View {
     /// A project or device whose last artifact went: back to all
     private func forgetGone() {
         guard case .loaded = library.phase else { return }
-        if !project.isEmpty, project == Filter.noProject ? !library.rows.contains(where: { $0.project == nil }) : !library.projects.contains(project) { project = "" }
+        if project == Filter.noProject {
+            if !library.rows.contains(where: { $0.project == nil }) { project = "" }
+        } else if !project.isEmpty {
+            // Any case is the project: kept as it's spelled now (a person's spelling replaced a bot's)
+            project = library.projects.first { $0.lowercased() == project.lowercased() } ?? ""
+        }
         if !device.isEmpty, !library.rows.contains(where: { $0.device == device }) { device = "" }
     }
 }

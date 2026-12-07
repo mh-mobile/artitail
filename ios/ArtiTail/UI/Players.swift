@@ -20,7 +20,7 @@ struct WebView: UIViewRepresentable {
         v.uiDelegate = context.coordinator
         v.allowsBackForwardNavigationGestures = true
         v.isInspectable = false
-        inset(v)
+        inset(v, context.coordinator)
         v.load(URLRequest(url: url))
         context.coordinator.home = url
         context.coordinator.watch(v)
@@ -28,7 +28,7 @@ struct WebView: UIViewRepresentable {
     }
 
     func updateUIView(_ v: WKWebView, context: Context) {
-        inset(v)
+        inset(v, context.coordinator)
         guard context.coordinator.home != url else { return }
         context.coordinator.home = url
         context.coordinator.pinned = true
@@ -36,9 +36,11 @@ struct WebView: UIViewRepresentable {
     }
 
     /// The page starts under the bars and scrolls up beneath them: WebKit is told what covers it
-    private func inset(_ v: WKWebView) {
+    private func inset(_ v: WKWebView, _ c: Coordinator) {
         let i = UIEdgeInsets(top: covered.top, left: 0, bottom: covered.bottom, right: covered.trailing)
-        if v.obscuredContentInsets != i { v.obscuredContentInsets = i }
+        guard v.obscuredContentInsets != i else { return }
+        v.obscuredContentInsets = i
+        if c.pinned { v.scrollView.contentOffset.y = -i.top } // the description grew (or shrank) over a page at its top
     }
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
@@ -52,7 +54,7 @@ struct WebView: UIViewRepresentable {
                 MainActor.assumeIsolated {
                     guard let self, let v else { return }
                     let top = -v.obscuredContentInsets.top
-                    if sv.isTracking || sv.isDecelerating { self.pinned = sv.contentOffset.y <= top + 1 } // the person scrolled
+                    if sv.isTracking || sv.isDragging || sv.isDecelerating || sv.isZooming { self.pinned = sv.contentOffset.y <= top + 1 } // the person scrolled
                     else if self.pinned, sv.contentOffset.y > top + 1 { sv.contentOffset.y = top }
                 }
             }
