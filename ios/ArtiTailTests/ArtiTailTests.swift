@@ -316,17 +316,26 @@ import Testing
     #expect(!talk.answering && talk.turns.isEmpty)
 }
 
-/// The address moves to the app group (the share extension reads it there), once: forgetting it doesn't bring
-/// the old one back
-@MainActor @Test func serverAddressMovesToTheGroup() throws {
-    let names = ["test-group-\(UUID())", "test-old-\(UUID())"]
-    defer { names.forEach { UserDefaults().removePersistentDomain(forName: $0) } }
-    let group = try #require(UserDefaults(suiteName: names[0])), old = try #require(UserDefaults(suiteName: names[1]))
-    old.set("https://a.example", forKey: serverKey)
-    let s = Server(defaults: group, old: old)
-    #expect(s.url?.absoluteString == "https://a.example" && savedServer(group)?.absoluteString == "https://a.example")
+/// The share extension gets the address at each launch (one kept before it existed too), and loses it on forget
+@MainActor @Test func serverAddressIsShared() throws {
+    let name = "test-server-\(UUID())"
+    defer { UserDefaults().removePersistentDomain(forName: name) }
+    let d = try #require(UserDefaults(suiteName: name))
+    d.set("https://a.example", forKey: "server")
+    var shared: [URL?] = []
+    let s = Server(defaults: d) { shared.append($0) }
+    #expect(s.url?.absoluteString == "https://a.example" && shared == [URL(string: "https://a.example")])
     s.forget()
-    #expect(Server(defaults: group, old: old).url == nil)
+    #expect(shared.last == .some(nil) && d.string(forKey: "server") == nil)
+}
+
+/// The keychain item the extension reads: written, read back, gone
+@Test func sharedAddressRoundTrips() {
+    defer { SharedAddress.set(nil) }
+    SharedAddress.set(URL(string: "https://b.example"))
+    #expect(SharedAddress.get()?.absoluteString == "https://b.example")
+    SharedAddress.set(nil)
+    #expect(SharedAddress.get() == nil)
 }
 
 /// A link alone (a chat app's share) has nothing to register; text with a link in it does

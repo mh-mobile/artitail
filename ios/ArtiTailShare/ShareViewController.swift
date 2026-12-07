@@ -8,7 +8,7 @@ final class ShareViewController: UIViewController {
         super.viewDidLoad()
         isModalInPresentation = true // closed with やめる only: a swipe mid-send would drop the upload unseen
         let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
-        let share = Share(server: savedServer()) { [weak self] sent in
+        let share = Share(server: SharedAddress.get()) { [weak self] sent in
             if sent { self?.extensionContext?.completeRequest(returningItems: nil) }
             else { self?.extensionContext?.cancelRequest(withError: CocoaError(.userCancelled)) }
         }

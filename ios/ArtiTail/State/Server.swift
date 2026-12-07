@@ -3,34 +3,39 @@ import Observation
 
 /// Which ArtiTail this app shows: its address, typed once (a tailnet's name is never in the code).
 @MainActor @Observable final class Server {
+    private static let key = "server"
+
     private(set) var url: URL?
     private(set) var library: Library?
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let share: (URL?) -> Void
 
-    /// old: where the address was kept before the app group (the share extension reads it there); moved once
-    init(defaults: UserDefaults = groupDefaults, old: UserDefaults = .standard) {
+    /// share: where the share extension reads the address (SharedAddress); given again at each launch, so an
+    /// address kept before the extension existed reaches it too
+    init(defaults: UserDefaults = .standard, share: @escaping (URL?) -> Void = SharedAddress.set) {
         self.defaults = defaults
-        if defaults.string(forKey: serverKey) == nil, let s = old.string(forKey: serverKey) { defaults.set(s, forKey: serverKey) }
-        old.removeObject(forKey: serverKey) // moved, not copied: after forget() it would come back
-        if let u = savedServer(defaults) { use(u) }
+        self.share = share
+        if let s = defaults.string(forKey: Server.key), let u = URL(string: s) { use(u) }
     }
 
     /// Tries the address (the list must come), then keeps it
     func connect(_ text: String) async throws {
         guard let u = Server.address(text) else { throw APIError(status: 0, message: String(localized: "https:// から始まるアドレスを入れてください")) }
         _ = try await API(base: u).list(Filter(), limit: 1)
-        defaults.set(u.absoluteString, forKey: serverKey)
+        defaults.set(u.absoluteString, forKey: Server.key)
         use(u)
     }
 
     func forget() {
-        defaults.removeObject(forKey: serverKey)
+        defaults.removeObject(forKey: Server.key)
+        share(nil)
         url = nil
         library = nil
     }
 
     private func use(_ u: URL) {
+        share(u)
         url = u
         library = Library(api: API(base: u))
     }

@@ -38,13 +38,14 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        ArtiTailKeychainGroup: $(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared # SharedAddress
         CFBundleURLTypes:
           - CFBundleURLName: io.github.mh-mobile.artitail
             CFBundleURLSchemes: [artitail]
     entitlements:
       path: ArtiTail/ArtiTail.entitlements
       properties:
-        com.apple.security.application-groups: [group.io.github.mh-mobile.artitail] # the server's address, read by the share extension
+        keychain-access-groups: [$(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared] # the server's address, read by the share extension
     dependencies:
       - target: ArtiTailShare
     settings:
@@ -71,6 +72,7 @@ targets:
         CFBundleLocalizations: [ja, en]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        ArtiTailKeychainGroup: $(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared # SharedAddress
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: ShareViewController
@@ -83,7 +85,7 @@ targets:
     entitlements:
       path: ArtiTailShare/ArtiTailShare.entitlements
       properties:
-        com.apple.security.application-groups: [group.io.github.mh-mobile.artitail]
+        keychain-access-groups: [$(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.mh-mobile.artitail.share
