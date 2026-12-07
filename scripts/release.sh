@@ -52,3 +52,7 @@ for i in $(seq 1 30); do
 done
 [ -n "$R" ] || { echo "not live as v$V after a minute: brew services info artitail, and the service's log"; exit 1; }
 echo "live: $R"
+# A GitHub release for the tag, its notes the commits since the last one; the release is out even if this fails
+PREV=$(git describe --tags --abbrev=0 "v$V^" 2>/dev/null || true)
+NOTES=$(git log --format='- %s' ${PREV:+$PREV..}"v$V")
+gh release create "v$V" --verify-tag --title "v$V" --notes "$NOTES" >/dev/null 2>"$LOG/gh.log" && echo "github: release v$V" || echo "warning: no GitHub release ($LOG/gh.log); the rest is out"
