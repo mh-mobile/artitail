@@ -114,8 +114,11 @@ struct ListView: View {
         .padding(.vertical, 4)
     }
 
+    /// The system's glass button: the menu grows out of it and shrinks back into it (a button drawn here came back
+    /// from a little above)
+    @ViewBuilder
     private func pill<Items: View>(on: Bool, _ name: String, badge: String? = nil, @ViewBuilder items: () -> Items) -> some View {
-        Menu {
+        let menu = Menu {
             items()
         } label: {
             HStack(spacing: 4) {
@@ -126,12 +129,8 @@ struct ListView: View {
                 Image(systemName: "chevron.down").font(.caption.weight(.semibold))
             }
             .font(.subheadline.weight(on ? .semibold : .regular))
-            .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            .background(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary), in: Capsule())
-            .overlay { if !on { Capsule().strokeBorder(.separator) } }
         }
-        .buttonStyle(.plain)
+        if on { menu.buttonStyle(.glassProminent) } else { menu.buttonStyle(.glass) }
     }
 
     /// A project's mark as an image: a menu shows images, not views
