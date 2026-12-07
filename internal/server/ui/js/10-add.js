@@ -1,0 +1,49 @@
+// ==== Add: paste text, pick or drop files ====
+$("#addm-paste").addEventListener("click", () => {
+  $("#addm").close();
+  $("#pa-text").value = "";
+  $("#pa-kind").value = "html";
+  $("#pa-err").textContent = "";
+  $("#pa").showModal();
+  $("#pa-text").focus();
+});
+$("#pa-no").addEventListener("click", () => $("#pa").close());
+// A copied code block may keep its ``` fence; the page is what is inside
+const unfence = t => t.trim().match(/^```[\w-]*\n([\s\S]*?)\n```$/)?.[1] ?? t.trim();
+const kindOf = t => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t) ? "svg" : /<!doctype html|<html[\s>]|<body[\s>]|<\/(div|p|script|style)>/i.test(t) ? "html" : "md";
+$("#pa-text").addEventListener("input", () => { $("#pa-kind").value = kindOf(unfence($("#pa-text").value)); });
+$("#pa-go").addEventListener("click", () => {
+  const text = unfence($("#pa-text").value), k = $("#pa-kind").value;
+  if (!text) return void ($("#pa-err").textContent = t("何も貼り付けられていません"));
+  // Title: the page's <title>, or the first heading of the notes; else the dialog's default from the name
+  const title = (k === "html" ? new DOMParser().parseFromString(text, "text/html").title : k === "md" ? text.match(/^#\s+(.+)$/m)?.[1] : new DOMParser().parseFromString(text, "image/svg+xml").querySelector("title")?.textContent)?.trim() || "";
+  const [name, type] = { html: ["index.html", "text/html"], svg: ["image.svg", "image/svg+xml"], md: ["note.md", "text/markdown"] }[k];
+  $("#pa").close();
+  ask([{ file: new File([text], name, { type }), name }], title, addFor);
+});
+// ファイルを選ぶ is its file input (a label), tapped directly: on the iPhone a script's click() on a hidden input
+// opened nothing. The menu closes once files come back.
+$("#pick").addEventListener("change", () => {
+  const i = $("#pick");
+  $("#addm").close();
+  const list = [...i.files].map(f => ({ file: f, name: f.name }));
+  i.value = ""; // the same file can be picked again
+  ask(list, "", addFor);
+});
+// The overlay shows only for files, and counts enters/leaves so moving over children doesn't make it flicker.
+// ponytail: a drag that first enters over the viewer's iframe isn't seen (the iframe gets it); entering over the list works
+let drags = 0;
+const hasFiles = e => e.dataTransfer?.types.includes("Files");
+addEventListener("dragenter", e => { if (!hasFiles(e)) return; e.preventDefault(); if (drags++ === 0) $("#drop").hidden = false; });
+addEventListener("dragleave", e => { if (hasFiles(e) && --drags <= 0) { drags = 0; $("#drop").hidden = true; } });
+addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener("drop", async e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); // else the browser opens the file in place of the app
+  drags = 0;
+  $("#drop").hidden = true;
+  if ($("dialog[open]:modal")) return;
+  const { list, title } = await dropped(e.dataTransfer);
+  ask(list, title);
+});
+

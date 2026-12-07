@@ -1,0 +1,154 @@
+// ==== Upload: new artifacts and versions (ask() here is the upload dialog, not AI に聞く) ====
+// Manual upload: "+" (on iPhone: files, photos) or a drop anywhere (Mac; folders too). The server checks names and paths.
+// The target of a new version is fixed when the dialog opens (keys can't change it meanwhile).
+let upFiles = [], upTarget = null, xhr = null;
+// Enter that isn't the IME confirming a conversion (Safari sends that one after compositionend, as keyCode 229)
+const enter = e => e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
+// Tags as chips: Enter (or typing , 、) adds what was typed, × or Backspace in the empty field takes one off.
+// Known tags are offered as buttons under the field (iOS Safari shows no datalist), narrowed by what is typed.
+function tagBox(input) {
+  let tags = [], known = [];
+  const sug = el("div", { className: "tagsug" });
+  input.parentElement.after(sug);
+  const hint = () => {
+    const q = input.value.trim().toLowerCase();
+    sug.replaceChildren(...known.filter(t => !tags.includes(t) && t.toLowerCase().includes(q)).slice(0, 12).map(t =>
+      el("button", { type: "button", textContent: "+ #" + t, onclick: () => { input.value = ""; tags.push(t); draw(); input.focus(); } })));
+  };
+  const draw = () => {
+    for (const b of input.parentElement.querySelectorAll("button")) b.remove();
+    input.before(...tags.map(tag => {
+      const b = el("button", { type: "button", onclick: () => { tags = tags.filter(x => x !== tag); draw(); input.focus(); } }, el("span", { textContent: "#" + tag }), el("b", { textContent: "×" }));
+      b.setAttribute("aria-label", t("#{0} を外す", tag));
+      return b;
+    }));
+    hint();
+  };
+  const commit = () => {
+    for (const t of input.value.split(/[,、]/).map(s => s.trim()).filter(Boolean)) if (!tags.includes(t)) tags.push(t);
+    input.value = "";
+    draw();
+  };
+  input.addEventListener("keydown", e => {
+    if (enter(e)) { e.preventDefault(); commit(); }
+    else if (e.key === "Backspace" && !input.value && tags.length) { tags.pop(); draw(); }
+  });
+  input.addEventListener("input", () => { if (/[,、]/.test(input.value)) commit(); else hint(); });
+  input.parentElement.addEventListener("click", e => { if (e.target === input.parentElement) input.focus(); });
+  return {
+    set(list) { tags = [...list]; input.value = ""; known = [...new Set(all.flatMap(a => a.tags || []))].sort(); draw(); },
+    get() { commit(); return tags; }, // what is still typed counts too
+  };
+}
+const upTags = tagBox($("#up-tags")), edTags = tagBox($("#ed-tags"));
+// Project: one name, typed or picked from the existing ones (buttons, as for tags). Empty: none.
+function projBox(input) {
+  const sug = el("div", { className: "tagsug" });
+  input.parentElement.after(sug);
+  const hint = () => {
+    const q = input.value.trim().toLowerCase();
+    const names = [...new Set(all.map(a => a.project).filter(Boolean).map(spelled))].sort((x, y) => x.localeCompare(y, "ja"));
+    // Narrowed while typing; a name already chosen offers the others
+    const exact = names.some(p => p.toLowerCase() === q);
+    sug.replaceChildren(...names.filter(p => p.toLowerCase() !== q && (exact || p.toLowerCase().includes(q))).slice(0, 12)
+      .map(p => el("button", { type: "button", textContent: p, onclick: () => { input.value = p; hint(); } })));
+  };
+  input.addEventListener("input", hint);
+  return v => { input.value = v; hint(); };
+}
+const upProj = projBox($("#up-proj")), edProj = projBox($("#ed-proj"));
+// The server refuses any path part starting with "." (.git/, .DS_Store): leave those out rather than fail
+const visible = x => !x.name.split("/").some(s => s.startsWith("."));
+// Same names (photos are often all image.jpg) would fail the upload: number them, case-insensitively like the server
+function unique(list) {
+  const seen = new Set();
+  return list.map(({ file, name }) => {
+    let n = name;
+    for (let i = 2; seen.has(n.toLowerCase()); i++) n = name.replace(/(\.[^./]*)?$/, m => `-${i}${m}`);
+    seen.add(n.toLowerCase());
+    return { file, name: n };
+  });
+}
+const fileOf = e => new Promise((ok, ng) => e.file(ok, ng));
+async function walk(entry, dir, out) {
+  if (entry.isFile) return out.push({ file: await fileOf(entry), name: dir + entry.name });
+  const r = entry.createReader();
+  // readEntries gives at most 100 at a time (Chrome): read until it gives none
+  for (let batch; (batch = await new Promise((ok, ng) => r.readEntries(ok, ng))).length;)
+    for (const e of batch) await walk(e, dir + entry.name + "/", out);
+}
+async function dropped(dt) {
+  // Entries must be taken now: the DataTransfer is emptied after the first await
+  const entries = [...dt.items].filter(i => i.kind === "file").map(i => i.webkitGetAsEntry?.());
+  const plain = [...dt.files].map(f => ({ file: f, name: f.name }));
+  if (!entries.length || entries.some(e => !e)) return { list: plain, title: "" };
+  const out = [];
+  for (const e of entries) await walk(e, "", out);
+  // One folder: its contents are the artifact (its index.html at the top, so it is the entry)
+  const one = entries.length === 1 && entries[0].isDirectory ? entries[0].name : "";
+  return { list: one ? out.map(x => ({ file: x.file, name: x.name.slice(one.length + 1) })) : out, title: one };
+}
+// forV: the artifact the viewer's 新しい版 was for (the new version is then the choice made)
+function ask(list, title, forV) {
+  const n = list.length;
+  list = unique(list.filter(visible));
+  if (!list.length) return void (n && alert(t("追加できるファイルがありません（. で始まる名前は送りません）"))); // else nothing at all would happen
+  upFiles = list;
+  upTarget = forV || (cur && parseHash().id === cur.id ? { id: cur.id, title: cur.title } : null);
+  $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
+  upTags.set([]);
+  upProj(proj === NONE ? "" : proj);
+  $("#up-files").textContent = list.length === 1 ? list[0].name : t("{0} 個のファイル：", list.length) + list.slice(0, 3).map(x => x.name).join(t("、")) + (list.length > 3 ? t(" ほか") : "");
+  $("#up-mode").hidden = !upTarget;
+  if (upTarget) $("#up-old-t").textContent = t("「{0}」の新しい版（ファイルは全部入れ替わる）", upTarget.title);
+  $(forV ? "#up-old" : "#up-new").checked = true;
+  $("#up-meta").hidden = !!forV;
+  $("#up-err").textContent = "";
+  $("#up-bar").hidden = true;
+  $("#up-go").disabled = false;
+  $("#up").showModal();
+}
+// A new version keeps its title and tags (the server keeps them when these are empty)
+for (const r of ["#up-new", "#up-old"]) $(r).addEventListener("change", () => { $("#up-meta").hidden = $("#up-old").checked; });
+function send() {
+  if (xhr || !upFiles.length) return;
+  const fd = new FormData();
+  if (upTarget && $("#up-old").checked) fd.append("id", upTarget.id);
+  else { fd.append("title", $("#up-title").value.trim()); fd.append("tags", upTags.get().join(",")); fd.append("project", $("#up-proj").value.trim()); }
+  for (const { file, name } of upFiles) fd.append("file", file, name);
+  // XHR, not fetch: only it reports upload progress (iPhone videos are large)
+  const x = xhr = new XMLHttpRequest();
+  x.open("POST", "/api/artifacts");
+  x.upload.onprogress = e => { if (e.lengthComputable) { $("#up-bar").hidden = false; $("#up-bar").value = e.loaded / e.total; } };
+  const failed = why => { xhr = null; $("#up-err").textContent = why; $("#up-go").disabled = false; $("#up-bar").hidden = true; };
+  x.onload = () => {
+    if (x.status < 200 || x.status >= 300) return failed(t("追加できませんでした：") + (x.responseText.trim() || x.status));
+    xhr = null;
+    $("#up").close();
+    const m = JSON.parse(x.responseText).artifact;
+    location.hash = m.id;
+    put(m);
+    follow(m);
+    load();
+  };
+  x.onerror = () => failed(t("送れませんでした。Tailscale の接続を確認してください。"));
+  $("#up-go").disabled = true;
+  $("#up-err").textContent = "";
+  x.send(fd);
+}
+$("#up-go").addEventListener("click", send);
+$("#up-no").addEventListener("click", () => $("#up").close());
+for (const i of ["#up-title", "#up-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); send(); } });
+// Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
+$("#up").addEventListener("close", () => { xhr?.abort(); xhr = null; upFiles = []; });
+// "+": a file, or text copied from Claude or ChatGPT (an HTML page, an SVG, notes), pasted. No file app in between.
+// The viewer's 新しい版: the same menu, for the artifact open when it was tapped (on a phone "+" is in the list).
+let addFor = null;
+const addMenu = a => {
+  addFor = a && { id: a.id, title: a.title };
+  $("#addm-h").textContent = addFor ? t("「{0}」の新しい版", addFor.title) : t("追加");
+  $("#addm").showModal();
+};
+$("#add").addEventListener("click", () => addMenu(null));
+$("#addv").addEventListener("click", () => addMenu(cur));
+$("#addm-no").addEventListener("click", () => $("#addm").close());

@@ -1,0 +1,86 @@
+// ==== Shared: focus rings, helpers, icons, state ==== (one script: ui/js's files in their names' order, which is the order they run)
+addEventListener("pointerdown", () => document.documentElement.classList.add("ptr"), true);
+addEventListener("keydown", e => { if (e.key === "Tab") document.documentElement.classList.remove("ptr"); }, true);
+// A button that gets focus while using touch or a mouse (a tap, dialog.show() picking its first button, focus coming back on close)
+// lets go of it, so no ring of any kind stays on it.
+// Not inside a dialog: there WebKit hands focus back to what it picked, and the two fight (no ring shows there anyway).
+addEventListener("focusin", e => { if (document.documentElement.classList.contains("ptr") && e.target.matches?.("button") && !e.target.closest("dialog")) e.target.blur(); }, true);
+const $ = s => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+// The page is in Japanese, or in English (EN, en.js) on a device set to another language; the server answers in
+// the same one (japanese() in http.go). t gives a text in it, with {0}, {1}… filled in.
+const JA = /^ja\b/i.test(navigator.languages?.[0] || navigator.language || "ja"), LANG = JA ? "ja" : "en";
+const t = (s, ...a) => (JA ? s : EN[s] ?? s).replace(/\{(\d)\}/g, (_, i) => a[i]);
+if (!JA) { // the page's own texts and labels
+  document.documentElement.lang = "en";
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { const s = n.data.trim(); if (s && !n.parentElement.closest("script, style")) n.data = n.data.replace(s, t(s)); }
+  for (const e of document.querySelectorAll("[title], [aria-label], [placeholder]"))
+    for (const at of ["title", "aria-label", "placeholder"]) if (e.hasAttribute(at)) e.setAttribute(at, t(e.getAttribute(at)));
+}
+
+// Static SVG strings only. Never interpolate artifact data into innerHTML (this is the privileged origin).
+const P = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"';
+const ICONS = {
+  html: `<svg ${P}><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>`,
+  video: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>`,
+  pdf: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`,
+  image: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 9"/></svg>`,
+  doc: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M8.5 17v-5l2 2.5 2-2.5v5M16 12v5m-1.5-1.5L16 17l1.5-1.5"/></svg>`,
+  file: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>`,
+  reload: `<svg ${P}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>`,
+  open: `<svg ${P}><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>`,
+  trash: `<svg ${P}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>`,
+  back: `<svg ${P}><path d="M15 5l-7 7 7 7"/></svg>`,
+  up: `<svg ${P}><path d="M5 15l7-7 7 7"/></svg>`,
+  down: `<svg ${P}><path d="M5 9l7 7 7-7"/></svg>`,
+  next: `<svg ${P}><path d="M9 5l7 7-7 7"/></svg>`,
+  side: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/></svg>`,
+  all: `<svg ${P}><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>`,
+  sparkle: `<svg ${P}><path d="M11 3.5l1.9 5.1 5.1 1.9-5.1 1.9L11 17.5l-1.9-5.1L4 10.5l5.1-1.9z"/><path d="M18.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>`,
+  search: `<svg ${P}><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
+  add: `<svg ${P}><path d="M12 5v14M5 12h14"/></svg>`,
+  newver: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></svg>`,
+  gear: `<svg ${P}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
+  share: `<svg ${P}><path d="M12 15V3M8 7l4-4 4 4M7 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1"/></svg>`,
+  edit: `<svg ${P}><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`,
+  bot: `<svg ${P}><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v1.5M15 13v1.5"/></svg>`,
+  comment: `<svg ${P}><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>`,
+};
+const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
+for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#addv", "newver"], ["#reload", "reload"], ["#vreload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#del", "trash"], ["#ask", "sparkle"], ["#cmt", "comment"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).append(icon(name));
+$("[data-icon=search]").innerHTML = ICONS.search;
+
+const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
+const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.pdf$/i.test(f) ? "PDF" : /\.(md|markdown)$/i.test(f) ? "Markdown" : /\.(png|jpe?g|gif|webp|svg|heic|heif|avif)$/i.test(f) ? "画像" : "ファイル";
+// A file as a link to open it (a kind the viewer doesn't show, or a photo this browser can't draw, such as HEIC off Apple)
+const fileLink = (url, name, k = "ファイル") => el("div", { className: "empty" }, capsule(k), el("a", { href: url, textContent: name, target: "_blank", style: "color:var(--link)" }));
+const capsule = k => { const c = el("div", { className: "lead cap" }, icon(KINDS[k][0])); c.style.setProperty("--k", KINDS[k][1]); return c; };
+
+const rtf = new Intl.RelativeTimeFormat(LANG, { numeric: "auto" });
+// A list row's: beside a title of two lines, "59m ago" leaves it the room "59 minutes ago" takes
+const rtfNarrow = new Intl.RelativeTimeFormat(LANG, { numeric: "auto", style: "narrow" });
+function ago(iso, f = rtf) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return t("たった今");
+  if (s < 3600) return f.format(-Math.floor(s / 60), "minute");
+  if (s < 86400) return f.format(-Math.floor(s / 3600), "hour");
+  if (s < 7 * 86400) return f.format(-Math.floor(s / 86400), "day");
+  return new Date(iso).toLocaleDateString(LANG, { month: "short", day: "numeric" });
+}
+function group(iso) {
+  const day = d => new Date(d).setHours(0, 0, 0, 0);
+  const n = Math.round((day(Date.now()) - day(iso)) / 86400000);
+  return t(n <= 0 ? "今日" : n === 1 ? "昨日" : n < 7 ? "7日以内" : "それ以前");
+}
+
+let filesURL = "", items = [], shown = "", srcFor = "", pinTried = "";
+let seenHash = ""; // the hash show() last saw: a version that changes under the same one came with a refresh
+// The artifact being viewed, whole (versions, files, comments: fetchOne). The list holds only rows of them.
+let cur = null;
+// AI に聞く (see aiAsk): status from the server (null: not known yet, false: asking failed), the version the talk
+// is about, its turns, the running answer
+let aiSt = null, aiFor = "", aiHist = [], aiCtl = null;
+let gone = ""; // an artifact found deleted elsewhere (fetchOne): not asked for again
+

@@ -95,7 +95,7 @@ func (s *Store) Frame(ctx context.Context, id string, ver VersionInfo, sec float
 }
 
 // Thumb returns the path of a 176px square JPEG of what the list shows for version v (lead in
-// internal/server/ui/app.js): its lead image (LeadImage: the entry, else the first by order), else its video entry. Made on first use (ffmpeg for a
+// internal/server/ui/js): its lead image (LeadImage: the entry, else the first by order), else its video entry. Made on first use (ffmpeg for a
 // video); versions never change after publish, so the file is valid forever. ErrNotFound if v is missing, it
 // has neither, the image is of a kind Go can't read (WebP, HEIC, SVG…: the list shows the file itself), or
 // ffmpeg is unavailable.
@@ -172,10 +172,10 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 // A version's thumbnail in its artifact's folder, and the mark that making it failed. The name changes with the
 // photo it shows, and sweep removes the old ones: thumb-v<N> (0.29: a photo leads before a video) can be of the
 // video, thumb2-v<N> (0.35: the entry or first photo by order, LeadImage) of image-2. The page asks with k=3
-// (internal/server/ui/app.js), so browsers don't show their old copies either.
+// (internal/server/ui/js), so browsers don't show their old copies either.
 const thumbFile, thumbFailed = "thumb3-v%d.jpg", "thumb3-v%d.failed"
 
-// The image files the list may lead with (kind() in internal/server/ui/app.js): true for those Go reads for a
+// The image files the list may lead with (kind() in internal/server/ui/js): true for those Go reads for a
 // thumbnail
 var thumbImage = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true,
 	".webp": false, ".svg": false, ".heic": false, ".heif": false, ".avif": false}

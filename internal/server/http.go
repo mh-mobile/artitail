@@ -387,7 +387,7 @@ func diskErr(err error) bool {
 	return errors.As(err, &pe) || errors.As(err, &le) || errors.As(err, &se)
 }
 
-// The page speaks Japanese or English, as the device's language is (ui/app.js does the same with
+// The page speaks Japanese or English, as the device's language is (ui/js does the same with
 // navigator.languages[0]): the language the request likes best, Japanese when it says none (curl, tests).
 func japanese(r *http.Request) bool {
 	h := r.Header.Get("Accept-Language")

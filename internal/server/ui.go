@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// The app page is edited as four files and served as one, so its script stays inline and pinned by hash (uiCSP).
+// The app page is edited as several files (index.html, app.css, en.js, js/*.js) and served as one, so its script stays inline and pinned by hash (uiCSP).
 //
 //go:embed ui/index.html
 var indexSrc string
@@ -18,8 +18,19 @@ var indexSrc string
 //go:embed ui/app.css
 var appCSS string
 
-//go:embed ui/app.js
-var appJS string
+//go:embed ui/js/*.js
+var jsFiles embed.FS
+
+// appJS is ui/js's files, one after another in their names' order (a section of the page's script each).
+var appJS = func() string {
+	var b strings.Builder
+	ents, _ := jsFiles.ReadDir("ui/js") // sorted by name
+	for _, e := range ents {
+		s, _ := jsFiles.ReadFile("ui/js/" + e.Name())
+		b.Write(s)
+	}
+	return b.String()
+}()
 
 //go:embed ui/en.js
 var enJS string // the English texts: in the same script, before app.js

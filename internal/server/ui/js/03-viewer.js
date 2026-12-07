@@ -1,0 +1,147 @@
+// ==== Viewer: the artifact shown, photos ====
+// URL hash: #<id> (latest, follows new versions) or #<id>/v<N>.
+function parseHash() {
+  const [id, v] = location.hash.slice(1).split("/");
+  return { id, v: v && /^v\d+$/.test(v) ? +v.slice(1) : 0 };
+}
+
+function mark() {
+  const cur = "#" + parseHash().id;
+  for (const a of document.querySelectorAll("#items a")) a.getAttribute("href") === cur ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current");
+}
+
+// Files in upload order: image, image-2, … (the server sorts image-2.jpg before image.jpg)
+const stem = f => f.replace(/\.[^./]*$/, "");
+const byName = (x, y) => stem(x).localeCompare(stem(y), undefined, { numeric: true });
+
+const narrow = matchMedia("(max-width: 599px)"); // one pane at a time, as the styles have it
+narrow.addEventListener("change", () => show()); // folding or unfolding: the version menu's labels follow
+
+function emptyViewer(text) {
+  $("#body").replaceChildren(el("div", { className: "empty" }, capsule("ファイル"), el("div", { textContent: text })));
+}
+
+function show() {
+  const { id, v: want } = parseHash();
+  document.body.classList.toggle("open", !!id);
+  mark();
+  if (cur && cur.id !== id) cur = null; // another artifact's: never acted on from this one
+  const a = cur;
+  if (id && !a && gone !== id) fetchOne(id);
+  const ver = a && a.versions.find(x => x.version === (want || a.version));
+  // The version asked for is gone (deleted elsewhere): the latest, in place of it in the history
+  if (a && want && !ver) {
+    // Newer than the one read: just published, so read it again once before giving up on it
+    if (want > a.version && pinTried !== location.hash) { pinTried = location.hash; fetchOne(a.id); return; }
+    history.replaceState(null, "", "#" + a.id); return show();
+  }
+  const moved = location.hash !== seenHash; // not a refresh: another artifact or version was picked
+  seenHash = location.hash;
+  $("#del").hidden = $("#edit").hidden = $("#addv").hidden = $("#share").hidden = $("#full").hidden = !ver;
+  const aiKey = ver ? `${a.id}/${ver.version}` : "";
+  const cm = $("#ai").dataset.mode === "cm";
+  if (aiKey !== aiFor) { // the talk belongs to one version; comments to the artifact (a new version is when they matter)
+    const same = aiFor.split("/")[0] === a?.id;
+    if (same && ver && !moved && ver.version > +aiFor.split("/")[1]) aiNewer(aiKey); // a refresh brought a newer one
+    else {
+      aiReset(aiKey);
+      if (!(cm && same && ver)) $("#ai").close();
+    }
+  }
+  $("#ask").hidden = !ver || !(aiSt?.on && aiSt.available && aiSt.owner);
+  $("#cmt").hidden = !ver || !aiSt?.owner; // only the owner's comments reach their agent
+  if ($(cm ? "#cmt" : "#ask").hidden && $("#ai").open) $("#ai").close();
+  const open = (a?.comments || []).filter(c => !c.done_in).length;
+  $("#cmt .n").hidden = !open; $("#cmt .n").textContent = open;
+  $("#cmt").setAttribute("aria-label", open ? t("コメント（未対応 {0}）", open) : t("コメント"));
+  if (cm && $("#ai").open) renderCm();
+  // HTML, Markdown and SVG can also be read as text. On until another artifact is opened.
+  const canSrc = ver && (["HTML", "Markdown"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
+  const src = canSrc && srcFor === a.id;
+  $("#src").hidden = !canSrc;
+  $("#dif").hidden = !ver || a.versions.indexOf(ver) < 1; // the first has nothing before it
+  $("#src").setAttribute("aria-pressed", String(!!src));
+  // Rebuilt on every show so a version published while viewing an old one appears.
+  $("#ver").hidden = !a || a.versions.length < 2;
+  // One pane: the menu shares its row with every button, so its labels are shorter (v3（最新）, v2 · 12/5)
+  const day = x => new Date(x.created).toLocaleDateString(LANG, { month: narrow.matches ? "numeric" : "short", day: "numeric" });
+  if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
+    el("option", { value: x.version, selected: x === ver, textContent: x.version !== a.version ? `v${x.version} · ${day(x)}` : t("v{0}（最新）", x.version) + (narrow.matches ? "" : " · " + day(x)) })));
+  if (!ver) {
+    shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = $("#vrel").hidden = true;
+    $("#vt").textContent = a || gone === id ? "" : all.find(x => x.id === id)?.title || ""; // its row's title while it comes
+    // Not found only once the server said so
+    emptyViewer(t(!id ? "左の一覧から選んでください" : a || gone === id ? "見つかりません" : "読み込み中…"));
+    return;
+  }
+  $("#vt").textContent = a.title;
+  const desc = (a.description || "").trim();
+  if ($("#vdesc").textContent !== desc) { $("#vdesc").textContent = desc; $("#vdesc").removeAttribute("aria-expanded"); } // text only
+  $("#vdesc").hidden = !desc;
+  descFit();
+  // Related both ways: those it names, and those naming it; an id deleted since (or not in the list) is skipped
+  const rel = all.filter(x => x.id !== a.id && (a.related?.includes(x.id) || x.related?.includes(a.id)));
+  $("#vrel").replaceChildren(...rel.map(x => el("a", { href: "#" + x.id, textContent: x.title })));
+  $("#vrel").hidden = !rel.length;
+  const pics = ver.files.filter(f => kind(f) === "画像").length;
+  $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? t("画像 {0} 枚", pics) : t(kind(ver.entry)), `v${ver.version}`, ago(ver.created), ver.created_by && (ver.bot ? t("{0}（{1}）", ver.created_by, t("ボット")) : ver.created_by), a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
+  // The files origin comes with the list: nothing is built before it (a frame of "" is refused, and shown would keep it)
+  if (!filesURL) return emptyViewer(t("読み込み中…"));
+  // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
+  if (shown === a.id + "/" + ver.version + (src ? "/src" : "")) return;
+  shown = a.id + "/" + ver.version + (src ? "/src" : "");
+  if (src) {
+    // The server's page of the escaped text: no scripts, nothing of the artifact runs
+    const u = fileURL(a.id, ver.version, ver.entry) + "?source";
+    $("#full").href = u;
+    const f = el("iframe", { src: u, title: t("{0}（ソース）", a.title) });
+    f.setAttribute("sandbox", "");
+    $("#body").replaceChildren(f);
+    return;
+  }
+  // Markdown is viewed through the server's script-free rendering.
+  const url = fileURL(a.id, ver.version, ver.entry) + (kind(ver.entry) === "Markdown" ? "?render" : "");
+  $("#full").href = url;
+  let v;
+  switch (kind(ver.entry)) {
+    // A link it opens in a new tab is an ordinary page there, not one in this sandbox (blank or broken). Safe: a page
+    // of the files origin opened so is still sandboxed by that origin's own CSP, which also decides it for HTML.
+    case "HTML": case "Markdown": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"); break;
+    // #t=0.1 makes iOS paint the first frame instead of a black box before play.
+    case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
+    case "画像": {
+      // Several photos uploaded together: show them all, in order, not only the entry
+      const imgs = ver.files.filter(f => kind(f) === "画像").sort(byName);
+      v = imgs.length < 2 ? el("img", { src: url, alt: a.title, onerror: e => e.target.replaceWith(fileLink(url, ver.entry, "画像")) })
+        : gallery(imgs.map(f => fileURL(a.id, ver.version, f)), imgs);
+      break;
+    }
+    // iPhone Safari shows a PDF in a frame as one still page (or nothing): on touch screens, open it in the
+    // system's own PDF viewer instead (pages, zoom, search, share).
+    case "PDF": v = matchMedia("(pointer: coarse)").matches
+      // iOS can't show a PDF in a frame, but Safari draws its first page as an image: a glance at what it is
+      ? el("div", { className: "empty pdf" },
+          el("a", { href: url, target: "_blank", rel: "noopener" },
+            el("img", { src: url, alt: "", onerror: e => e.target.remove() })),
+          el("div", { textContent: ver.entry }),
+          el("a", { className: "openbtn", href: url, target: "_blank", rel: "noopener", textContent: t("PDF を開く") }))
+      : el("iframe", { src: url, title: a.title }); break;
+    default: v = fileLink(url, ver.entry);
+  }
+  $("#body").replaceChildren(v);
+}
+
+$("#retry").addEventListener("click", load);
+// The description under the title: a tap unfolds it only when it runs past its two lines (at this width)
+function descFit() {
+  const d = $("#vdesc");
+  if (d.hidden || d.getAttribute("aria-expanded") === "true") return;
+  const long = d.scrollHeight > d.clientHeight + 1;
+  d.tabIndex = long ? 0 : -1;
+  if (long) { d.setAttribute("role", "button"); d.setAttribute("aria-expanded", "false"); }
+  else { d.removeAttribute("role"); d.removeAttribute("aria-expanded"); }
+}
+const descToggle = () => { const d = $("#vdesc"); if (d.hasAttribute("role")) d.setAttribute("aria-expanded", String(d.getAttribute("aria-expanded") !== "true")); };
+$("#vdesc").addEventListener("click", descToggle);
+$("#vdesc").addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); descToggle(); } });
+addEventListener("resize", descFit);

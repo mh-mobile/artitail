@@ -1,0 +1,81 @@
+// ==== Comments: what the owner wants in the next version (their agent reads the open ones over MCP) ====
+function renderCm() {
+  const a = cur;
+  if (!a) return;
+  const live = new Set(a.versions.map(v => v.version));
+  const cs = (a.comments || []).slice().sort((x, y) => (!!x.done_in - !!y.done_in) || y.created.localeCompare(x.created));
+  $("#cm-log").replaceChildren(...(cs.length ? cs.map(c => el("div", { className: "cmt" + (c.done_in ? " done" : "") },
+    el("div", { className: "cm-h" },
+      el("span", { className: "pill", textContent: `v${c.version}` + (live.has(c.version) ? "" : t("（削除した版）")) }),
+      // its moment: a link to it, or plain text once its version is gone (nothing to open)
+      ...(c.at == null ? [] : [live.has(c.version) ? el("button", { type: "button", className: "pill at", textContent: mmss(c.at), title: t("この場面を見る"), onclick: () => seekTo(a.id, c.version, c.at) })
+        : el("span", { className: "pill", textContent: mmss(c.at) })]),
+      ...(c.done_in ? [el("span", { className: "pill ok", textContent: t("v{0} で対応", c.done_in) })] : []),
+      el("span", { className: "when", textContent: ago(c.created) })),
+    el("p", { className: "cm-t", textContent: c.text }),
+    el("div", { className: "cm-a" },
+      el("button", { type: "button", disabled: cmBusy.has(c.id), textContent: t(c.done_in ? "未対応に戻す" : "対応済みにする"), onclick: () => cmAct(c, "PATCH", { done: !c.done_in }) }),
+      el("button", { type: "button", className: "danger", disabled: cmBusy.has(c.id), textContent: t("削除"), onclick: () => cmAct(c, "DELETE") }))))
+    : [el("p", { className: "cm-empty", textContent: t("まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。") })]));
+}
+// A comment's buttons are off while its request runs: a double tap would send two (the second finding it gone).
+// A set, not the buttons: every show() draws them anew, and the old ones still take a tap.
+const cmBusy = new Set();
+function cmAct(c, method, body) {
+  if (cmBusy.has(c.id) || method === "DELETE" && !confirm(t("このコメントを削除しますか？ 元に戻せません。"))) return;
+  cmBusy.add(c.id);
+  renderCm();
+  cmSend(method, "/" + c.id, body).finally(() => { cmBusy.delete(c.id); renderCm(); });
+}
+// The version and moment a comment is about: open that version, then jump once its video is ready.
+function seekTo(id, v, at) {
+  const go = () => { const vid = $("#body video"); if (!vid) return; const s = () => { vid.currentTime = at; }; vid.readyState >= 1 ? s() : vid.addEventListener("loadedmetadata", s, { once: true }); };
+  const { id: hid, v: hv } = parseHash();
+  if (hid === id && (hv || cur?.version) === v) return go();
+  location.hash = `${id}/v${v}`;
+  setTimeout(go, 0); // show() runs on hashchange, before this
+}
+async function cmSend(method, path, body) {
+  const id = cur?.id;
+  if (!id) return false;
+  let r = null, a = null, why = "";
+  try {
+    r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/comments${path}`, { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    if (r.ok) a = (await r.json()).artifact;
+    // Deleted meanwhile (elsewhere, or by an agent): the reload below shows what is left
+    else if (r.status === 404) why = t(path ? "このコメントはもうありません" : "この版はもうありません");
+    else why = (await r.text()).trim() || t("エラー {0}", r.status);
+  } catch {
+    // Cut off after the server answered OK: it may have done it, so the reload below shows what is there
+    why = t(r?.ok ? "返事が途中で切れました。表示を更新したので、届いたか確かめてください" : "送れませんでした");
+  }
+  // The answer is about this artifact: the panel shows it only if that is still the one open (put → show)
+  if (cur?.id === id) $("#ai-st").textContent = why;
+  if (a) put(a);
+  if (a || r?.ok || r?.status === 404) load();
+  return !!a;
+}
+async function cmAdd() {
+  const text = $("#cm-q").value.trim(), key = aiFor, v = +key.split("/")[1], at = videoAt();
+  if (!text || !v || $("#cm-go").disabled) return;
+  $("#cm-go").disabled = true;
+  try {
+    if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }) })) {
+      if (idOf(aiFor) === idOf(key)) $("#cm-q").value = ""; else drafts.delete(idOf(key) + "#cm-q"); // sent: not kept as a draft
+    }
+  } finally { $("#cm-go").disabled = false; }
+}
+$("#cm-go").addEventListener("click", cmAdd);
+$("#cm-q").addEventListener("keydown", e => { if (enter(e) && !e.shiftKey) { e.preventDefault(); cmAdd(); } });
+// What to tell the agent: only the id (nothing the publisher wrote); it reads the comments itself.
+// On a phone it goes to the share sheet (to the agent's app), elsewhere to the clipboard: the button says which
+const cmSheet = matchMedia("(pointer: coarse)").matches && !!navigator.share;
+$("#cm-copy").textContent = t(cmSheet ? "エージェントに頼む文を送る" : "エージェントに頼む文をコピー");
+$("#cm-copy").addEventListener("click", async () => {
+  const text = t("ArtiTail の成果物 {0} の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。", cur?.id);
+  try {
+    if (cmSheet) await navigator.share({ text });
+    else { await navigator.clipboard.writeText(text); $("#ai-st").textContent = t("コピーしました"); }
+  } catch (e) { if (e.name !== "AbortError") $("#ai-st").textContent = t("コピーできませんでした"); }
+});
+

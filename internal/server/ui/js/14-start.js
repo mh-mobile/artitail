@@ -1,0 +1,3 @@
+// ==== Start ====
+load();
+aiStatus();

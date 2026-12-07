@@ -1,0 +1,52 @@
+// ==== Settings: backup and restore ====
+// Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
+let importing = false; // reopening the dialog meanwhile keeps the message and can't start a second one
+const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
+$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); $("#set").showModal(); aiStatus().then(refreshShares); }); // links are the owner's
+$("#set-no").addEventListener("click", () => $("#set").close());
+// 書き出す: the server makes the whole zip, then answers where to save it from, or with a message when something
+// can't be read (the link alone would save that as a file). The link then saves that zip: nothing of it is held
+// in the page (an iPhone can't keep a backup of videos in memory), and it is made once.
+let exportState = ""; // "asking", or "ok": the next click on the link is the one that saves
+$("#set-export").addEventListener("click", async e => {
+  if (exportState === "ok") { exportState = ""; return; }
+  e.preventDefault();
+  if (exportState) return;
+  exportState = "asking";
+  impSay(t("書き出しています…（全部をまとめるので、少しかかります）"), true);
+  const r = await fetch("/api/export", { method: "POST" }).catch(() => null);
+  const url = r?.ok && (await r.json().catch(() => ({}))).url;
+  if (url) {
+    impSay(t("まとめ終わりました。保存します"), true);
+    exportState = "ok";
+    const link = $("#set-export");
+    link.href = url;
+    link.click();
+    link.href = "/api/export";
+    return;
+  }
+  exportState = "";
+  impSay(t("書き出せませんでした：") + (r ? (await r.text().catch(() => "")).trim() || r.status : t("接続できません")));
+});
+$("#imp").addEventListener("change", async () => {
+  const f = $("#imp").files[0];
+  $("#imp").value = "";
+  if (!f || importing) return;
+  importing = true;
+  $("#imp").disabled = true; // the label opens nothing meanwhile
+  impSay(t("読み込んでいます…"), true);
+  try {
+    const r = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/zip" }, body: f }).catch(() => null);
+    if (!r?.ok) return impSay(t("読み込めませんでした：") + (r ? (await r.text()).trim() : t("接続できません")));
+    const j = await r.json(), failed = Object.entries(j.failed || {});
+    impSay([
+      t("{0} 件を読み込みました", j.added.length),
+      j.skipped.length ? t("{0} 件はもうあるので飛ばしました", j.skipped.length) : "",
+      failed.length ? t("{0} 件は読み込めませんでした：", failed.length) + failed.map(([id, why]) => t("{0}（{1}）", id, why)).join(t("、")) : "",
+    ].filter(Boolean).join(t("。")), !failed.length);
+  } finally {
+    importing = false;
+    $("#imp").disabled = false;
+    load(); // what went in before a failure shows too
+  }
+});

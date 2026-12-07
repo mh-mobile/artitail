@@ -57,14 +57,14 @@ func TestUICSPFetchesFiles(t *testing.T) {
 func TestUIAssembled(t *testing.T) {
 	page := string(indexHTML)
 	if strings.Count(page, "<style>") != 1 || strings.Count(page, "<script") != 1 || strings.Contains(page, "app.js") || strings.Contains(page, "app.css") {
-		t.Fatal("ui/app.css or ui/app.js not put into the page")
+		t.Fatal("ui/app.css or ui/js not put into the page")
 	}
 	_, rest, _ := strings.Cut(page, "<script>")
 	if script, _, _ := strings.Cut(rest, "</script>"); script != "\n"+enJS+appJS {
-		t.Error("the page's script isn't ui/en.js and ui/app.js")
+		t.Error("the page's script isn't ui/en.js and ui/js")
 	}
 	if strings.Contains(enJS+appJS, "</script") || strings.Contains(appCSS, "</style") {
-		t.Error("ui/app.js or ui/app.css would end its tag early")
+		t.Error("ui/js or ui/app.css would end its tag early")
 	}
 }
 
