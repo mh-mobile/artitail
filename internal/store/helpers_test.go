@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-func newTestStore(t *testing.T) *Store {
+func newTestStore(t testing.TB) *Store {
 	s, err := NewStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -22,7 +22,7 @@ func newTestStore(t *testing.T) *Store {
 
 // publish adds files as a new artifact (id "") or a new version of id, as an upload of them with no other
 // fields does (server's POST /api/artifacts).
-func publish(t *testing.T, s *Store, id string, files map[string]string) *Meta {
+func publish(t testing.TB, s *Store, id string, files map[string]string) *Meta {
 	t.Helper()
 	m, err := s.Publish(&Meta{ID: id, CreatedBy: "local"}, func(put func(string, io.Reader) error) error {
 		for name, body := range files {
