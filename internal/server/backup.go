@@ -46,10 +46,14 @@ func (a *App) buildExport(ctx context.Context) (*os.File, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	n, err := a.Store.Export(store.CtxWriter{Ctx: ctx, W: f})
+	// watched as it grows: kept files go in once per version, and the Mac's other writes go on meanwhile
+	n, err := a.Store.Export(store.CtxWriter{Ctx: ctx, W: &store.RoomWriter{Dir: a.Store.Dir(), Spare: mcpSpare, W: f}})
 	if err != nil {
 		f.Close()
 		os.Remove(f.Name())
+		if errors.Is(err, store.ErrDiskFull) {
+			err = errDiskFull // said as the check above says it
+		}
 		return nil, 0, err
 	}
 	return f, n, nil

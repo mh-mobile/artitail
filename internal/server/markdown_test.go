@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -345,5 +346,52 @@ func TestMermaidPinned(t *testing.T) {
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != want {
 		t.Errorf("mermaid is %s, pinned %s", got, want)
+	}
+}
+
+// A render whose reader went away is stopped, and the file isn't taken for a slow one (it would show as source
+// to everyone for mdRetry). While both slots are taken, a file shows as source, whole.
+func TestMarkdownReaderGone(t *testing.T) {
+	_, app, files := newTestApp(t)
+	defer func(w time.Duration) { mdWait = w }(mdWait)
+	mdWait = 3 * time.Second
+	body, ct := multipartBody(t, nil, map[string]string{"slow.md": strings.Repeat("[a](", 40_000), "ok.md": "# Fine"})
+	var out struct{ Artifact store.Meta }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &out)
+	get := func(ctx context.Context, p string) string {
+		rr, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/"+out.Artifact.ID+"/v1/"+p, nil).WithContext(ctx)
+		req.Host = "example.com:8081"
+		files.ServeHTTP(rr, req)
+		return rr.Body.String()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	get(ctx, "slow.md?render")
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("the render went on for %v after its reader left", d)
+	}
+	mdSlow.Range(func(k, _ any) bool {
+		if strings.Contains(k.(string), out.Artifact.ID) {
+			t.Errorf("taken for slow: %s", k)
+		}
+		return true
+	})
+	mdSlot <- struct{}{}
+	mdSlot <- struct{}{}
+	defer func() { <-mdSlot; <-mdSlot }()
+	mdWait = 100 * time.Millisecond
+	if b := get(context.Background(), "ok.md?render"); !strings.Contains(b, "<pre># Fine</pre>") {
+		t.Errorf("no slot: %.300s", b)
+	}
+}
+
+// A failure seen long ago is forgotten when another is noted: the map doesn't grow for good.
+func TestMarkdownSlowForgets(t *testing.T) {
+	mdSlow.Store("old", time.Now().Add(-mdRetry-time.Minute))
+	slow("new")
+	defer mdSlow.Delete("new")
+	if _, ok := mdSlow.Load("old"); ok {
+		t.Error("an entry past mdRetry stays")
 	}
 }

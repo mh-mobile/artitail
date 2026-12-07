@@ -590,15 +590,16 @@ addEventListener("keydown", e => {
   document.querySelector(`#items a[href="#${next.id}"]`)?.scrollIntoView({ block: "nearest" });
 });
 // The artifact open, whole. show() runs on every keystroke in the search: one request at a time.
-let fetching = "";
+let fetching = "", fetchSeq = 0;
 async function fetchOne(id) {
   if (fetching === id) return;
   fetching = id;
-  const seen = puts;
+  const seen = puts, seq = ++fetchSeq;
   const r = await fetch("/api/artifacts/" + encodeURIComponent(id)).catch(() => null);
   const m = r?.ok ? (await r.json().catch(() => null))?.artifact : null;
   if (fetching === id) fetching = "";
-  if (parseHash().id !== id) return;
+  // A read started later answers for it (A → B → A: the first A's answer may come last, and be older)
+  if (seq !== fetchSeq || parseHash().id !== id) return;
   if (r?.status === 404) { gone = id; cur = null; show(); return; } // deleted elsewhere
   // The viewer still says 読み込み中: say why. Retried only with no answer at all: the list would read fine, hide the
   // banner and ask for this again, every 5 s

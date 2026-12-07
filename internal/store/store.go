@@ -394,6 +394,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	var files []string
 	seen := map[string]bool{}
 	put := func(name string, r io.Reader) error {
+		if len(files) >= MaxFiles { // before it is made: empty files, by the hundred thousand, cost no bytes
+			return ErrVersionFiles
+		}
 		p, err := cleanPath(name)
 		if err != nil {
 			return err
@@ -416,7 +419,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		} else if err != nil {
 			return pathless(err)
 		}
-		if _, err := io.Copy(f, r); err != nil {
+		if _, err := io.Copy(&RoomWriter{Dir: tmp, W: f}, r); err != nil {
 			f.Close()
 			return err
 		}
@@ -449,6 +452,11 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Again, now that no other publish can land: two at once (HTTP and MCP) both passed the check above.
+	// ponytail: reads the bot's metas under the lock; a count index if a bot's artifacts run to thousands
+	if in.Bot && s.usedBy(in.Creator) >= botQuota {
+		return nil, ErrBotFull
+	}
 
 	now := time.Now().UTC()
 	m := &Meta{Created: now, Creator: in.Creator}
@@ -465,6 +473,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		if in.KeepFiles {
 			if err := s.keep(m, tmp, seen, &files); err != nil {
 				return nil, err
+			}
+			if len(files) > MaxFiles {
+				return nil, ErrVersionFiles
 			}
 			if i := slices.IndexFunc(files, func(f string) bool { return FoldName(f) == FoldName(m.Entry) }); in.Entry == "" && i >= 0 {
 				in.Entry = files[i] // the entry stays: kept, or sent again (Index.html for index.html)
@@ -603,7 +614,7 @@ func copyNew(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
+	if _, err := io.Copy(&RoomWriter{Dir: filepath.Dir(dst), W: out}, in); err != nil {
 		out.Close()
 		return err
 	}
@@ -978,6 +989,37 @@ func (s *Store) Open(id string, version int, name string) (*os.File, error) {
 }
 
 var DiskSpare int64 = 2 << 30 // left free after an upload
+
+// MaxFiles is the most files a version holds (sent, kept, or in a backup).
+const MaxFiles = 10_000
+
+var ErrVersionFiles = Words{fmt.Sprintf("1 つの版に入れられるファイルは %d 個までです", MaxFiles), fmt.Sprintf("A version holds %d files at most", MaxFiles)}
+
+// RoomWriter writes to W, and fails with ErrDiskFull once the disk holding Dir has less than Spare (0:
+// DiskSpare) left, looked at every roomEvery bytes. The check before a write counts only its own size, which may
+// be unknown, while others write too.
+type RoomWriter struct {
+	Dir   string
+	Spare int64
+	W     io.Writer
+	n     int64
+}
+
+var roomEvery int64 = 64 << 20
+
+func (w *RoomWriter) Write(p []byte) (int, error) {
+	if w.n += int64(len(p)); w.n >= roomEvery {
+		w.n = 0
+		spare := w.Spare
+		if spare == 0 {
+			spare = DiskSpare
+		}
+		if free, ok := FreeSpace(w.Dir); ok && free < spare {
+			return 0, ErrDiskFull
+		}
+	}
+	return w.W.Write(p)
+}
 
 // ErrDiskFull: the disk would have less than DiskSpare left.
 var ErrDiskFull = Words{"この Mac のディスクの空きが足りません", "This Mac is short of free disk space"}

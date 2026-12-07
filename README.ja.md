@@ -87,7 +87,7 @@ curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F 
 # -F id=<id> で新しい版を公開（タイトル、説明、タグを省くと今のまま）。-F "file=@x.png;filename=assets/x.png" でフォルダを保つ
 ```
 
-- アップロードは最大 8 GB で、ディスクに 2 GB の空きが残る必要があります。同時に書き込めるのは 2 つまでです。それ以上は最大 10 秒待ち、そのあと 503 になります（もう一度送ってください）。2 分間にわたって 1 KB/s 未満でしか送らないものは切断します。
+- アップロードは最大 8 GB、ファイルは 10,000 個までで、ディスクに 2 GB の空きが残る必要があります。空きは始める前と、書き込み中の 64 MB ごとに確かめ（ほかのアップロードやほかのアプリも同時に書いているかもしれません）、残らなくなったところで止めます。読み込みと、エージェント向けに作るバックアップも同じように見張ります。同時に書き込めるのは 2 つまでです。それ以上は最大 10 秒待ち、そのあと 503 になります（もう一度送ってください）。2 分間にわたって 1 KB/s 未満でしか送らないものは切断します。
 - `GET /api/artifacts`（`?q=`、`tag=`、`project=`、`device=`）は、一覧の行（`id`、`title`、`description`、`tags`、`project`、`device`、`bot`、`entry`、`version`、`updated`、`image`、`open_comments`）と、`files_url`、`version`（ArtiTail のバージョン）を返します。版、ファイル、コメントは `GET /api/artifacts/{id}` で取れます。`PATCH /api/artifacts/{id}` に JSON を送ると、`update_artifact` と同じように編集できます。
 
 ## ボット

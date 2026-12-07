@@ -92,8 +92,11 @@ func tableCells(doc ast.Node) (n int) {
 	return n
 }
 
-// renderBounded renders src as a page (mdPage); ok is false when the source is to be shown instead.
-func renderBounded(key string, src []byte, title, assets string) (out []byte, diagram, ok bool) {
+// renderBounded renders f as a page (mdPage); ok is false when the source is to be shown instead. f is read
+// only once a slot is free: requests waiting for one don't each hold a file of up to mdMax. One whose reader
+// went away (ctx) stops, and isn't taken for a slow file.
+func renderBounded(ctx context.Context, f *os.File, title, assets string) (out []byte, diagram, ok bool) {
+	key := f.Name()
 	if at, slow := mdSlow.Load(key); slow && time.Since(at.(time.Time)) < mdRetry {
 		return nil, false, false
 	}
@@ -102,8 +105,15 @@ func renderBounded(key string, src []byte, title, assets string) (out []byte, di
 		defer func() { <-mdSlot }()
 	case <-time.After(mdWait): // others are taking long: this one shows its source this time
 		return nil, false, false
+	case <-ctx.Done():
+		return nil, false, false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), mdWait)
+	src, err := io.ReadAll(f)
+	if err != nil {
+		return nil, false, false
+	}
+	gone := ctx
+	ctx, cancel := context.WithTimeout(ctx, mdWait)
 	defer cancel()
 	exe, err := mdChild()
 	body := &capWriter{max: mdOutMax}
@@ -114,10 +124,13 @@ func renderBounded(key string, src []byte, title, assets string) (out []byte, di
 		cmd.Stdout = body // past mdOutMax, the child's next write fails (SIGPIPE)
 		if err = cmd.Start(); err == nil {
 			if err = cmd.Wait(); err != nil {
+				if gone.Err() != nil {
+					return nil, false, false // the reader went away: not the file's doing
+				}
 				if ctx.Err() == nil {
 					log.Printf("markdown %q: %q", key, err) // quoted: the path ends in a name the publisher chose
 				}
-				mdSlow.Store(key, time.Now())
+				slow(key)
 				return nil, false, false
 			}
 		}
@@ -128,6 +141,19 @@ func renderBounded(key string, src []byte, title, assets string) (out []byte, di
 	}
 	out, diagram = mdPage(body.b, title, assets)
 	return out, diagram, true
+}
+
+// slow notes a file a render failed, and forgets those past mdRetry (the map would grow with every file that
+// ever failed, in a service that runs for months).
+func slow(key string) {
+	now := time.Now()
+	mdSlow.Range(func(k, at any) bool {
+		if now.Sub(at.(time.Time)) >= mdRetry {
+			mdSlow.Delete(k)
+		}
+		return true
+	})
+	mdSlow.Store(key, now)
 }
 
 // capWriter keeps what is written, and fails a write that would take it past max bytes.
@@ -294,14 +320,13 @@ ul:has(> li > input[type=checkbox]) { list-style:none; }
 
 // serveMarkdown sends a .md file as a script-free HTML page. public: a share link's, which the internet reads.
 func serveMarkdown(w http.ResponseWriter, r *http.Request, f *os.File, title, origin string, public bool) {
-	src, err := io.ReadAll(f)
-	if err != nil {
-		http.Error(w, words{"この Markdown を表示できませんでした", "Couldn't show this Markdown"}.in(r), http.StatusInternalServerError)
-		return
-	}
-	out, diagram, ok := renderBounded(f.Name(), src, title, origin+"/_/")
+	out, diagram, ok := renderBounded(r.Context(), f, title, origin+"/_/")
 	if !ok {
-		serveSource(w, bytes.NewReader(src), title)
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			http.Error(w, words{"この Markdown を表示できませんでした", "Couldn't show this Markdown"}.in(r), http.StatusInternalServerError)
+			return
+		}
+		serveSource(w, f, title) // read now, and sent at once: not held while waiting for a slot
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

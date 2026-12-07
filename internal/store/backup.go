@@ -404,6 +404,9 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 		if len(v.Files) == 0 || !slices.Contains(v.Files, v.Entry) {
 			return fmt.Errorf("v%d: its entry is not among its files", v.Version)
 		}
+		if len(v.Files) > MaxFiles {
+			return fmt.Errorf("v%d: more than %d files", v.Version, MaxFiles)
+		}
 		folded := map[string]bool{}
 		for _, f := range v.Files {
 			p, err := cleanPath(f)
@@ -544,7 +547,7 @@ func extract(ctx context.Context, f *zip.File, dst string) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(CtxWriter{Ctx: ctx, W: w}, r)
+	_, err = io.Copy(CtxWriter{Ctx: ctx, W: &RoomWriter{Dir: filepath.Dir(dst), W: w}}, r)
 	if cerr := w.Close(); err == nil {
 		err = cerr
 	}

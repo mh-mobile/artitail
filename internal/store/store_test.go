@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -442,5 +443,75 @@ func TestKeptFileClashesWithSentFolder(t *testing.T) {
 	var le *os.LinkError
 	if errors.As(err, &le) {
 		t.Errorf("a link error, which the server answers as a disk fault: %v", err)
+	}
+}
+
+// A write that brings the disk under DiskSpare stops, wherever it comes from (an upload whose size wasn't known,
+// or two at once each checked for its own size only): nothing is published, nothing left in .tmp.
+func TestUploadStopsWhenDiskFills(t *testing.T) {
+	defer func(f func(string) (int64, bool), every int64) { FreeSpace, roomEvery = f, every }(FreeSpace, roomEvery)
+	roomEvery = 1 << 10
+	FreeSpace = func(string) (int64, bool) { return DiskSpare - 1, true } // another write took the room meanwhile
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Publish(&Meta{Title: "t"}, func(put func(string, io.Reader) error) error {
+		return put("big.bin", strings.NewReader(strings.Repeat("x", 8<<10)))
+	})
+	if err != ErrDiskFull {
+		t.Fatalf("published: %v", err)
+	}
+	if list, _ := s.List("", "", ""); len(list) != 0 {
+		t.Errorf("%d published", len(list))
+	}
+	if left, _ := os.ReadDir(filepath.Join(s.dir, ".tmp")); len(left) != 0 {
+		t.Errorf(".tmp holds %d", len(left))
+	}
+}
+
+// The files of a version are counted before each is made: empty ones cost no bytes, but a file each.
+func TestVersionFilesBounded(t *testing.T) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := 0
+	_, err = s.Publish(&Meta{Title: "t"}, func(put func(string, io.Reader) error) error {
+		for i := range MaxFiles + 5 {
+			if err := put(fmt.Sprintf("f%d", i), strings.NewReader("")); err != nil {
+				return err
+			}
+			made++
+		}
+		return nil
+	})
+	if err != ErrVersionFiles || made != MaxFiles {
+		t.Fatalf("%v, %d made", err, made)
+	}
+}
+
+// Two publishes of one bot at once both pass the quota check before their files are written: the one that
+// commits second is refused, under the lock.
+func TestBotQuotaCheckedAtCommit(t *testing.T) {
+	defer func(q int64) { botQuota = q }(botQuota)
+	botQuota = 1000
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := func(body string, during func()) error {
+		_, err := s.Publish(&Meta{Title: "t", Bot: true, Creator: "n-bot1"}, func(put func(string, io.Reader) error) error {
+			if during != nil {
+				during()
+			}
+			return put("a.html", strings.NewReader(body))
+		})
+		return err
+	}
+	var other error
+	err = pub("x", func() { other = pub(strings.Repeat("y", 1200), nil) }) // lands while this one is writing
+	if other != nil || err != ErrBotFull {
+		t.Errorf("the other: %v; this one: %v", other, err)
 	}
 }
