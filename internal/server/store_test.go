@@ -240,7 +240,7 @@ func TestProjectSpellingNotItself(t *testing.T) {
 	body, ct := multipartBody(t, map[string]string{"title": "a", "project": "artitail"}, map[string]string{"index.html": "x"})
 	m := publishOK(t, app, body, ct)
 	p := "ArtiTail"
-	if e, err := a.Store.Edit(m.ID, store.Device{}, nil, nil, nil, &p); err != nil || e.Project != "ArtiTail" {
+	if e, err := a.Store.Edit(m.ID, store.Device{}, nil, nil, nil, &p, nil); err != nil || e.Project != "ArtiTail" {
 		t.Errorf("its own case: %v %+v", err, e)
 	}
 	z := buildZip(map[string]string{badID + "/meta.json": backupMeta(badID, func(m *store.Meta) { m.Project = "ARTITAIL" }, "index.html"), badID + "/v1/index.html": "x"})

@@ -116,6 +116,7 @@ const EN = {
   "{0} へのコメント": "Comment on {0}",
   "ひらく": "Expand",
   "たたむ": "Collapse",
+  "関連": "Related",
   "答えています…": "Answering…",
   "AI に聞く": "Ask AI",
   "止める": "Stop",

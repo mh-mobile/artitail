@@ -64,7 +64,8 @@ User scope, so every repository's agent has it.
 
 Tools:
 - `publish_artifact`: a new artifact, or a new version when `id` is given. One call carries about 3 MB of files, base64 included (a request over 4 MB gets 413); larger goes over HTTP (below). A new version has only the files sent: `keep_files` keeps the previous version's files that weren't sent, and `dropped` lists the files a new version left out. With an `id`, leaving out title, description and tags keeps the current values, including the owner's edits. `base_version` (the version the agent read; `-F base_version=<n>` over HTTP) refuses the publish if the latest version changed meanwhile (one published or deleted) (409 over HTTP), so two agents working on one artifact don't silently drop each other's change. `request_id` (`-H "Idempotency-Key: <id>"` over HTTP), a new unique string for each publish, makes a retry safe: sent again from the same device within a day, it gets the first publish's answer instead of a second version (kept in memory: a restart forgets them).
-- `update_artifact`: title, description, tags, project; no new version.
+- `update_artifact`: title, description, tags, project, related artifacts; no new version.
+- `related` (on `publish_artifact` and `update_artifact`; `-F related=<id>,<id>` over HTTP) links artifacts about the same thing, such as a video and the page it explains (20 at most). The viewer shows them under the title, both ways. A bot may name only its own.
 - `delete_version`: one version; the others keep their numbers.
 - `list_artifacts`: 50 at a time (`total`, `offset`); descriptions cut at 300 characters, each version's files left out (`get_artifact` has them). `device` keeps it to the artifacts first published from one tailnet device (its name, as in `versions[0].created_by`; any case), as `?device=` does over HTTP.
 - `get_artifact`: the entry file's text (or another file's; UTF-8 under 1 MB) for revisions, and the open comments.
@@ -88,7 +89,7 @@ curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F 
 ```
 
 - An upload is 8 GB at most, of 10,000 files at most, and must leave 2 GB of disk free: checked before it starts and every 64 MB while it is written (another upload, or another app, may be writing too), and stopped once it wouldn't. An import is watched the same way, and a backup (made on this Mac before it is sent) stops once the disk would keep less than 256 MB. At most two write at once; another waits up to 10 s, then gets 503 (send it again). One sending under 1 KB/s over 2 minutes is dropped.
-- `GET /api/artifacts` (`?q=`, `tag=`, `project=`, `device=`) returns list rows (`id`, `title`, `description`, `tags`, `project`, `device`, `bot`, `entry`, `version`, `updated`, `image`, `open_comments`) plus `files_url` and `version` (ArtiTail's). Versions, files and comments come from `GET /api/artifacts/{id}`. `PATCH /api/artifacts/{id}` with JSON edits as `update_artifact` does.
+- `GET /api/artifacts` (`?q=`, `tag=`, `project=`, `device=`) returns list rows (`id`, `title`, `description`, `tags`, `project`, `device`, `bot`, `entry`, `version`, `updated`, `image`, `open_comments`, `related`) plus `files_url` and `version` (ArtiTail's). Versions, files and comments come from `GET /api/artifacts/{id}`. `PATCH /api/artifacts/{id}` with JSON edits as `update_artifact` does.
 
 ## Bots
 

@@ -36,6 +36,7 @@ type PublishIn struct {
 	Files       []FileIn `json:"files" jsonschema:"the files of this version. With id, a new version has only these: the previous version's files left out are dropped, unless keep_files"`
 	KeepFiles   bool     `json:"keep_files,omitempty" jsonschema:"with id: also keep the previous version's files not in files (send only what changed; a file sent replaces the one of the same name)"`
 	Resolves    []string `json:"resolves,omitempty" jsonschema:"with id: the ids of the open comments (get_artifact's comments) this version addresses"`
+	Related     []string `json:"related,omitempty" jsonschema:"ids of other artifacts about the same thing (e.g. the page a video explains); the viewer links them both ways. With id: omit to keep"`
 	RequestID   string   `json:"request_id,omitempty" jsonschema:"a new unique string (a UUID) for each publish. Sent again in a retry, it gets the first one's result instead of publishing twice"`
 	BaseVersion int      `json:"base_version,omitempty" jsonschema:"with id: the version you read and changed (artifact.version from get_artifact). If a newer one was published since, nothing is published and you get an error: read it again and merge"`
 }
@@ -57,6 +58,7 @@ type EditIn struct {
 	Description *string   `json:"description,omitempty" jsonschema:"new description; omit to keep, empty to clear"`
 	Tags        *[]string `json:"tags,omitempty" jsonschema:"the full new tag list (replaces the old one); omit to keep, empty to clear"`
 	Project     *string   `json:"project,omitempty" jsonschema:"move it to this project (a repository name); omit to keep, empty for none"`
+	Related     *[]string `json:"related,omitempty" jsonschema:"ids of the artifacts about the same thing (the full new list); omit to keep, empty to clear"`
 }
 
 type DeleteVersionIn struct {
@@ -140,7 +142,7 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 		if free, ok := store.FreeSpace(a.Store.Dir()); ok && free-size < mcpSpare {
 			return nil, PublishOut{}, errDiskFull
 		}
-		meta := &store.Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown", KeepFiles: in.KeepFiles, BaseVersion: in.BaseVersion, RequestID: in.RequestID}
+		meta := &store.Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown", KeepFiles: in.KeepFiles, BaseVersion: in.BaseVersion, RequestID: in.RequestID, Related: in.Related}
 		meta.Creator, meta.Bot = caller(req) // a bot's new version only of its own: Publish checks
 		if req.Extra != nil && req.Extra.Header != nil {
 			meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request
@@ -185,10 +187,10 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 		Name: "update_artifact",
 		// Overwrites the title, description or tags (no history of them); files and versions are untouched.
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true), IdempotentHint: true, OpenWorldHint: new(false)},
-		Description: "Change an artifact's title, description, tags or project without publishing a new version. Fields left out are kept; tags replaces the whole list; project moves it (empty: no project).",
+		Description: "Change an artifact's title, description, tags, project or related artifacts without publishing a new version. Fields left out are kept; tags replaces the whole list; project moves it (empty: no project).",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in EditIn) (*mcp.CallToolResult, PublishOut, error) {
 		node, bot := caller(req)
-		m, err := a.Store.Edit(in.ID, store.Device{Node: node, Bot: bot}, in.Title, in.Description, in.Tags, in.Project)
+		m, err := a.Store.Edit(in.ID, store.Device{Node: node, Bot: bot}, in.Title, in.Description, in.Tags, in.Project, in.Related)
 		if err != nil {
 			return nil, PublishOut{}, noArtifact(in.ID, err)
 		}

@@ -1,0 +1,48 @@
+package store
+
+import (
+	"io"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Related ids: of artifacts the device may touch (a bot: its own; unknown and not its own said alike), not
+// itself, each once, at most MaxRelated; kept by a new version that doesn't send them, replaced by an edit.
+func TestRelated(t *testing.T) {
+	s := newTestStore(t)
+	pub := func(id string, rel []string, d Device) (*Meta, error) {
+		return s.Publish(&Meta{ID: id, Related: rel, Creator: d.Node, Bot: d.Bot, CreatedBy: "x"}, func(put func(string, io.Reader) error) error {
+			return put("index.html", strings.NewReader("x"))
+		})
+	}
+	bot := Device{"n-bot", true}
+	a, _ := pub("", nil, Device{})
+	b, _ := pub("", nil, bot)
+	c, err := pub("", []string{a.ID, " " + b.ID, a.ID, ""}, Device{})
+	if err != nil || !slices.Equal(c.Related, []string{a.ID, b.ID}) {
+		t.Fatalf("%v %v", err, c.Related)
+	}
+	if m, _ := pub(c.ID, nil, Device{}); !slices.Equal(m.Related, c.Related) {
+		t.Errorf("a new version dropped them: %v", m.Related)
+	}
+	_, unknown := pub("", []string{"000000000000"}, bot)
+	_, notOwn := pub(b.ID, []string{a.ID}, bot)
+	if unknown == nil || notOwn == nil || strings.Replace(notOwn.Error(), a.ID, "000000000000", 1) != unknown.Error() {
+		t.Errorf("a bot: %v / %v", unknown, notOwn)
+	}
+	if m, err := s.Edit(c.ID, Device{}, nil, nil, nil, nil, &[]string{c.ID, b.ID}); err != nil || !slices.Equal(m.Related, []string{b.ID}) {
+		t.Errorf("edit: %v %v", err, m.Related)
+	}
+	if m, err := s.Edit(c.ID, Device{}, nil, nil, nil, nil, &[]string{}); err != nil || m.Related != nil {
+		t.Errorf("cleared: %v %v", err, m.Related)
+	}
+	many := make([]string, MaxRelated+1)
+	for i := range many {
+		m, _ := pub("", nil, Device{})
+		many[i] = m.ID
+	}
+	if _, err := s.Edit(c.ID, Device{}, nil, nil, nil, nil, &many); err == nil {
+		t.Error("over MaxRelated")
+	}
+}

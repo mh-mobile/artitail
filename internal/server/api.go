@@ -101,6 +101,11 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				in.Tags = splitTags(s)
 			case "project":
 				in.Project = s
+			case "related":
+				in.Related = splitTags(s)
+				if in.Related == nil {
+					in.Related = []string{} // sent empty: none
+				}
 			case "base_version":
 				if in.BaseVersion, err = strconv.Atoi(s); err != nil || in.BaseVersion < 1 {
 					return fmt.Errorf("field base_version: a version number")
@@ -165,11 +170,12 @@ type listRow struct {
 	Updated      time.Time `json:"updated"`
 	Image        string    `json:"image,omitempty"` // the latest version's lead image (store.LeadImage), which the row leads with (Thumb)
 	OpenComments int       `json:"open_comments,omitempty"`
+	Related      []string  `json:"related,omitempty"`
 }
 
 func listRowOf(m *store.Meta) listRow {
 	row := listRow{ID: m.ID, Title: m.Title, Description: m.Description, Tags: m.Tags, Project: m.Project, Device: m.Versions[0].CreatedBy, Bot: m.Versions[0].Bot, Entry: m.Entry,
-		Version: m.Version, Updated: m.Updated, OpenComments: len(store.OpenComments(m))}
+		Version: m.Version, Updated: m.Updated, OpenComments: len(store.OpenComments(m)), Related: m.Related}
 	if i := store.LeadImage(m.Entry, m.Files); i >= 0 {
 		row.Image = m.Files[i]
 	}
@@ -231,7 +237,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			return
 		}
 		node, bot := a.device(r)
-		m, err := a.Store.Edit(r.PathValue("id"), store.Device{Node: node, Bot: bot}, in.Title, in.Description, in.Tags, in.Project)
+		m, err := a.Store.Edit(r.PathValue("id"), store.Device{Node: node, Bot: bot}, in.Title, in.Description, in.Tags, in.Project, in.Related)
 		if err != nil {
 			a.httpErr(w, r, err)
 			return

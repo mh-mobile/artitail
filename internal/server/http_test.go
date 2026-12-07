@@ -525,11 +525,11 @@ func TestBotEditAndProjectInStore(t *testing.T) {
 	a, app := botApp(t)
 	other := publish(t, app, "", map[string]string{"a.html": "x"}).ID
 	title := "x"
-	if _, err := a.Store.Edit(other, store.Device{Node: "n-bot1", Bot: true}, &title, nil, nil, nil); !errors.Is(err, store.ErrNotYours) {
+	if _, err := a.Store.Edit(other, store.Device{Node: "n-bot1", Bot: true}, &title, nil, nil, nil, nil); !errors.Is(err, store.ErrNotYours) {
 		t.Errorf("a bot's edit of another's: %v", err)
 	}
 	p := "SecretProj"
-	a.Store.Edit(other, store.Device{}, nil, nil, nil, &p)
+	a.Store.Edit(other, store.Device{}, nil, nil, nil, &p, nil)
 	body, ct := multipartBody(t, map[string]string{"title": "t", "project": "secretproj"}, map[string]string{"a.html": "x"})
 	var out struct{ Artifact *store.Meta }
 	json.Unmarshal(post(app, body, ct, bot1...).Body.Bytes(), &out)
@@ -538,7 +538,7 @@ func TestBotEditAndProjectInStore(t *testing.T) {
 	}
 	own := out.Artifact.ID
 	p = "SECRETPROJ"
-	if m, err := a.Store.Edit(own, store.Device{Node: "n-bot1", Bot: true}, nil, nil, nil, &p); err != nil || m.Project != "SECRETPROJ" {
+	if m, err := a.Store.Edit(own, store.Device{Node: "n-bot1", Bot: true}, nil, nil, nil, &p, nil); err != nil || m.Project != "SECRETPROJ" {
 		t.Errorf("a bot's edit took another's spelling: %v %+v", err, m)
 	}
 	body, ct = multipartBody(t, map[string]string{"title": "t2", "project": "secretPROJ"}, map[string]string{"a.html": "x"})
@@ -553,7 +553,7 @@ func TestBotEditAndProjectInStore(t *testing.T) {
 	}
 	// The spelling asked for stays when some artifact already has it, after a bot spelled it otherwise.
 	p = "SecretProj"
-	if m, err := a.Store.Edit(out.Artifact.ID, store.Device{}, nil, nil, nil, &p); err != nil || m.Project != "SecretProj" {
+	if m, err := a.Store.Edit(out.Artifact.ID, store.Device{}, nil, nil, nil, &p, nil); err != nil || m.Project != "SecretProj" {
 		t.Errorf("a person couldn't move an artifact back to the project: %v %+v", err, m)
 	}
 }

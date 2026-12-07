@@ -406,7 +406,7 @@ function show() {
   if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
     el("option", { value: x.version, selected: x === ver, textContent: x.version !== a.version ? `v${x.version} · ${day(x)}` : t("v{0}（最新）", x.version) + (narrow.matches ? "" : " · " + day(x)) })));
   if (!ver) {
-    shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = true;
+    shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = $("#vrel").hidden = true;
     $("#vt").textContent = a || gone === id ? "" : all.find(x => x.id === id)?.title || ""; // its row's title while it comes
     // Not found only once the server said so
     emptyViewer(t(!id ? "左の一覧から選んでください" : a || gone === id ? "見つかりません" : "読み込み中…"));
@@ -417,6 +417,10 @@ function show() {
   if ($("#vdesc").textContent !== desc) { $("#vdesc").textContent = desc; $("#vdesc").removeAttribute("aria-expanded"); } // text only
   $("#vdesc").hidden = !desc;
   descFit();
+  // Related both ways: those it names, and those naming it; an id deleted since (or not in the list) is skipped
+  const rel = all.filter(x => x.id !== a.id && (a.related?.includes(x.id) || x.related?.includes(a.id)));
+  $("#vrel").replaceChildren(...rel.map(x => el("a", { href: "#" + x.id, textContent: x.title })));
+  $("#vrel").hidden = !rel.length;
   const pics = ver.files.filter(f => kind(f) === "画像").length;
   $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? t("画像 {0} 枚", pics) : t(kind(ver.entry)), `v${ver.version}`, ago(ver.created), ver.created_by && (ver.bot ? t("{0}（{1}）", ver.created_by, t("ボット")) : ver.created_by), a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
   // The files origin comes with the list: nothing is built before it (a frame of "" is refused, and shown would keep it)

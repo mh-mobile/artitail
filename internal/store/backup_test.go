@@ -244,7 +244,7 @@ func TestPublishedCanBeRestored(t *testing.T) {
 	if m.Title != "spaced" || len(m.Tags) != 1 || m.Tags[0] != "a" {
 		t.Errorf("not tidied as an edit would: %q %q", m.Title, m.Tags)
 	}
-	if _, err := s.Edit(m.ID, Device{}, nil, &long, nil, nil); err == nil {
+	if _, err := s.Edit(m.ID, Device{}, nil, &long, nil, nil, nil); err == nil {
 		t.Error("edited to a description import refuses")
 	}
 	// One file typed in two Unicode forms is one file on this disk

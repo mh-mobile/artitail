@@ -45,6 +45,9 @@ type Meta struct {
 	// A deleted artifact's is kept in <data>/.deleted/<id>, for a backup of it restored later.
 	LastVersion int       `json:"last_version,omitempty"`
 	Comments    []Comment `json:"comments,omitempty"` // comments.go
+	// Related: ids of other artifacts about the same thing (a video and the page it explains). The page shows
+	// them both ways; an id deleted since is skipped where shown
+	Related []string `json:"related,omitempty"`
 	// Resolves: ids of comments a new version addresses (set by an owner's publish; never stored)
 	Resolves []string `json:"-"`
 	// OpenComments counts the open comments, in what MCP's list_artifacts returns (instead of them)
@@ -286,6 +289,31 @@ var (
 
 // ErrBehind: a new version was made from another than the latest (BaseVersion); nothing was published.
 var ErrBehind = Words{"base_version が最新の版ではありません（その後に版が公開されたか、削除されました）。公開していません。読み直して（get_artifact）変更を取り込み、その版を base_version にして公開してください", "base_version is not the latest version (one was published or deleted since): nothing was published. Read it again (get_artifact), merge your change into it, and publish with its version as base_version"}
+
+// MaxRelated: at most this many related artifacts.
+const MaxRelated = 20
+
+// related checks ids for the artifact self (under s.mu): ones d may touch, not self, each once; nil for none.
+// An id unknown and a bot's not its own are refused alike: a bot doesn't learn what else exists.
+func (s *Store) related(self string, ids []string, d Device) ([]string, error) {
+	out := []string{}
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id == "" || id == self || slices.Contains(out, id) {
+			continue
+		}
+		if m, err := s.get(id); err != nil || !d.may(m) {
+			return nil, fmt.Errorf("related: no artifact with id %q", id)
+		}
+		out = append(out, id)
+	}
+	if len(out) > MaxRelated {
+		return nil, fmt.Errorf("related: %d artifacts at most", MaxRelated)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
 
 // ErrStale: a version was published since the one the request names (nothing was changed).
 var ErrStale = errors.New("a newer version was published meanwhile; nothing was deleted")
@@ -585,6 +613,11 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	}
 	if t := cleanTags(in.Tags); t != nil {
 		m.Tags = t
+	}
+	if in.Related != nil { // nil: kept
+		if m.Related, err = s.related(m.ID, in.Related, Device{in.Creator, in.Bot}); err != nil {
+			return nil, err
+		}
 	}
 	m.Entry = pickEntry(in.Entry, files)
 	if m.Entry == "" {
@@ -979,7 +1012,7 @@ func (s *Store) forget(id string, v int) error {
 // Edit changes an artifact's title, description and tags; nil keeps one. Files and versions stay, and so does
 // Updated (the list's order is by new versions, not by edits).
 // d: who edits; checked here, under the lock, on the artifact written (a bot only edits what it made).
-func (s *Store) Edit(id string, d Device, title, description *string, tags *[]string, project *string) (*Meta, error) {
+func (s *Store) Edit(id string, d Device, title, description *string, tags *[]string, project *string, related *[]string) (*Meta, error) {
 	var p string
 	if project != nil {
 		var err error
@@ -1009,6 +1042,11 @@ func (s *Store) Edit(id string, d Device, title, description *string, tags *[]st
 	}
 	if tags != nil {
 		m.Tags = cleanTags(*tags)
+	}
+	if related != nil {
+		if m.Related, err = s.related(id, *related, d); err != nil {
+			return nil, err
+		}
 	}
 	if err := checkMeta(m); err != nil {
 		return nil, err
