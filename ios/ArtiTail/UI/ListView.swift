@@ -223,14 +223,29 @@ struct RowView: View {
             }
             if showProject, let p = row.project {
                 ProjectBadge(name: p)
-                Text(p).lineLimit(1)
+                Text(p).lineLimit(1).layoutPriority(1) // before the tags: they give way, not the name
             }
             if showBot, row.bot == true {
                 Image(systemName: "gearshape.2").accessibilityLabel(Text("ボット"))
             }
             Text(Kind(of: row.entry).label + (row.version > 1 ? " · v\(row.version)" : "")).lineLimit(1).fixedSize()
-            let tags = row.tags ?? []
-            ForEach(tags.prefix(2), id: \.self) { t in
+            // As many whole tags as fit (two at most), the rest as "+N": a tag cut to "r…" says nothing
+            ViewThatFits(in: .horizontal) {
+                tags(2)
+                tags(1)
+                tags(0)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+}
+
+extension RowView {
+    private func tags(_ k: Int) -> some View {
+        let all = row.tags ?? []
+        return HStack(spacing: 6) {
+            ForEach(all.prefix(k), id: \.self) { t in
                 Button(t) { onTag(t) }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
@@ -239,10 +254,9 @@ struct RowView: View {
                     .background(.fill.tertiary, in: Capsule())
                     .accessibilityLabel(Text("#\(t) で絞り込み"))
             }
-            if tags.count > 2 { Text("+\(tags.count - 2)") }
+            if all.count > k { Text("+\(all.count - k)") }
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .fixedSize()
     }
 }
 
