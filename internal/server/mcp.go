@@ -36,6 +36,7 @@ type PublishIn struct {
 	Files       []FileIn `json:"files" jsonschema:"the files of this version. With id, a new version has only these: the previous version's files left out are dropped, unless keep_files"`
 	KeepFiles   bool     `json:"keep_files,omitempty" jsonschema:"with id: also keep the previous version's files not in files (send only what changed; a file sent replaces the one of the same name)"`
 	Resolves    []string `json:"resolves,omitempty" jsonschema:"with id: the ids of the open comments (get_artifact's comments) this version addresses"`
+	RequestID   string   `json:"request_id,omitempty" jsonschema:"a new unique string (a UUID) for each publish. Sent again in a retry, it gets the first one's result instead of publishing twice"`
 	BaseVersion int      `json:"base_version,omitempty" jsonschema:"with id: the version you read and changed (artifact.version from get_artifact). If a newer one was published since, nothing is published and you get an error: read it again and merge"`
 }
 
@@ -127,7 +128,7 @@ For a video or image, also include the files it was made from (e.g. Remotion .ts
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
 One call carries about 3 MB of files at most, base64 included (a request over 4 MB is refused). For more (videos, big PDFs), upload with HTTP POST /api/artifacts instead:
   curl -F title="..." -F description="..." -F tags="a,b" -F project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
-(add -F id=<id> for a new version, leaving out title, description and tags to keep them; -F base_version=<n> as base_version; -F resolves=<id1>,<id2> for the comments it addresses; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.AppURL),
+(add -F id=<id> for a new version, leaving out title, description and tags to keep them; -F base_version=<n> as base_version; -H "Idempotency-Key: <uuid>" as request_id; -F resolves=<id1>,<id2> for the comments it addresses; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.AppURL),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
 		if in.BaseVersion < 0 {
 			return nil, PublishOut{}, errors.New("base_version: a version number")
@@ -139,7 +140,7 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 		if free, ok := store.FreeSpace(a.Store.Dir()); ok && free-size < mcpSpare {
 			return nil, PublishOut{}, errDiskFull
 		}
-		meta := &store.Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown", KeepFiles: in.KeepFiles, BaseVersion: in.BaseVersion}
+		meta := &store.Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown", KeepFiles: in.KeepFiles, BaseVersion: in.BaseVersion, RequestID: in.RequestID}
 		meta.Creator, meta.Bot = caller(req) // a bot's new version only of its own: Publish checks
 		if req.Extra != nil && req.Extra.Header != nil {
 			meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request

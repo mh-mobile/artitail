@@ -59,6 +59,9 @@ type Meta struct {
 	// BaseVersion: the version a new version was made from (MCP base_version); a newer latest refuses it
 	// (ErrBehind), so two agents editing at once don't silently drop each other's change. 0: not checked
 	BaseVersion int `json:"-"`
+	// RequestID: the caller's id for this publish (MCP request_id, HTTP Idempotency-Key); the same again, from
+	// the same device, gets the first one's result (a retry after a lost answer). Never stored
+	RequestID string `json:"-"`
 }
 
 // metaFile is a meta as meta.json holds it: with its creator, which Meta leaves out of everything sent.
@@ -187,6 +190,72 @@ type Store struct {
 	// with it and can't come back if the same id is imported later. If it fails, nothing is deleted (a link
 	// only dropped in memory would come back after a restart). nil: nothing to tell.
 	Deleted func(id string, v int) error
+	// reqs: the publishes done with a RequestID, by device and id, for reqKeep. Under mu.
+	// ponytail: in memory, forgotten on restart (a retry comes within minutes); keep them in meta.json if that bites
+	reqs map[string]reqDone
+}
+
+type reqDone struct {
+	asked, id string // the id the publish named ("": a new artifact), and the artifact it made a version of
+	v         int
+	at        time.Time
+}
+
+var reqKeep = 24 * time.Hour
+
+// ErrRequestReused: a request id sent again with another artifact's id (or a new one's).
+var ErrRequestReused = errors.New("request_id was used for another publish: send a new one for each publish")
+
+// errLater: a request id known, sent with an id not known yet (HTTP sends it with the files): decided then.
+var errLater = errors.New("later")
+
+// replayed is the result of the publish in.RequestID named before, if it was done (ok); under s.mu.
+// early: before the files are read, when in.ID may not be known yet (errLater).
+func (s *Store) replayed(in *Meta, early bool) (m *Meta, ok bool, err error) {
+	if in.RequestID == "" {
+		return nil, false, nil
+	}
+	if len(in.RequestID) > 200 {
+		return nil, true, errors.New("request_id is too long (200 bytes at most)")
+	}
+	d, done := s.reqs[in.Creator+"\x00"+in.RequestID]
+	if !done || time.Since(d.at) >= reqKeep {
+		return nil, false, nil
+	}
+	if d.asked != in.ID {
+		if early {
+			return nil, false, errLater
+		}
+		return nil, true, ErrRequestReused
+	}
+	if m, err = s.get(d.id); err != nil {
+		return nil, false, nil // deleted since: published again
+	}
+	i := slices.IndexFunc(m.Versions, func(x VersionInfo) bool { return x.Version == d.v })
+	if i < 0 {
+		return nil, false, nil
+	}
+	// As it was then: what a publish answers (dropped, resolved) is read from its version and the one before
+	v := m.Versions[i]
+	m.Versions, m.Version, m.Entry, m.Files = m.Versions[:i+1], v.Version, v.Entry, v.Files
+	return m, true, nil
+}
+
+// done keeps in.RequestID's result, for a retry of it; under s.mu.
+func (s *Store) done(in, m *Meta) {
+	if in.RequestID == "" {
+		return
+	}
+	now := time.Now()
+	if s.reqs == nil {
+		s.reqs = map[string]reqDone{}
+	}
+	for k, d := range s.reqs {
+		if now.Sub(d.at) >= reqKeep {
+			delete(s.reqs, k)
+		}
+	}
+	s.reqs[in.Creator+"\x00"+in.RequestID] = reqDone{in.ID, m.ID, m.Version, now}
 }
 
 // Dir is the data folder.
@@ -388,7 +457,13 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if in.Bot && in.Creator == "" { // botGuard answers first; never count the artifacts with no creator as its
 		return nil, ErrWhoIs
 	}
-	if in.Bot && s.usedBy(in.Creator) >= botQuota {
+	s.mu.Lock() // a retry of one done: its answer, before the files are read
+	m, ok, err := s.replayed(in, true)
+	s.mu.Unlock()
+	if ok {
+		return m, err
+	}
+	if in.Bot && err == nil && s.usedBy(in.Creator) >= botQuota { // errLater: a retry, maybe; checked under the lock
 		return nil, ErrBotFull
 	}
 	tmp, err := os.MkdirTemp(filepath.Join(s.dir, ".tmp"), "up-")
@@ -460,6 +535,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if m, ok, err := s.replayed(in, false); ok { // again: the same sent twice at once
+		return m, err
+	}
 	// Again, now that no other publish can land: two at once (HTTP and MCP) both passed the check above.
 	// ponytail: reads the bot's metas under the lock; a count index if a bot's artifacts run to thousands
 	if in.Bot && s.usedBy(in.Creator) >= botQuota {
@@ -467,7 +545,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	}
 
 	now := time.Now().UTC()
-	m := &Meta{Created: now, Creator: in.Creator}
+	m = &Meta{Created: now, Creator: in.Creator}
 	if id != "" {
 		if m, err = s.get(id); err != nil {
 			return nil, err
@@ -531,6 +609,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		if err := s.create(m, tmp); err != nil {
 			return nil, err
 		}
+		s.done(in, m)
 		return m, nil
 	}
 	vdir := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version))
@@ -549,6 +628,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		os.RemoveAll(vdir) // not published: nothing lists it
 		return nil, err
 	}
+	s.done(in, m)
 	return m, nil
 }
 

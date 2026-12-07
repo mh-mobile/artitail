@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"mime/multipart"
 	"strings"
 	"testing"
@@ -64,5 +65,42 @@ func TestBaseVersion(t *testing.T) {
 	}
 	if _, text, isErr := pub(map[string]any{"id": v1.ID, "base_version": -1}); !isErr || !strings.Contains(text, "a version number") {
 		t.Errorf("base_version -1: %v %s", isErr, text)
+	}
+}
+
+// request_id (MCP) and Idempotency-Key (HTTP, whose id comes with the files) get the first publish's answer.
+func TestRequestIDOverMCPAndHTTP(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	cs := mcpClient(t, a)
+	pub := func(args map[string]any) PublishOut {
+		t.Helper()
+		args["project"] = ""
+		args["files"] = []map[string]any{{"path": "index.html", "content": "x"}}
+		text, isErr := call(t, cs, "publish_artifact", args)
+		var out PublishOut
+		if json.Unmarshal([]byte(text), &out); isErr {
+			t.Fatalf("%s", text)
+		}
+		return out
+	}
+	v1 := pub(map[string]any{"title": "t", "request_id": "a"})
+	if again := pub(map[string]any{"title": "t", "request_id": "a"}); again.ID != v1.ID || again.Version != 1 {
+		t.Errorf("MCP again: %+v", again)
+	}
+	httpPub := func() string {
+		var b bytes.Buffer
+		mw := multipart.NewWriter(&b)
+		mw.WriteField("id", v1.ID)
+		w, _ := mw.CreateFormFile("file", "index.html")
+		w.Write([]byte("y"))
+		mw.Close()
+		rec := post(app, &b, mw.FormDataContentType(), "Idempotency-Key", "b")
+		return fmt.Sprint(rec.Code, " ", strings.Contains(rec.Body.String(), `"version":2`))
+	}
+	if first, again := httpPub(), httpPub(); first != "200 true" || again != "200 true" {
+		t.Errorf("HTTP: %s, again %s", first, again)
+	}
+	if m, _ := a.Store.Get(v1.ID); m.Version != 2 {
+		t.Errorf("v%d", m.Version)
 	}
 }
