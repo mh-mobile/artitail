@@ -33,12 +33,12 @@
         }
       }
     },
-    "AI に聞く、差分、共有リンク、アイコンの色などは、Web のページで使えます。": {
+    "共有リンク、アイコンの色などは、Web のページで使えます。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ask AI, diffs, share links, icon colors and the rest are on the web page."
+            "value": "Share links, icon colors and the rest are on the web page."
           }
         }
       }

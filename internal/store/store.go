@@ -244,7 +244,7 @@ func (s *Store) replayed(in *Meta, early bool) (m *Meta, ok bool, err error) {
 	}
 	// As it was then: what a publish answers (dropped, resolved) is read from its version and the one before
 	v := m.Versions[i]
-	m.Versions, m.Version, m.Entry, m.Files = m.Versions[:i+1], v.Version, v.Entry, v.Files
+	m.Versions, m.Version, m.Entry, m.Files, m.CreatedBy, m.Updated = m.Versions[:i+1], v.Version, v.Entry, v.Files, v.CreatedBy, v.Created
 	return m, true, nil
 }
 

@@ -42,4 +42,12 @@ func TestTextSearch(t *testing.T) {
 	if json.Unmarshal([]byte(text), &out); isErr || out.Total != 3 || out.InFiles[md].File != "a.md" || len(out.InFiles) != 2 {
 		t.Errorf("MCP: %s", text)
 	}
+	long := strings.Repeat("y", searchQueryMax-len("kumquat")) // the text holds it, but past the cap it isn't looked for
+	pub(map[string]string{"title": "long"}, map[string]string{"a.md": long + "kumquat" + long})
+	if got := search(long + "kumquat").Hits; len(got) != 1 {
+		t.Errorf("at the cap: %+v", got)
+	}
+	if got := search(long + "kumquaty").Hits; len(got) != 0 {
+		t.Errorf("past the cap: %+v", got)
+	}
 }

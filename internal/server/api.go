@@ -106,6 +106,8 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				if in.Related == nil {
 					in.Related = []string{} // sent empty: none
 				}
+			case "keep_files":
+				in.KeepFiles = s == "true" || s == "1"
 			case "base_version":
 				if in.BaseVersion, err = strconv.Atoi(s); err != nil || in.BaseVersion < 1 {
 					return fmt.Errorf("field base_version: a version number")
@@ -126,6 +128,9 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := a.describe(r, m)
+	if d := dropped(m); d != nil {
+		out["dropped"] = d
+	}
 	if asked != nil { // someone else's ids all come back not resolved
 		done, not := store.Resolved(m, asked)
 		out["resolved"], out["not_resolved"], out["why"] = done, not, notResolvedWhy(m, not, owner || in.Bot)

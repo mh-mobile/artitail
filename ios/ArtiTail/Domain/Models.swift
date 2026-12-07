@@ -209,3 +209,11 @@ func mmss(_ s: Double) -> String {
     let t = Int(s)
     return "\(t / 60):" + String(format: "%02d", t % 60)
 }
+
+/// Files in upload order: image, image-2, … (the server's order puts image-2.jpg before image.jpg): by name without
+/// the extension, numbers as numbers, as the page has them
+func byStem(_ x: String, _ y: String) -> Bool {
+    let stem = { (f: String) in (f as NSString).deletingPathExtension }
+    let c = stem(x).localizedStandardCompare(stem(y))
+    return c == .orderedSame ? x.localizedStandardCompare(y) == .orderedAscending : c == .orderedAscending
+}

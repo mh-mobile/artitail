@@ -34,6 +34,7 @@ import SwiftUI
     func reset(_ key: String) {
         guard key != self.key else { return }
         stop()
+        task = nil // its own end doesn't clear it: the key is another's by then
         self.key = key
         turns = []
     }
@@ -89,7 +90,7 @@ struct AskView: View {
                                 .background(.tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 16))
                         }
                         if !turn.a.isEmpty {
-                            Text(markdown(turn.a)).textSelection(.enabled)
+                            Text(askMarkdown(turn.a)).textSelection(.enabled)
                         }
                         if let e = turn.error {
                             Text(e).font(.footnote).foregroundStyle(.red)
@@ -124,11 +125,15 @@ struct AskView: View {
         let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         q = ""
+        talk.reset("\(id)/\(version)") // a new version came meanwhile: asked about it, without the earlier turns
         talk.ask(text, at: playhead?.seconds, api: library.api, id: id, version: version)
     }
+}
 
-    /// The answer's Markdown, inline (bold, code, links), its line breaks kept; plain text if it can't be read
-    private func markdown(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
-    }
+/// An answer's Markdown, inline (bold, code), its line breaks kept; plain text if it can't be read. A link stays its
+/// words, not a tap: the answer repeats what the artifact says, and anyone on the tailnet can write that.
+func askMarkdown(_ s: String) -> AttributedString {
+    var a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+    for r in a.runs.compactMap({ $0.link == nil ? nil : $0.range }) { a[r].link = nil }
+    return a
 }

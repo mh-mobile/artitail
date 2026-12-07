@@ -39,12 +39,16 @@ func searched(p string) bool {
 	return ext == ".html" || ext == ".htm" || askTextFile(p)
 }
 
-// textHits finds q (any case, two characters at least) in the latest version of each of list. partial: not
-// all was read (searchMax). An error: ctx ended.
+// searchQueryMax: a longer q isn't looked for in files (only in the list's fields). The match costs about the
+// length of q times the text read: a long one would hold a searchSem slot for minutes.
+const searchQueryMax = 100
+
+// textHits finds q (any case, two to searchQueryMax characters) in the latest version of each of list. partial:
+// not all was read (searchMax). An error: ctx ended.
 func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits map[string]textHit, partial bool, err error) {
 	hits = map[string]textHit{}
 	q = strings.TrimSpace(q)
-	if utf8.RuneCountInString(q) < 2 {
+	if n := utf8.RuneCountInString(q); n < 2 || n > searchQueryMax {
 		return hits, false, nil
 	}
 	re := regexp.MustCompile("(?i)" + regexp.QuoteMeta(q))

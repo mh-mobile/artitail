@@ -286,3 +286,32 @@ import Testing
     #expect(projectMark("ArtiTail").hue == projectMark("artitail").hue)
     #expect(projectMark("artitail").hue == "artitail".unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % 360 })
 }
+
+/// Photos in upload order: image before image-2, image-10 after image-2
+@Test func photosByStem() {
+    #expect(["image-10.jpg", "image-2.jpg", "image.jpg"].sorted(by: byStem) == ["image.jpg", "image-2.jpg", "image-10.jpg"])
+}
+
+/// An answer's link is its words only: nothing to tap
+@Test func askAnswerHasNoLinks() {
+    let a = askMarkdown("see [here](https://evil.example) and **this**")
+    #expect(String(a.characters) == "see here and this")
+    #expect(a.runs.allSatisfy { $0.link == nil })
+}
+
+/// Another version's talk: the answer of the last one stops, and the stop button goes
+@MainActor @Test func askResetStops() async throws {
+    struct Hangs: Transport {
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            try await Task.sleep(for: .seconds(60))
+            throw CancellationError()
+        }
+    }
+    let talk = AskTalk()
+    talk.reset("a/1")
+    talk.ask("?", at: nil, api: API(base: URL(string: "https://a.example")!, transport: Hangs()), id: "a", version: 1)
+    #expect(talk.answering)
+    talk.reset("a/2")
+    try await Task.sleep(for: .milliseconds(100)) // the cancelled task ends
+    #expect(!talk.answering && talk.turns.isEmpty)
+}

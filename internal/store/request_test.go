@@ -43,3 +43,23 @@ func TestRequestIDReplays(t *testing.T) {
 		t.Errorf("v2 deleted, again: %v %+v", err, b)
 	}
 }
+
+// A replay answers as its version was: who published it, not who published the latest (a bot is shown
+// created_by of its own versions only: ForBot).
+func TestRequestIDReplaysItsPublisher(t *testing.T) {
+	s := newTestStore(t)
+	pub := func(id, req, by string) *Meta {
+		m, err := s.Publish(&Meta{ID: id, RequestID: req, Creator: "n1", CreatedBy: by}, func(put func(string, io.Reader) error) error {
+			return put("index.html", strings.NewReader(by))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	a := pub("", "r1", "bot")
+	pub(a.ID, "", "phone")
+	if b := pub("", "r1", "bot"); b.CreatedBy != "bot" || b.Version != 1 {
+		t.Errorf("replayed v%d by %q", b.Version, b.CreatedBy)
+	}
+}

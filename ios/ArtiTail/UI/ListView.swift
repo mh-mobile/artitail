@@ -131,7 +131,7 @@ struct ListView: View {
                 if devices.count > 1 || !device.isEmpty {
                     pill(on: !device.isEmpty, device.isEmpty ? String(localized: "端末") : "@\(device)") {
                         Section("最初の版を追加した端末") {
-                            pick($device, "", "すべて（\(facets.all)）")
+                            pick($device, "", String(localized: "すべて（\(facets.all)）"))
                             ForEach(devices, id: \.self) { c in pick($device, c.name, "@\(c.name)（\(c.n)）") }
                         }
                     }

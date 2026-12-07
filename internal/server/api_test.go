@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -177,5 +178,22 @@ func TestUploadWaitsAWhileOnly(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("still waiting")
+	}
+}
+
+// keep_files over HTTP keeps the previous version's other files, as over MCP; without it, dropped names them.
+func TestUploadKeepFilesAndDropped(t *testing.T) {
+	_, app, _ := newTestApp(t)
+	b, ct := multipartBody(t, map[string]string{"title": "t"}, map[string]string{"a.html": "a", "b.html": "b"})
+	v1 := publishOK(t, app, b, ct)
+	b, ct = multipartBody(t, map[string]string{"id": v1.ID, "keep_files": "true"}, map[string]string{"c.html": "c"})
+	if v2 := publishOK(t, app, b, ct); strings.Join(v2.Files, ",") != "a.html,b.html,c.html" {
+		t.Errorf("kept: %v", v2.Files)
+	}
+	b, ct = multipartBody(t, map[string]string{"id": v1.ID}, map[string]string{"a.html": "a2"})
+	rec := post(app, b, ct)
+	var out struct{ Dropped []string }
+	if json.Unmarshal(rec.Body.Bytes(), &out); strings.Join(out.Dropped, ",") != "b.html,c.html" {
+		t.Errorf("dropped: %v (%s)", out.Dropped, rec.Body)
 	}
 }

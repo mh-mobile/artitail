@@ -2,6 +2,8 @@ package server
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
 	"fmt"
 	"html"
 	"io"
@@ -17,6 +19,8 @@ import (
 
 	"artitail/internal/store"
 )
+
+var etagKey = func() (k [32]byte) { rand.Read(k[:]); return }()
 
 func init() {
 	// Not in Go's builtin table; without them, hosts lacking a system MIME DB serve octet-stream (nosniff => won't play/render).
@@ -170,8 +174,10 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 	}
 	// The validator is the stored file itself, not a time: when the latest is deleted, latest/ goes back to an
 	// older version's file, whose mtime is earlier, and If-Modified-Since would keep the deleted one. The inode
-	// too: a -data disk may keep mtimes to the second.
-	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x-%x"`, st.Sys().(*syscall.Stat_t).Ino, st.ModTime().UnixNano(), st.Size()))
+	// too: a -data disk may keep mtimes to the second. Hashed with a key of this run: a share link's viewer
+	// doesn't learn the inode (a restart only makes browsers fetch each file once more).
+	sum := sha256.Sum256(fmt.Appendf(etagKey[:], "%x-%x-%x", st.Sys().(*syscall.Stat_t).Ino, st.ModTime().UnixNano(), st.Size()))
+	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sum[:12]))
 	http.ServeContent(w, r, name, time.Time{}, f) // handles Range (needed for AVPlayer seeking)
 }
 

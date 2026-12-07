@@ -134,7 +134,7 @@ For a video or image, also include the files it was made from (e.g. Remotion .ts
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
 One call carries about 3 MB of files at most, base64 included (a request over 4 MB is refused). For more (videos, big PDFs), upload with HTTP POST /api/artifacts instead:
   curl -F title="..." -F description="..." -F tags="a,b" -F project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
-(add -F id=<id> for a new version, leaving out title, description and tags to keep them; -F base_version=<n> as base_version; -H "Idempotency-Key: <uuid>" as request_id; -F resolves=<id1>,<id2> for the comments it addresses; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.AppURL),
+(add -F id=<id> for a new version, leaving out title, description and tags to keep them; -F base_version=<n> as base_version; -H "Idempotency-Key: <uuid>" as request_id; -F resolves=<id1>,<id2> for the comments it addresses; -F keep_files=true as keep_files; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.AppURL),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
 		if in.BaseVersion < 0 {
 			return nil, PublishOut{}, errors.New("base_version: a version number")
@@ -181,13 +181,7 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 			out.Resolved, out.NotResolved = store.Resolved(m, in.Resolves)
 			out.Why = notResolvedWhy(m, out.NotResolved, mayResolve)
 		}
-		if n := len(m.Versions); n > 1 { // the one before this: the latest when it was published
-			for _, f := range m.Versions[n-2].Files { // names as the disk tells them apart: Deck.html replaces deck.html
-				if !slices.ContainsFunc(m.Files, func(x string) bool { return store.FoldName(x) == store.FoldName(f) }) {
-					out.Dropped = append(out.Dropped, f)
-				}
-			}
-		}
+		out.Dropped = dropped(m)
 		return nil, out, nil
 	})
 
@@ -457,4 +451,23 @@ func toolErr(err error) *mcp.CallToolResult {
 	r := &mcp.CallToolResult{}
 	r.SetError(err)
 	return r
+}
+
+// dropped: the files of the version before m's latest (the latest when it was published) that m's latest
+// hasn't, by name as the disk tells them apart (Deck.html replaces deck.html).
+func dropped(m *store.Meta) (out []string) {
+	n := len(m.Versions)
+	if n < 2 {
+		return nil
+	}
+	has := make(map[string]bool, len(m.Files))
+	for _, f := range m.Files {
+		has[store.FoldName(f)] = true
+	}
+	for _, f := range m.Versions[n-2].Files {
+		if !has[store.FoldName(f)] {
+			out = append(out, f)
+		}
+	}
+	return out
 }

@@ -17,7 +17,7 @@ struct SettingsView: View {
                 Section {
                     LabeledContent("アプリ", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                 } footer: {
-                    Text("AI に聞く、差分、共有リンク、アイコンの色などは、Web のページで使えます。")
+                    Text("共有リンク、アイコンの色などは、Web のページで使えます。")
                 }
             }
             .navigationTitle("設定")

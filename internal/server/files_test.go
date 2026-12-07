@@ -79,6 +79,9 @@ func TestLatestRevalidates(t *testing.T) {
 	if rec.Body.String() != "two" || rec.Header().Get("Cache-Control") != "no-cache" || etag == "" {
 		t.Fatalf("latest: %q %v", rec.Body, rec.Header())
 	}
+	if strings.Contains(etag, "-") || len(etag) != 26 { // a hash: a share link's viewer doesn't see the inode
+		t.Errorf("ETag %s", etag)
+	}
 	if rec := do(files, "GET", "/"+m.ID+"/latest/index.html", "", "If-None-Match", etag); rec.Code != 304 {
 		t.Errorf("unchanged: %d", rec.Code)
 	}

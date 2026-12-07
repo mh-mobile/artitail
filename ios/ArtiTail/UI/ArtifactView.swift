@@ -28,7 +28,7 @@ struct ArtifactView: View {
                 .navigationSubtitle(subtitle(a, ver)) // under the title, as Mail's: the page gets the rest
                 .toolbar { toolbar(a, ver) }
                 .sheet(isPresented: $showComments) { CommentsView(id: a.id, shown: ver.version, playhead: Kind(of: ver.entry) == .video ? playhead : nil) }
-                .sheet(isPresented: $asking) {
+                .sheet(isPresented: $asking, onDismiss: { talk.stop() }) { // as the page's panel: closed, claude stops
                     AskView(talk: talk, id: a.id, version: ver.version, playhead: Kind(of: ver.entry) == .video ? playhead : nil)
                         .onAppear { talk.reset("\(a.id)/\(ver.version)") }
                 }
@@ -53,6 +53,7 @@ struct ArtifactView: View {
         .navigationTitle(library.details[id]?.title ?? library.rows.first { $0.id == id }?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .task { await library.open(id) }
+        .onDisappear { talk.stop() } // another artifact, or back to the list: no one reads the answer
         .onChange(of: library.details[id]?.versions) { _, now in
             if let v = version, !(now ?? []).contains(where: { $0.version == v }) { version = nil } // deleted elsewhere
         }
@@ -203,7 +204,7 @@ private struct Content: View {
             page(url)
         case .image:
             Photos(urls: ver.files.filter { Kind(of: $0) == .image && !$0.lowercased().hasSuffix(".svg") }
-                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                .sorted(by: byStem)
                 .map { fileURL(files, id, ver.version, $0) })
         case .file:
             ContentUnavailableView {

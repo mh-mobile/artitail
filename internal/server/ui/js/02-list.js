@@ -27,10 +27,14 @@ function projBadge(p) {
 // Names differing only in case are one project, as the server finds them (?project=)
 const inProj = a => !proj || (proj === NONE ? !a.project : (a.project || "").toLowerCase() === proj.toLowerCase());
 const inDev = a => !dev || a.device === dev;
-// After an upload or a move, keep the artifact in sight: switch to its project, device and status if the filters hide it
+// After an upload or a move, keep the artifact in sight: switch to its project, device and status if the filters hide
+// it, and drop the tags and the search that would (a search only as its fields are: a hit in its files is lost)
 const follow = a => {
   const r = a && brief(a);
   if (!r) return;
+  if ([...picked].some(tag => !(r.tags || []).includes(tag))) picked.clear();
+  const q = $("#q").value.trim().toLowerCase().replace(/^[#@]/, "");
+  if (q && ![r.title, r.description, ...(r.tags || []), r.project, r.entry, r.device].join("\n").toLowerCase().includes(q)) $("#q").value = "";
   if (!inDev(r)) { dev = r.device || ""; try { localStorage.setItem("artitail.device", dev); } catch {} }
   if (!inProj(r)) { proj = r.project || NONE; try { localStorage.setItem("artitail.project", proj); } catch {} }
   if (!!r.done !== done) done = !!r.done;
