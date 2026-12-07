@@ -110,11 +110,14 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 /* One line (rows keep one height): tags are whole, those past the end counted in "+N" (fitTags); wraps only once it is tapped. */
 .m { color:var(--muted); font-size:12px; display:flex; gap:3px 4px; align-items:center; margin-top:2px; overflow:hidden; }
 .m.open { flex-wrap:wrap; }
+.m.open .tag { max-width:100%; overflow:hidden; text-overflow:ellipsis; } /* unfolded, a tag longer than the row: cut with … */
 .m > * { white-space:nowrap; flex:none; }
 /* Project badge, as in T3 Code: initials on a color picked from the name (same name, same color everywhere) */
 .proj { display:inline-grid; place-items:center; min-width:18px; height:18px; padding:0 3px; border-radius:5px; font-size:10px; font-weight:700; letter-spacing:.02em;
   color:hsl(var(--h) 60% var(--pl)); background:hsl(var(--h) 60% 50% / .18); }
-.m .pn { flex:none; max-width:9em; overflow:hidden; text-overflow:ellipsis; margin-right:4px; }
+/* Shrinks (to 2.5em) so "+N" stays in the row; whole while fitTags measures (.fit) */
+.m .pn { flex:0 1 auto; min-width:2.5em; max-width:9em; overflow:hidden; text-overflow:ellipsis; margin-right:4px; }
+.m.fit .pn { flex-shrink:0; }
 #vsub .proj { margin-right:4px; vertical-align:1px; }
 .pill.more { color:var(--fg); }
 .pill { padding:0 7px; border-radius:999px; background:var(--fill); font-size:11px; line-height:18px; }

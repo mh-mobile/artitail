@@ -59,12 +59,14 @@ const fileLink = (url, name, k = "ファイル") => el("div", { className: "empt
 const capsule = k => { const c = el("div", { className: "lead cap" }, icon(KINDS[k][0])); c.style.setProperty("--k", KINDS[k][1]); return c; };
 
 const rtf = new Intl.RelativeTimeFormat(LANG, { numeric: "auto" });
-function ago(iso) {
+// A list row's: beside a title of two lines, "59m ago" leaves it the room "59 minutes ago" takes
+const rtfNarrow = new Intl.RelativeTimeFormat(LANG, { numeric: "auto", style: "narrow" });
+function ago(iso, f = rtf) {
   const s = (Date.now() - new Date(iso)) / 1000;
   if (s < 60) return t("たった今");
-  if (s < 3600) return rtf.format(-Math.floor(s / 60), "minute");
-  if (s < 86400) return rtf.format(-Math.floor(s / 3600), "hour");
-  if (s < 7 * 86400) return rtf.format(-Math.floor(s / 86400), "day");
+  if (s < 3600) return f.format(-Math.floor(s / 60), "minute");
+  if (s < 86400) return f.format(-Math.floor(s / 3600), "hour");
+  if (s < 7 * 86400) return f.format(-Math.floor(s / 86400), "day");
   return new Date(iso).toLocaleDateString(LANG, { month: "short", day: "numeric" });
 }
 function group(iso) {
@@ -135,15 +137,18 @@ function menu(btn, pop, cur, keys, n, badge, label, set) {
 function clearTags() { picked.clear(); apply(); }
 function pickTag(t) { picked.add(t); $("#q").value = ""; apply(); }
 function pickSug([t, , by]) { if (by === "@") { $("#q").value = ""; setDev(t); } else pickTag(t); }
+// A project's name as apply last found it spelled (the filter, the rows and the pickers all say it one way)
+let spell = new Map();
+const spelled = p => spell.get(p.toLowerCase())?.project ?? p;
 function apply() {
   const raw = $("#q").value.trim().toLowerCase();
   // "#foo" looks for tags only, "@foo" for the device that first published it; plain text also searches titles,
   // descriptions, the kind (PDF, 画像…) and the entry's file name.
   const by = /^[#@]/.test(raw) ? raw[0] : "", q = by ? raw.slice(1) : raw;
   // A project is named as a person spelled it, if one did: a bot's spelling (store.go projectSpelling) never takes it over
-  const spell = new Map();
+  spell = new Map();
   for (const a of all) if (a.project) { const k = a.project.toLowerCase(), s = spell.get(k); if (!s || s.bot && !a.bot) spell.set(k, a); }
-  const pname = p => p ? spell.get(p.toLowerCase())?.project ?? p : NONE;
+  const pname = p => p ? spelled(p) : NONE;
   if (proj) proj = pname(proj);
   const pn = new Map(), dn = new Map();
   for (const a of all) {
@@ -279,14 +284,19 @@ const tagPill = tag => pressable(el("span", { className: "pill tag", textContent
 function tagPills(tags) {
   if (!tags.length) return [];
   const pills = tags.map(tagPill);
-  const unfold = () => { more.parentElement.classList.add("open"); pills.forEach(p => p.hidden = false); more.remove(); };
+  const unfold = () => {
+    const next = pills.find(p => p.hidden), had = document.activeElement === more;
+    more.parentElement.classList.add("open"); pills.forEach(p => p.hidden = false); more.remove();
+    if (had) next?.focus(); // the key that unfolded stays in the row, not back at the page's top
+  };
   const more = pressable(el("span", { className: "pill tag more", title: t("残りのタグを表示"), onclick: stop(unfold) }), unfold);
   return [...pills, more];
 }
 // Reads every row first, then writes: two layouts for the whole list, not one per tag
 function fitTags() {
   const rows = [...document.querySelectorAll("#items .m:not(.open)")].map(m => ({ m, more: m.querySelector(".more"), tags: [...m.querySelectorAll(".tag:not(.more)")] })).filter(r => r.more);
-  for (const r of rows) { r.tags.forEach(p => p.hidden = false); r.more.hidden = false; r.more.textContent = "+" + r.tags.length; }
+  // measured with the project name whole (.fit): it gives way only when not even "+N" fits beside it
+  for (const r of rows) { r.m.classList.add("fit"); r.tags.forEach(p => p.hidden = false); r.more.hidden = false; r.more.textContent = "+" + r.tags.length; }
   for (const r of rows) { // positions, so gaps and margins count as laid out
     const end = r.m.getBoundingClientRect().right, x = [...r.tags, r.more].map(e => e.getBoundingClientRect().left);
     const mw = r.more.getBoundingClientRect().width;
@@ -294,7 +304,7 @@ function fitTags() {
     if (r.tags.at(-1).getBoundingClientRect().right > end) for (n = 0; n < r.tags.length && x[n + 1] + mw <= end; n++);
     r.n = r.m.clientWidth ? n : r.tags.length; // a hidden list (a phone showing the viewer) is fitted when it shows
   }
-  for (const r of rows) { r.tags.forEach((p, i) => p.hidden = i >= r.n); r.more.hidden = r.n === r.tags.length; r.more.textContent = "+" + (r.tags.length - r.n); }
+  for (const r of rows) { r.m.classList.remove("fit"); r.tags.forEach((p, i) => p.hidden = i >= r.n); r.more.hidden = r.n === r.tags.length; r.more.textContent = "+" + (r.tags.length - r.n); }
 }
 let itemsW = 0;
 new ResizeObserver(([e]) => { if (e.contentRect.width !== itemsW) { itemsW = e.contentRect.width; fitTags(); } }).observe($("#items"));
@@ -312,10 +322,10 @@ function render() {
       lead(a),
       el("div", { className: "info" },
         // the time beside the title only: the line under it is all the row's width
-        el("div", { className: "tl" }, el("div", { className: "t", textContent: a.title }), el("span", { className: "when", textContent: ago(a.updated) })),
+        el("div", { className: "tl" }, el("div", { className: "t", textContent: a.title }), el("span", { className: "when", textContent: ago(a.updated, rtfNarrow) })),
         el("div", { className: "m" }, // the open comments first: a long row cuts off its end
           ...((n => n ? [el("span", { className: "cmn", title: t("未対応のコメント {0}", n) }, icon("comment"), String(n))] : [])(a.open_comments)),
-          ...(!proj && a.project ? [projBadge(a.project), el("span", { className: "pn", textContent: a.project })] : []),
+          ...(!proj && a.project ? [projBadge(spelled(a.project)), el("span", { className: "pn", textContent: spelled(a.project) })] : []),
           // with a device picked every row is from it: the mark would say nothing
           ...(a.bot && !dev ? [botMark()] : []),
           el("span", { textContent: `${t(kind(a.entry))}${a.version > 1 ? " · v" + a.version : ""}` }), ...tagPills(a.tags || []))))));
@@ -698,7 +708,7 @@ function projBox(input) {
   input.parentElement.after(sug);
   const hint = () => {
     const q = input.value.trim().toLowerCase();
-    const names = [...new Set(all.map(a => a.project).filter(Boolean))].sort((x, y) => x.localeCompare(y, "ja"));
+    const names = [...new Set(all.map(a => a.project).filter(Boolean).map(spelled))].sort((x, y) => x.localeCompare(y, "ja"));
     // Narrowed while typing; a name already chosen offers the others
     const exact = names.some(p => p.toLowerCase() === q);
     sug.replaceChildren(...names.filter(p => p.toLowerCase() !== q && (exact || p.toLowerCase().includes(q))).slice(0, 12)
