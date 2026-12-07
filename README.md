@@ -76,7 +76,7 @@ Projects: an agent files each new artifact under the repository it works in (the
 
 Devices: under the project picker, a device picker (all, or each tailnet device that first published something, with counts) keeps the list to one device's artifacts, such as Grok Bot's. It shows once there are two or more devices and remembers your choice on that device, like the project picker.
 
-Search: plain text looks in titles, descriptions, tags, the project, the kind and the file name. `#text` lists only artifacts with a tag containing it, and `@text` only those first published from a device whose name contains it (`@grok`), in any case. Both suggest what matches above the rows: tap a tag to add it, or a device to pick it in the device menu (which names it `@name`). Nothing matching means no rows.
+Search: plain text looks in titles, descriptions, tags, the project, the kind and the file name, and (two characters or more) in the text of each latest version: pages (not their scripts or styles), Markdown, code and subtitles, 512 KB of each file, read at each search. A row found by its text shows the words found under it. `list_artifacts` does the same with `in_files`; over HTTP, `GET /api/search?q=`. `#text` lists only artifacts with a tag containing it, and `@text` only those first published from a device whose name contains it (`@grok`), in any case. Both suggest what matches above the rows: tap a tag to add it, or a device to pick it in the device menu (which names it `@name`). Nothing matching means no rows.
 
 ### Over HTTP
 

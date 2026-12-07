@@ -168,7 +168,7 @@ function apply() {
   menu($("#dev"), $("#devm"), dev, devs, dn, d => d ? projBadge(d) : allBadge(), d => d ? "@" + d : t("すべての端末"), setDev); // "@": as the search picks one
   items = all.filter(a => inProj(a) && inDev(a) && [...picked].every(tag => (a.tags || []).includes(tag)) &&
     (!q || (by === "#" ? (a.tags || []).some(tag => tag.toLowerCase().includes(q)) : by === "@" ? (a.device || "").toLowerCase().includes(q)
-      : [a.title, a.description || "", (a.tags || []).join(" "), t(kind(a.entry)), a.entry, a.project || ""].join("\n").toLowerCase().includes(q))));
+      : [a.title, a.description || "", (a.tags || []).join(" "), t(kind(a.entry)), a.entry, a.project || ""].join("\n").toLowerCase().includes(q) || hitQ === q && hits.has(a.id))));
   const n = new Map();
   for (const a of all) for (const tag of a.tags || []) n.set(tag, (n.get(tag) || 0) + 1);
   // Suggestions: tags, or with "@" the devices (picking one sets the device picker)
@@ -182,6 +182,26 @@ function apply() {
     return b;
   }));
   render(); show();
+}
+// Words in the artifacts' text (pages, Markdown, code, subtitles): the server reads their files, once typing pauses.
+// The hits are of hitQ: another query's never pick rows.
+let hits = new Map(), hitQ = "", hitSeq = 0, hitTimer = 0;
+function findText(again) {
+  clearTimeout(hitTimer);
+  const q = $("#q").value.trim().toLowerCase(), seq = ++hitSeq;
+  if (/^[#@]/.test(q) || [...q].length < 2) { if (hitQ) { hits = new Map(); hitQ = ""; apply(); } return; }
+  if (q === hitQ && !again) return;
+  hitTimer = setTimeout(async () => {
+    const r = await fetch("/api/search?q=" + encodeURIComponent(q)).catch(() => null);
+    const j = r?.ok ? await r.json().catch(() => null) : null;
+    if (seq !== hitSeq || !j) return; // typed on since, or failed: the list's own matches stay
+    hits = new Map(Object.entries(j.hits || {})); hitQ = q; apply();
+  }, 300);
+}
+// The words found, the query marked (as text: the artifact's words never become markup here)
+function hitLine(h, q) {
+  const parts = h.text.split(new RegExp("(" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "i"));
+  return el("div", { className: "hit", title: h.file }, ...parts.map((s, i) => i % 2 ? el("mark", { textContent: s }) : s));
 }
 async function load() {
   const seq = ++loadSeq;
@@ -197,6 +217,7 @@ async function load() {
     const open = parseHash().id;
     if (open && gone !== open) fetchOne(open); // the one open as it is now (or deleted elsewhere)
     if (aiSt === false) aiStatus(); // the first try failed: until then no comments, AI に聞く or share links
+    if (hitQ) findText(true); // new versions' text
     offline(false);
   } catch {
     if (seq !== loadSeq) return;
@@ -316,6 +337,7 @@ function render() {
     ...sugs.map(sg => el("li", { className: "sug" }, el("button", { onclick: () => pickSug(sg) },
       el("span", { className: "h", textContent: sg[2] }), el("span", { textContent: sg[0] }), el("span", { className: "n", textContent: sg[1] })))));
   let g = "";
+  const hq = hitQ === $("#q").value.trim().toLowerCase() ? hitQ : "";
   for (const a of items) { // server sorts newest first, so groups come out in order
     if (group(a.updated) !== g) rows.push(el("li", { className: "group", textContent: g = group(a.updated) }));
     rows.push(el("li", {}, el("a", { href: "#" + a.id },
@@ -328,7 +350,8 @@ function render() {
           ...(!proj && a.project ? [projBadge(spelled(a.project)), el("span", { className: "pn", textContent: spelled(a.project) })] : []),
           // with a device picked every row is from it: the mark would say nothing
           ...(a.bot && !dev ? [botMark()] : []),
-          el("span", { textContent: `${t(kind(a.entry))}${a.version > 1 ? " · v" + a.version : ""}` }), ...tagPills(a.tags || []))))));
+          el("span", { textContent: `${t(kind(a.entry))}${a.version > 1 ? " · v" + a.version : ""}` }), ...tagPills(a.tags || [])),
+        ...(hq && hits.has(a.id) ? [hitLine(hits.get(a.id), hq)] : [])))));
   }
   if (!items.length && !sugs.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
     el("div", { textContent: t($("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません"
@@ -556,7 +579,7 @@ $("#full").addEventListener("click", e => {
 });
 // ==== Keys, sidebar, refresh ====
 addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]:modal")) clearTags(); });
-$("#q").addEventListener("input", apply);
+$("#q").addEventListener("input", () => { apply(); findText(); });
 // Enter takes the top suggestion (a tag, or with "@" a device).
 $("#q").addEventListener("keydown", e => { if (enter(e) && sugs.length) { e.preventDefault(); pickSug(sugs[0]); } });
 $("#back").addEventListener("click", () => { location.hash = ""; });

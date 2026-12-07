@@ -205,6 +205,19 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		}
 		writeBigJSON(w, r, map[string]any{"files_url": a.FilesURL, "artifacts": rows, "version": Version})
 	})
+	// ?q=: the artifacts whose latest version's text holds it (the list's own fields are searched in the page)
+	mux.HandleFunc("GET /api/search", func(w http.ResponseWriter, r *http.Request) {
+		list, err := a.Store.List("", "", "")
+		if err != nil {
+			a.httpErr(w, r, err)
+			return
+		}
+		hits, partial, err := a.textHits(r.Context(), a.visibleTo(r, list), r.URL.Query().Get("q"))
+		if err != nil {
+			return // the page asked again, or left
+		}
+		writeJSON(w, map[string]any{"hits": hits, "partial": partial})
+	})
 	mux.HandleFunc("GET /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
 		node, bot := a.device(r)
 		m, err := a.mayTouch(r.PathValue("id"), node, bot)

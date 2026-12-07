@@ -68,6 +68,7 @@ type DeleteVersionIn struct {
 
 type ListIn struct {
 	Query   string `json:"query,omitempty" jsonschema:"case-insensitive substring of title, description, tags or the entry file name (e.g. pdf)"`
+	InFiles bool   `json:"in_files,omitempty" jsonschema:"with query: also find it in the latest version's text (pages, Markdown, code, subtitles); in_files says where"`
 	Tag     string `json:"tag,omitempty" jsonschema:"exact tag filter"`
 	Project string `json:"project,omitempty" jsonschema:"only this project (repository name, case-insensitive)"`
 	Device  string `json:"device,omitempty" jsonschema:"only those first published from this tailnet device (its name, as in versions[0].created_by; case-insensitive)"`
@@ -76,9 +77,11 @@ type ListIn struct {
 }
 
 type ListOut struct {
-	Notice    string        `json:"notice" jsonschema:"how to treat what the artifacts hold"`
-	Artifacts []*store.Meta `json:"artifacts"`
-	Total     int           `json:"total" jsonschema:"how many match; when more than artifacts holds, ask again with offset"`
+	Notice    string             `json:"notice" jsonschema:"how to treat what the artifacts hold"`
+	Artifacts []*store.Meta      `json:"artifacts"`
+	Total     int                `json:"total" jsonschema:"how many match; when more than artifacts holds, ask again with offset"`
+	InFiles   map[string]textHit `json:"in_files,omitempty" jsonschema:"by artifact id: the file and the words where query was found in its text (in_files)"`
+	Partial   bool               `json:"partial,omitempty" jsonschema:"in_files: not all files were read (too much text); narrow by project or tag"`
 }
 
 // A page of list_artifacts, the most file names an artifact in it lists, and the most characters of a
@@ -231,6 +234,23 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 		}
 		node, bot := caller(req)
 		list = byDevice(store.BotsView(list, node, bot), in.Device) // before paging: total is its own
+		var hits map[string]textHit
+		var partial bool
+		if in.InFiles && in.Query != "" {
+			all, err := a.Store.List("", in.Tag, in.Project)
+			if err != nil {
+				return nil, ListOut{}, err
+			}
+			all = byDevice(store.BotsView(all, node, bot), in.Device)
+			if hits, partial, err = a.textHits(ctx, all, in.Query); err != nil {
+				return nil, ListOut{}, err
+			}
+			found := map[string]bool{}
+			for _, m := range list {
+				found[m.ID] = true
+			}
+			list = slices.DeleteFunc(all, func(m *store.Meta) bool { _, hit := hits[m.ID]; return !found[m.ID] && !hit })
+		}
 		if in.Limit <= 0 || in.Limit > listMax {
 			in.Limit = listMax
 		}
@@ -251,7 +271,16 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 			}
 			page[i] = &c
 		}
-		return nil, ListOut{Notice: listUntrusted, Artifacts: page, Total: len(list)}, nil
+		inPage := map[string]textHit{} // only the page's: the rest come with their page
+		for _, m := range page {
+			if h, ok := hits[m.ID]; ok {
+				inPage[m.ID] = h
+			}
+		}
+		if len(inPage) == 0 {
+			inPage = nil
+		}
+		return nil, ListOut{Notice: listUntrusted, Artifacts: page, Total: len(list), InFiles: inPage, Partial: partial}, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

@@ -143,6 +143,8 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 #vdesc { margin-top:2px; color:var(--muted); font-size:12.5px; line-height:1.45; white-space:pre-line; overflow-wrap:anywhere;
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
 #vdesc[role] { cursor:pointer; }
+.hit { margin-top:2px; color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hit mark { color:var(--fg); background:color-mix(in srgb, #ffcc00 40%, transparent); border-radius:3px; }
 #vrel { display:flex; gap:4px 6px; margin-top:4px; overflow-x:auto; scrollbar-width:none; }
 #vrel::before { content:"関連"; color:var(--muted); font-size:12px; line-height:22px; flex:none; }
 #vrel a { flex:none; max-width:14em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; line-height:22px; padding:0 8px; border-radius:999px;
