@@ -33,6 +33,7 @@ struct ListView: View {
             }
         }
         .listStyle(.plain)
+        .safeAreaBar(edge: .top) { scope }
         .overlay { empty(rows.isEmpty) }
         .safeAreaInset(edge: .bottom) {
             // Shown over a list already read: it stays, the reason is a line under it
@@ -47,7 +48,7 @@ struct ListView: View {
             if !Task.isCancelled { await library.search(f) }
         }
         .refreshable { await library.refresh() }
-        .navigationTitle(title)
+        .navigationTitle("ArtiTail")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { filters }
             ToolbarItem(placement: .topBarTrailing) {
@@ -68,8 +69,32 @@ struct ListView: View {
         .onChange(of: library.rows) { forgetGone() }
     }
 
-    private var title: String {
-        project.isEmpty ? (device.isEmpty ? "ArtiTail" : "@\(device)") : project == Filter.noProject ? String(localized: "プロジェクトなし") : project
+    /// What the list is narrowed to, a chip each (a tap lets it go): on a line of their own, as the title beside the
+    /// sidebar's buttons has room for a few letters only
+    @ViewBuilder
+    private var scope: some View {
+        if !project.isEmpty || !device.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if !project.isEmpty {
+                        chip(project == Filter.noProject ? String(localized: "プロジェクトなし") : project) { project = "" }
+                    }
+                    if !device.isEmpty { chip("@\(device)") { device = "" } }
+                }
+                .padding(.horizontal).padding(.vertical, 4)
+            }
+        }
+    }
+
+    private func chip(_ name: String, clear: @escaping () -> Void) -> some View {
+        Button(action: clear) {
+            HStack(spacing: 4) {
+                Text(name).lineLimit(1)
+                Image(systemName: "xmark").font(.caption2.weight(.bold))
+            }
+        }
+        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+        .accessibilityLabel(Text("\(name) の絞り込みを解除"))
     }
 
     /// Project and device: a menu each, with how many are in it. A device only with two or more to pick from.
