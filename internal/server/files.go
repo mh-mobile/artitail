@@ -132,12 +132,13 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 	}
 	// Artifacts run in an opaque origin (sandbox without allow-same-origin): their module scripts, fonts and
 	// fetch() of sibling files come from "null". The app reads files to send them (the share sheet). Not *.
-	// "null" only from a page of this host (its Referer, which same-origin sends here and nowhere else): another
-	// site's page that sandboxes itself is "null" too, and could read any artifact whose id it learned. A shared
-	// page is public anyway.
+	// "null" only from a page of the same artifact (its Referer, which same-origin sends to this host and nowhere
+	// else): another site's page that sandboxes itself is "null" too, as is another artifact's (a bot's, opened by
+	// the owner), and either could read any artifact whose id it learned. A shared page is public anyway.
 	w.Header().Add("Vary", "Origin")
 	w.Header().Add("Vary", "Referer")
-	if o := r.Header.Get("Origin"); o == "null" && (public || origin != "" && strings.HasPrefix(r.Referer(), origin+"/")) || o == app && app != "" {
+	id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	if o := r.Header.Get("Origin"); o == "null" && (public || origin != "" && id != "" && strings.HasPrefix(r.Referer(), origin+"/"+id+"/")) || o == app && app != "" {
 		w.Header().Set("Access-Control-Allow-Origin", o)
 	}
 	// Type by extension only (no sniffing), so HTML can't slip past the sandbox header.

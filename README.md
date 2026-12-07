@@ -21,7 +21,7 @@
 The UI is in English, or in Japanese on a device set to Japanese (the screenshots show the Japanese UI, with made-up artifacts).
 
 - `https://artitail.<tailnet>.ts.net`: UI (two panes on wide or unfolded screens), JSON API, and MCP at `/mcp`.
-- `https://artitail-files.<tailnet>.ts.net`: artifact files on a separate origin. HTML runs sandboxed (iframe without `allow-same-origin` and a CSP `sandbox` header), so it can't reach the app. A file can be read by scripts of the artifacts' own pages and by the app, not by another site's, even one that knows the artifact's id (the pages send their address to this host only: `Referrer-Policy: same-origin`). Range requests work, so video seeks on iOS.
+- `https://artitail-files.<tailnet>.ts.net`: artifact files on a separate origin. HTML runs sandboxed (iframe without `allow-same-origin` and a CSP `sandbox` header), so it can't reach the app. An artifact's files can be read by scripts of its own pages and by the app, not by another artifact's page nor another site's, even one that knows its id (a page sends its address to this host only, `Referrer-Policy: same-origin`, and a read is let through only from an address under the same artifact). Range requests work, so video seeks on iOS.
 
 Access control is the tailnet: anyone who can reach the nodes can read, publish and delete, and export and import backups (a bot only reads and publishes its own, see [Bots](#bots)). Restrict it with tailnet ACLs if needed. Some things are the owner's alone (the tailnet user ArtiTail's node belongs to): share links, Ask AI and comments (see below).
 Each version records who published it (`created_by`, from Tailscale WhoIs; publishing clients can't set it, but a restored backup keeps what its zip says).

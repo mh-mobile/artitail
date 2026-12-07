@@ -34,12 +34,13 @@ func TestSourceView(t *testing.T) {
 	}
 }
 
-// Files are readable by the artifacts (sandboxed: origin "null", from a page of the files host) and the app, not by
-// any other site: one whose page sandboxes itself is "null" too, but its Referer isn't the files host.
+// Files are readable by the artifact's own pages (sandboxed: origin "null", with a Referer under its id) and the
+// app, not by another artifact's page or another site's: sandboxed, they are "null" too.
 func TestFilesCORS(t *testing.T) {
 	a, app, sh := newShareApp(t)
 	files := a.FilesHandler()
 	m := publish(t, app, "", map[string]string{"index.html": "x", "data.json": "{}"})
+	other := publish(t, app, "", map[string]string{"index.html": "y"})
 	link := "/s/" + makeShare(t, app, m.ID, `{"days":1}`).Token + "/data.json"
 	for _, c := range []struct {
 		h                     http.Handler
@@ -47,6 +48,9 @@ func TestFilesCORS(t *testing.T) {
 		want                  string
 	}{
 		{files, "/" + m.ID + "/v1/data.json", "null", a.FilesURL + "/" + m.ID + "/v1/index.html", "null"},
+		{files, "/" + m.ID + "/latest/data.json", "null", a.FilesURL + "/" + m.ID + "/v1/index.html", "null"},
+		{files, "/" + m.ID + "/v1/data.json", "null", a.FilesURL + "/" + other.ID + "/v1/index.html", ""}, // another artifact's page
+		{files, "/" + m.ID + "/v1/data.json", "null", a.FilesURL + "/" + m.ID + "0/v1/index.html", ""},
 		{files, "/" + m.ID + "/v1/data.json", "null", "http://evil.example/", ""},
 		{files, "/" + m.ID + "/v1/data.json", "null", "", ""},
 		{files, "/" + m.ID + "/v1/data.json", "null", a.FilesURL + ".evil.example/", ""},
