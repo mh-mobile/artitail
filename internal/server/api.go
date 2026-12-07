@@ -30,7 +30,7 @@ var uploadBusy = words{"ほかの送信が終わっていません。少し待�
 // otherwise wait, silently, behind uploads that take minutes or stopped sending)
 var uploadWait = 10 * time.Second
 
-var errDiskFull = words{"この Mac のディスクの空きが足りません", "This Mac is short of free disk space"}
+var errDiskFull = words(store.ErrDiskFull)
 
 // upload accepts multipart: fields id, title, description, tags (comma separated), project (new artifacts only), entry;
 // any file part is stored under its filename, which may include directories
@@ -158,7 +158,7 @@ type listRow struct {
 	Entry        string    `json:"entry"`
 	Version      int       `json:"version"`
 	Updated      time.Time `json:"updated"`
-	Image        string    `json:"image,omitempty"` // the latest version's first image, which the row leads with (Thumb)
+	Image        string    `json:"image,omitempty"` // the latest version's lead image (store.LeadImage), which the row leads with (Thumb)
 	OpenComments int       `json:"open_comments,omitempty"`
 }
 
@@ -205,7 +205,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/artifacts/{id}/thumb", func(w http.ResponseWriter, r *http.Request) {
 		// v is required: an unversioned URL would be cached as immutable and go stale on the next publish.
-		// The page adds k=2 (store's thumbFile), which isn't read here: only the browser's cache tells them apart.
+		// The page adds k=3 (store's thumbFile), which isn't read here: only the browser's cache tells them apart.
 		v, _ := strconv.Atoi(r.URL.Query().Get("v"))
 		p, err := a.Store.Thumb(r.Context(), r.PathValue("id"), v)
 		if err != nil {

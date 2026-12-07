@@ -88,8 +88,9 @@ func TestLatestRevalidates(t *testing.T) {
 // policy reaches pages already seen (revalidated by ETag, 304 while unchanged).
 func TestDocumentsRevalidate(t *testing.T) {
 	_, app, files := newTestApp(t)
-	m := publish(t, app, "", map[string]string{"index.html": "x", "a.svg": "<svg/>", "b.png": "png", "c.mp4": "mp4"})
-	for name, want := range map[string]string{"index.html": "no-cache", "a.svg": "no-cache", "b.png": "immutable", "c.mp4": "immutable"} {
+	m := publish(t, app, "", map[string]string{"index.html": "x", "a.svg": "<svg/>", "f.xml": "<x/>", "b.png": "png", "c.mp4": "mp4", "app.js": "1", "app.css": "a{}", "d.json": "{}"})
+	for name, want := range map[string]string{"index.html": "no-cache", "a.svg": "no-cache", "f.xml": "no-cache", "b.png": "immutable", "c.mp4": "immutable",
+		"app.js": "immutable", "app.css": "immutable", "d.json": "immutable"} { // run by a page, never under their own CSP
 		rec := do(files, "GET", "/"+m.ID+"/v1/"+name, "")
 		if !strings.Contains(rec.Header().Get("Cache-Control"), want) {
 			t.Errorf("%s: %q", name, rec.Header().Get("Cache-Control"))

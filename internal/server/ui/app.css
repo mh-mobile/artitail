@@ -85,6 +85,7 @@ li.sug button:hover, li.sug button:focus-visible { background:var(--fill); }
 li.sug .h { color:var(--accent); font-weight:700; }
 li.sug .n { margin-left:auto; color:var(--muted); font-size:12px; }
 .pill.tag { cursor:pointer; }
+.m .pill.tag:not(.more) { max-width:9em; min-width:2.5em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } /* a long tag: cut with …, not mid-letter */
 .pill.tag:hover { color:var(--fg); }
 /* Over both panes (on a phone only one shows), at the bottom: the viewer's header and buttons stay free */
 #offline { position:fixed; z-index:15; left:50%; transform:translateX(-50%); bottom:calc(16px + env(safe-area-inset-bottom)); width:min(440px, calc(100vw - 32px));

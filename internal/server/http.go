@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,11 +48,18 @@ var Version = "dev"
 const whoHeader, ownerHeader, nodeHeader, botHeader = "Artitail-Who", "Artitail-Owner", "Artitail-Node", "Artitail-Bot"
 
 func (a *App) device(r *http.Request) (id string, bot bool) {
+	if d, ok := r.Context().Value(deviceKey{}).(store.Device); ok {
+		return d.Node, d.Bot
+	}
 	if a.Node == nil {
 		return "", false
 	}
 	return a.Node(r)
 }
+
+// deviceKey holds the device botGuard looked up, so a request is one device throughout: a second lookup that
+// failed would make a person a bot halfway (an empty list, an upload refused as a bot's).
+type deviceKey struct{}
 
 // mayTouch gets artifact id for a caller: for a bot, only one it made (else store.ErrNotYours: not found).
 func (a *App) mayTouch(id, node string, bot bool) (*store.Meta, error) {
@@ -117,20 +125,20 @@ func unknownDevice(w http.ResponseWriter, r *http.Request, node string, bot bool
 }
 
 // botGuard refuses a bot every other route, including any added later; the page itself (GET, outside /api/)
-// still loads.
+// still loads, also while the device can't be told (its own retry then takes over, on the API's 503).
 func (a *App) botGuard(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if node, bot := a.device(r); unknownDevice(w, r, node, bot) {
+		_, p := mux.Handler(r)
+		page := strings.HasPrefix(p, "GET /") && !strings.Contains(p, "/api/")
+		node, bot := a.device(r)
+		if !page && unknownDevice(w, r, node, bot) {
 			return
-		} else if bot {
-			_, p := mux.Handler(r)
-			if !slices.Contains(botRoutes, p) && (!strings.HasPrefix(p, "GET /") || strings.Contains(p, "/api/")) {
-				refused(a.whoami(r), "%s (bot)", p)
-				http.Error(w, errBot.Error(), http.StatusForbidden)
-				return
-			}
+		} else if !page && bot && !slices.Contains(botRoutes, p) {
+			refused(a.whoami(r), "%s (bot)", p)
+			http.Error(w, errBot.Error(), http.StatusForbidden)
+			return
 		}
-		mux.ServeHTTP(w, r)
+		mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), deviceKey{}, store.Device{Node: node, Bot: bot})))
 	})
 }
 
@@ -476,6 +484,10 @@ func (a *App) httpErr(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	if errors.Is(err, store.ErrBotFull) {
 		http.Error(w, words(store.ErrBotFull).in(r), http.StatusInsufficientStorage)
+		return
+	}
+	if errors.Is(err, store.ErrDiskFull) {
+		http.Error(w, errDiskFull.in(r), http.StatusInsufficientStorage)
 		return
 	}
 	if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {

@@ -155,8 +155,10 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 			csp += "; default-src " + origin + " 'unsafe-inline' 'unsafe-eval' data: blob:; form-action " + origin
 		}
 		w.Header().Set("Content-Security-Policy", csp)
-		// Not kept for a year with its header: a later fix of this policy has to reach pages already seen (ETag)
-		if strings.Contains(cache, "immutable") {
+		// Not kept for a year with its header: a later fix of this policy has to reach pages already seen (ETag).
+		// Only a document's: a script, a stylesheet, a font or JSON is never run under its own CSP.
+		base, _, _ := strings.Cut(ct, ";")
+		if strings.Contains(cache, "immutable") && (base == "text/html" || base == "text/xml" || base == "application/xml" || strings.HasSuffix(base, "+xml")) {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
 	}

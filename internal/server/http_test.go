@@ -445,7 +445,7 @@ func TestBotIsPublishOnly(t *testing.T) {
 		}
 		return ids
 	}
-	if got := list(bot1...); !slices.Equal(got, []string{own}) || len(list()) != 2 || len(list(nobody...)) != 0 || len(list(bot2...)) != 0 {
+	if got := list(bot1...); !slices.Equal(got, []string{own}) || len(list()) != 2 || len(list(bot2...)) != 0 {
 		t.Errorf("lists: bot %v, person %v", got, list())
 	}
 	// A person may do all of it to a bot's artifact; its creator stays through each change

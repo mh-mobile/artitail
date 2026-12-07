@@ -80,7 +80,7 @@ func TestThumbFailureRetried(t *testing.T) {
 	s := newTestStore(t)
 	m := publish(t, s, "", map[string]string{"broken.mp4": "not a video"})
 	s.Thumb(context.Background(), m.ID, 1)
-	failed := filepath.Join(s.dir, m.ID, "thumb2-v1.failed")
+	failed := filepath.Join(s.dir, m.ID, "thumb3-v1.failed")
 	old := time.Now().Add(-thumbRetry - time.Minute)
 	os.Chtimes(failed, old, old)
 	s.Thumb(context.Background(), m.ID, 1)

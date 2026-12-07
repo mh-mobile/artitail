@@ -47,9 +47,9 @@ func TestVideoThumb(t *testing.T) {
 	if rr.Code != 200 || rr.Header().Get("Content-Type") != "image/jpeg" || !strings.Contains(rr.Header().Get("Cache-Control"), "immutable") {
 		t.Fatalf("thumb: %d %v %s", rr.Code, rr.Header(), rr.Body)
 	}
-	st1, _ := os.Stat(filepath.Join(a.Store.Dir(), id, "thumb2-v1.jpg"))
+	st1, _ := os.Stat(filepath.Join(a.Store.Dir(), id, "thumb3-v1.jpg"))
 	get("/api/artifacts/" + id + "/thumb?v=1")
-	st2, _ := os.Stat(filepath.Join(a.Store.Dir(), id, "thumb2-v1.jpg"))
+	st2, _ := os.Stat(filepath.Join(a.Store.Dir(), id, "thumb3-v1.jpg"))
 	if st1 == nil || !st1.ModTime().Equal(st2.ModTime()) {
 		t.Fatal("thumb regenerated instead of reused")
 	}
@@ -71,7 +71,7 @@ func TestThumbFailureRemembered(t *testing.T) {
 	if _, err := a.Store.Thumb(context.Background(), out.Artifact.ID, 1); err == nil {
 		t.Fatal("thumb of a broken video succeeded")
 	}
-	if _, err := os.Stat(filepath.Join(a.Store.Dir(), out.Artifact.ID, "thumb2-v1.failed")); err != nil {
+	if _, err := os.Stat(filepath.Join(a.Store.Dir(), out.Artifact.ID, "thumb3-v1.failed")); err != nil {
 		t.Fatal("failure not remembered; every GET would rerun ffmpeg")
 	}
 }
@@ -135,7 +135,7 @@ func TestThumbFilesPrivateLogQuoted(t *testing.T) {
 	a, app, _ := newTestApp(t)
 	var png1 bytes.Buffer
 	png.Encode(&png1, image.NewGray(image.Rect(0, 0, 8, 8)))
-	for name, files := range map[string]map[string]string{"thumb2-v1.jpg": {"p.png": png1.String()}, "thumb2-v1.failed": {"broken.mp4": "x"}} {
+	for name, files := range map[string]map[string]string{"thumb3-v1.jpg": {"p.png": png1.String()}, "thumb3-v1.failed": {"broken.mp4": "x"}} {
 		m := publish(t, app, "", files)
 		a.Store.Thumb(context.Background(), m.ID, 1)
 		if st, err := os.Stat(filepath.Join(a.Store.Dir(), m.ID, name)); err != nil || st.Mode().Perm() != 0o600 {
@@ -172,22 +172,24 @@ func TestThumbFailureOnceForConcurrentRequests(t *testing.T) {
 	}
 }
 
-// A still made before photos had them (of the video, thumb-v<N>) isn't shown for a version a photo leads now,
-// and is removed at the next start.
+// A still of a kind no longer used isn't shown, and is removed at the next start: thumb-v<N> (of the video,
+// made before photos had them) and thumb2-v<N> (of image-2, before the first photo by order led).
 func TestOldThumbNotServed(t *testing.T) {
-	a, app, _ := newTestApp(t)
-	var png1 bytes.Buffer
-	png.Encode(&png1, image.NewGray(image.Rect(0, 0, 8, 8)))
-	m := publish(t, app, "", map[string]string{"clip.mp4": "x", "poster.png": png1.String()})
-	old := filepath.Join(a.Store.Dir(), m.ID, "thumb-v1.jpg")
-	os.WriteFile(old, []byte("OLD"), 0o600)
-	if rr := do(app, "GET", "/api/artifacts/"+m.ID+"/thumb?v=1&k=2", ""); rr.Code != 200 || rr.Body.String() == "OLD" {
-		t.Errorf("%d %q", rr.Code, rr.Body.String()[:min(rr.Body.Len(), 8)])
-	}
-	if _, err := store.NewStore(a.Store.Dir()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(old); err == nil {
-		t.Error("the old still stayed")
+	for _, name := range []string{"thumb-v1.jpg", "thumb2-v1.jpg"} {
+		a, app, _ := newTestApp(t)
+		var png1 bytes.Buffer
+		png.Encode(&png1, image.NewGray(image.Rect(0, 0, 8, 8)))
+		m := publish(t, app, "", map[string]string{"clip.mp4": "x", "poster.png": png1.String()})
+		old := filepath.Join(a.Store.Dir(), m.ID, name)
+		os.WriteFile(old, []byte("OLD"), 0o600)
+		if rr := do(app, "GET", "/api/artifacts/"+m.ID+"/thumb?v=1&k=3", ""); rr.Code != 200 || rr.Body.String() == "OLD" {
+			t.Errorf("%s: %d %q", name, rr.Code, rr.Body.String()[:min(rr.Body.Len(), 8)])
+		}
+		if _, err := store.NewStore(a.Store.Dir()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(old); err == nil {
+			t.Errorf("%s stayed", name)
+		}
 	}
 }

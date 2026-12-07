@@ -386,3 +386,35 @@ func TestPathlessLogQuoted(t *testing.T) {
 		t.Errorf("log:\n%s", buf.String())
 	}
 }
+
+// On a disk without hard links, a kept file is copied: that room is checked too, as the upload's was.
+func TestKeptCopyNeedsRoom(t *testing.T) {
+	defer func(f func(string, string) error, spare int64) { hardLink, DiskSpare = f, spare }(hardLink, DiskSpare)
+	hardLink = func(string, string) error { return syscall.ENOTSUP }
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := func(id string, files map[string]string) (*Meta, error) {
+		return s.Publish(&Meta{ID: id, Title: "t", KeepFiles: id != ""}, func(put func(string, io.Reader) error) error {
+			for name, body := range files {
+				if err := put(name, strings.NewReader(body)); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	m, err := pub("", map[string]string{"video.mp4": strings.Repeat("v", 1<<20), "index.html": "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	free, _ := FreeSpace(s.dir)
+	DiskSpare = free - 1<<19 // room for what is sent, not for the copy
+	if _, err := pub(m.ID, map[string]string{"index.html": "2"}); err != ErrDiskFull {
+		t.Errorf("published: %v", err)
+	}
+	if m, _ := s.Get(m.ID); m.Version != 1 {
+		t.Errorf("version %d", m.Version)
+	}
+}

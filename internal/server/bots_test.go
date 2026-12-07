@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -182,5 +183,34 @@ func TestUnknownDeviceTriesAgain(t *testing.T) {
 	}
 	if rec := do(app, "GET", "/api/artifacts", "", bot1...); rec.Code != http.StatusOK {
 		t.Errorf("a bot: %d", rec.Code)
+	}
+	// The page still loads: a home-screen app has no reload, and its own retry runs on the API's 503
+	for _, p := range []string{"/", "/manifest.webmanifest"} {
+		if rec := do(app, "GET", p, "", lost...); rec.Code != http.StatusOK {
+			t.Errorf("%s: %d", p, rec.Code)
+		}
+	}
+}
+
+// A request is one device throughout: a lookup after botGuard's that fails (the tailnet stopped answering
+// just then) doesn't make a person a bot halfway.
+func TestOneLookupPerRequest(t *testing.T) {
+	a, _ := botApp(t)
+	a.Node = func(r *http.Request) (string, bool) {
+		if r.Header.Get("X-Looked") != "" {
+			return "", true // what botOf gives for no answer
+		}
+		r.Header.Set("X-Looked", "1")
+		return "n-me", false
+	}
+	app := a.Handler(nil)
+	body, ct := multipartBody(t, nil, map[string]string{"a.html": "x"})
+	if rec := post(app, body, ct); rec.Code != http.StatusOK {
+		t.Errorf("upload: %d %s", rec.Code, rec.Body)
+	}
+	var l ListOut
+	text, _ := call(t, mcpClient(t, a), "list_artifacts", map[string]any{})
+	if json.Unmarshal([]byte(text), &l); len(l.Artifacts) != 1 {
+		t.Errorf("list: %s", text)
 	}
 }

@@ -328,7 +328,7 @@ func TestUnlistedVersionsCleared(t *testing.T) {
 	}
 	os.Remove(filepath.Join(dir, "meta.json.tmp"))
 
-	for _, f := range []string{"v7/a.html", "thumb2-v7.jpg", "thumb2-v7.failed", "thumb2-v2.jpg", "thumb-v2.jpg", "thumb-v7.failed", "v3.bak/a.html", "v07/a.html", "thumb2-v7.jpg.keep"} {
+	for _, f := range []string{"v7/a.html", "thumb3-v7.jpg", "thumb3-v7.failed", "thumb3-v2.jpg", "thumb2-v2.jpg", "thumb2-v2.failed", "thumb-v2.jpg", "thumb-v7.failed", "v3.bak/a.html", "v07/a.html", "thumb3-v7.jpg.keep"} {
 		os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755)
 		os.WriteFile(filepath.Join(dir, f), nil, 0o644)
 	}
@@ -344,7 +344,7 @@ func TestUnlistedVersionsCleared(t *testing.T) {
 	for _, e := range ents {
 		left = append(left, e.Name())
 	}
-	if strings.Join(left, " ") != "meta.json thumb2-v2.jpg thumb2-v7.jpg.keep v07 v1 v2 v3.bak" {
+	if strings.Join(left, " ") != "meta.json thumb3-v2.jpg thumb3-v7.jpg.keep v07 v1 v2 v3.bak" {
 		t.Errorf("left: %v", left)
 	}
 }

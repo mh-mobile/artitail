@@ -72,7 +72,7 @@ function group(iso) {
   return t(n <= 0 ? "今日" : n === 1 ? "昨日" : n < 7 ? "7日以内" : "それ以前");
 }
 
-let filesURL = "", items = [], shown = "", srcFor = "";
+let filesURL = "", items = [], shown = "", srcFor = "", pinTried = "";
 let seenHash = ""; // the hash show() last saw: a version that changes under the same one came with a refresh
 // The artifact being viewed, whole (versions, files, comments: fetchOne). The list holds only rows of them.
 let cur = null;
@@ -103,7 +103,8 @@ function projBadge(p) {
   b.setAttribute("aria-hidden", "true");
   return b;
 }
-const inProj = a => !proj || (proj === NONE ? !a.project : a.project === proj);
+// Names differing only in case are one project, as the server finds them (?project=)
+const inProj = a => !proj || (proj === NONE ? !a.project : (a.project || "").toLowerCase() === proj.toLowerCase());
 const inDev = a => !dev || a.device === dev;
 // After an upload or a move, keep the artifact in sight: switch to its project and device if the filters hide it
 const follow = a => {
@@ -138,9 +139,14 @@ function apply() {
   // "#foo" looks for tags only, "@foo" for the device that first published it; plain text also searches titles,
   // descriptions, the kind (PDF, 画像…) and the entry's file name.
   const by = /^[#@]/.test(raw) ? raw[0] : "", q = by ? raw.slice(1) : raw;
+  // A project is named as a person spelled it, if one did: a bot's spelling (store.go projectSpelling) never takes it over
+  const spell = new Map();
+  for (const a of all) if (a.project) { const k = a.project.toLowerCase(), s = spell.get(k); if (!s || s.bot && !a.bot) spell.set(k, a); }
+  const pname = p => p ? spell.get(p.toLowerCase())?.project ?? p : NONE;
+  if (proj) proj = pname(proj);
   const pn = new Map(), dn = new Map();
   for (const a of all) {
-    pn.set(a.project || NONE, (pn.get(a.project || NONE) || 0) + 1);
+    pn.set(pname(a.project), (pn.get(pname(a.project)) || 0) + 1);
     if (a.device) dn.set(a.device, (dn.get(a.device) || 0) + 1);
   }
   if (loaded && proj && !pn.has(proj)) { proj = ""; try { localStorage.setItem("artitail.project", ""); } catch {} } // its last artifact went
@@ -222,7 +228,7 @@ const fileURL =(id, version, f) => `${filesURL}/${id}/v${version}/${f.split("/")
 // Leading visual: an image file in the artifact (e.g. a poster), else the video's first frame, else a kind capsule.
 // ponytail: no previews of HTML pages; add generated ones (headless) if they matter.
 // Reuse leading visuals across refreshes: recreating a <video> thumbnail makes iOS reload it and sometimes paint nothing.
-const leads = new Map(), failedLeads = new Set();
+const leads = new Map(), failedLeads = new Set(), leadTries = new Map();
 function lead(a) {
   const key = a.id + "/" + a.version;
   if (!leads.has(key)) leads.set(key, makeLead(a));
@@ -230,19 +236,24 @@ function lead(a) {
 }
 function makeLead(a) {
   const img = a.image;
-  // Neither drew (offline, say): made again after the next list read (back online), not at every render (a keystroke)
-  const forget = () => failedLeads.add(a.id + "/" + a.version);
+  // Neither drew (offline, say): made again after the next list read (back online), not at every render (a keystroke);
+  // twice at most, as a broken file never draws
+  const forget = () => {
+    const k = a.id + "/" + a.version, n = (leadTries.get(k) || 0) + 1;
+    leadTries.set(k, n);
+    if (n <= 2) failedLeads.add(k);
+  };
   if (img) {
     // The server's small still of it (thumb.go), not a photo of several MB; a kind it can't read (WebP, HEIC…) 404s: the file itself
-    // k=2: not the URL a browser kept an old still (of the video) under, from before photos had them
-    const i = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=2`, alt: "", loading: "lazy" });
+    // k=3: not the URL a browser kept an old still under (of the video before photos had them; of image-2 before 0.35)
+    const i = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=3`, alt: "", loading: "lazy" });
     i.onerror = () => { i.onerror = () => { i.remove(); forget(); }; i.src = fileURL(a.id, a.version, img); };
     return el("div", { className: "lead" }, i);
   }
   if (kind(a.entry) === "動画") {
     // Server-rendered still (cached forever per version). Without ffmpeg on the server it 404s; fall back to the video's first frame.
     const box = el("div", { className: "lead" });
-    const img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=2`, alt: "", loading: "lazy" });
+    const img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=3`, alt: "", loading: "lazy" });
     img.onerror = () => img.replaceWith(el("video", { src: fileURL(a.id, a.version, a.entry) + "#t=0.1", muted: true, playsInline: true, preload: "metadata", onerror: forget }));
     box.append(img);
     return box;
@@ -327,7 +338,11 @@ function show() {
   if (id && !a && gone !== id) fetchOne(id);
   const ver = a && a.versions.find(x => x.version === (want || a.version));
   // The version asked for is gone (deleted elsewhere): the latest, in place of it in the history
-  if (a && want && !ver) { history.replaceState(null, "", "#" + a.id); return show(); }
+  if (a && want && !ver) {
+    // Newer than the one read: just published, so read it again once before giving up on it
+    if (want > a.version && pinTried !== location.hash) { pinTried = location.hash; fetchOne(a.id); return; }
+    history.replaceState(null, "", "#" + a.id); return show();
+  }
   const moved = location.hash !== seenHash; // not a refresh: another artifact or version was picked
   seenHash = location.hash;
   $("#del").hidden = $("#edit").hidden = $("#addv").hidden = $("#share").hidden = $("#full").hidden = !ver;
@@ -523,6 +538,7 @@ $("#side").addEventListener("click", () => setCollapsed(!document.body.classList
 addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key === "\\") { e.preventDefault(); setCollapsed(!document.body.classList.contains("collapsed")); } });
 for (const b of ["#reload", "#vreload"]) $(b).addEventListener("click", async () => {
   const id = parseHash().id;
+  shown = ""; // the viewer is built again: a file that didn't come (503) comes now
   $(b).classList.add("spin");
   try { await Promise.all([load(), id && fetchOne(id)]); } finally { $(b).classList.remove("spin"); }
 });
@@ -986,7 +1002,7 @@ $("#shm-link").addEventListener("click", () => {
   // What a link opens: what its page shows, as the server decides (shareShows in share_public.go)
   const { entry, files } = shareFor, page = ["HTML", "Markdown"].includes(kind(entry));
   const reach = page ? files : kind(entry) === "画像" ? files.filter(f => kind(f) === "画像") : [entry];
-  $("#sh-js").hidden = !reach.some(f => /\.(x?html?|svg|xml)$/i.test(f)); // only pages that can run script
+  $("#sh-js").hidden = !reach.some(f => /\.(x?html?|xht|svg|xml)$/i.test(f)); // only pages that can run script
   $("#sh-reach").textContent = reach.length === 1 ? t("リンクから開けるのは {0} だけです。", entry)
     : t(page ? "リンクからは、この版のファイル {0} 個すべてが開けます（ページがほかのファイルを読み込むことがあるため）。"
       : "リンクから開けるのは、この版の画像 {0} 枚です。", reach.length);
@@ -1153,8 +1169,11 @@ function aiReset(key) {
 // about that one. Its questions go without the turns about the last one; an answer under way finishes (and isn't one).
 function aiNewer(key) {
   const log = $("#ai-log");
-  if (log.childElementCount) {
-    log.append(el("p", { className: "sys", textContent: t("新しい版 v{0} が届きました。ここまでの会話は v{1} についてです", key.split("/")[1], aiFor.split("/")[1]) }));
+  const last = log.lastElementChild, was = last?.dataset.was; // nothing said since the last notice: that one, updated
+  if (was || last) {
+    const p = el("p", { className: "sys", textContent: t("新しい版 v{0} が届きました。ここまでの会話は v{1} についてです", key.split("/")[1], was || aiFor.split("/")[1]) });
+    p.dataset.was = was || aiFor.split("/")[1];
+    if (was) last.replaceWith(p); else log.append(p);
     log.scrollTop = log.scrollHeight;
   }
   aiFor = key; aiHist = [];
