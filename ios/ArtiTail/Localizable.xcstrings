@@ -1164,16 +1164,6 @@
         }
       }
     },
-    "絞り込み": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Filter"
-          }
-        }
-      }
-    },
     "絞り込みを解除": {
       "localizations": {
         "en": {
@@ -1189,16 +1179,6 @@
     },
     "+%lld": {
       "shouldTranslate": false
-    },
-    "解除": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear"
-          }
-        }
-      }
     }
   },
   "version": "1.0"

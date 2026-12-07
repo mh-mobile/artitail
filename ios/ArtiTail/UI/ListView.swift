@@ -20,7 +20,7 @@ struct ListView: View {
         let rows = library.visible(f)
         let days = Dictionary(grouping: rows) { Day($0.updated, now: .now, calendar: .current) }
         List(selection: $selected) {
-            scope
+            filters
             suggestions(f)
             ForEach(Day.allCases, id: \.self) { day in
                 if let rs = days[day] {
@@ -50,7 +50,6 @@ struct ListView: View {
         .refreshable { await library.refresh() }
         .navigationTitle("ArtiTail")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { filters }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showSettings = true } label: { Label("設定", systemImage: "gearshape") }
             }
@@ -69,47 +68,56 @@ struct ListView: View {
         .onChange(of: library.rows) { forgetGone() }
     }
 
-    /// What the list is narrowed to, on a line of its own at the top (the title beside the sidebar's buttons has room
-    /// for a few letters only), and a way to let it go
+    /// The filters as T3 Code's: a menu button each under the title, filled when it narrows the list, and ⓧ to let
+    /// them go. A list row: a bar over the list drew nothing once emptied and filled again.
     @ViewBuilder
-    private var scope: some View {
-        let names = [project.isEmpty ? nil : project == Filter.noProject ? String(localized: "プロジェクトなし") : project,
-                     device.isEmpty ? nil : "@\(device)"].compactMap { $0 }
-        if !names.isEmpty {
-            HStack {
-                Label(names.joined(separator: " · "), systemImage: "line.3.horizontal.decrease")
-                    .lineLimit(2)
-                Spacer()
-                Button("解除") { project = ""; device = "" }.buttonStyle(.borderless)
-            }
-            .font(.subheadline)
-        }
-    }
-
-    /// Project and device: a menu each, with how many are in it. A device only with two or more to pick from.
     private var filters: some View {
         let devices = library.deviceCounts
         let none = library.rows.filter { $0.project == nil }.count
-        return Menu {
-            Section("プロジェクト") {
-                pick($project, "", "すべて（\(library.rows.count)）")
-                ForEach(projectCounts(library.rows), id: \.self) { c in pick($project, c.name, "\(c.name)（\(c.n)）") }
-                if none > 0 { pick($project, Filter.noProject, String(localized: "プロジェクトなし（\(none)）")) }
-            }
-            if devices.count > 1 || !device.isEmpty {
-                Section("最初の版を追加した端末") {
-                    pick($device, "", "すべて（\(library.rows.count)）")
-                    ForEach(devices, id: \.self) { c in pick($device, c.name, "@\(c.name)（\(c.n)）") }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                pill(on: !project.isEmpty,
+                     project.isEmpty ? String(localized: "プロジェクト") : project == Filter.noProject ? String(localized: "プロジェクトなし") : project) {
+                    pick($project, "", "すべて（\(library.rows.count)）")
+                    ForEach(projectCounts(library.rows), id: \.self) { c in pick($project, c.name, "\(c.name)（\(c.n)）") }
+                    if none > 0 { pick($project, Filter.noProject, String(localized: "プロジェクトなし（\(none)）")) }
+                }
+                if devices.count > 1 || !device.isEmpty {
+                    pill(on: !device.isEmpty, device.isEmpty ? String(localized: "端末") : "@\(device)") {
+                        Section("最初の版を追加した端末") {
+                            pick($device, "", "すべて（\(library.rows.count)）")
+                            ForEach(devices, id: \.self) { c in pick($device, c.name, "@\(c.name)（\(c.n)）") }
+                        }
+                    }
+                }
+                if !project.isEmpty || !device.isEmpty {
+                    Button { project = ""; device = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(Color.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(Text("絞り込みを解除"))
                 }
             }
-            if !project.isEmpty || !device.isEmpty || !tags.isEmpty {
-                Divider()
-                Button { project = ""; device = ""; tags = [] } label: { Label("絞り込みを解除", systemImage: "xmark.circle") }
-            }
-        } label: {
-            let on = !project.isEmpty || !device.isEmpty
-            Label("絞り込み", systemImage: on ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
         }
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+    }
+
+    private func pill<Items: View>(on: Bool, _ name: String, @ViewBuilder items: () -> Items) -> some View {
+        Menu {
+            items()
+        } label: {
+            HStack(spacing: 4) {
+                Text(name).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+            }
+            .font(.subheadline.weight(on ? .semibold : .regular))
+            .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary), in: Capsule())
+            .overlay { if !on { Capsule().strokeBorder(.separator) } }
+        }
+        .buttonStyle(.plain)
     }
 
     /// One choice in the filter menu, checked when it's the one (a Picker's inline section drops the menu's heading)
