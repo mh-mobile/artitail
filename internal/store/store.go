@@ -56,6 +56,9 @@ type Meta struct {
 	Bot bool `json:"-"`
 	// KeepFiles: a new version also keeps the files of the previous one it isn't sent (MCP keep_files); never stored
 	KeepFiles bool `json:"-"`
+	// BaseVersion: the version a new version was made from (MCP base_version); a newer latest refuses it
+	// (ErrBehind), so two agents editing at once don't silently drop each other's change. 0: not checked
+	BaseVersion int `json:"-"`
 }
 
 // metaFile is a meta as meta.json holds it: with its creator, which Meta leaves out of everything sent.
@@ -211,6 +214,9 @@ var (
 	ErrMetaSize    = errors.New("too many versions and files: delete old versions first")
 	ErrOnlyVersion = errors.New("it is the only version: delete the artifact instead")
 )
+
+// ErrBehind: a new version was made from an older one than the latest (BaseVersion); nothing was published.
+var ErrBehind = Words{"この成果物には、base_version より新しい版が出ています。公開していません。読み直して（get_artifact）変更を取り込み、その版を base_version にして公開してください", "a newer version of this artifact was published since base_version: nothing was published. Read it again (get_artifact), merge your change into it, and publish with its version as base_version"}
 
 // ErrStale: a version was published since the one the request names (nothing was changed).
 var ErrStale = errors.New("a newer version was published meanwhile; nothing was deleted")
@@ -471,6 +477,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		}
 		if !BotMay(m, in.Creator, in.Bot) { // here, under the lock: a multipart id arrives with the files
 			return nil, ErrNotYours
+		}
+		if in.BaseVersion != 0 && in.BaseVersion != m.Version {
+			return nil, fmt.Errorf("%w (the latest is v%d)", ErrBehind, m.Version)
 		}
 		if in.KeepFiles {
 			if err := s.keep(m, tmp, seen, &files); err != nil {

@@ -63,7 +63,7 @@ claude mcp add --scope user --transport http artitail https://artitail.<tailnet>
 User scope, so every repository's agent has it.
 
 Tools:
-- `publish_artifact`: a new artifact, or a new version when `id` is given. One call carries about 3 MB of files, base64 included (a request over 4 MB gets 413); larger goes over HTTP (below). A new version has only the files sent: `keep_files` keeps the previous version's files that weren't sent, and `dropped` lists the files a new version left out. With an `id`, leaving out title, description and tags keeps the current values, including the owner's edits.
+- `publish_artifact`: a new artifact, or a new version when `id` is given. One call carries about 3 MB of files, base64 included (a request over 4 MB gets 413); larger goes over HTTP (below). A new version has only the files sent: `keep_files` keeps the previous version's files that weren't sent, and `dropped` lists the files a new version left out. With an `id`, leaving out title, description and tags keeps the current values, including the owner's edits. `base_version` (the version the agent read; `-F base_version=<n>` over HTTP) refuses the publish if a newer version came out meanwhile (409 over HTTP), so two agents working on one artifact don't silently drop each other's change.
 - `update_artifact`: title, description, tags, project; no new version.
 - `delete_version`: one version; the others keep their numbers.
 - `list_artifacts`: 50 at a time (`total`, `offset`); descriptions cut at 300 characters, each version's files left out (`get_artifact` has them). `device` keeps it to the artifacts first published from one tailnet device (its name, as in `versions[0].created_by`; any case), as `?device=` does over HTTP.

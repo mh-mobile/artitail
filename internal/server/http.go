@@ -474,7 +474,7 @@ func (a *App) httpErr(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, pageText(r, err), http.StatusNotFound)
 		return
 	}
-	if errors.Is(err, store.ErrStale) {
+	if errors.Is(err, store.ErrStale) || errors.Is(err, store.ErrBehind) {
 		http.Error(w, pageText(r, err), http.StatusConflict)
 		return
 	}

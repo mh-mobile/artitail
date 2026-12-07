@@ -36,6 +36,7 @@ type PublishIn struct {
 	Files       []FileIn `json:"files" jsonschema:"the files of this version. With id, a new version has only these: the previous version's files left out are dropped, unless keep_files"`
 	KeepFiles   bool     `json:"keep_files,omitempty" jsonschema:"with id: also keep the previous version's files not in files (send only what changed; a file sent replaces the one of the same name)"`
 	Resolves    []string `json:"resolves,omitempty" jsonschema:"with id: the ids of the open comments (get_artifact's comments) this version addresses"`
+	BaseVersion int      `json:"base_version,omitempty" jsonschema:"with id: the version you read and changed (artifact.version from get_artifact). If a newer one was published since, nothing is published and you get an error: read it again and merge"`
 }
 
 type PublishOut struct {
@@ -117,7 +118,7 @@ func (a *App) MCPHandler() http.Handler {
 		// Additive: a new artifact or a new version; nothing is overwritten.
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
-Pass id to publish a new version of an existing artifact (find ids with list_artifacts); with resolves, the ids of the owner's comments (get_artifact) it addresses. A new version has only the files sent: send them all, or set keep_files to keep the previous version's others (dropped lists any left behind). With id, leave out title, description and tags to keep the current ones: the owner may have edited them (what you send replaces them).
+Pass id to publish a new version of an existing artifact (find ids with list_artifacts); with resolves, the ids of the owner's comments (get_artifact) it addresses. Pass base_version (the version you read) so a version someone else published meanwhile isn't overwritten. A new version has only the files sent: send them all, or set keep_files to keep the previous version's others (dropped lists any left behind). With id, leave out title, description and tags to keep the current ones: the owner may have edited them (what you send replaces them).
 project groups artifacts by the repository they came from. Pass the main checkout's directory name, the same in every worktree (NOT a worktree's own directory):
   basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 Copy it exactly. In a monorepo, the repository, not the package. Empty string when not in a git repository. A new version (id given) never changes the project; move an artifact with update_artifact.
@@ -126,7 +127,7 @@ For a video or image, also include the files it was made from (e.g. Remotion .ts
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
 One call carries about 3 MB of files at most, base64 included (a request over 4 MB is refused). For more (videos, big PDFs), upload with HTTP POST /api/artifacts instead:
   curl -F title="..." -F description="..." -F tags="a,b" -F project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
-(add -F id=<id> for a new version, leaving out title, description and tags to keep them; -F resolves=<id1>,<id2> for the comments it addresses; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.AppURL),
+(add -F id=<id> for a new version, leaving out title, description and tags to keep them; -F base_version=<n> as base_version; -F resolves=<id1>,<id2> for the comments it addresses; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.AppURL),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
 		var size int64 // base64 decodes smaller: at most this
 		for _, f := range in.Files {
@@ -135,7 +136,7 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 		if free, ok := store.FreeSpace(a.Store.Dir()); ok && free-size < mcpSpare {
 			return nil, PublishOut{}, errDiskFull
 		}
-		meta := &store.Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown", KeepFiles: in.KeepFiles}
+		meta := &store.Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown", KeepFiles: in.KeepFiles, BaseVersion: in.BaseVersion}
 		meta.Creator, meta.Bot = caller(req) // a bot's new version only of its own: Publish checks
 		if req.Extra != nil && req.Extra.Header != nil {
 			meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request

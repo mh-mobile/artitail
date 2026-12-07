@@ -1,0 +1,58 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"mime/multipart"
+	"strings"
+	"testing"
+)
+
+// A new version made from an older one than the latest (base_version) is refused, over MCP and HTTP, and
+// nothing is published; from the latest, or without base_version, it is.
+func TestBaseVersion(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	cs := mcpClient(t, a)
+	pub := func(args map[string]any) (PublishOut, string, bool) {
+		t.Helper()
+		args["project"] = ""
+		args["files"] = []map[string]any{{"path": "index.html", "content": "x"}}
+		text, isErr := call(t, cs, "publish_artifact", args)
+		var out PublishOut
+		json.Unmarshal([]byte(text), &out)
+		return out, text, isErr
+	}
+	v1, _, _ := pub(map[string]any{"title": "t"})
+	if out, text, isErr := pub(map[string]any{"id": v1.ID, "base_version": 1}); isErr || out.Version != 2 {
+		t.Fatalf("from the latest: %s", text)
+	}
+	if _, text, isErr := pub(map[string]any{"id": v1.ID, "base_version": 1}); !isErr || !strings.Contains(text, "the latest is v2") {
+		t.Errorf("from v1 after v2: %v %s", isErr, text)
+	}
+	httpPub := func(base string) (int, string) {
+		var b bytes.Buffer
+		mw := multipart.NewWriter(&b)
+		mw.WriteField("id", v1.ID)
+		mw.WriteField("base_version", base)
+		w, _ := mw.CreateFormFile("file", "index.html")
+		w.Write([]byte("y"))
+		mw.Close()
+		rec := post(app, &b, mw.FormDataContentType())
+		return rec.Code, rec.Body.String()
+	}
+	if code, body := httpPub("1"); code != 409 || !strings.Contains(body, "base_version") {
+		t.Errorf("HTTP from v1 after v2: %d %s", code, body)
+	}
+	if code, body := httpPub("x"); code != 400 {
+		t.Errorf("HTTP base_version x: %d %s", code, body)
+	}
+	if m, _ := a.Store.Get(v1.ID); m.Version != 2 {
+		t.Fatalf("published while refused: v%d", m.Version)
+	}
+	if code, body := httpPub("2"); code != 200 {
+		t.Errorf("HTTP from the latest: %d %s", code, body)
+	}
+	if out, text, isErr := pub(map[string]any{"id": v1.ID}); isErr || out.Version != 4 { // not checked without it
+		t.Errorf("without base_version: %s", text)
+	}
+}

@@ -100,6 +100,10 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				in.Tags = splitTags(s)
 			case "project":
 				in.Project = s
+			case "base_version":
+				if in.BaseVersion, err = strconv.Atoi(s); err != nil || in.BaseVersion < 1 {
+					return fmt.Errorf("field base_version: a version number")
+				}
 			case "resolves": // only the owner's agents say a comment is done (comments.go)
 				if asked = splitTags(s); owner {
 					in.Resolves = asked
