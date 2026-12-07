@@ -87,7 +87,7 @@ curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F 
 # -F id=<id> publishes a new version (leave out title, description and tags to keep them); -F "file=@x.png;filename=assets/x.png" keeps directories
 ```
 
-- An upload is 8 GB at most, of 10,000 files at most, and must leave 2 GB of disk free: checked before it starts and every 64 MB while it is written (another upload, or another app, may be writing too), and stopped once it wouldn't. An import and a backup made for an agent are watched the same way. At most two write at once; another waits up to 10 s, then gets 503 (send it again). One sending under 1 KB/s over 2 minutes is dropped.
+- An upload is 8 GB at most, of 10,000 files at most, and must leave 2 GB of disk free: checked before it starts and every 64 MB while it is written (another upload, or another app, may be writing too), and stopped once it wouldn't. An import is watched the same way, and a backup (made on this Mac before it is sent) stops once the disk would keep less than 256 MB. At most two write at once; another waits up to 10 s, then gets 503 (send it again). One sending under 1 KB/s over 2 minutes is dropped.
 - `GET /api/artifacts` (`?q=`, `tag=`, `project=`, `device=`) returns list rows (`id`, `title`, `description`, `tags`, `project`, `device`, `bot`, `entry`, `version`, `updated`, `image`, `open_comments`) plus `files_url` and `version` (ArtiTail's). Versions, files and comments come from `GET /api/artifacts/{id}`. `PATCH /api/artifacts/{id}` with JSON edits as `update_artifact` does.
 
 ## Bots

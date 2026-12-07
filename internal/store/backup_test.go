@@ -569,3 +569,45 @@ func TestImportKeepsKeptFilesOne(t *testing.T) {
 		t.Errorf("a changed file: %q %q %q", read(5, "data.json"), read(6, "data.json"), read(6, "index.html"))
 	}
 }
+
+// An import is watched as it is written, across its files: each may be small.
+func TestImportStopsWhenDiskFills(t *testing.T) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(&Meta{Title: "t"}, func(put func(string, io.Reader) error) error {
+		for i := range 16 {
+			if err := put(fmt.Sprintf("f%d.bin", i), strings.NewReader(strings.Repeat("x", 512))); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var zipped bytes.Buffer
+	if _, err := s.Export(&zipped); err != nil {
+		t.Fatal(err)
+	}
+	defer func(f func(string) (int64, bool), every int64) { FreeSpace, roomEvery = f, every }(FreeSpace, roomEvery)
+	roomEvery = 1 << 10
+	calls := 0
+	FreeSpace = func(string) (int64, bool) { // room at the check before; gone while it is written
+		if calls++; calls == 1 {
+			return DiskSpare + 1<<30, true
+		}
+		return DiskSpare - 1, true
+	}
+	d, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, _ := d.Import(bytes.NewReader(zipped.Bytes()), int64(zipped.Len()), true)
+	if res == nil || len(res.Added) != 0 || len(res.Failed) != 1 {
+		t.Fatalf("%+v", res)
+	}
+	if left, _ := os.ReadDir(filepath.Join(d.dir, ".tmp")); len(left) != 0 {
+		t.Errorf(".tmp holds %d", len(left))
+	}
+}

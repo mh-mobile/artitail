@@ -393,6 +393,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 
 	var files []string
 	seen := map[string]bool{}
+	room := &RoomWriter{Dir: tmp} // one for the whole upload: its files may each be small
 	put := func(name string, r io.Reader) error {
 		if len(files) >= MaxFiles { // before it is made: empty files, by the hundred thousand, cost no bytes
 			return ErrVersionFiles
@@ -419,7 +420,8 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		} else if err != nil {
 			return pathless(err)
 		}
-		if _, err := io.Copy(&RoomWriter{Dir: tmp, W: f}, r); err != nil {
+		room.W = f
+		if _, err := io.Copy(room, r); err != nil {
 			f.Close()
 			return err
 		}

@@ -397,6 +397,7 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 		return err
 	}
 	defer os.RemoveAll(tmp)
+	room := &RoomWriter{Dir: tmp} // one for the artifact: its files may each be small
 	for i, v := range m.Versions {
 		if v.Version < 1 || v.Version > importMaxVersion || i > 0 && v.Version <= m.Versions[i-1].Version {
 			return fmt.Errorf("bad version number %d", v.Version)
@@ -435,7 +436,7 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 					return fmt.Errorf("not enough free disk for it (%d MB more)", zf.UncompressedSize64>>20)
 				}
 			}
-			if err := extract(ctx, zf, dst); err != nil {
+			if err := extract(ctx, zf, dst, room); err != nil {
 				return err
 			}
 		}
@@ -531,7 +532,7 @@ func readJSON(f *zip.File, v any) error {
 
 // extract copies one file out, until ctx is done. archive/zip fails a file that holds more than it declares,
 // and the declared sizes were checked against the limit.
-func extract(ctx context.Context, f *zip.File, dst string) error {
+func extract(ctx context.Context, f *zip.File, dst string, room *RoomWriter) error {
 	if f.FileInfo().IsDir() {
 		return fmt.Errorf("%s is not a file", f.Name)
 	}
@@ -547,7 +548,8 @@ func extract(ctx context.Context, f *zip.File, dst string) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(CtxWriter{Ctx: ctx, W: &RoomWriter{Dir: filepath.Dir(dst), W: w}}, r)
+	room.W = w
+	_, err = io.Copy(CtxWriter{Ctx: ctx, W: room}, r)
 	if cerr := w.Close(); err == nil {
 		err = cerr
 	}

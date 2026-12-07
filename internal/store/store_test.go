@@ -456,8 +456,14 @@ func TestUploadStopsWhenDiskFills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// many files, each under roomEvery: the upload is watched as a whole
 	_, err = s.Publish(&Meta{Title: "t"}, func(put func(string, io.Reader) error) error {
-		return put("big.bin", strings.NewReader(strings.Repeat("x", 8<<10)))
+		for i := range 16 {
+			if err := put(fmt.Sprintf("f%d.bin", i), strings.NewReader(strings.Repeat("x", 512))); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != ErrDiskFull {
 		t.Fatalf("published: %v", err)
