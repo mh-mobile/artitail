@@ -36,7 +36,7 @@ function tagBox(input) {
   input.addEventListener("input", () => { if (/[,、]/.test(input.value)) commit(); else hint(); });
   input.parentElement.addEventListener("click", e => { if (e.target === input.parentElement) input.focus(); });
   return {
-    set(list) { tags = [...list]; input.value = ""; known = [...new Set(all.flatMap(a => a.tags || []))].sort(); draw(); },
+    set(list) { tags = [...list]; input.value = ""; known = (facets?.tags || []).map(x => x.name).sort(); draw(); }, // known: the server's count of them all (the list holds a page)
     get() { commit(); return tags; }, // what is still typed counts too
   };
 }
@@ -47,7 +47,7 @@ function projBox(input) {
   input.parentElement.after(sug);
   const hint = () => {
     const q = input.value.trim().toLowerCase();
-    const names = [...new Set(all.map(a => a.project).filter(Boolean).map(spelled))].sort((x, y) => x.localeCompare(y, "ja"));
+    const names = (facets?.projects || []).map(x => x.name);
     // Narrowed while typing; a name already chosen offers the others
     const exact = names.some(p => p.toLowerCase() === q);
     sug.replaceChildren(...names.filter(p => p.toLowerCase() !== q && (exact || p.toLowerCase().includes(q))).slice(0, 12)

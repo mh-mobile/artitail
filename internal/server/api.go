@@ -172,11 +172,12 @@ type listRow struct {
 	Image        string    `json:"image,omitempty"` // the latest version's lead image (store.LeadImage), which the row leads with (Thumb)
 	OpenComments int       `json:"open_comments,omitempty"`
 	Related      []string  `json:"related,omitempty"`
+	Done         bool      `json:"done,omitempty"` // the owner finished with it (off their list until a new version)
 }
 
 func listRowOf(m *store.Meta) listRow {
 	row := listRow{ID: m.ID, Title: m.Title, Description: m.Description, Tags: m.Tags, Project: m.Project, Device: m.Versions[0].CreatedBy, Bot: m.Versions[0].Bot, Entry: m.Entry,
-		Version: m.Version, Updated: m.Updated, OpenComments: len(store.OpenComments(m)), Related: m.Related}
+		Version: m.Version, Updated: m.Updated, OpenComments: len(store.OpenComments(m)), Related: m.Related, Done: m.Done}
 	if i := store.LeadImage(m.Entry, m.Files); i >= 0 {
 		row.Image = m.Files[i]
 	}
@@ -194,6 +195,20 @@ func byDevice(list []*store.Meta, device string) []*store.Meta {
 // artifactRoutes are the JSON API for listing, publishing, editing and deleting artifacts.
 func (a *App) artifactRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/artifacts", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("limit") { // a page (list.go)
+			list, err := a.Store.List("", "", "")
+			if err != nil {
+				a.httpErr(w, r, err)
+				return
+			}
+			p, err := a.listPageFor(r.Context(), a.visibleTo(r, list), parseListQuery(r))
+			if err != nil {
+				return // the page asked again, or left
+			}
+			writeBigJSON(w, r, map[string]any{"files_url": a.FilesURL, "version": Version, "colors": a.Settings.Load().Colors,
+				"artifacts": p.Rows, "next": p.Next, "total": p.Total, "facets": p.Facets, "hits": p.Hits})
+			return
+		}
 		list, err := a.Store.List(r.URL.Query().Get("q"), r.URL.Query().Get("tag"), r.URL.Query().Get("project"))
 		if err != nil {
 			a.httpErr(w, r, err)

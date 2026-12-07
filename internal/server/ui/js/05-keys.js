@@ -1,6 +1,6 @@
 // ==== Keys, sidebar, refresh ====
 addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]:modal")) clearTags(); });
-$("#q").addEventListener("input", () => { apply(); findText(); });
+$("#q").addEventListener("input", typed);
 // Enter takes the top suggestion (a tag, or with "@" a device).
 $("#q").addEventListener("keydown", e => { if (enter(e) && sugs.length) { e.preventDefault(); pickSug(sugs[0]); } });
 $("#back").addEventListener("click", () => { location.hash = ""; });
@@ -44,7 +44,7 @@ async function fetchOne(id) {
   fetching = id;
   const seen = puts, seq = ++fetchSeq;
   const r = await fetch("/api/artifacts/" + encodeURIComponent(id)).catch(() => null);
-  const m = r?.ok ? (await r.json().catch(() => null))?.artifact : null;
+  const j = r?.ok ? await r.json().catch(() => null) : null, m = j?.artifact;
   if (fetching === id) fetching = "";
   // A read started later answers for it (A → B → A: the first A's answer may come last, and be older)
   if (seq !== fetchSeq || parseHash().id !== id) return;
@@ -55,7 +55,7 @@ async function fetchOne(id) {
   if (gone === id) gone = ""; // back (a backup read in): refreshed again
   if (seen !== puts && cur?.id === id) return; // a write's answer came meanwhile: newer than this
   if (!$("#offline").hidden) load(); // back after a failed read: the list says whether all is well again (and hides it)
-  cur = m;
+  cur = m; rel = { id, rows: j.related || [] };
   const i = all.findIndex(x => x.id === id), row = brief(m);
   if (i >= 0 && JSON.stringify(all[i]) !== JSON.stringify(row)) { all[i] = row; apply(); } // its row too (a new version)
   else show();

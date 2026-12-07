@@ -48,6 +48,8 @@ type Meta struct {
 	// Related: ids of other artifacts about the same thing (a video and the page it explains). The page shows
 	// them both ways; an id deleted since is skipped where shown
 	Related []string `json:"related,omitempty"`
+	// Done: the owner has finished with it. Off their list until a new version, which clears it (SetDone)
+	Done bool `json:"done,omitempty"`
 	// Resolves: ids of comments a new version addresses (set by an owner's publish; never stored)
 	Resolves []string `json:"-"`
 	// OpenComments counts the open comments, in what MCP's list_artifacts returns (instead of them)
@@ -638,6 +640,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	m.Updated = now
 	m.CreatedBy = in.CreatedBy
 	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy, Bot: in.Bot})
+	m.Done = false // back on the owner's list: a new version is something to look at
 	if id != "" {
 		resolve(m, in.Resolves) // in the same write as the version: never marked done by one that didn't land
 	}

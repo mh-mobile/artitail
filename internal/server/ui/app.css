@@ -61,6 +61,14 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 #projm button, #devm button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:6px 10px; border-radius:8px; font-size:14px; text-align:left; cursor:pointer; }
 #projm button:hover, #projm button[aria-current], #devm button:hover, #devm button[aria-current] { background:var(--fill); }
 #projm .n, #devm .n { margin-left:auto; padding-left:12px; color:var(--muted); font-size:12px; }
+/* The done ones: a switch under the pickers, filled while on */
+#done { display:flex; align-items:center; gap:6px; align-self:flex-start; margin:0 12px 8px; height:28px; padding:0 10px; border-radius:999px; background:var(--fill); color:var(--muted); font-size:12.5px; flex-shrink:0; cursor:pointer; }
+#done[hidden] { display:none; }
+#done .ic svg { width:15px; height:15px; }
+#done[aria-pressed="true"] { background:var(--accent); color:#fff; }
+#vdone[aria-pressed="true"] { color:var(--accent); }
+.pill.donem { color:var(--accent); }
+li.end { padding:14px 18px; color:var(--muted); font-size:12px; text-align:center; }
 #proj .proj, #projm .proj, #dev .proj, #devm .proj { width:22px; padding:0; flex:none; }
 .proj.blank { background:none; color:var(--muted); }
 .proj.blank svg { width:14px; height:14px; }

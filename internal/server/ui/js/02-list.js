@@ -1,14 +1,18 @@
 // ==== List: projects, devices, search, tags, rows ====
-// all: every artifact's row (listRow in api.go); items: all narrowed by the search text and picked tags (client-side, one fetch).
-let loadSeq = 0, all = [], sugs = [];
+// The server narrows the list (GET /api/artifacts?limit=, list.go) and sends it 50 at a time: all is what's read of it,
+// newest first, more read as the list's end comes in sight (next: where the next page starts). facets: what the
+// pickers offer, counted over every artifact of the status shown.
+const PAGE = 50;
+let loadSeq = 0, all = [], sugs = [], next = "", total = 0, facets = null;
 const picked = new Set();
 // Project filter: "" all, NONE no project (a name can't hold a newline), else that project. Device filter: "" all, else
-// the device that first published it (a row's device). Both remembered on this device.
+// the device that first published it (a row's device). Both remembered on this device. done: the done ones, not the rest.
 const NONE = "\n";
-let proj = "", dev = "", loaded = false;
+let proj = "", dev = "", done = false, loaded = false;
 try { proj = localStorage.getItem("artitail.project") || ""; dev = localStorage.getItem("artitail.device") || ""; } catch {}
-function setProj(p) { proj = p; try { localStorage.setItem("artitail.project", p); } catch {} apply(); }
-function setDev(d) { dev = d; try { localStorage.setItem("artitail.device", d); } catch {} apply(); }
+function setProj(p) { proj = p; try { localStorage.setItem("artitail.project", p); } catch {} load(true); }
+function setDev(d) { dev = d; try { localStorage.setItem("artitail.device", d); } catch {} load(true); }
+function setDone(on) { done = on; load(true); }
 // "tailscale_archifact" → TA, "sharp-vision" → SV, "artitail" → AR, "図解" → 図
 function projBadge(p) {
   const w = p.split(/[-_.\s]+/).filter(Boolean);
@@ -23,11 +27,14 @@ function projBadge(p) {
 // Names differing only in case are one project, as the server finds them (?project=)
 const inProj = a => !proj || (proj === NONE ? !a.project : (a.project || "").toLowerCase() === proj.toLowerCase());
 const inDev = a => !dev || a.device === dev;
-// After an upload or a move, keep the artifact in sight: switch to its project and device if the filters hide it
+// After an upload or a move, keep the artifact in sight: switch to its project, device and status if the filters hide it
 const follow = a => {
   const r = a && brief(a);
-  if (r && !inDev(r)) setDev(r.device || "");
-  if (r && !inProj(r)) setProj(r.project || NONE);
+  if (!r) return;
+  if (!inDev(r)) { dev = r.device || ""; try { localStorage.setItem("artitail.device", dev); } catch {} }
+  if (!inProj(r)) { proj = r.project || NONE; try { localStorage.setItem("artitail.project", proj); } catch {} }
+  if (!!r.done !== done) done = !!r.done;
+  load(true);
 };
 // A menu opens under its button (fixed: the popover is in the top layer, outside the list's layout)
 for (const [btn, pop] of [["#proj", "#projm"], ["#dev", "#devm"]]) $(pop).addEventListener("beforetoggle", e => {
@@ -36,9 +43,9 @@ for (const [btn, pop] of [["#proj", "#projm"], ["#dev", "#devm"]]) $(pop).addEve
   Object.assign($(pop).style, { left: b.left + "px", top: b.bottom + 4 + "px", minWidth: b.width + "px" });
 });
 // A filter menu (project, device): the button shows the choice cur with its count; the menu "" (all) and keys, with
-// their counts (n), and set picks one
+// their counts (n; "" counts every one of the status shown), and set picks one
 function menu(btn, pop, cur, keys, n, badge, label, set) {
-  const count = k => k ? n.get(k) || 0 : all.length;
+  const count = k => k ? n.get(k) || 0 : facets?.all || 0;
   pop.replaceChildren(...["", ...keys].map(k => {
     const b = el("button", { type: "button", onclick: () => { pop.hidePopover(); set(k); } },
       badge(k), el("span", { textContent: label(k) }), el("span", { className: "n", textContent: count(k) }));
@@ -48,85 +55,82 @@ function menu(btn, pop, cur, keys, n, badge, label, set) {
   }));
   btn.replaceChildren(badge(cur), el("span", { className: "pl", textContent: t("{0}（{1}）", label(cur), count(cur)) }), icon("down"));
 }
-function clearTags() { picked.clear(); apply(); }
-function pickTag(t) { picked.add(t); $("#q").value = ""; apply(); }
+function clearTags() { picked.clear(); load(true); }
+function pickTag(t) { picked.add(t); $("#q").value = ""; load(true); }
 function pickSug([t, , by]) { if (by === "@") { $("#q").value = ""; setDev(t); } else pickTag(t); }
-// A project's name as apply last found it spelled (the filter, the rows and the pickers all say it one way)
+// A project's name as the server spells it (a person's spelling, not a bot's): the filter, the rows and the pickers say it one way
 let spell = new Map();
-const spelled = p => spell.get(p.toLowerCase())?.project ?? p;
+const spelled = p => spell.get(p.toLowerCase()) ?? p;
+// The search typed: the suggestions at once, the rows once typing pauses
+let typeTimer = 0;
+function typed() { apply(); clearTimeout(typeTimer); typeTimer = setTimeout(() => load(true), 300); }
+// Shows what's read: the pickers, the suggestions and the rows (nothing is asked of the server here)
 function apply() {
   const raw = $("#q").value.trim().toLowerCase();
-  // "#foo" looks for tags only, "@foo" for the device that first published it; plain text also searches titles,
-  // descriptions, the kind (PDF, 画像…) and the entry's file name.
+  // "#foo" looks for tags only, "@foo" for the device that first published it
   const by = /^[#@]/.test(raw) ? raw[0] : "", q = by ? raw.slice(1) : raw;
-  // A project is named as a person spelled it, if one did: a bot's spelling (store.go projectSpelling) never takes it over
-  spell = new Map();
-  for (const a of all) if (a.project) { const k = a.project.toLowerCase(), s = spell.get(k); if (!s || s.bot && !a.bot) spell.set(k, a); }
-  const pname = p => p ? spelled(p) : NONE;
-  if (proj) proj = pname(proj);
-  const pn = new Map(), dn = new Map();
-  for (const a of all) {
-    pn.set(pname(a.project), (pn.get(pname(a.project)) || 0) + 1);
-    if (a.device) dn.set(a.device, (dn.get(a.device) || 0) + 1);
-  }
-  if (loaded && proj && !pn.has(proj)) { proj = ""; try { localStorage.setItem("artitail.project", ""); } catch {} } // its last artifact went
-  if (loaded && dev && !dn.has(dev)) { dev = ""; try { localStorage.setItem("artitail.device", ""); } catch {} }
-  const names = [...pn.keys()].filter(p => p !== NONE).sort((x, y) => x.localeCompare(y, "ja"));
-  $("#proj").hidden = !names.length && !proj;
+  const f = facets || { all: 0, projects: [], no_project: 0, devices: [], tags: [], open: 0, done: 0 };
+  spell = new Map(f.projects.map(x => [x.name.toLowerCase(), x.name]));
+  if (proj && proj !== NONE) proj = spelled(proj);
+  const pn = new Map([...f.projects.map(x => [x.name, x.n]), [NONE, f.no_project]]), dn = new Map(f.devices.map(x => [x.name, x.n]));
+  const names = f.projects.map(x => x.name);
+  if (proj && proj !== NONE && !pn.has(proj)) names.push(proj); // picked, with none of this status: still shown, as 0
+  $("#proj").hidden = !names.length && !proj && !f.no_project;
   const allBadge = () => el("span", { className: "proj blank" }, icon("all"));
   menu($("#proj"), $("#projm"), proj, [...names, NONE], pn, p => p === NONE ? el("span", { className: "proj none" }) : p ? projBadge(p) : allBadge(),
     p => p === NONE ? t("プロジェクトなし") : p || t("すべてのプロジェクト"), setProj);
   // Under it, the devices: only with two or more to pick from (all from one Mac: nothing to narrow)
-  const devs = [...dn.keys()].sort((x, y) => x.localeCompare(y, "ja"));
+  const devs = f.devices.map(x => x.name);
+  if (dev && !dn.has(dev)) devs.push(dev);
   $("#dev").hidden = devs.length < 2 && !dev;
   menu($("#dev"), $("#devm"), dev, devs, dn, d => d ? projBadge(d) : allBadge(), d => d ? "@" + d : t("すべての端末"), setDev); // "@": as the search picks one
-  items = all.filter(a => inProj(a) && inDev(a) && [...picked].every(tag => (a.tags || []).includes(tag)) &&
-    (!q || (by === "#" ? (a.tags || []).some(tag => tag.toLowerCase().includes(q)) : by === "@" ? (a.device || "").toLowerCase().includes(q)
-      : [a.title, a.description || "", (a.tags || []).join(" "), t(kind(a.entry)), a.entry, a.project || ""].join("\n").toLowerCase().includes(q) || hitQ === q && hits.has(a.id))));
-  const n = new Map();
-  for (const a of all) for (const tag of a.tags || []) n.set(tag, (n.get(tag) || 0) + 1);
+  // The done ones: a switch, shown once there are any
+  $("#done").hidden = !f.done && !done;
+  $("#done").setAttribute("aria-pressed", String(done));
+  $("#done").replaceChildren(icon("check"), el("span", { textContent: t("完了（{0}）", f.done) }));
+  items = all;
   // Suggestions: tags, or with "@" the devices (picking one sets the device picker)
-  const m = by === "@" ? dn : n;
+  const m = new Map((by === "@" ? f.devices : f.tags).map(x => [x.name, x.n]));
   sugs = raw ? [...m.keys()].filter(k => (by === "@" ? k !== dev : !picked.has(k)) && k.toLowerCase().includes(q))
-    .sort((x, y) => m.get(y) - m.get(x) || x.localeCompare(y, "ja")).map(k => [k, m.get(k), by === "@" ? "@" : "#"]) : [];
+    .map(k => [k, m.get(k), by === "@" ? "@" : "#"]) : [];
   $("#tags").hidden = !picked.size;
   $("#tags").replaceChildren(...[...picked].map(tag => {
-    const b = el("button", { onclick: () => { picked.delete(tag); apply(); } }, el("span", { textContent: "#" + tag }), el("b", { textContent: "×" }));
+    const b = el("button", { onclick: () => { picked.delete(tag); load(true); } }, el("span", { textContent: "#" + tag }), el("b", { textContent: "×" }));
     b.setAttribute("aria-label", t("#{0} の絞り込みを解除", tag));
     return b;
   }));
   render(); show();
 }
-// Words in the artifacts' text (pages, Markdown, code, subtitles): the server reads their files, once typing pauses.
-// The hits are of hitQ: another query's never pick rows.
-let hits = new Map(), hitQ = "", hitSeq = 0, hitTimer = 0, hitStop = null;
-function findText(again) {
-  clearTimeout(hitTimer);
-  hitStop?.abort(); // the server stops reading for a search no one waits for
-  const q = $("#q").value.trim().toLowerCase(), seq = ++hitSeq;
-  if (/^[#@]/.test(q) || [...q].length < 2) { if (hitQ) { hits = new Map(); hitQ = ""; apply(); } return; }
-  if (q === hitQ && !again) return;
-  hitTimer = setTimeout(async () => {
-    hitStop = new AbortController();
-    const r = await fetch("/api/search?q=" + encodeURIComponent(q), { signal: hitStop.signal }).catch(() => null);
-    const j = r?.ok ? await r.json().catch(() => null) : null;
-    if (seq !== hitSeq || !j) return; // typed on since, or failed: the list's own matches stay
-    hits = new Map(Object.entries(j.hits || {})); hitQ = q; apply();
-  }, 300);
+// Words in the artifacts' text (pages, Markdown, code, subtitles) the server found for the search hitQ: shown under
+// their rows while that's still what's typed
+let hits = new Map(), hitQ = "";
+// The list's page for these filters: from its start (after ""), limit rows
+function listURL(after, limit) {
+  const p = new URLSearchParams({ limit });
+  if (done) p.set("status", "done");
+  if (proj) p.set("project", proj);
+  if (dev) p.set("device", dev);
+  for (const tag of picked) p.append("tag", tag);
+  if ($("#q").value.trim()) p.set("q", $("#q").value.trim());
+  if (after) p.set("after", after);
+  return "/api/artifacts?" + p;
 }
 // The words found, the query marked (as text: the artifact's words never become markup here)
 function hitLine(h, q) {
   const parts = h.text.split(new RegExp("(" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "i"));
   return el("div", { className: "hit", title: h.file }, ...parts.map((s, i) => i % 2 ? el("mark", { textContent: s }) : s));
 }
-async function load() {
-  const seq = ++loadSeq;
+// Reads the list again: from its start, as far as it was read (fresh: the filters changed, its first page)
+async function load(fresh) {
+  const seq = ++loadSeq, q = $("#q").value.trim();
   try {
-    const r = await fetch("/api/artifacts");
+    const r = await fetch(listURL("", fresh ? PAGE : Math.min(200, Math.max(PAGE, all.length))));
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
-    filesURL = j.files_url; all = j.artifacts; loaded = true; $("#ver-app").textContent = j.version || "";
+    filesURL = j.files_url; all = j.artifacts; next = j.next || ""; total = j.total; facets = j.facets;
+    hits = new Map(Object.entries(j.hits || {})); hitQ = q.toLowerCase();
+    loaded = true; $("#ver-app").textContent = j.version || "";
     kindColors = j.colors || {}; paintKinds();
     if (all.some(x => x.id === gone)) gone = ""; // back (a backup read in): it opens again
     for (const k of failedLeads) leads.delete(k); // thumbnails that failed get another try
@@ -134,7 +138,6 @@ async function load() {
     const open = parseHash().id;
     if (open && gone !== open) fetchOne(open); // the one open as it is now (or deleted elsewhere)
     if (aiSt === false) aiStatus(); // the first try failed: until then no comments, AI に聞く or share links
-    if (hitQ) findText(true); // new versions' text
     offline(false);
   } catch {
     if (seq !== loadSeq) return;
@@ -144,6 +147,23 @@ async function load() {
   }
   apply();
 }
+// The next page, once the list's end comes in sight
+let reading = false;
+async function more() {
+  if (!next || reading) return;
+  reading = true;
+  const seq = loadSeq;
+  const r = await fetch(listURL(next, PAGE)).catch(() => null);
+  const j = r?.ok ? await r.json().catch(() => null) : null;
+  reading = false;
+  if (!j || seq !== loadSeq) return; // failed (scrolling to the end again tries again), or the list was read anew
+  const have = new Set(all.map(a => a.id));
+  all = all.concat(j.artifacts.filter(a => !have.has(a.id)));
+  next = j.next || "";
+  for (const [k, v] of Object.entries(j.hits || {})) hits.set(k, v);
+  apply();
+}
+const ends = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(); }, { rootMargin: "400px" });
 // While the banner shows, the list is read again every 5 s and when the device says it is online, until that works:
 // the 30 s refresh runs only with an artifact open, and coming back to the app reads it only once
 let retry = 0;
@@ -156,14 +176,15 @@ addEventListener("online", () => { if (!$("#offline").hidden) load(); });
 // A whole artifact as a list row (what listRowOf in api.go makes of it: the image it leads with is leadImage's)
 const brief = m => ({ id: m.id, title: m.title, description: m.description || undefined, tags: m.tags, project: m.project || undefined,
   device: m.versions[0].created_by || undefined, bot: m.versions[0].bot || undefined, entry: m.entry,
-  version: m.version, updated: m.updated, image: kind(m.entry) === "画像" ? m.entry : m.files.find(f => kind(f) === "画像"), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined });
+  version: m.version, updated: m.updated, image: kind(m.entry) === "画像" ? m.entry : m.files.find(f => kind(f) === "画像"), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined, done: m.done || undefined });
 // A write's answer is the artifact as it is now: shown at once, even if the list refresh after it fails
 let puts = 0; // writes answered: a read sent before one may be older than it (fetchOne)
 function put(a) {
   puts++;
   if (a.id === parseHash().id) cur = a;
-  const i = all.findIndex(x => x.id === a.id);
-  if (i < 0) all.unshift(brief(a)); else all[i] = brief(a);
+  const i = all.findIndex(x => x.id === a.id), row = brief(a);
+  if (!!row.done !== done && !$("#q").value.trim()) { if (i >= 0) all.splice(i, 1); } // marked done (or back): off this list
+  else if (i < 0) all.unshift(row); else all[i] = row;
   apply();
 }
 
@@ -267,13 +288,19 @@ function render() {
           ...(!proj && a.project ? [projBadge(spelled(a.project)), el("span", { className: "pn", textContent: spelled(a.project) })] : []),
           // with a device picked every row is from it: the mark would say nothing
           ...(a.bot && !dev ? [botMark()] : []),
-          el("span", { textContent: `${t(kind(a.entry))}${a.version > 1 ? " · v" + a.version : ""}` }), ...tagPills(a.tags || [])),
+          el("span", { textContent: `${t(kind(a.entry))}${a.version > 1 ? " · v" + a.version : ""}` }),
+          ...(a.done && !done ? [el("span", { className: "pill donem", textContent: t("完了") })] : []), // found by a search
+          ...tagPills(a.tags || [])),
         ...(hq && hits.has(a.id) ? [hitLine(hits.get(a.id), hq)] : [])))));
   }
-  if (!items.length && !sugs.length) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
+  if (!items.length && !sugs.length && loaded) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
     el("div", { textContent: t($("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません"
-      : proj && dev ? "このプロジェクトにこの端末の成果物はありません" : proj ? "このプロジェクトの成果物はありません" : "エージェントに publish_artifact を頼むと、ここに並びます") })));
+      : proj && dev ? "このプロジェクトにこの端末の成果物はありません" : proj ? "このプロジェクトの成果物はありません"
+      : done ? "完了にした成果物はありません" : facets?.done ? "ほかはすべて完了です" : "エージェントに publish_artifact を頼むと、ここに並びます") })));
+  if (next) rows.push(el("li", { className: "end", textContent: t("読み込み中…") })); // in sight: the next page
+  ends.disconnect();
   $("#items").replaceChildren(...rows);
+  if (next) ends.observe(rows.at(-1));
   fitTags();
 }
 

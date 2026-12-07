@@ -223,7 +223,29 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 func (a *App) describe(r *http.Request, m *store.Meta) map[string]any {
 	_, bot := a.device(r)
 	store.ForBot(m, bot)
-	return map[string]any{"artifact": m, "view_url": a.ViewURL(m), "entry_url": a.FileURL(m, m.Entry)}
+	return map[string]any{"artifact": m, "view_url": a.ViewURL(m), "entry_url": a.FileURL(m, m.Entry), "related": a.relatedRows(r, m)}
+}
+
+type relatedRow struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// relatedRows are the artifacts related to m both ways (those it names, those naming it) that the asker sees,
+// newest first: the list's pages don't hold them all.
+// ponytail: reads every meta.json, as the list does; an index of who names whom if that gets slow.
+func (a *App) relatedRows(r *http.Request, m *store.Meta) []relatedRow {
+	list, err := a.Store.List("", "", "")
+	if err != nil {
+		return nil
+	}
+	out := []relatedRow{}
+	for _, x := range a.visibleTo(r, list) {
+		if x.ID != m.ID && (slices.Contains(m.Related, x.ID) || slices.Contains(x.Related, m.ID)) {
+			out = append(out, relatedRow{x.ID, x.Title})
+		}
+	}
+	return out
 }
 
 var uploadIdle = 2 * time.Minute
@@ -478,7 +500,7 @@ func (a *App) httpErr(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, pageText(r, err), http.StatusNotFound)
 		return
 	}
-	if errors.Is(err, store.ErrStale) || errors.Is(err, store.ErrBehind) {
+	if errors.Is(err, store.ErrStale) || errors.Is(err, store.ErrBehind) || errors.Is(err, store.ErrStaleDone) {
 		http.Error(w, pageText(r, err), http.StatusConflict)
 		return
 	}

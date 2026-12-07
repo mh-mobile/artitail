@@ -352,6 +352,7 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 	}
 	if !keepComments {
 		m.Comments = nil
+		m.Done = false // the owner's too: an artifact read in by someone else comes in on their list
 	}
 	if err := checkMeta(&m); err != nil { // what publishing allows: List reads every meta
 		return err

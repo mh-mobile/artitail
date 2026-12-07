@@ -1,6 +1,13 @@
 // English for the page's Japanese texts (its t()), used when the device's language isn't Japanese. Keys are the
 // Japanese as the page has it; {0}, {1}… are filled in. i18n_test.go checks that every Japanese text has one here.
 const EN = {
+  "完了（{0}）": "Done ({0})",
+  "完了": "Done",
+  "完了にする（一覧から外す）": "Mark done (off the list)",
+  "完了を外す（一覧に戻す）": "Not done (back on the list)",
+  "完了にした成果物を表示": "Show the artifacts marked done",
+  "完了にした成果物はありません": "No artifacts marked done",
+  "ほかはすべて完了です": "Everything else is done",
   "動画": "Video",
   "画像": "Image",
   "ファイル": "File",

@@ -611,3 +611,28 @@ func TestImportStopsWhenDiskFills(t *testing.T) {
 		t.Errorf(".tmp holds %d", len(left))
 	}
 }
+
+// Done comes back with a backup the owner reads in; one read in by someone else comes in on their list
+func TestDoneRestored(t *testing.T) {
+	s := newTestStore(t)
+	m, err := s.Publish(&Meta{Title: "t"}, func(put func(string, io.Reader) error) error { return put("a.html", strings.NewReader("x")) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetDone(m.ID, m.Version, true); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if _, err := s.Export(&buf); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []bool{true, false} {
+		s2 := newTestStore(t)
+		if _, err := s2.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()), owner); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := s2.Get(m.ID); got.Done != owner {
+			t.Errorf("read in by the owner %v: done %v", owner, got.Done)
+		}
+	}
+}

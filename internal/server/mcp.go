@@ -231,7 +231,7 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_artifacts",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
-		Description: "List stored artifacts, newest first, 50 at a time (total says how many match; offset pages). Use to find earlier work to show or revise. open_comments counts the owner's comments waiting for a new version (read them with get_artifact). Each version's files, files when there are over 50, and descriptions past 300 characters are left out here: get_artifact has them.",
+		Description: "List stored artifacts, newest first, 50 at a time (total says how many match; offset pages). Use to find earlier work to show or revise. open_comments counts the owner's comments waiting for a new version (read them with get_artifact). done: the owner has finished with it (a new version takes it back to their list). Each version's files, files when there are over 50, and descriptions past 300 characters are left out here: get_artifact has them.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {
 		list, err := a.Store.List(in.Query, in.Tag, in.Project)
 		if err != nil {

@@ -44,6 +44,27 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, a.describe(r, m))
 	})))
+	// {done, latest}: done takes it off the owner's list (until a new version); latest is the newest version they
+	// saw (one published since isn't marked done unseen: 409). The owner's alone: a bot can't hide what it made.
+	mux.HandleFunc("PATCH /api/artifacts/{id}/done", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Done   *bool `json:"done"`
+			Latest int   `json:"latest"`
+		}
+		if !decodeBody(w, r, &in) {
+			return
+		}
+		if in.Done == nil {
+			http.Error(w, words{"done（true か false）がありません", "done (true or false) is missing"}.in(r), http.StatusBadRequest)
+			return
+		}
+		m, err := a.Store.SetDone(r.PathValue("id"), in.Latest, *in.Done)
+		if err != nil {
+			a.httpErr(w, r, err)
+			return
+		}
+		writeJSON(w, a.describe(r, m))
+	})))
 	mux.HandleFunc("DELETE /api/artifacts/{id}/comments/{cid}", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		m, err := a.Store.DeleteComment(r.PathValue("id"), r.PathValue("cid"))
 		if err != nil {

@@ -50,6 +50,7 @@ function show() {
   }
   $("#ask").hidden = !ver || !(aiSt?.on && aiSt.available && aiSt.owner);
   $("#cmt").hidden = !ver || !aiSt?.owner; // only the owner's comments reach their agent
+  $("#vdone").hidden = !ver || !aiSt?.owner; // the owner's list
   if ($(cm ? "#cmt" : "#ask").hidden && $("#ai").open) $("#ai").close();
   const open = (a?.comments || []).filter(c => !c.done_in).length;
   $("#cmt .n").hidden = !open; $("#cmt .n").textContent = open;
@@ -82,10 +83,13 @@ function show() {
   if ($("#vdesc").textContent !== desc) { $("#vdesc").textContent = desc; $("#vdesc").removeAttribute("aria-expanded"); } // text only
   $("#vdesc").hidden = !desc;
   descFit();
-  // Related both ways: those it names, and those naming it; an id deleted since (or not in the list) is skipped
-  const rel = all.filter(x => x.id !== a.id && (a.related?.includes(x.id) || x.related?.includes(a.id)));
-  $("#vrel").replaceChildren(...rel.map(x => el("a", { href: "#" + x.id, textContent: x.title })));
-  $("#vrel").hidden = !rel.length;
+  // Related both ways: those it names, and those naming it (the server says which: the list holds a page of them)
+  const rs = rel.id === a.id ? rel.rows : [];
+  $("#vrel").replaceChildren(...rs.map(x => el("a", { href: "#" + x.id, textContent: x.title })));
+  $("#vrel").hidden = !rs.length;
+  $("#vdone").setAttribute("aria-pressed", String(!!a.done));
+  const dl = t(a.done ? "完了を外す（一覧に戻す）" : "完了にする（一覧から外す）");
+  $("#vdone").title = dl; $("#vdone").setAttribute("aria-label", dl);
   const pics = ver.files.filter(f => kind(f) === "画像").length;
   $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? t("画像 {0} 枚", pics) : t(kind(ver.entry)), `v${ver.version}`, ago(ver.created), ver.created_by && (ver.bot ? t("{0}（{1}）", ver.created_by, t("ボット")) : ver.created_by), a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
   // The files origin comes with the list: nothing is built before it (a frame of "" is refused, and shown would keep it)

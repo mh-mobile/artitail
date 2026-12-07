@@ -107,6 +107,20 @@ func (s *Store) change(id string, f func(*Meta) error) (*Meta, error) {
 	return m, s.writeMeta(id, m)
 }
 
+var ErrStaleDone = Words{"新しい版が出ていたので、完了にしていません", "A newer version was published meanwhile: not marked done"}
+
+// SetDone marks an artifact done (off the owner's list) or not. latest is the newest version the person saw: one
+// published since would be marked done unseen (ErrBehind). Updated stays: the list's order is by new versions.
+func (s *Store) SetDone(id string, latest int, done bool) (*Meta, error) {
+	return s.change(id, func(m *Meta) error {
+		if done && latest != m.Version {
+			return ErrStaleDone
+		}
+		m.Done = done
+		return nil
+	})
+}
+
 // AddComment adds a comment on version v; at (seconds) is kept only when that version is a video.
 func (s *Store) AddComment(id string, v int, at *float64, text, by string) (*Meta, error) {
 	text = strings.TrimSpace(text)
