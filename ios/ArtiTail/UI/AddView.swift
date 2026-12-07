@@ -1,0 +1,358 @@
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// An artifact a new version would be for
+struct VersionTarget: Hashable {
+    let id: String
+    let title: String
+}
+
+/// The files picked, before they're sent: a sheet asks what they become
+private struct Adding: Identifiable {
+    let id = UUID()
+    let files: [UploadFile]
+    let title: String
+}
+
+/// Where files to add come from. A menu sets it (AddItems); the view that has .adding(…) shows the picker, then
+/// asks what they become. (A picker or sheet inside a menu would go away with the menu.)
+enum AddSource: Identifiable {
+    case photos, files, paste
+    var id: Self { self }
+}
+
+/// The menu items: photos, files, or text copied from a chat app
+struct AddItems: View {
+    @Binding var source: AddSource?
+
+    var body: some View {
+        Button { source = .photos } label: { Label("写真やビデオを選ぶ", systemImage: "photo.on.rectangle") }
+        Button { source = .files } label: { Label("ファイルを選ぶ", systemImage: "folder") }
+        Button { source = .paste } label: { Label("コピーした HTML などを貼り付け", systemImage: "doc.on.clipboard") }
+    }
+}
+
+extension View {
+    /// Adds what source brings, as a new artifact (in project) or, when versionOf, a new version of it
+    func adding(_ source: Binding<AddSource?>, versionOf: VersionTarget? = nil, project: String? = nil, onAdded: @escaping (Artifact) -> Void) -> some View {
+        modifier(AddFlow(source: source, versionOf: versionOf, project: project, onAdded: onAdded))
+    }
+}
+
+private struct AddFlow: ViewModifier {
+    @Binding var source: AddSource?
+    let versionOf: VersionTarget?
+    let project: String?
+    let onAdded: (Artifact) -> Void
+
+    @State private var photos: [PhotosPickerItem] = []
+    @State private var adding: Adding?
+    @State private var error: String?
+
+    func body(content: Content) -> some View {
+        content
+            .photosPicker(isPresented: shown(.photos), selection: $photos, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
+            .onChange(of: photos) { _, items in
+                guard !items.isEmpty else { return }
+                photos = []
+                Task { await take { try await Picked.photos(items) } }
+            }
+            .fileImporter(isPresented: shown(.files), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                Task { await take { try Picked.files(result.get()) } }
+            }
+            .sheet(isPresented: shown(.paste)) {
+                PasteSheet { p in
+                    Task { await take(title: p.title) { [try Picked.text(p.text, name: p.name)] } }
+                }
+            }
+            .sheet(item: $adding) { a in
+                UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "", onAdded: onAdded)
+            }
+            .alert("追加できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+    }
+
+    private func shown(_ s: AddSource) -> Binding<Bool> {
+        Binding(get: { source == s }, set: { if !$0, source == s { source = nil } })
+    }
+
+    /// The files, named for the server, then the sheet; a lone file's name is its title
+    private func take(title: String = "", _ get: () async throws -> [UploadFile]) async {
+        do {
+            let files = uploadable(try await get())
+            guard !files.isEmpty else { error = String(localized: "追加できるファイルがありません（. で始まる名前は送りません）"); return }
+            let t = !title.isEmpty ? title : files.count == 1 ? (files[0].name as NSString).deletingPathExtension : ""
+            try? await Task.sleep(for: .milliseconds(400)) // the picker's sheet goes first: one sheet at a time
+            adding = Adding(files: files, title: t)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Files picked, copied where this app may read them until they're sent
+private enum Picked {
+    static func dir() throws -> URL {
+        let d = FileManager.default.temporaryDirectory.appending(path: "add-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    static func files(_ urls: [URL]) throws -> [UploadFile] {
+        let d = try dir()
+        return try urls.map { u in
+            let ok = u.startAccessingSecurityScopedResource()
+            defer { if ok { u.stopAccessingSecurityScopedResource() } }
+            let to = d.appending(path: UUID().uuidString)
+            try FileManager.default.copyItem(at: u, to: to)
+            return UploadFile(url: to, name: u.lastPathComponent)
+        }
+    }
+
+    /// Photos as JPEG and videos as the system makes them compatible (the page's own choice on iPhone, so any
+    /// browser shows them)
+    static func photos(_ items: [PhotosPickerItem]) async throws -> [UploadFile] {
+        var out: [UploadFile] = []
+        for item in items {
+            let movie = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
+            let f = movie ? try await item.loadTransferable(type: Movie.self)?.file : try await item.loadTransferable(type: Photo.self)?.file
+            if let f { out.append(f) }
+        }
+        return out
+    }
+
+    static func text(_ text: String, name: String) throws -> UploadFile {
+        let to = try dir().appending(path: name)
+        try Data(text.utf8).write(to: to)
+        return UploadFile(url: to, name: name)
+    }
+
+    static func copy(_ received: ReceivedTransferredFile) throws -> UploadFile {
+        let to = try dir().appending(path: received.file.lastPathComponent)
+        try FileManager.default.copyItem(at: received.file, to: to)
+        return UploadFile(url: to, name: received.file.lastPathComponent)
+    }
+
+    struct Photo: Transferable {
+        let file: UploadFile
+        static var transferRepresentation: some TransferRepresentation {
+            FileRepresentation(importedContentType: .jpeg) { Photo(file: try copy($0)) }
+        }
+    }
+
+    struct Movie: Transferable {
+        let file: UploadFile
+        static var transferRepresentation: some TransferRepresentation {
+            FileRepresentation(importedContentType: .movie) { Movie(file: try copy($0)) }
+        }
+    }
+}
+
+/// Text copied from Claude or ChatGPT (a page, an SVG, notes): pasted here, no file app in between
+private struct PasteSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let done: (Pasted) -> Void
+    @State private var text = ""
+
+    var body: some View {
+        let p = Pasted(text)
+        NavigationStack {
+            TextEditor(text: $text)
+                .font(.system(.footnote, design: .monospaced))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal, 8)
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text("ここに貼り付け（HTML、SVG、Markdown）").foregroundStyle(.tertiary).padding(.horizontal, 13).padding(.vertical, 8).allowsHitTesting(false)
+                    }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    HStack {
+                        // The system's paste: what was copied, without iOS asking to allow it
+                        PasteButton(payloadType: String.self) { got in text = got.first ?? "" }
+                            .labelStyle(.titleAndIcon)
+                        Spacer()
+                        if !p.text.isEmpty { Text(p.name).font(.caption).foregroundStyle(.secondary) }
+                    }
+                    .padding(8)
+                }
+                .navigationTitle("貼り付け")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("やめる") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("次へ") { dismiss(); done(p) }.disabled(p.text.isEmpty)
+                    }
+                }
+        }
+    }
+}
+
+/// What the files become: a new artifact (its title, tags and project), or a new version of the one open.
+/// Sending shows how far it got; closing stops it.
+private struct UploadSheet: View {
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    let files: [UploadFile]
+    let versionOf: VersionTarget?
+    let onAdded: (Artifact) -> Void
+    @State private var asVersion: Bool
+    @State private var title: String
+    @State private var tags = ""
+    @State private var project: String
+    @State private var progress: Double?
+    @State private var sending: Task<Void, Never>?
+    @State private var error: String?
+
+    init(files: [UploadFile], title: String, versionOf: VersionTarget?, project: String, onAdded: @escaping (Artifact) -> Void) {
+        self.files = files
+        self.versionOf = versionOf
+        self.onAdded = onAdded
+        _asVersion = State(initialValue: versionOf != nil)
+        _title = State(initialValue: title)
+        _project = State(initialValue: project)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(files.prefix(5), id: \.self) { Text($0.name).lineLimit(1) }
+                    if files.count > 5 { Text("ほか \(files.count - 5) 個").foregroundStyle(.secondary) }
+                }
+                if let v = versionOf {
+                    Picker("追加先", selection: $asVersion) {
+                        Text("新しい成果物").tag(false)
+                        Text("「\(v.title)」の新しい版").tag(true)
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+                if !asVersion {
+                    Section {
+                        TextField("タイトル", text: $title)
+                        TextField("タグ（カンマ区切り）", text: $tags).textInputAutocapitalization(.never)
+                        HStack {
+                            TextField("プロジェクト（なし）", text: $project).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            if !library.projects.isEmpty {
+                                Menu {
+                                    ForEach(library.projects, id: \.self) { p in Button(p) { project = p } }
+                                } label: { Image(systemName: "chevron.up.chevron.down") }
+                                .accessibilityLabel(Text("プロジェクトを選ぶ"))
+                            }
+                        }
+                    }
+                } else {
+                    Text("新しい版では、ファイルが全部入れ替わります。タイトルやタグはそのままです。").font(.footnote).foregroundStyle(.secondary)
+                }
+                if let progress {
+                    ProgressView(value: progress) { Text("送っています…") }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+            }
+            .navigationTitle(asVersion ? "新しい版" : "追加")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("やめる") { sending?.cancel(); dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("追加", action: send).disabled(sending != nil) }
+            }
+            .interactiveDismissDisabled(sending != nil)
+        }
+        .onDisappear {
+            sending?.cancel()
+            // The copies made for sending (Picked): sent or not, they aren't needed again
+            for d in Set(files.map { $0.url.deletingLastPathComponent() }) where d.lastPathComponent.hasPrefix("add-") {
+                try? FileManager.default.removeItem(at: d)
+            }
+        }
+    }
+
+    private func send() {
+        let target: UploadTarget = asVersion && versionOf != nil
+            ? .version(of: versionOf!.id)
+            : .new(title: title.trimmingCharacters(in: .whitespaces), tags: tags.split { $0 == "," || $0 == "、" }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
+                   project: project.trimmingCharacters(in: .whitespaces))
+        error = nil
+        progress = 0
+        sending = Task {
+            defer { sending = nil }
+            do {
+                let a = try await library.upload(files, as: target) { p in Task { @MainActor in progress = p } }
+                dismiss()
+                onAdded(a)
+            } catch is CancellationError {
+            } catch let e as URLError where e.code == .cancelled {
+            } catch {
+                progress = nil
+                self.error = Library.say(error)
+            }
+        }
+    }
+}
+
+/// Title, description, tags and project; only what changed is sent (an agent may change the rest meanwhile)
+struct EditSheet: View {
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    let artifact: Artifact
+    @State private var title: String
+    @State private var description: String
+    @State private var tags: String
+    @State private var project: String
+    @State private var saving = false
+    @State private var error: String?
+
+    init(artifact: Artifact) {
+        self.artifact = artifact
+        _title = State(initialValue: artifact.title)
+        _description = State(initialValue: artifact.description ?? "")
+        _tags = State(initialValue: (artifact.tags ?? []).joined(separator: ", "))
+        _project = State(initialValue: artifact.project ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("タイトル", text: $title)
+                TextField("説明", text: $description, axis: .vertical).lineLimit(2...8)
+                TextField("タグ（カンマ区切り）", text: $tags).textInputAutocapitalization(.never)
+                HStack {
+                    TextField("プロジェクト（なし）", text: $project).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if !library.projects.isEmpty {
+                        Menu {
+                            ForEach(library.projects, id: \.self) { p in Button(p) { project = p } }
+                        } label: { Image(systemName: "chevron.up.chevron.down") }
+                        .accessibilityLabel(Text("プロジェクトを選ぶ"))
+                    }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+            }
+            .navigationTitle("編集")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("やめる") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("保存", action: save).disabled(saving) }
+            }
+        }
+    }
+
+    private func save() {
+        let a = artifact
+        let t = title.trimmingCharacters(in: .whitespaces), p = project.trimmingCharacters(in: .whitespaces)
+        let tg = tags.split { $0 == "," || $0 == "、" }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let d = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        saving = true
+        error = nil
+        Task {
+            defer { saving = false }
+            do {
+                try await library.edit(a.id, title: t == a.title ? nil : t, description: d == (a.description ?? "") ? nil : d,
+                                       tags: tg == (a.tags ?? []) ? nil : tg, project: p == (a.project ?? "") ? nil : p)
+                dismiss()
+            } catch {
+                self.error = Library.say(error)
+            }
+        }
+    }
+}

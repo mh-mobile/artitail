@@ -1,6 +1,15 @@
 {
   "sourceLanguage": "ja",
   "strings": {
+    "": {
+      "shouldTranslate": false
+    },
+    "%@  ": {
+      "shouldTranslate": false
+    },
+    "%@%@": {
+      "shouldTranslate": false
+    },
     "%@（ボット）": {
       "localizations": {
         "en": {
@@ -13,6 +22,16 @@
     },
     "%lld": {
       "shouldTranslate": false
+    },
+    "AI に聞く": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask AI"
+          }
+        }
+      }
     },
     "AI に聞く、差分、共有リンク、アイコンの色などは、Web のページで使えます。": {
       "localizations": {
@@ -73,6 +92,19 @@
     "v%lld": {
       "shouldTranslate": false
     },
+    "v%lld → v%lld": {
+      "shouldTranslate": false
+    },
+    "v%lld について質問": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask about v%lld"
+          }
+        }
+      }
+    },
     "v%lld へのコメント": {
       "localizations": {
         "en": {
@@ -112,6 +144,26 @@
         }
       }
     },
+    "⋯ %lld 行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⋯ %lld lines"
+          }
+        }
+      }
+    },
+    "「%@」の新しい版": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A new version of “%@”"
+          }
+        }
+      }
+    },
     "「%@」を削除しますか？": {
       "localizations": {
         "en": {
@@ -122,12 +174,32 @@
         }
       }
     },
+    "ここに貼り付け（HTML、SVG、Markdown）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste here (HTML, SVG, Markdown)"
+          }
+        }
+      }
+    },
     "この版（v%lld）だけ削除": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Delete only this version (v%lld)"
+          }
+        }
+      }
+    },
+    "この版（v%lld）について質問できます。質問と中身は Claude Code を通して Anthropic に送られます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask about this version (v%lld). The question and its contents go to Anthropic through Claude Code."
           }
         }
       }
@@ -182,6 +254,26 @@
         }
       }
     },
+    "なくなった": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed"
+          }
+        }
+      }
+    },
+    "ほか %lld 個": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "and %lld more"
+          }
+        }
+      }
+    },
     "まだありません": {
       "localizations": {
         "en": {
@@ -198,6 +290,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Try again"
+          }
+        }
+      }
+    },
+    "やめる": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
           }
         }
       }
@@ -222,6 +324,16 @@
         }
       }
     },
+    "コピーした HTML などを貼り付け": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste copied HTML and such"
+          }
+        }
+      }
+    },
     "コメント": {
       "localizations": {
         "en": {
@@ -242,12 +354,32 @@
         }
       }
     },
+    "タイトル": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title"
+          }
+        }
+      }
+    },
     "タイトルや本文で検索": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Search titles and text"
+          }
+        }
+      }
+    },
+    "タグ（カンマ区切り）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tags (comma-separated)"
           }
         }
       }
@@ -262,6 +394,16 @@
         }
       }
     },
+    "ファイルの中身は同じです": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The files are the same"
+          }
+        }
+      }
+    },
     "ファイルを共有": {
       "localizations": {
         "en": {
@@ -272,12 +414,62 @@
         }
       }
     },
+    "ファイルを選ぶ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Files"
+          }
+        }
+      }
+    },
     "プロジェクト": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Project"
+          }
+        }
+      }
+    },
+    "プロジェクトを選ぶ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a project"
+          }
+        }
+      }
+    },
+    "プロジェクト（なし）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project (none)"
+          }
+        }
+      }
+    },
+    "保存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
+    "写真やビデオを選ぶ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Photos or Videos"
           }
         }
       }
@@ -302,12 +494,62 @@
         }
       }
     },
+    "前の版との差分": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes since the version before"
+          }
+        }
+      }
+    },
+    "前の版との差分…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes since the version before…"
+          }
+        }
+      }
+    },
     "動画": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Video"
+          }
+        }
+      }
+    },
+    "同じファイル %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld files the same"
+          }
+        }
+      }
+    },
+    "変わったファイル %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld files changed"
+          }
+        }
+      }
+    },
+    "変更": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changed"
           }
         }
       }
@@ -362,6 +604,56 @@
         }
       }
     },
+    "新しい成果物": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A new artifact"
+          }
+        }
+      }
+    },
+    "新しい版": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New version"
+          }
+        }
+      }
+    },
+    "新しい版では、ファイルが全部入れ替わります。タイトルやタグはそのままです。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A new version replaces all the files. The title and tags stay."
+          }
+        }
+      }
+    },
+    "新しい版を追加": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a version"
+          }
+        }
+      }
+    },
+    "新規": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added"
+          }
+        }
+      }
+    },
     "未対応": {
       "localizations": {
         "en": {
@@ -388,6 +680,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld open comments"
+          }
+        }
+      }
+    },
+    "次へ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next"
+          }
+        }
+      }
+    },
+    "止めました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped"
+          }
+        }
+      }
+    },
+    "止める": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
           }
         }
       }
@@ -432,6 +754,36 @@
         }
       }
     },
+    "答えがありませんでした": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No answer came"
+          }
+        }
+      }
+    },
+    "編集": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        }
+      }
+    },
+    "行の差分": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Line changes"
+          }
+        }
+      }
+    },
     "見つかりません": {
       "localizations": {
         "en": {
@@ -452,6 +804,16 @@
         }
       }
     },
+    "説明": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Description"
+          }
+        }
+      }
+    },
     "読み込めませんでした": {
       "localizations": {
         "en": {
@@ -462,12 +824,92 @@
         }
       }
     },
+    "貼り付け": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste"
+          }
+        }
+      }
+    },
+    "追加": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        }
+      }
+    },
+    "追加できませんでした": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t add"
+          }
+        }
+      }
+    },
+    "追加できるファイルがありません（. で始まる名前は送りません）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to add (names starting with . aren’t sent)"
+          }
+        }
+      }
+    },
+    "追加先": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add as"
+          }
+        }
+      }
+    },
+    "送っています…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending…"
+          }
+        }
+      }
+    },
     "送る": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Send"
+          }
+        }
+      }
+    },
+    "途中で切れました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It was cut off"
+          }
+        }
+      }
+    },
+    "長すぎて、ここでは比べられません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too long to compare here"
           }
         }
       }
@@ -498,6 +940,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Related"
+          }
+        }
+      }
+    },
+    "（%@ の場面）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(At %@) "
           }
         }
       }

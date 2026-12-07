@@ -1,0 +1,115 @@
+import Foundation
+
+/// A file to send: where it is on the phone, and the name it gets in the artifact.
+struct UploadFile: Hashable, Sendable {
+    let url: URL
+    var name: String
+}
+
+/// What the files are sent as: a new artifact (with its title, tags and project), or a new version of one.
+enum UploadTarget: Hashable, Sendable {
+    case new(title: String, tags: [String], project: String)
+    case version(of: String)
+
+    var fields: [(String, String)] {
+        switch self {
+        case let .new(title, tags, project): [("title", title), ("tags", tags.joined(separator: ",")), ("project", project)]
+        case let .version(id): [("id", id)]
+        }
+    }
+}
+
+/// As the page's unique() and visible() (ui/js/07-upload.js): no names starting with "." (the server refuses
+/// them), and the same name twice (photos are often all image.jpg) numbered, ignoring case like the server.
+func uploadable(_ files: [UploadFile]) -> [UploadFile] {
+    var seen = Set<String>()
+    return files.filter { !$0.name.split(separator: "/").contains { $0.hasPrefix(".") } }.map { f in
+        var f = f, i = 2
+        let base = (f.name as NSString).deletingPathExtension, ext = (f.name as NSString).pathExtension
+        while seen.contains(f.name.lowercased()) {
+            f.name = base + "-\(i)" + (ext.isEmpty ? "" : "." + ext)
+            i += 1
+        }
+        seen.insert(f.name.lowercased())
+        return f
+    }
+}
+
+/// Text copied from a chat app, as the page's paste (ui/js/10-add.js): what it is, the name it's stored under,
+/// and a title from it (the page's <title>, the notes' first heading, the SVG's <title>).
+struct Pasted: Equatable, Sendable {
+    enum Kind: String, Sendable, CaseIterable { case html, svg, md }
+
+    let text: String
+    let kind: Kind
+
+    init(_ raw: String) {
+        let t = Pasted.unfence(raw)
+        text = t
+        kind = Pasted.kind(of: t)
+    }
+
+    var name: String {
+        switch kind {
+        case .html: "index.html"
+        case .svg: "image.svg"
+        case .md: "note.md"
+        }
+    }
+
+    var title: String {
+        let found: String? = switch kind {
+        case .html: Pasted.first(#"(?is)<title[^>]*>(.*?)</title>"#, in: text)
+        case .md: Pasted.first(#"(?m)^#\s+(.+)$"#, in: text)
+        case .svg: Pasted.first(#"(?is)<title[^>]*>(.*?)</title>"#, in: text)
+        }
+        return (found ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A copied code block may keep its ``` fence; the page is what is inside
+    static func unfence(_ s: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return first(#"^```[\w-]*\n([\s\S]*?)\n```$"#, in: t) ?? t
+    }
+
+    static func kind(of t: String) -> Kind {
+        if first(#"(?i)^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<svg)[\s>]"#, in: t) != nil { return .svg }
+        if first(#"(?i)(<!doctype html|<html[\s>]|<body[\s>]|</(div|p|script|style)>)"#, in: t) != nil { return .html }
+        return .md
+    }
+
+    /// The first group of the first match
+    private static func first(_ pattern: String, in s: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+              let r = Range(m.range(at: 1), in: s) else { return nil }
+        return String(s[r])
+    }
+}
+
+/// The request's body as a file (a long video never sits in memory): the fields, then each file part.
+/// Returns the boundary for the Content-Type.
+func writeMultipart(fields: [(String, String)], files: [UploadFile], to out: URL) throws -> String {
+    let boundary = "artitail-" + UUID().uuidString
+    FileManager.default.createFile(atPath: out.path, contents: nil)
+    let h = try FileHandle(forWritingTo: out)
+    defer { try? h.close() }
+    func put(_ s: String) throws { try h.write(contentsOf: Data(s.utf8)) }
+    // A name goes in a quoted parameter: its quotes and line breaks can't end it early
+    func quoted(_ s: String) -> String {
+        s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "%22")
+            .replacingOccurrences(of: "\r", with: "%0D").replacingOccurrences(of: "\n", with: "%0A")
+    }
+    for (k, v) in fields {
+        try put("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(k)\"\r\n\r\n\(v)\r\n")
+    }
+    for f in files {
+        try put("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(quoted(f.name))\"\r\nContent-Type: application/octet-stream\r\n\r\n")
+        let r = try FileHandle(forReadingFrom: f.url)
+        defer { try? r.close() }
+        while let chunk = try r.read(upToCount: 1 << 20), !chunk.isEmpty { try h.write(contentsOf: chunk) }
+        try put("\r\n")
+    }
+    try put("--\(boundary)--\r\n")
+    return boundary
+}

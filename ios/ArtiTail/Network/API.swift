@@ -3,6 +3,24 @@ import Foundation
 /// The one thing tests replace: send a request, get its body and status.
 protocol Transport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
+    /// The body as lines while they come (an answer streamed)
+    func lines(_ request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<String, any Error>)
+    /// The body from a file, saying how much of it has gone (0...1)
+    func upload(_ request: URLRequest, fromFile: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse)
+}
+
+extension Transport {
+    func lines(_ request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<String, any Error>) {
+        let (data, http) = try await send(request)
+        let all = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+        return (http, AsyncThrowingStream { c in all.forEach { c.yield($0) }; c.finish() })
+    }
+
+    func upload(_ request: URLRequest, fromFile file: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) {
+        var r = request
+        r.httpBody = try Data(contentsOf: file)
+        return try await send(r)
+    }
 }
 
 extension URLSession: Transport {
@@ -10,6 +28,37 @@ extension URLSession: Transport {
         let (data, response) = try await data(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         return (data, http)
+    }
+
+    func lines(_ request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<String, any Error>) {
+        let (bytes, response) = try await bytes(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        let stream = AsyncThrowingStream<String, any Error> { c in
+            let t = Task {
+                do {
+                    for try await line in bytes.lines { c.yield(line) }
+                    c.finish()
+                } catch { c.finish(throwing: error) }
+            }
+            c.onTermination = { _ in t.cancel() } // stopped: the connection goes, and claude on the Mac with it
+        }
+        return (http, stream)
+    }
+
+    func upload(_ request: URLRequest, fromFile file: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await upload(for: request, fromFile: file, delegate: Sent(progress))
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, http)
+    }
+}
+
+/// Tells how much of a body has been sent
+private final class Sent: NSObject, URLSessionTaskDelegate, Sendable {
+    let report: @Sendable (Double) -> Void
+    init(_ report: @escaping @Sendable (Double) -> Void) { self.report = report }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData _: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        if totalBytesExpectedToSend > 0 { report(Double(totalBytesSent) / Double(totalBytesExpectedToSend)) }
     }
 }
 
@@ -31,10 +80,47 @@ struct API: Sendable {
     func artifact(_ id: String) async throws -> Artifact { try await (get("api/artifacts/\(id)") as ArtifactResponse).artifact }
     func search(_ q: String) async throws -> SearchResponse { try await get("api/search", query: ["q": q]) }
 
-    /// Whether this phone is the owner's (only the owner comments): GET /api/ask says
-    func isOwner() async throws -> Bool {
-        struct Out: Decodable { let owner: Bool }
-        return try await (get("api/ask") as Out).owner
+    /// Whether this phone is the owner's (only the owner comments and asks AI), and Ask AI is on
+    func askStatus() async throws -> AskStatus { try await get("api/ask") }
+
+    /// Asks claude on the Mac about a version: the answer's text as it comes (NDJSON: {"t"}, then {"done"} or
+    /// {"error"}). Stopping the stream stops the answer.
+    func ask(_ id: String, version: Int, question: String, history: [AskTurn], at: Double?) async throws -> AsyncThrowingStream<String, any Error> {
+        struct In: Encodable { let question: String; let history: [AskTurn]; let at: Double? }
+        var r = request("POST", url("api/artifacts/\(id)/versions/\(version)/ask"))
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONEncoder().encode(In(question: question, history: history, at: at))
+        r.timeoutInterval = 300 // an answer can be slow to start
+        let (http, lines) = try await transport.lines(r)
+        guard (200..<300).contains(http.statusCode) else {
+            var body = ""
+            for try await l in lines { body += l + "\n" }
+            throw APIError(status: http.statusCode, message: body.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return AsyncThrowingStream { c in
+            let t = Task {
+                do {
+                    for try await line in lines {
+                        switch AskEvent(line: line) {
+                        case .text(let s): c.yield(s)
+                        case .done: c.finish(); return
+                        case .failed(let why): c.finish(throwing: APIError(status: 200, message: why)); return
+                        case nil: continue
+                        }
+                    }
+                    c.finish(throwing: APIError(status: 0, message: String(localized: "途中で切れました")))
+                } catch { c.finish(throwing: error) }
+            }
+            c.onTermination = { _ in t.cancel() }
+        }
+    }
+
+    /// Version v's files against the version before it
+    func diff(_ id: String, version: Int) async throws -> DiffResponse { try await get("api/artifacts/\(id)/diff", query: ["v": String(version)]) }
+
+    /// A file of a version as text (the files host)
+    func text(_ url: URL) async throws -> String {
+        String(decoding: try await send(URLRequest(url: url)), as: UTF8.self)
     }
 
     func thumbURL(_ id: String, version: Int) -> URL {
@@ -55,6 +141,26 @@ struct API: Sendable {
 
     func deleteComment(_ id: String, comment: String) async throws -> Artifact {
         try await write("DELETE", "api/artifacts/\(id)/comments/\(comment)", Optional<Int>.none)
+    }
+
+    // MARK: adding and editing
+
+    /// A new artifact, or a new version of one (POST /api/artifacts, multipart); the artifact as it is now
+    func upload(_ files: [UploadFile], as target: UploadTarget, progress: @escaping @Sendable (Double) -> Void) async throws -> Artifact {
+        let body = FileManager.default.temporaryDirectory.appending(path: "upload-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: body) }
+        let boundary = try writeMultipart(fields: target.fields, files: files, to: body)
+        var r = request("POST", url("api/artifacts"))
+        r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        r.timeoutInterval = 120 // the server drops one that stops sending for two minutes
+        let (data, http) = try await transport.upload(r, fromFile: body, progress: progress)
+        return try (decode(check(data, http)) as ArtifactResponse).artifact
+    }
+
+    /// Title, description, tags, project: nil ones are kept as they are (PATCH /api/artifacts/{id})
+    func edit(_ id: String, title: String? = nil, description: String? = nil, tags: [String]? = nil, project: String? = nil) async throws -> Artifact {
+        struct In: Encodable { let title: String?; let description: String?; let tags: [String]?; let project: String? }
+        return try await write("PATCH", "api/artifacts/\(id)", In(title: title, description: description, tags: tags, project: project))
     }
 
     // MARK: deleting
@@ -101,6 +207,10 @@ struct API: Sendable {
 
     private func send(_ r: URLRequest) async throws -> Data {
         let (data, http) = try await transport.send(r)
+        return try check(data, http)
+    }
+
+    private func check(_ data: Data, _ http: HTTPURLResponse) throws -> Data {
         guard (200..<300).contains(http.statusCode) else {
             throw APIError(status: http.statusCode, message: String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
         }

@@ -164,3 +164,44 @@ func matches(_ r: Row, _ q: String) -> Bool {
     let fields = [r.title, r.description ?? "", r.project ?? "", r.device ?? ""] + (r.tags ?? [])
     return fields.contains { $0.localizedStandardContains(q) }
 }
+
+// MARK: Ask AI (internal/server/ask.go)
+
+/// Whether Ask AI can be used here: on in Settings, claude on the Mac, and this phone the owner's
+struct AskStatus: Sendable, Decodable, Equatable {
+    let on: Bool
+    let available: Bool
+    let owner: Bool
+
+    var usable: Bool { on && available && owner }
+}
+
+/// One question and its answer, sent along with the next question
+struct AskTurn: Codable, Sendable, Hashable {
+    var q: String
+    var a: String
+}
+
+/// A line of the answer's stream: text as it comes, then done or why not
+enum AskEvent: Equatable, Sendable {
+    case text(String), done, failed(String)
+
+    init?(line: String) {
+        struct Line: Decodable { let t: String?; let done: Bool?; let error: String? }
+        guard let l = try? JSONDecoder().decode(Line.self, from: Data(line.utf8)) else { return nil }
+        if let t = l.t { self = .text(t) } else if let e = l.error { self = .failed(e) } else if l.done == true { self = .done } else { return nil }
+    }
+}
+
+/// The turns sent along: the last 10, within 40 KB (the server's limits, as the page counts them)
+func askHistory(_ turns: [AskTurn]) -> [AskTurn] {
+    var h = Array(turns.suffix(10))
+    while !h.isEmpty, (try? JSONEncoder().encode(h).count) ?? 0 > 40_000 { h.removeFirst() }
+    return h
+}
+
+/// "1:05" for 65 seconds into a video
+func mmss(_ s: Double) -> String {
+    let t = Int(s)
+    return "\(t / 60):" + String(format: "%02d", t % 60)
+}

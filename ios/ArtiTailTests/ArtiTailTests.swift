@@ -95,3 +95,100 @@ import Testing
         Issue.record("\(error)")
     }
 }
+
+/// As the page: dot names left out, the same name numbered (any case), the extension kept
+@Test func uploadNames() {
+    let u = URL(filePath: "/x")
+    let got = uploadable([UploadFile(url: u, name: "image.jpg"), UploadFile(url: u, name: ".DS_Store"), UploadFile(url: u, name: "IMAGE.jpg"),
+                          UploadFile(url: u, name: "a/.git/x"), UploadFile(url: u, name: "image.jpg"), UploadFile(url: u, name: "notes")]).map(\.name)
+    #expect(got == ["image.jpg", "IMAGE-2.jpg", "image-3.jpg", "notes"])
+}
+
+/// Pasted text: its fence off, what it is, its name and title
+@Test func pastedText() {
+    let html = Pasted("```html\n<!doctype html><html><head><title> 設計 </title></head><body>x</body></html>\n```")
+    #expect(html.kind == .html && html.name == "index.html" && html.title == "設計" && html.text.hasPrefix("<!doctype"))
+    let svg = Pasted("<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"><title>図</title></svg>")
+    #expect(svg.kind == .svg && svg.name == "image.svg" && svg.title == "図")
+    let md = Pasted("intro\n# 議事録\n- a")
+    #expect(md.kind == .md && md.name == "note.md" && md.title == "議事録")
+    #expect(Pasted("just words").title == "")
+}
+
+/// The body the server reads: fields, then each file under its name (a quote in it can't end the parameter)
+@Test func multipartBody() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let f = dir.appending(path: "f")
+    try Data("<p>hi</p>".utf8).write(to: f)
+    let out = dir.appending(path: "body")
+    let b = try writeMultipart(fields: UploadTarget.version(of: "a1").fields, files: [UploadFile(url: f, name: "dir/a\"b.html")], to: out)
+    let body = try String(contentsOf: out, encoding: .utf8)
+    #expect(body == "--\(b)\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\na1\r\n"
+        + "--\(b)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"dir/a%22b.html\"\r\nContent-Type: application/octet-stream\r\n\r\n<p>hi</p>\r\n"
+        + "--\(b)--\r\n")
+    #expect(UploadTarget.new(title: "T", tags: ["a", "b"], project: "").fields.map { "\($0.0)=\($0.1)" } == ["title=T", "tags=a,b", "project="])
+}
+
+/// The answer's lines: text, then done or why
+@Test func askEvents() {
+    #expect(AskEvent(line: #"{"t":"こん"}"#) == .text("こん"))
+    #expect(AskEvent(line: #"{"done":true}"#) == .done)
+    #expect(AskEvent(line: #"{"error":"止めました"}"#) == .failed("止めました"))
+    #expect(AskEvent(line: "not json") == nil)
+    #expect(mmss(65.9) == "1:05")
+}
+
+/// What goes along with a question: the last 10 turns, within 40 KB
+@Test func askHistoryIsBounded() {
+    let many = (0..<15).map { AskTurn(q: "q\($0)", a: "a") }
+    #expect(askHistory(many).map(\.q).first == "q5" && askHistory(many).count == 10)
+    let big = (0..<5).map { AskTurn(q: "q\($0)", a: String(repeating: "x", count: 15_000)) }
+    let h = askHistory(big)
+    #expect(h.map(\.q) == ["q3", "q4"])
+}
+
+/// An answer streamed: its text in order; an error line ends it with the server's words
+@Test func askStreams() async throws {
+    struct Lines: Transport {
+        let body: String
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let api = API(base: URL(string: "https://a.example")!, transport: Lines(body: "{\"t\":\"a\"}\n{\"t\":\"b\"}\n{\"done\":true}\n"))
+    var got = ""
+    for try await t in try await api.ask("x", version: 1, question: "?", history: [], at: nil) { got += t }
+    #expect(got == "ab")
+    let bad = API(base: URL(string: "https://a.example")!, transport: Lines(body: "{\"t\":\"a\"}\n{\"error\":\"だめ\"}\n"))
+    do {
+        for try await _ in try await bad.ask("x", version: 1, question: "?", history: [], at: 3) {}
+        Issue.record("no error")
+    } catch let e as APIError {
+        #expect(e.message == "だめ")
+    }
+    let cut = API(base: URL(string: "https://a.example")!, transport: Lines(body: "{\"t\":\"a\"}\n"))
+    await #expect(throws: APIError.self) { for try await _ in try await cut.ask("x", version: 1, question: "?", history: [], at: nil) {} }
+}
+
+/// Lines as the page compares them: the old line first, common ones kept, three around each change
+@Test func lineDiffs() throws {
+    let ops = try #require(lineDiff(["a", "b", "c"], ["a", "x", "c", "d"]))
+    #expect(ops.map { "\($0.op.rawValue)\($0.text)" } == [" a", "-b", "+x", " c", "+d"])
+    #expect(lineDiff([], ["n"])?.map(\.op) == [.new])
+    #expect(lineDiff(["o"], [])?.map(\.op) == [.gone])
+    #expect(lineDiff(Array(repeating: "x", count: 3000).enumerated().map { "\($0.offset)" }, Array(repeating: "y", count: 3000).enumerated().map { "y\($0.offset)" }) == nil)
+    let long = (0..<20).map(String.init)
+    var changed = long
+    changed[10] = "ten"
+    let rows = diffRows(try #require(lineDiff(long, changed)))
+    #expect(rows.first == .skipped(7) && rows.last == .skipped(6)) // 3 kept before the gone line, 3 after the new one
+    #expect(rows.count == 1 + 3 + 2 + 3 + 1)
+}
+
+@Test func diffFiles() throws {
+    let d = try API.decoder.decode(DiffResponse.self, from: Data(#"{"from":1,"to":3,"files":[{"name":"a.html","status":"changed","size":10,"was_size":2000000},{"name":"b.md","status":"changed","size":5,"was_size":4},{"name":"c.png","status":"changed"},{"name":"n.txt","was":"o.txt","status":"same"}]}"#.utf8))
+    #expect(d.files.map(\.comparable) == [false, true, false, false])
+    #expect(d.files[3].was == "o.txt")
+}

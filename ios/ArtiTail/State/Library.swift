@@ -9,7 +9,8 @@ import Observation
     private(set) var rows: [Row] = []
     private(set) var filesURL: URL?
     private(set) var colors: [String: String] = [:]
-    private(set) var isOwner = false
+    private(set) var ask: AskStatus?
+    var isOwner: Bool { ask?.owner == true }
     /// The artifacts opened, with their versions and comments (the list's rows have neither)
     private(set) var details: [String: Artifact] = [:]
     /// Ones that couldn't be read, and why (deleted elsewhere: not found)
@@ -50,7 +51,7 @@ import Observation
                     await open(id)
                 }
             }
-            if let owner = try? await api.isOwner() { isOwner = owner }
+            if let a = try? await api.askStatus() { ask = a }
         } catch is CancellationError {
         } catch {
             phase = .failed(Library.say(error))
@@ -83,8 +84,8 @@ import Observation
 
     // MARK: changing (each answers with the artifact as it is now)
 
-    func addComment(_ id: String, version: Int, text: String) async throws {
-        put(try await api.addComment(id, version: version, at: nil, text: text))
+    func addComment(_ id: String, version: Int, at: Double?, text: String) async throws {
+        put(try await api.addComment(id, version: version, at: at, text: text))
     }
 
     func setDone(_ id: String, comment: String, done: Bool) async throws {
@@ -94,6 +95,22 @@ import Observation
     func deleteComment(_ id: String, comment: String) async throws {
         put(try await api.deleteComment(id, comment: comment))
     }
+
+    /// Sends the files; the artifact made (or given a version), read into the list
+    func upload(_ files: [UploadFile], as target: UploadTarget, progress: @escaping @Sendable (Double) -> Void) async throws -> Artifact {
+        let a = try await api.upload(files, as: target, progress: progress)
+        details[a.id] = a
+        await refresh()
+        return a
+    }
+
+    func edit(_ id: String, title: String?, description: String?, tags: [String]?, project: String?) async throws {
+        put(try await api.edit(id, title: title, description: description, tags: tags, project: project))
+        await refresh()
+    }
+
+    /// Tags anyone has used, for picking
+    var tags: [String] { Array(Set(rows.flatMap { $0.tags ?? [] })).sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
 
     func deleteVersion(_ id: String, _ v: Int) async throws {
         put(try await api.deleteVersion(id, v))

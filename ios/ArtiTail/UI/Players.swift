@@ -52,10 +52,12 @@ struct WebView: UIViewRepresentable {
 /// The system's player: full screen, AirPlay, and picture in picture (the app goes on in the background)
 struct VideoView: UIViewControllerRepresentable {
     let url: URL
+    let playhead: Playhead
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let c = AVPlayerViewController()
         c.player = AVPlayer(url: url)
+        playhead.player = c.player
         c.allowsPictureInPicturePlayback = true
         c.canStartPictureInPictureAutomaticallyFromInline = true
         return c
@@ -63,6 +65,7 @@ struct VideoView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ c: AVPlayerViewController, context: Context) {
         if (c.player?.currentItem?.asset as? AVURLAsset)?.url != url { c.player = AVPlayer(url: url) }
+        playhead.player = c.player
     }
 
     static func dismantleUIViewController(_ c: AVPlayerViewController, coordinator: ()) {

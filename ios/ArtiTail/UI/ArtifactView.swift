@@ -10,6 +10,12 @@ struct ArtifactView: View {
     @State private var version: Int? // nil: the latest, which follows new versions
     @State private var showComments = false
     @State private var askDelete = false
+    @State private var editing = false
+    @State private var asking = false
+    @State private var diffing = false
+    @State private var talk = AskTalk()
+    @State private var playhead = Playhead()
+    @State private var add: AddSource?
     @State private var error: String?
 
     var body: some View {
@@ -17,10 +23,19 @@ struct ArtifactView: View {
             if let a = library.details[id], let files = library.filesURL, let ver = a.at(version) {
                 VStack(spacing: 0) {
                     Header(artifact: a, ver: ver, select: select)
-                    Content(id: a.id, ver: ver, files: files, title: a.title)
+                    Content(id: a.id, ver: ver, files: files, title: a.title, playhead: playhead)
                 }
                 .toolbar { toolbar(a, ver) }
-                .sheet(isPresented: $showComments) { CommentsView(id: a.id, shown: ver.version) }
+                .sheet(isPresented: $showComments) { CommentsView(id: a.id, shown: ver.version, playhead: Kind(of: ver.entry) == .video ? playhead : nil) }
+                .sheet(isPresented: $asking) {
+                    AskView(talk: talk, id: a.id, version: ver.version, playhead: Kind(of: ver.entry) == .video ? playhead : nil)
+                        .onAppear { talk.reset("\(a.id)/\(ver.version)") }
+                }
+                .sheet(isPresented: $editing) { EditSheet(artifact: a) }
+                .sheet(isPresented: $diffing) { DiffView(id: a.id, version: ver.version) }
+                .adding($add, versionOf: VersionTarget(id: a.id, title: a.title), project: a.project) { added in
+                    if added.id == a.id { version = nil } else { select(added.id) } // its new version, or a new one
+                }
                 .confirmationDialog("「\(a.title)」を削除しますか？", isPresented: $askDelete, titleVisibility: .visible) {
                     if a.versions.count > 1 {
                         Button("この版（v\(ver.version)）だけ削除", role: .destructive) { run { try await library.deleteVersion(a.id, ver.version); version = nil } }
@@ -53,10 +68,19 @@ struct ArtifactView: View {
                                 .tag(v.version)
                         }
                     }
+                    if a.versions.firstIndex(of: ver) ?? 0 > 0 { // the diff of the one shown: it has one before it
+                        Divider()
+                        Button { diffing = true } label: { Label("前の版との差分…", systemImage: "plus.forwardslash.minus") }
+                    }
                 } label: {
                     Text("v\(ver.version)").monospacedDigit()
                 }
                 .accessibilityLabel(Text("版 v\(ver.version)"))
+            }
+        }
+        if library.ask?.usable == true {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { asking = true } label: { Label("AI に聞く", systemImage: "sparkles") }
             }
         }
         if library.isOwner {
@@ -78,6 +102,9 @@ struct ArtifactView: View {
                         Label("Web で開く", systemImage: "safari")
                     }
                 }
+                Button { editing = true } label: { Label("編集", systemImage: "pencil") }
+                Menu { AddItems(source: $add) } label: { Label("新しい版を追加", systemImage: "plus.square.on.square") }
+                Divider()
                 Button(role: .destructive) { askDelete = true } label: { Label("削除", systemImage: "trash") }
             } label: {
                 Label("その他", systemImage: "ellipsis.circle")
@@ -144,6 +171,7 @@ private struct Content: View {
     let ver: VersionInfo
     let files: URL
     let title: String
+    let playhead: Playhead
 
     var body: some View {
         let url = fileURL(files, id, ver.version, ver.entry)
@@ -153,7 +181,7 @@ private struct Content: View {
         case .doc: // the server's script-free rendering
             WebView(url: url.appending(queryItems: [URLQueryItem(name: "render", value: nil)]))
         case .video:
-            VideoView(url: url)
+            VideoView(url: url, playhead: playhead)
         case .image where ver.entry.lowercased().hasSuffix(".svg"):
             WebView(url: url)
         case .image:

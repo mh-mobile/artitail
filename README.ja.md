@@ -122,7 +122,7 @@ curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F 
 
 `ios/` に iPhone 用の SwiftUI アプリがあります（開いた iPhone Duo や iPad では、一覧と成果物が左右に並びます）。App Store にはないので、Xcode で自分でビルドしてください。Safari と同じく Tailscale 経由でつなぎます。Tailscale をオンにして、初回の起動でアドレスを入力します（アプリが覚えるのはそれだけで、iPhone の中に置きます）。
 
-できること：一覧（項目と本文の検索、プロジェクトの絞り込み）、成果物の表示（ページと Markdown は成果物ごとに何も残さない Web ビュー、動画はピクチャインピクチャ対応のシステムのプレーヤー、PDF、写真）、版の切り替え、説明と関連、オーナーのコメント（スワイプか長押しで対応済みにしたり削除したり）、削除。ほか（AI に聞く、差分、公開リンク、追加、設定）は Web のページで使えます（設定 → Web で開く）。
+できること：一覧（項目と本文の検索、プロジェクトの絞り込み）、成果物の表示（ページと Markdown は成果物ごとに何も残さない Web ビュー、動画はピクチャインピクチャ対応のシステムのプレーヤー、PDF、写真）、版の切り替え、説明と関連。追加（＋：写真やビデオ、ファイル、貼り付けた HTML・SVG・Markdown）を新しい成果物か新しい版として、タイトル・説明・タグ・プロジェクトの編集、削除、前の版との差分（版のメニューの最後）、見ている版について AI に聞く（動画なら見ている場面も）、オーナーのコメント（スワイプか長押しで対応済みにしたり削除したり）。公開リンクと設定は Web のページで使えます（⋯ → 設定 → Web で開く）。
 
 ```sh
 brew install xcodegen
@@ -217,7 +217,7 @@ Go のパッケージは 3 つです。`main`（ルート）がサービスを�
 | 公開リンク | `internal/server/`: `share.go`: リンクと、アプリの共有 API · `share_public.go`: 公開サーバーと、その Funnel ノード |
 | ディスク | `internal/store/`: `store.go`: 成果物、版、名前、上限、ボットが触れてよいもの、人が起こせるエラー（日本語つき、`Words`） · `comments.go`: 次の版へのコメント · `backup.go`: バックアップの zip（`-export`、`-import` も） · `settings.go`: 設定のスイッチ · `thumb.go`: 動画と写真のサムネイル、「AI に聞く」用の動画の 1 コマ |
 | UI | `internal/server/ui/`: `index.html`、`app.css`、`en.js`、`js/*.js`: 別々に編集し、1 つのページとして配信します（スクリプトはインラインのままで、ハッシュで固定します）。`js/` のファイル（一覧、ビューア、差分、アップロード、共有、AI に聞く、コメント…）は、名前の順につないで上から下へ実行されるので、順序を保ってください。テキストは日本語で、`t()` を通します。`en.js` にそれぞれの英語があり、`i18n_test.go` が確認します。 |
-| iOS アプリ | `ios/`：`project.yml`（XcodeGen）、`ArtiTail/Domain`（サーバーの JSON を値で）、`Network/API.swift`（リクエスト）、`State/`（`Library`：画面が読むもの、`Server`：アドレス）、`UI/`（一覧、成果物、プレーヤー、コメント）。テストは `ArtiTailTests` で、`xcodebuild test` で流します。 |
+| iOS アプリ | `ios/`：`project.yml`（XcodeGen）、`ArtiTail/Domain`（サーバーの JSON を値で）、`Network/API.swift`（リクエスト）、`State/`（`Library`：画面が読むもの、`Server`：アドレス）、`UI/`（一覧、成果物、プレーヤー、コメント、追加と編集、AI に聞く、差分）。テストは `ArtiTailTests` で、`xcodebuild test` で流します。 |
 | リリース | `scripts/release.sh <version>`: リリースのゲート（HEAD のきれいな書き出しに対する gofmt、vet、テスト、govulncheck）のあと、タグ、Homebrew の formula、サービスの再起動、動いていることの確認を行います。`GATE_ONLY=1` はゲートだけを実行します。 |
 
 新しいルートは、その部分の `*Routes` 関数に入れます。すべてのリクエストに対するチェックは `internal/server/http.go` に入れます。ボットが使ってよいルートは、`botRoutes`（`http.go`）にも入れます。

@@ -7,6 +7,7 @@ struct CommentsView: View {
     @Environment(\.dismiss) private var dismiss
     let id: String
     let shown: Int
+    let playhead: Playhead? // a video's: a comment says which scene it's about
     @State private var text = ""
     @State private var sending = false
     @State private var error: String?
@@ -72,7 +73,7 @@ struct CommentsView: View {
                 sending = true
                 run {
                     defer { sending = false }
-                    try await library.addComment(id, version: shown, text: t)
+                    try await library.addComment(id, version: shown, at: playhead?.seconds, text: t)
                     text = ""
                 }
             } label: {

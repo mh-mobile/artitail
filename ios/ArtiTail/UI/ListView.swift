@@ -7,6 +7,7 @@ struct ListView: View {
     @State private var query = ""
     @State private var project: String?
     @State private var showSettings = false
+    @State private var add: AddSource?
 
     var body: some View {
         let rows = library.visible(query: query, project: project)
@@ -45,23 +46,27 @@ struct ListView: View {
         .refreshable { await library.refresh() }
         .navigationTitle(project ?? "ArtiTail")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { showSettings = true } label: { Label("設定", systemImage: "gearshape") }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu { AddItems(source: $add) } label: { Label("追加", systemImage: "plus") }
             }
-            if !library.projects.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("プロジェクト", selection: $project) {
+            // One menu for the rest: beside two panes, more buttons would cut the title short
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if !library.projects.isEmpty {
+                        Picker(selection: $project) {
                             Text("すべて").tag(String?.none)
                             ForEach(library.projects, id: \.self) { Text($0).tag(Optional($0)) }
-                        }
-                    } label: {
-                        Label("プロジェクト", systemImage: project == nil ? "folder" : "folder.fill")
+                        } label: { Label("プロジェクト", systemImage: "folder") }
+                        .pickerStyle(.menu)
                     }
+                    Button { showSettings = true } label: { Label("設定", systemImage: "gearshape") }
+                } label: {
+                    Label("その他", systemImage: project == nil ? "ellipsis.circle" : "line.3.horizontal.decrease.circle.fill")
                 }
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .adding($add, project: project) { selected = $0.id }
     }
 }
 
@@ -95,6 +100,7 @@ struct RowView: View {
             }
         }
         .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
     }
 }
 
