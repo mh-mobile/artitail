@@ -20,6 +20,7 @@ struct ListView: View {
         let rows = library.visible(f)
         let days = Dictionary(grouping: rows) { Day($0.updated, now: .now, calendar: .current) }
         List(selection: $selected) {
+            scope
             suggestions(f)
             ForEach(Day.allCases, id: \.self) { day in
                 if let rs = days[day] {
@@ -33,7 +34,6 @@ struct ListView: View {
             }
         }
         .listStyle(.plain)
-        .safeAreaBar(edge: .top) { scope }
         .overlay { empty(rows.isEmpty) }
         .safeAreaInset(edge: .bottom) {
             // Shown over a list already read: it stays, the reason is a line under it
@@ -69,32 +69,21 @@ struct ListView: View {
         .onChange(of: library.rows) { forgetGone() }
     }
 
-    /// What the list is narrowed to, a chip each (a tap lets it go): on a line of their own, as the title beside the
-    /// sidebar's buttons has room for a few letters only
+    /// What the list is narrowed to, on a line of its own at the top (the title beside the sidebar's buttons has room
+    /// for a few letters only), and a way to let it go
     @ViewBuilder
     private var scope: some View {
-        if !project.isEmpty || !device.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    if !project.isEmpty {
-                        chip(project == Filter.noProject ? String(localized: "プロジェクトなし") : project) { project = "" }
-                    }
-                    if !device.isEmpty { chip("@\(device)") { device = "" } }
-                }
-                .padding(.horizontal).padding(.vertical, 4)
+        let names = [project.isEmpty ? nil : project == Filter.noProject ? String(localized: "プロジェクトなし") : project,
+                     device.isEmpty ? nil : "@\(device)"].compactMap { $0 }
+        if !names.isEmpty {
+            HStack {
+                Label(names.joined(separator: " · "), systemImage: "line.3.horizontal.decrease")
+                    .lineLimit(2)
+                Spacer()
+                Button("解除") { project = ""; device = "" }.buttonStyle(.borderless)
             }
+            .font(.subheadline)
         }
-    }
-
-    private func chip(_ name: String, clear: @escaping () -> Void) -> some View {
-        Button(action: clear) {
-            HStack(spacing: 4) {
-                Text(name).lineLimit(1)
-                Image(systemName: "xmark").font(.caption2.weight(.bold))
-            }
-        }
-        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
-        .accessibilityLabel(Text("\(name) の絞り込みを解除"))
     }
 
     /// Project and device: a menu each, with how many are in it. A device only with two or more to pick from.

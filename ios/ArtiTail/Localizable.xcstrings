@@ -1190,12 +1190,12 @@
     "+%lld": {
       "shouldTranslate": false
     },
-    "%@ の絞り込みを解除": {
+    "解除": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove the %@ filter"
+            "value": "Clear"
           }
         }
       }
