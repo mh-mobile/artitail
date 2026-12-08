@@ -297,6 +297,12 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg .shl li.addr { display:flex; align-items:center; gap:10px; } /* the address, its copy button at the right */
 .dlg .shl li.addr > div:first-child { flex:1; min-width:0; }
 .dlg .shl li.addr .b { margin-top:0; }
+.dlg .shl li.kv { display:flex; gap:12px; justify-content:space-between; } /* a node's name, then what it is */
+.dlg .shl li.kv > div:first-child { white-space:nowrap; }
+.dlg .shl li.kv > div:last-child { text-align:right; }
+.dlg ol.steps { padding-left:20px; }
+.dlg details.pol { margin:0 0 8px; font-size:12.5px; }
+.dlg details.pol pre { margin:6px 0 0; padding:10px; border-radius:10px; background:var(--fill); font-size:11px; overflow:auto; max-height:240px; }
 .dlg .row .go:disabled { opacity:.5; cursor:default; }
 /* AI に聞く: a panel that leaves the artifact in view (a sheet from the bottom on phones) */
 /* Inside the safe area, as the page is (the Duo keeps its clock and signal on the right edge).

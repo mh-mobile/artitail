@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"tailscale.com/client/local"
 	"tailscale.com/tsnet"
 
 	"artitail/internal/store"
@@ -372,11 +373,13 @@ func homeless(s string) string {
 }
 
 // FunnelListener starts the share node and listens through Funnel. It needs the "funnel" node attribute in
-// the tailnet policy; ListenFunnel says so otherwise, and the UI shows it.
-func FunnelListener(name, dir string) func(context.Context, func(string, string)) (net.Listener, string, func(), error) {
+// the tailnet policy; ListenFunnel says so otherwise, and the UI shows it. up is given the running node's client,
+// and nil once it stops (the settings show whether it is tagged).
+func FunnelListener(name, dir string, up func(*local.Client)) func(context.Context, func(string, string)) (net.Listener, string, func(), error) {
 	return func(ctx context.Context, wait func(string, string)) (net.Listener, string, func(), error) {
-		s := &tsnet.Server{Hostname: name, Dir: dir}
-		fail := func(err error) (net.Listener, string, func(), error) { s.Close(); return nil, "", nil, err }
+		s := &tsnet.Server{Hostname: name, Dir: dir, AdvertiseTags: SavedTags(dir)}
+		stop := func() { up(nil); s.Close() }
+		fail := func(err error) (net.Listener, string, func(), error) { stop(); return nil, "", nil, err }
 		if err := s.Start(); err != nil {
 			return fail(err)
 		}
@@ -410,6 +413,7 @@ func FunnelListener(name, dir string) func(context.Context, func(string, string)
 			case <-time.After(time.Second):
 			}
 		}
+		up(lc)
 		// Not FunnelOnly: your own devices reach this name over the tailnet, and must get the same pages
 		ln, err := s.ListenFunnel("tcp", ":443")
 		if err != nil {
@@ -419,7 +423,7 @@ func FunnelListener(name, dir string) func(context.Context, func(string, string)
 		if len(doms) == 0 {
 			return fail(errors.New("no cert domain; enable HTTPS certificates in the tailnet admin console"))
 		}
-		return ln, "https://" + doms[0], func() { s.Close() }, nil // Close also drops the Funnel config
+		return ln, "https://" + doms[0], stop, nil // Close also drops the Funnel config
 	}
 }
 

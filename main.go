@@ -11,9 +11,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	"tailscale.com/client/local"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
@@ -104,8 +106,15 @@ func main() {
 		signal.Reset()
 		syscall.Kill(os.Getpid(), s.(syscall.Signal))
 	}()
+	var shareLC atomic.Pointer[local.Client] // the share node's, while it runs
+	shareDir := filepath.Join(*stateDir, *hostname+"-share")
 	app.Share = &server.ShareNode{Settings: app.Settings, Handler: app.ShareHandler,
-		Listen: server.FunnelListener(*hostname+"-share", filepath.Join(*stateDir, *hostname+"-share"))}
+		Listen: server.FunnelListener(*hostname+"-share", shareDir, func(lc *local.Client) {
+			shareLC.Store(lc)
+			if lc != nil {
+				server.NodeStatus(context.Background(), *hostname+"-share", shareDir, lc) // records its tags
+			}
+		})}
 
 	var appLn, filesLn net.Listener
 	if *dev {
@@ -148,7 +157,21 @@ func main() {
 				return botOf(w)
 			}
 		}
-		app.Node, app.FilesNode = nodeOf(lc), nodeOf(must(filesNode.LocalClient()))
+		flc := must(filesNode.LocalClient())
+		app.Node, app.FilesNode = nodeOf(lc), nodeOf(flc)
+		// For keeping ArtiTail's nodes from the owner's other devices: asked by the owner only (the login)
+		app.Tailnet = func(r *http.Request) (server.Tailnet, error) {
+			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
+			if err != nil || w.UserProfile == nil {
+				return server.Tailnet{}, fmt.Errorf("whois: %v", err)
+			}
+			ctx := r.Context()
+			return server.Tailnet{Login: w.UserProfile.LoginName, Others: server.PeerTags(ctx, lc), Nodes: []server.NodeTags{
+				server.NodeStatus(ctx, *hostname, filepath.Join(*stateDir, *hostname), lc),
+				server.NodeStatus(ctx, *hostname+"-files", filepath.Join(*stateDir, *hostname+"-files"), flc),
+				server.NodeStatus(ctx, *hostname+"-share", shareDir, shareLC.Load()),
+			}}, nil
+		}
 	}
 
 	log.Printf("app:   %s  (MCP: %s/mcp)", app.AppURL, app.AppURL)
@@ -175,22 +198,34 @@ func botOf(w *apitype.WhoIsResponse) (id string, bot bool) {
 	return string(w.Node.StableID), w.Node.IsTagged()
 }
 
-// isOwnerOf says whether the device behind a request (WhoIs) belongs to the user this node belongs to.
-// A tagged node belongs to no one, and every tagged device shares one placeholder user: then no one is.
+// isOwnerOf says whether the device behind a request (WhoIs) is the owner's. A tagged device never is (bots are
+// tagged, and every tagged device shares one placeholder user). Untagged, this node is the user's who logged it
+// in, and so are their devices. Tagged (kept from the owner's other devices), it belongs to no user: the tailnet
+// policy grants the owner server.OwnerCap.
 func isOwnerOf(w *apitype.WhoIsResponse, self *ipnstate.PeerStatus) bool {
-	if w == nil || w.Node == nil || w.Node.IsTagged() || self == nil || self.UserID == 0 || self.Tags != nil && self.Tags.Len() > 0 {
+	if w == nil || w.Node == nil || w.Node.IsTagged() || self == nil {
 		return false
 	}
-	return w.Node.User == self.UserID
+	if self.Tags != nil && self.Tags.Len() > 0 {
+		return w.CapMap.HasCapability(server.OwnerCap)
+	}
+	return self.UserID != 0 && w.Node.User == self.UserID
 }
 
 // listenTailnet joins the tailnet as its own node and listens on :443 with a
 // Tailscale-issued certificate (requires MagicDNS + HTTPS enabled for the tailnet).
-// First run prints a login URL unless TS_AUTHKEY is set.
+// First run prints a login URL unless TS_AUTHKEY is set. A node once tagged asks for its tags again.
 func listenTailnet(name, stateDir string) (net.Listener, string, *tsnet.Server) {
-	s := &tsnet.Server{Hostname: name, Dir: filepath.Join(stateDir, name)}
+	dir := filepath.Join(stateDir, name)
+	s := &tsnet.Server{Hostname: name, Dir: dir, AdvertiseTags: server.SavedTags(dir)}
 	if _, err := s.Up(context.Background()); err != nil {
+		if len(s.AdvertiseTags) > 0 { // e.g. the policy has no tagOwners for them any more
+			log.Fatalf("%s: %v (it asks for its tags %v: to join untagged, delete artitail-tags in its state folder)", name, err, s.AdvertiseTags)
+		}
 		log.Fatalf("%s: %v", name, err)
+	}
+	if lc, err := s.LocalClient(); err == nil {
+		server.NodeStatus(context.Background(), name, dir, lc) // records its tags, says if they're gone
 	}
 	doms := s.CertDomains()
 	if len(doms) == 0 {

@@ -42,6 +42,8 @@ type App struct {
 	Node func(*http.Request) (id string, bot bool)
 	// FilesNode is Node for the files host (its own tailnet node). nil: this Mac.
 	FilesNode func(*http.Request) (id string, bot bool)
+	// Tailnet reads ArtiTail's nodes for keeping them from the owner's other devices (isolation.go). nil: -dev.
+	Tailnet func(*http.Request) (Tailnet, error)
 }
 
 // Version is ArtiTail's version, as main says (set there by -ldflags "-X main.version=...").
@@ -200,6 +202,9 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 		a.askRoutes(mux)
 	}
 	a.pushRoutes(mux)
+	if a.Tailnet != nil {
+		a.isolationRoutes(mux)
+	}
 	if mcpHandler != nil {
 		// Tool handlers only see request headers, so pass the caller's identity in one.
 		// Drop any client-sent copy first: it must not be forgeable.

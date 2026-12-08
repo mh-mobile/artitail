@@ -2,7 +2,7 @@
 // Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
 let importing = false; // reopening the dialog meanwhile keeps the message and can't start a second one
 const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
-$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); $("#set-addr-copy").textContent = t("コピー"); $("#set").showModal(); aiStatus().then(refreshShares); }); // links are the owner's
+$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); $("#set-addr-copy").textContent = t("コピー"); $("#set").showModal(); aiStatus().then(refreshShares); isoStatus(); }); // links are the owner's
 $("#set-no").addEventListener("click", () => $("#set").close());
 // The address the iPhone app is given: a page added to the home screen shows none
 $("#set-addr").textContent = location.host;
@@ -73,3 +73,30 @@ function colorRows(owner) {
     return el("div", { className: "kcol" }, capsule(k), el("span", { textContent: t(k) }), pick, back);
   }));
 }
+// Keeping ArtiTail's nodes from the owner's other devices (optional): the owner's page only, as the policy names
+// their login. Each node's tags as the tailnet says now; the steps until all are tagged.
+let isoPolicy = "";
+async function isoStatus() {
+  const r = await fetch("/api/isolation").catch(() => null);
+  $("#set-iso").hidden = !r?.ok; // not the owner, or the dev server
+  if (!r?.ok) return;
+  const j = await r.json(), [app, files, share] = j.nodes;
+  isoPolicy = j.policy;
+  $("#set-iso-policy").textContent = j.policy;
+  $("#set-iso-copy").textContent = t("ポリシーをコピー");
+  const say = n => n.unknown ? t("わかりません") : n.lost ? t("タグが外れました。ほかの端末に届きます")
+    : n.new ? t("まだ参加していません（公開リンクをオンにすると参加します）")
+    : n.tagged ? (n.off ? t("タグあり（止まっています）") : t("タグあり")) : t("タグなし");
+  $("#set-iso-nodes").replaceChildren(...j.nodes.map(n => el("li", { className: "kv" },
+    el("div", { textContent: n.name }), el("div", { className: n.lost ? "err" : "", textContent: say(n) }))));
+  const done = j.nodes.every(n => n.tagged || n.new);
+  $("#set-iso-st").textContent = done ? t("完了しています。ArtiTail からはほかの端末に届きません。") : "";
+  $("#set-iso-steps").hidden = done;
+  $("#set-iso-steps").replaceChildren(...[
+    t("下のポリシーをコピーして、Tailscale の管理画面の Access controls に足します。保存できなければ、何も変わりません。"),
+    t("Machines で、{0} と {1} に tag:artitail を、{2} に tag:artitail-share を付けます。", app.name, files.name, share.name),
+    t("公開リンクがオンなら、オフにしてからオンに戻します。"),
+  ].map(s => el("li", { textContent: s })));
+}
+$("#set-iso-copy").addEventListener("click", e => navigator.clipboard.writeText(isoPolicy)
+  .then(() => e.target.textContent = t("コピーしました"), () => e.target.textContent = t("コピーできませんでした")));

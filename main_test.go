@@ -8,6 +8,8 @@ import (
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/views"
+
+	"artitail/internal/server"
 )
 
 // One data folder, one artitail; and only this user can look into it
@@ -35,20 +37,26 @@ func TestLockDir(t *testing.T) {
 func TestIsOwnerOf(t *testing.T) {
 	me := &ipnstate.PeerStatus{UserID: 7}
 	who := func(n *tailcfg.Node) *apitype.WhoIsResponse { return &apitype.WhoIsResponse{Node: n} }
-	tagged := views.SliceOf([]string{"tag:server"})
+	owner := func(n *tailcfg.Node) *apitype.WhoIsResponse {
+		return &apitype.WhoIsResponse{Node: n, CapMap: tailcfg.PeerCapMap{server.OwnerCap: nil}}
+	}
+	tagged := views.SliceOf([]string{"tag:artitail"})
 	for name, c := range map[string]struct {
 		w    *apitype.WhoIsResponse
 		self *ipnstate.PeerStatus
 		want bool
 	}{
-		"my device":            {who(&tailcfg.Node{User: 7}), me, true},
-		"someone else's":       {who(&tailcfg.Node{User: 8}), me, false},
-		"a tagged device":      {who(&tailcfg.Node{User: 7, Tags: []string{"tag:ci"}}), me, false},
-		"this node tagged":     {who(&tailcfg.Node{User: 7}), &ipnstate.PeerStatus{UserID: 7, Tags: &tagged}, false},
-		"no user on this node": {who(&tailcfg.Node{User: 0}), &ipnstate.PeerStatus{}, false},
-		"unknown device":       {&apitype.WhoIsResponse{}, me, false},
-		"no answer from WhoIs": {nil, me, false},
-		"no status of our own": {who(&tailcfg.Node{User: 7}), nil, false},
+		"my device":                                  {who(&tailcfg.Node{User: 7}), me, true},
+		"someone else's":                             {who(&tailcfg.Node{User: 8}), me, false},
+		"a tagged device":                            {who(&tailcfg.Node{User: 7, Tags: []string{"tag:ci"}}), me, false},
+		"this node tagged":                           {who(&tailcfg.Node{User: 7}), &ipnstate.PeerStatus{UserID: 7, Tags: &tagged}, false},
+		"tagged, the policy's owner":                 {owner(&tailcfg.Node{User: 7}), &ipnstate.PeerStatus{Tags: &tagged}, true},
+		"tagged, a bot the policy names":             {owner(&tailcfg.Node{User: 7, Tags: []string{"tag:ci"}}), &ipnstate.PeerStatus{Tags: &tagged}, false},
+		"untagged: the policy's grant doesn't count": {owner(&tailcfg.Node{User: 8}), me, false},
+		"no user on this node":                       {who(&tailcfg.Node{User: 0}), &ipnstate.PeerStatus{}, false},
+		"unknown device":                             {&apitype.WhoIsResponse{}, me, false},
+		"no answer from WhoIs":                       {nil, me, false},
+		"no status of our own":                       {who(&tailcfg.Node{User: 7}), nil, false},
 	} {
 		if got := isOwnerOf(c.w, c.self); got != c.want {
 			t.Errorf("%s: %v", name, got)

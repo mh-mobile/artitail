@@ -9,7 +9,7 @@
 
 ## Who may do what
 
-Access control is the tailnet: anyone who can reach the nodes can read, publish and delete, and export and import backups (a bot only reads and publishes its own, see [Bots](#bots)). Restrict it with tailnet ACLs if needed. Some things are the owner's alone (the tailnet user ArtiTail's node belongs to): [share links](sharing.md), [Ask AI and comments](ask-ai.md).
+Access control is the tailnet: anyone who can reach the nodes can read, publish and delete, and export and import backups (a bot only reads and publishes its own, see [Bots](#bots)). Restrict it with tailnet ACLs if needed. Some things are the owner's alone (the tailnet user ArtiTail's node belongs to, or once it is tagged, who the policy names): [share links](sharing.md), [Ask AI and comments](ask-ai.md).
 Each version records who published it (`created_by`, from Tailscale WhoIs; publishing clients can't set it, but a restored backup keeps what its zip says).
 The UI page runs under a strict CSP (its one inline script pinned by hash, no framing), and every host answers only to its own host name.
 
@@ -29,3 +29,23 @@ A tailnet device that joined with a tag is a bot: Grok Bot as `tag:grokbot`, say
   ]
   ```
   Rules add up: a `"src": ["*"]` rule would still let the bot reach everything. With this ACL, `files_url` and `entry_url` don't open for a bot, nor does the artifact at `view_url`; `get_artifact`'s `text` is what it reads. To let a bot open its own artifacts' file URLs, also allow it the files host on port 443.
+
+## Protect your other devices
+
+ArtiTail's nodes join the tailnet as your devices, so they can reach everything your devices can. Their keys are in `~/Library/Application Support/artitail` (`-state`): anyone who copies that folder (a backup, another app, malware) can join as ArtiTail and reach your other devices, such as another Mac's file sharing or SSH. To keep that to ArtiTail alone, tag its nodes. This is optional; installing doesn't need it.
+
+Settings › Protect your other devices shows whether each node is tagged, and the steps:
+1. Copy the policy shown there and add it in Access controls in the admin console. It makes `tag:artitail` and `tag:artitail-share` yours, names you the owner (the `github.com/mh-mobile/artitail/cap/owner` capability: a tagged node belongs to no user), allows Funnel on the share node only, and keeps ArtiTail's tags out of every rule's `src`, so they reach nothing. Rules add up: a rule whose `src` is `"*"` (the default policy has one, in `acls` or `grants`) would still let them reach everything, so replace its `"*"` with the list the policy shows (your devices, and the tags of your other tagged devices, which keep what they had). Its `tests` are checked when you save; a policy that doesn't save changes nothing.
+2. In Machines, tag `artitail` and `artitail-files` with `tag:artitail`, and `artitail-share` with `tag:artitail-share` (it joins the first time share links are turned on). Tag after the policy is saved: a tagged node with no owner in the policy lets no one use the owner's things until it is.
+3. If share links are on, turn them off and on again. When every node shows "Tagged", it is done.
+
+- A node once tagged asks for its tags again whenever it logs in (the tags are kept in `artitail-tags` in its folder): without that, one whose key expired would log in again as your device. If its tags are gone anyway, the settings and the log say so. To join untagged again, delete that file and the node's tags in the admin console.
+- Tagged nodes' keys don't expire by default. That keeps ArtiTail running unattended; a leaked key works until you delete the machine.
+- Tagging stops ArtiTail from reaching your devices. It doesn't stop someone holding its keys from being ArtiTail: your browser, iPhone and agents would go on talking to them (an agent could be sent false tools or pages, a backup imported there would be theirs). The same folder holds the APNs key, and `data/` (with the share links) is under it.
+
+If ArtiTail's state folder may have leaked:
+1. Delete its three machines in the admin console (Machines). This stops the keys at once.
+2. Revoke the APNs key on the Apple Developer site (Keys), if you put one there.
+3. Revoke share links you no longer trust (Settings). Then restart ArtiTail: it joins as new nodes, through the login links in the log.
+
+To keep the folder out of copies: `tmutil addexclusion ~/Library/Application\ Support/artitail` (Time Machine; back up artifacts with [Export](usage.md#backup) instead), and FileVault on.
