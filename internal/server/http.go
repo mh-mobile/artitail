@@ -34,6 +34,7 @@ type App struct {
 	Share    *ShareNode // the public server they're served from
 	Settings *store.SettingsFile
 	Ask      *asker // AI questions about an artifact; nil: off (tests)
+	Push     *Push  // the owner's iPhones told of what's published; nil: no APNs key (push.go)
 	// Owner says whether a request comes from the person who owns this ArtiTail (its tailnet node); an error:
 	// the lookup failed (not "no": an import would drop the comments). nil: no one.
 	Owner func(*http.Request) (bool, error)
@@ -198,6 +199,7 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 	if a.Ask != nil {
 		a.askRoutes(mux)
 	}
+	a.pushRoutes(mux)
 	if mcpHandler != nil {
 		// Tool handlers only see request headers, so pass the caller's identity in one.
 		// Drop any client-sent copy first: it must not be forgeable.

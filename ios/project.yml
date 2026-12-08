@@ -45,10 +45,12 @@ targets:
     entitlements:
       path: ArtiTail/ArtiTail.entitlements
       properties:
+        aps-environment: development
         keychain-access-groups: [$(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared] # the server's address, read by the share extension
     dependencies:
       - target: ArtiTailShare
       - target: ArtiTailWidget
+      - target: ArtiTailNotify
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.mh-mobile.artitail
@@ -120,6 +122,36 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.mh-mobile.artitail.widget
+        TARGETED_DEVICE_FAMILY: "1,2"
+  ArtiTailNotify: # a notification's title, read over the tailnet (Apple is given only the artifact's id)
+    type: app-extension
+    platform: iOS
+    sources:
+      - ArtiTailNotify
+      - ArtiTail/Domain
+      - ArtiTail/Network
+      - ArtiTail/Localizable.xcstrings
+    info:
+      path: ArtiTailNotify/Info.plist
+      properties:
+        CFBundleDisplayName: ArtiTail
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ja
+        CFBundleLocalizations: [ja, en]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        ArtiTailKeychainGroup: $(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared # SharedAddress
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: ArtiTailNotify/ArtiTailNotify.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mh-mobile.artitail.notify
         TARGETED_DEVICE_FAMILY: "1,2"
   ArtiTailTests:
     type: bundle.unit-test

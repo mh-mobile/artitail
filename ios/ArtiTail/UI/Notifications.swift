@@ -1,0 +1,33 @@
+import SwiftUI
+import UserNotifications
+
+/// The app's side of push notifications: the token Apple gives this phone, and the artifact a tapped one opens
+@MainActor @Observable final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    private(set) var token: Data?
+    /// A tapped notification's artifact, until the list picks it up
+    var opened: String?
+
+    func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func application(_: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        token = deviceToken
+    }
+
+    /// Asked once (the system keeps the answer); then this phone is registered with Apple, and its token comes above
+    func ask() async {
+        guard (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true else { return }
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent _: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let id = response.notification.request.content.userInfo["id"] as? String
+        await MainActor.run { opened = id }
+    }
+}

@@ -1,0 +1,216 @@
+package server
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"io"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+type apnsReq struct {
+	path   string
+	header http.Header
+	body   []byte
+}
+
+// A fake APNs: what each phone was sent; gone: tokens whose app was removed (410)
+func fakeAPNs(t *testing.T, gone map[string]bool) (*httptest.Server, chan apnsReq) {
+	got := make(chan apnsReq, 10)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got <- apnsReq{r.URL.Path, r.Header.Clone(), b}
+		if gone[strings.TrimPrefix(r.URL.Path, "/3/device/")] {
+			w.WriteHeader(410)
+			w.Write([]byte(`{"reason":"Unregistered"}`))
+		}
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return srv, got
+}
+
+func pushKey(t *testing.T, dir string) *ecdsa.PrivateKey {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, _ := x509.MarshalPKCS8PrivateKey(k)
+	if err := os.WriteFile(filepath.Join(dir, "AuthKey_KEY1234567.p8"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// verifyJWT checks Apple's provider token: ES256 over r||s (64 bytes), the key id and the team
+func verifyJWT(t *testing.T, jwt string, pub *ecdsa.PublicKey, kid, team string) {
+	t.Helper()
+	parts := strings.Split(jwt, ".")
+	if len(parts) != 3 {
+		t.Fatalf("jwt %q", jwt)
+	}
+	dec := base64.RawURLEncoding.DecodeString
+	h, _ := dec(parts[0])
+	c, _ := dec(parts[1])
+	sig, _ := dec(parts[2])
+	var hd, cl map[string]any
+	json.Unmarshal(h, &hd)
+	json.Unmarshal(c, &cl)
+	if hd["alg"] != "ES256" || hd["kid"] != kid || cl["iss"] != team || cl["iat"] == nil {
+		t.Fatalf("jwt header %s claims %s", h, c)
+	}
+	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if len(sig) != 64 || !ecdsa.Verify(pub, sum[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
+		t.Fatalf("jwt signature (%d bytes) doesn't verify", len(sig))
+	}
+}
+
+// The signature is r||s padded to 32 bytes each: one in about 128 has a short r or s
+func TestAPNsJWTSignature(t *testing.T) {
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	for range 500 {
+		jwt, err := apnsJWT(k, "KEY1234567", "TEAM123456", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		verifyJWT(t, jwt, &k.PublicKey, "KEY1234567", "TEAM123456")
+	}
+}
+
+// The owner's phones are told of a new artifact and a new version (never the one that published it), with no
+// title; one whose app is gone is dropped
+func TestPush(t *testing.T) {
+	if p, err := LoadPush(t.TempDir(), filepath.Join(t.TempDir(), ".push.json")); p != nil || err != nil {
+		t.Fatalf("no key: %v %v", p, err)
+	}
+	gone := map[string]bool{}
+	srv, got := fakeAPNs(t, gone)
+	a, app, _ := newTestApp(t)
+	dir := t.TempDir()
+	key := pushKey(t, dir)
+	file := filepath.Join(a.Store.Dir(), ".push.json")
+	p, err := LoadPush(dir, file)
+	if err != nil || p == nil {
+		t.Fatal(p, err)
+	}
+	p.Hosts = map[string]string{"sandbox": srv.URL}
+	p.Client = srv.Client()
+	a.Push, a.Store.Published = p, p.Published
+	a.Owner = func(r *http.Request) (bool, error) { return r.Header.Get("X-Owner") != "no", nil }
+	a.Node = func(r *http.Request) (string, bool) { return r.Header.Get("X-Node"), false }
+
+	tokA, tokB := strings.Repeat("a1", 32), strings.Repeat("b2", 32)
+	reg := func(node, token string, hdr ...string) int {
+		body := `{"token":"` + token + `","team":"TEAM123456","env":"sandbox"}`
+		return do(app, "POST", "/api/push", body, append(append([]string{"X-Node", node}, page...), hdr...)...).Code
+	}
+	if c := reg("phoneC", strings.Repeat("c3", 32), "X-Owner", "no"); c != 403 {
+		t.Fatalf("not the owner: %d", c)
+	}
+	if c := reg("phoneA", "not-a-token"); c != 400 {
+		t.Fatalf("bad token: %d", c)
+	}
+	if reg("phoneA", tokA) != 200 || reg("phoneB", tokB) != 200 {
+		t.Fatal("register")
+	}
+
+	next := func() apnsReq {
+		t.Helper()
+		select {
+		case r := <-got:
+			return r
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing sent")
+		}
+		return apnsReq{}
+	}
+	none := func() {
+		t.Helper()
+		select {
+		case r := <-got:
+			t.Fatalf("also sent to %s", r.path)
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	type payload struct {
+		Aps struct {
+			Alert struct {
+				LocKey string `json:"loc-key"`
+			}
+			MutableContent int `json:"mutable-content"`
+		}
+		ID string
+		V  int
+	}
+
+	body, ct := multipartBody(t, map[string]string{"title": "誰にも見せないタイトル"}, map[string]string{"index.html": "x"})
+	rec := post(app, body, ct, "X-Node", "phoneA")
+	var out struct{ Artifact struct{ ID string } }
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	r := next()
+	none() // phoneA published it
+	if r.path != "/3/device/"+tokB {
+		t.Fatalf("sent to %s", r.path)
+	}
+	if r.header.Get("apns-topic") != pushTopic || r.header.Get("apns-push-type") != "alert" || r.header.Get("apns-collapse-id") != out.Artifact.ID {
+		t.Fatalf("headers %v", r.header)
+	}
+	verifyJWT(t, strings.TrimPrefix(r.header.Get("authorization"), "bearer "), &key.PublicKey, "KEY1234567", "TEAM123456")
+	if strings.Contains(string(r.body), "誰にも") || strings.Contains(string(r.body), "index.html") {
+		t.Fatalf("Apple was given the title or a file: %s", r.body)
+	}
+	var pl payload
+	json.Unmarshal(r.body, &pl)
+	if pl.ID != out.Artifact.ID || pl.V != 1 || pl.Aps.Alert.LocKey != "新しいアーティファクト" || pl.Aps.MutableContent != 1 {
+		t.Fatalf("payload %s", r.body)
+	}
+
+	// A new version from the Mac (no phone): both phones; B's app is gone, and B with it
+	gone[tokB] = true
+	publish(t, app, out.Artifact.ID, map[string]string{"index.html": "y"})
+	seen := map[string]bool{}
+	for range 2 {
+		r := next()
+		seen[r.path] = true
+		json.Unmarshal(r.body, &pl)
+		if pl.V != 2 || pl.Aps.Alert.LocKey != "新しい版" {
+			t.Fatalf("payload %s", r.body)
+		}
+	}
+	if !seen["/3/device/"+tokA] || !seen["/3/device/"+tokB] {
+		t.Fatalf("sent to %v", seen)
+	}
+	for i := 0; ; i++ {
+		b, _ := os.ReadFile(file)
+		if !strings.Contains(string(b), tokB) && strings.Contains(string(b), tokA) {
+			break
+		}
+		if i == 50 {
+			t.Fatalf("B kept: %s", b)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if fi, _ := os.Stat(file); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("%s is %v", file, fi.Mode())
+	}
+
+	// A phone's new token replaces its last
+	tokA2 := strings.Repeat("d4", 32)
+	reg("phoneA", tokA2)
+	if b, _ := os.ReadFile(file); strings.Contains(string(b), tokA) || !strings.Contains(string(b), tokA2) {
+		t.Fatalf("phones %s", b)
+	}
+}

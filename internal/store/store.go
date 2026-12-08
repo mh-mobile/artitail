@@ -197,6 +197,9 @@ type Store struct {
 	// with it and can't come back if the same id is imported later. If it fails, nothing is deleted (a link
 	// only dropped in memory would come back after a restart). nil: nothing to tell.
 	Deleted func(id string, v int) error
+	// Published hears of each version published (v 1: a new artifact), with the device that published it; not of
+	// a retry answered again. Called under the lock: it must not block or call the Store. nil: nothing to tell.
+	Published func(id string, v int, by string)
 	// reqs: the publishes done with a RequestID, by device and id, for reqKeep. Under mu.
 	// ponytail: in memory, forgotten on restart (a retry comes within minutes); keep them in meta.json if that bites
 	reqs map[string]reqDone
@@ -653,6 +656,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 			return nil, err
 		}
 		s.done(in, m)
+		s.told(in, m)
 		return m, nil
 	}
 	vdir := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version))
@@ -672,7 +676,14 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		return nil, err
 	}
 	s.done(in, m)
+	s.told(in, m)
 	return m, nil
+}
+
+func (s *Store) told(in, m *Meta) {
+	if s.Published != nil {
+		s.Published(m.ID, m.Version, in.Creator)
+	}
 }
 
 // create puts a new artifact in place: its folder, with files (from tmp) and meta, is made in .tmp and goes in

@@ -4,6 +4,7 @@ import WidgetKit
 
 @main
 struct ArtiTailApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var server = Server()
 
     init() {
@@ -17,6 +18,7 @@ struct ArtiTailApp: App {
                 RootView()
                     .environment(server)
                     .environment(library)
+                    .environment(delegate)
                     .id(server.url) // another server: nothing of the last one's kept
             } else {
                 SetupView().environment(server)
@@ -28,6 +30,7 @@ struct ArtiTailApp: App {
 /// The list and the artifact picked: side by side on an unfolded phone, one at a time folded.
 struct RootView: View {
     @Environment(Library.self) private var library
+    @Environment(AppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var selected: Row.ID?
 
@@ -53,7 +56,16 @@ struct RootView: View {
             if now == .active { Task { await library.refresh() } }
             if now == .background { WidgetCenter.shared.reloadAllTimelines() } // what was added or done here, on the home screen
         }
-        .onOpenURL { url in // artitail://open?id=<id> (a notification)
+        // Notifications: asked of the owner only (the server tells no one else); a tapped one opens its artifact
+        .onChange(of: library.isOwner, initial: true) { _, owner in if owner { Task { await delegate.ask() } } }
+        .onChange(of: delegate.token, initial: true) { _, t in if let t { Task { await library.registerPush(t) } } }
+        .onChange(of: delegate.opened, initial: true) { _, id in
+            if let id {
+                selected = id
+                delegate.opened = nil
+            }
+        }
+        .onOpenURL { url in // artitail://open?id=<id> (a widget)
             if let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value {
                 selected = id
             }

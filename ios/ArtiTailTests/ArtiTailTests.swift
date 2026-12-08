@@ -394,3 +394,25 @@ import Testing
     #expect(thumb.width == 200 && thumb.height == 150)
     #expect(Set(server.asked) == ["/api/artifacts", "/api/artifacts/a/thumb", "/api/artifacts/b/thumb"]) // not c's
 }
+
+/// Notifications: the team read from the keychain group filled in at build (none when it wasn't), and the phone
+/// registered as the server reads it
+@Test func pushRegistration() async throws {
+    #expect(pushTeam("ABCDE12345.io.github.mh-mobile.artitail.shared") == "ABCDE12345")
+    #expect(pushTeam("$(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared") == nil)
+    #expect(pushTeam(nil) == nil && pushTeam("abcde12345.x") == nil && pushTeam("ABC.x") == nil)
+
+    final class Server: Transport, @unchecked Sendable {
+        var sent: URLRequest?
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            sent = r
+            return (Data(#"{"on":true}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let s = Server()
+    #expect(try await API(base: URL(string: "https://a.example")!, transport: s).registerPush(token: "ab12", team: "ABCDE12345", env: "sandbox"))
+    let r = try #require(s.sent)
+    #expect(r.httpMethod == "POST" && r.url?.path() == "/api/push" && r.value(forHTTPHeaderField: "Artitail-App") == "1")
+    #expect(r.value(forHTTPHeaderField: "Content-Type") == "application/json")
+    #expect(try JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: String] == ["token": "ab12", "team": "ABCDE12345", "env": "sandbox"])
+}

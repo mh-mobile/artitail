@@ -49,6 +49,18 @@ import Observation
         await read()
     }
 
+    /// This phone told of what's published, the owner's only: Apple's token for it, and the app's team (the key
+    /// the Mac signs with is of it)
+    func registerPush(_ token: Data) async {
+        guard isOwner, let team = pushTeam(Bundle.main.object(forInfoDictionaryKey: "ArtiTailKeychainGroup") as? String) else { return }
+        #if DEBUG
+        let env = "sandbox" // a build from Xcode: Apple's sandbox
+        #else
+        let env = "production"
+        #endif
+        _ = try? await api.registerPush(token: token.map { String(format: "%02x", $0) }.joined(), team: team, env: env)
+    }
+
     /// The list again, as far as it was read; an opened artifact with a new version, read again
     func refresh() async {
         await read()
