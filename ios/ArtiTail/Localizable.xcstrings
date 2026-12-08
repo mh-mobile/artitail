@@ -884,6 +884,56 @@
         }
       }
     },
+    "直してもらう": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revise with claude"
+          }
+        }
+      }
+    },
+    "claude が直しています…（終わると新しい版が出ます）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "claude is revising it… (a new version comes when done)"
+          }
+        }
+      }
+    },
+    "直せませんでした：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't revise it: %@"
+          }
+        }
+      }
+    },
+    "v%lld で %lld 件に対応": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld addressed in v%1$lld"
+          }
+        }
+      }
+    },
+    "（%lld 件は見送り：%@）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (%1$lld left: %2$@)"
+          }
+        }
+      }
+    },
     "エージェントに頼む文を送る": {
       "localizations": {
         "en": {

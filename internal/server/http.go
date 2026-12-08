@@ -231,8 +231,13 @@ func (a *App) describe(r *http.Request, m *store.Meta) map[string]any {
 	_, bot := a.device(r)
 	store.ForBot(m, bot)
 	out := map[string]any{"artifact": m, "view_url": a.ViewURL(m), "entry_url": a.FileURL(m, m.Entry), "related": a.relatedRows(r, m)}
-	if m.Unread() && a.isOwner(r) { // the owner's alone, as ownersRows
-		out["unread"] = true
+	if owner := a.isOwner(r); owner { // the owner's alone, as ownersRows
+		if m.Unread() {
+			out["unread"] = true
+		}
+		if rv := a.reviseView(r, m.ID); rv != nil {
+			out["revise"] = rv
+		}
 	}
 	return out
 }

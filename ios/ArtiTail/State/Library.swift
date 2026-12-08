@@ -26,6 +26,8 @@ import Observation
     private(set) var details: [String: Artifact] = [:]
     /// What's related to the artifacts opened, both ways
     private(set) var related: [String: [Related]] = [:]
+    /// How the last 直してもらう of an opened artifact went (the owner's only)
+    private(set) var revisions: [String: Revise] = [:]
     /// Ones that couldn't be read, and why (deleted elsewhere: not found)
     private(set) var detailErrors: [String: String] = [:]
 
@@ -69,7 +71,7 @@ import Observation
     func refresh() async {
         await read()
         for (id, a) in details {
-            if let r = rows.first(where: { $0.id == id }), r.version != a.version || (r.openComments ?? 0) != a.openComments {
+            if revisions[id]?.isRunning == true || rows.first(where: { $0.id == id }).map({ $0.version != a.version || ($0.openComments ?? 0) != a.openComments }) == true {
                 await open(id)
             }
         }
@@ -119,6 +121,7 @@ import Observation
             let r = try await api.artifact(id)
             details[id] = r.artifact
             related[id] = r.related ?? []
+            revisions[id] = r.revise
             if r.unread == true, (seenHere[id] ?? 0) < r.artifact.version { unread.insert(id) } else { unread.remove(id) }
             detailErrors[id] = nil
         } catch is CancellationError {
@@ -127,6 +130,17 @@ import Observation
             detailErrors[id] = String(localized: "見つかりません")
         } catch {
             if details[id] == nil { detailErrors[id] = Library.say(error) }
+        }
+    }
+
+    /// 直してもらう: claude on the Mac revises `id` from its open comments; read again every few seconds until it ends
+    func revise(_ id: String) async throws {
+        revisions[id] = try await api.revise(id)
+        var tries = 0 // ponytail: polls; the server's 5 minutes are 100 of them
+        while revisions[id]?.isRunning == true, tries < 120 {
+            tries += 1
+            try await Task.sleep(for: .seconds(3))
+            await open(id)
         }
     }
 

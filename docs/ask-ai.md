@@ -21,3 +21,13 @@ The speech-bubble button in the viewer (owner only, like Ask AI) keeps notes for
 - The agent doesn't pick comments up by itself: when you want it to act, send it the request from the comments panel. On iPhone the button is "Send a request for your agent" and opens the share sheet; elsewhere it is "Copy a request for your agent", to paste into Claude Code.
 - Only the owner writes them: through the app, or (marking done) an agent on the owner's own device, or a bot on an artifact it made (it made the version that addresses them; it can't add one). Another tailnet user can't add one or mark one done, because the agent that reads them acts with its tools. Like the artifact itself, anyone on the tailnet can read them, so don't put secrets in them.
 - Up to 100 per artifact, 1000 characters each. They're kept in `meta.json` and in backups; importing from the app keeps them only for the owner. A backup's comments reach your agent, so import only zips you made.
+
+## Have it fixed
+
+"Have it fixed" in the comments panel has the claude on the Mac that runs ArtiTail revise the page along the open comments and publish it as a new version, without you going to the Mac. Owner only, and only while Ask AI is on (it uses that setting).
+
+- claude runs without tools, as for Ask AI. All it can give back is a list of "replace this text with that", the ids of the comments it handled, and those it skipped with why. ArtiTail applies them to the page and publishes a new version that keeps the other files (`KeepFiles`), made by `claude`, unread, with the usual notification.
+- Earlier versions stay. If you don't like it, delete the new version.
+- It works on a page whose entry is HTML, Markdown or SVG, UTF-8, 200 KB at most; not on videos, PDFs or images.
+- claude gets the whole entry, its file name, the title and the open comments; they go to Anthropic through your Claude Code.
+- One at a time, 5 minutes at most, never alongside Ask AI. When the replacements don't fit the page or another version came out meanwhile, no version is made and the panel says why. The result is kept in the server's memory only, until it restarts.

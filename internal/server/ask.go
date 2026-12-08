@@ -60,10 +60,12 @@ type asker struct {
 	slot    chan struct{} // one run at a time: it spends the owner's plan
 	timeout time.Duration
 	wait    time.Duration // for the slot, so asking again right after stopping isn't refused
+	revTime time.Duration // a revision's (revise.go): it writes the whole edit list before anything shows
 
 	mu     sync.Mutex
-	pgid   int  // the running claude's process group; 0: none
-	closed bool // the service is stopping (StopAll): no more runs
+	pgid   int                     // the running claude's process group; 0: none
+	closed bool                    // the service is stopping (StopAll): no more runs
+	revs   map[string]*reviseState // revise.go: the last revision of each artifact, in memory only
 }
 
 // StopAll kills the running claude and everything in its group, and refuses runs from now on. For the
@@ -94,6 +96,8 @@ func NewAsker(claude, dir string) *asker {
 		slot:    make(chan struct{}, 1),
 		timeout: 2 * time.Minute,
 		wait:    2 * time.Second,
+		revTime: 5 * time.Minute,
+		revs:    map[string]*reviseState{},
 	}
 }
 
@@ -120,11 +124,11 @@ func findClaude(flagPath, home string) string {
 	return ""
 }
 
-func askArgs() []string {
+func askArgs(system string) []string {
 	return []string{"-p", "--model", "sonnet",
 		// No tools, MCP servers, user settings (hooks), customizations (CLAUDE.md, plugins, skills) or commands
 		"--tools", "", "--safe-mode", "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", "",
-		"--no-session-persistence", "--system-prompt", askSystem,
+		"--no-session-persistence", "--system-prompt", system,
 		"--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose"}
 }
 
@@ -156,6 +160,7 @@ func (a *App) askRoutes(mux *http.ServeMux) {
 		writeJSON(w, map[string]any{"on": in.On, "available": a.Ask.bin != "", "owner": true, "claude": homeless(a.Ask.bin)})
 	})))
 	mux.HandleFunc("POST /api/artifacts/{id}/versions/{v}/ask", uiOnly(a.ownerOnly(a.askOne)))
+	mux.HandleFunc("POST /api/artifacts/{id}/revise", uiOnly(a.ownerOnly(a.revise)))
 }
 
 // askOne answers one question as NDJSON lines: {"t": text} as it comes, then {"done": true} or {"error": why}.
@@ -229,7 +234,7 @@ func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 		}
 		return rc.Flush()
 	}
-	err = a.Ask.run(r.Context(), msg, func(t string) error { return send(map[string]string{"t": t}) })
+	err = a.Ask.run(r.Context(), askSystem, a.Ask.timeout, msg, func(t string) error { return send(map[string]string{"t": t}) })
 	switch {
 	case r.Context().Err() != nil: // the page stopped it or went away
 	case err != nil:
@@ -243,8 +248,8 @@ var errAskTool = words{"安全のため止めました（claude が道具を使�
 
 // run feeds msg to claude and passes the answer's text to out as it comes. Its errors are short and meant
 // for the person; details (stderr) go to the log only, since they name local paths.
-func (k *asker) run(parent context.Context, msg []byte, out func(string) error) error {
-	ctx, cancel := context.WithTimeout(parent, k.timeout)
+func (k *asker) run(parent context.Context, system string, timeout time.Duration, msg []byte, out func(string) error) error {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	// A new folder of its own every time, in one emptied first (we hold the slot, so no other run is in it).
 	// What an earlier run left that can't be removed stops it: claude looks at parent folders too.
@@ -262,7 +267,7 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 		return words{"作業フォルダを作れませんでした", "Couldn't make the work folder"}
 	}
 	defer os.RemoveAll(dir)
-	cmd := exec.CommandContext(ctx, k.bin, askArgs()...)
+	cmd := exec.CommandContext(ctx, k.bin, askArgs(system)...)
 	cmd.Dir, cmd.Env = dir, k.env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) } // claude and anything it started
@@ -315,7 +320,7 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 	case res == errAskDone:
 		return nil
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return words{fmt.Sprintf("時間切れです（%d 分）", int(k.timeout.Minutes())), fmt.Sprintf("Timed out (%d min)", int(k.timeout.Minutes()))}
+		return words{fmt.Sprintf("時間切れです（%d 分）", int(timeout.Minutes())), fmt.Sprintf("Timed out (%d min)", int(timeout.Minutes()))}
 	case res == errAskEnded:
 		log.Printf("ask: claude ended without an answer: %v", werr) // not its stderr: it can carry the artifact
 		return words{"claude が答えずに終わりました", "claude ended without answering"}

@@ -25,6 +25,8 @@ for (const b of ["#reload", "#vreload"]) $(b).addEventListener("click", async ()
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
 // A version published while the viewer stays open shows up: the open artifact is read again now and then (one small GET)
 setInterval(() => { const id = parseHash().id; if (id && id !== gone && document.visibilityState === "visible") fetchOne(id); }, 30000);
+// While claude revises it (13-comments.js), sooner: its new version comes in seconds
+setInterval(() => { const id = parseHash().id; if (id && cur?.id === id && cur.revise?.running && document.visibilityState === "visible") fetchOne(id); }, 3000);
 addEventListener("hashchange", show);
 addEventListener("focus", () => { if (cur?.unread) show(); }); // looked at again: read (markSeen)
 // ↑/↓ or j/k move through the list (not while typing).
@@ -57,6 +59,7 @@ async function fetchOne(id) {
   if (seen !== puts && cur?.id === id) return; // a write's answer came meanwhile: newer than this
   if (!$("#offline").hidden) load(); // back after a failed read: the list says whether all is well again (and hides it)
   m.unread = !!j.unread && !(seenV.get(id) >= m.version); // the owner's alone: the server says it to them only
+  m.revise = j.revise; // the owner's too: how 直してもらう went (13-comments.js)
   cur = m; rel = { id, rows: j.related || [] };
   const i = all.findIndex(x => x.id === id), row = brief(m);
   if (i >= 0 && JSON.stringify(all[i]) !== JSON.stringify(row)) { all[i] = row; apply(); } // its row too (a new version)
