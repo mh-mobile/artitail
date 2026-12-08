@@ -195,6 +195,7 @@ const EN = {
   "ほかの端末を守る": "Protect your other devices",
   "そのほか": "More",
   "未設定": "Not set up",
+  "途中（あと {0} 台）": "In progress ({0} to go)",
   "タグが外れたノードがあります": "A node lost its tags",
   "ArtiTail の鍵が漏れても、その鍵で同じ tailnet のほかの端末に届かないようにします。しなくても使えます。": "Even if ArtiTail's keys leak, they can't reach your other devices on the tailnet. ArtiTail works without this too.",
   "ポリシーを見る": "Show the policy",
