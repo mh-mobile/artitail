@@ -287,8 +287,11 @@ struct RowView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(row.title).font(.headline).lineLimit(2)
                     Spacer(minLength: 0)
-                    Text(row.updated, format: .relative(presentation: .named, unitsStyle: .narrow))
-                        .font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
+                    // Drawn again each minute: a row read again unchanged isn't, and "3分前" would stay
+                    TimelineView(.everyMinute) { _ in
+                        Text(row.updated, format: .relative(presentation: .named, unitsStyle: .narrow))
+                    }
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
                 }
                 meta
                 if let hit {
