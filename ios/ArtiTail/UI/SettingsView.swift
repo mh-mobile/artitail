@@ -1,28 +1,121 @@
 import SwiftUI
+import UserNotifications
 
-/// Which server, and the page for what the app doesn't do itself (asking AI, share links, settings).
+/// Which server, whether this phone is told of what's published, and the page for what the app doesn't do itself.
 struct SettingsView: View {
     @Environment(Server.self) private var server
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @State private var notifications: UNAuthorizationStatus?
+    @State private var leaving = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("接続先") {
-                    if let u = server.url { Text(u.host() ?? u.absoluteString).textSelection(.enabled) }
-                    Button("Web で開く") { if let u = server.url { openURL(u) } }
-                    Button("別の ArtiTail に接続", role: .destructive) { dismiss(); server.forget() }
+                Section {
+                    HStack(spacing: 14) {
+                        Image("Logo").resizable().frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 13)).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("ArtiTail").font(.title3.bold())
+                            let off = if case .failed = server.library?.phase { true } else { false }
+                            HStack(spacing: 6) {
+                                Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(off ? .orange : .green)
+                                Text(off ? "つながりません" : "接続中")
+                            }
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
                 }
                 Section {
-                    LabeledContent("アプリ", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                    LabeledContent {
+                        Text(server.url?.host() ?? "").lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    } label: {
+                        Label { Text("サーバー") } icon: { Tile("server.rack", .blue) }
+                    }
+                    Button { if let u = server.url { openURL(u) } } label: {
+                        SettingRow("Web で開く", "safari", .orange, trailing: "arrow.up.right")
+                    }
+                    .tint(.primary)
                 } footer: {
                     Text("共有リンク、アイコンの色などは、Web のページで使えます。")
+                }
+                Section {
+                    Button { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(u) } } label: {
+                        SettingRow("通知", "bell.badge.fill", .red, value: say(notifications))
+                    }
+                    .tint(.primary)
+                } footer: {
+                    Text("新しいアーティファクトと新しい版を知らせます。この iPhone から公開したものは知らせません。")
+                }
+                Section {
+                    LabeledContent {
+                        Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                    } label: {
+                        Label { Text("バージョン") } icon: { Tile("info", .gray) }
+                    }
+                }
+                Section {
+                    Button(role: .destructive) { leaving = true } label: {
+                        Label { Text("別の ArtiTail に接続") } icon: { Tile("arrow.left.arrow.right", .red) }
+                    }
+                    .confirmationDialog("この ArtiTail から離れますか？", isPresented: $leaving, titleVisibility: .visible) {
+                        Button("離れる", role: .destructive) { dismiss(); server.forget() }
+                    } message: {
+                        Text("サーバーの中身は消えません。アドレスを入れ直せば戻れます。")
+                    }
                 }
             }
             .navigationTitle("設定")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } } }
+            // Read again on coming back from the Settings app
+            .task { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                Task { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+            }
         }
+    }
+
+    private func say(_ s: UNAuthorizationStatus?) -> String {
+        switch s {
+        case .authorized, .provisional, .ephemeral: String(localized: "オン")
+        case .denied: String(localized: "オフ")
+        case .notDetermined: String(localized: "未設定")
+        default: ""
+        }
+    }
+}
+
+/// A row that goes somewhere: its tile and title, a value, and a chevron (or another mark)
+private struct SettingRow: View {
+    let title: LocalizedStringKey, symbol: String, color: Color
+    var value = "", trailing = "chevron.right"
+
+    init(_ title: LocalizedStringKey, _ symbol: String, _ color: Color, value: String = "", trailing: String = "chevron.right") {
+        (self.title, self.symbol, self.color, self.value, self.trailing) = (title, symbol, color, value, trailing)
+    }
+
+    var body: some View {
+        HStack {
+            Label { Text(title) } icon: { Tile(symbol, color) }
+            Spacer()
+            Text(value).foregroundStyle(.secondary)
+            Image(systemName: trailing).font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+    }
+}
+
+/// The settings' icon: a white symbol on a colored rounded square
+struct Tile: View {
+    let symbol: String, color: Color
+    init(_ symbol: String, _ color: Color) { (self.symbol, self.color) = (symbol, color) }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 30, height: 30)
+            .background(color.gradient, in: .rect(cornerRadius: 7))
     }
 }

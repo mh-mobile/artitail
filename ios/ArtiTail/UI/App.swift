@@ -81,28 +81,58 @@ struct SetupView: View {
     @State private var trying = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("artitail.example.ts.net", text: $text)
-                        .textContentType(.URL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onSubmit(go)
-                } header: {
-                    Text("ArtiTail のアドレス")
-                } footer: {
-                    Text("Safari で開いているアドレスです。Tailscale をオンにしてから接続してください。")
+        ScrollView {
+            VStack(spacing: 28) {
+                VStack(spacing: 12) {
+                    Image("Logo").resizable().frame(width: 96, height: 96)
+                        .clipShape(.rect(cornerRadius: 22))
+                        .shadow(color: .pink.opacity(0.35), radius: 18, y: 6)
+                        .accessibilityHidden(true)
+                    Text("ArtiTail").font(.largeTitle.bold())
+                    Text("AI が作ったものを、tailnet の中で").font(.subheadline).foregroundStyle(.secondary)
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                .padding(.top, 48)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("ArtiTail のアドレス").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Image(systemName: "globe").foregroundStyle(.secondary)
+                        TextField("artitail.example.ts.net", text: $text)
+                            .textContentType(.URL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.go)
+                            .onSubmit(go)
+                    }
+                    .padding(.horizontal, 16).frame(height: 52)
+                    .background(.fill.tertiary, in: .rect(cornerRadius: 14))
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red)
+                    }
+                }
+
                 Button(action: go) {
-                    if trying { ProgressView() } else { Text("接続") }
+                    ZStack {
+                        Text("接続").opacity(trying ? 0 : 1)
+                        if trying { ProgressView().tint(.white) }
+                    }
+                    .font(.headline).frame(maxWidth: .infinity).frame(height: 52)
                 }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: 14))
                 .disabled(trying || text.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                VStack(alignment: .leading, spacing: 14) {
+                    Step(n: 1, "iPhone の Tailscale をオンにします。")
+                    Step(n: 2, "Safari で ArtiTail を開いているアドレスを入れます。")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .navigationTitle("ArtiTail")
+            .padding(.horizontal, 24)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func go() {
@@ -112,5 +142,20 @@ struct SetupView: View {
             do { try await server.connect(text) } catch { self.error = Library.say(error) }
             trying = false
         }
+    }
+}
+
+/// A numbered step of the first launch
+private struct Step: View {
+    let n: Int, text: LocalizedStringKey
+    init(n: Int, _ text: LocalizedStringKey) { (self.n, self.text) = (n, text) }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("\(n)").font(.footnote.bold()).foregroundStyle(.white)
+                .frame(width: 22, height: 22).background(Color.accentColor, in: .circle)
+            Text(text).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

@@ -56,16 +56,6 @@
         }
       }
     },
-    "Safari で開いているアドレスです。Tailscale をオンにしてから接続してください。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The address you open it at in Safari. Turn Tailscale on, then connect."
-          }
-        }
-      }
-    },
     "Web で開く": {
       "localizations": {
         "en": {
@@ -280,16 +270,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cancel"
-          }
-        }
-      }
-    },
-    "アプリ": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App"
           }
         }
       }
@@ -1376,6 +1356,146 @@
           "stringUnit": {
             "state": "translated",
             "value": "New artifact"
+          }
+        }
+      }
+    },
+    "AI が作ったものを、tailnet の中で": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What AI made, inside your tailnet"
+          }
+        }
+      }
+    },
+    "iPhone の Tailscale をオンにします。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Tailscale on this iPhone."
+          }
+        }
+      }
+    },
+    "Safari で ArtiTail を開いているアドレスを入れます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the address Safari opens ArtiTail at."
+          }
+        }
+      }
+    },
+    "サーバー": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server"
+          }
+        }
+      }
+    },
+    "通知": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications"
+          }
+        }
+      }
+    },
+    "オン": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On"
+          }
+        }
+      }
+    },
+    "オフ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        }
+      }
+    },
+    "未設定": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not set"
+          }
+        }
+      }
+    },
+    "バージョン": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        }
+      }
+    },
+    "接続中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected"
+          }
+        }
+      }
+    },
+    "新しいアーティファクトと新しい版を知らせます。この iPhone から公開したものは知らせません。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tells you of new artifacts and new versions, except those published from this iPhone."
+          }
+        }
+      }
+    },
+    "この ArtiTail から離れますか？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave this ArtiTail?"
+          }
+        }
+      }
+    },
+    "離れる": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave"
+          }
+        }
+      }
+    },
+    "サーバーの中身は消えません。アドレスを入れ直せば戻れます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing on the server is deleted. Enter the address again to come back."
           }
         }
       }
