@@ -294,18 +294,31 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg .shl .u { margin-top:2px; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
 .dlg .shl .b { display:flex; gap:6px; margin-top:8px; }
 .dlg .shl button { padding:5px 10px; border-radius:7px; background:var(--card); font-size:12.5px; }
-.dlg .shl li.addr { display:flex; align-items:center; gap:10px; } /* the address, its copy button at the right */
-.dlg .shl li.addr > div:first-child { flex:1; min-width:0; }
-.dlg .shl li.addr .b { margin-top:0; }
-.dlg .shl li.kv { display:flex; gap:12px; justify-content:space-between; } /* a node's name, then what it is */
-.dlg .shl li.kv > div:first-child { white-space:nowrap; }
-.dlg .shl li.kv > div:last-child { text-align:right; }
-.dlg ol.steps { padding-left:20px; }
-.dlg details.iso > summary { display:flex; justify-content:space-between; padding:10px 12px; margin-bottom:10px; border-radius:10px; background:var(--fill); font-size:13px; cursor:pointer; list-style:none; }
-.dlg details.iso > summary::-webkit-details-marker { display:none; }
-.dlg details.iso > summary .more { color:var(--muted); }
-.dlg details.iso > summary .more::after { content:" ›"; }
-.dlg details.iso[open] > summary .more::after { content:" ⌄"; }
+.dlg .hd { position:sticky; top:-20px; z-index:1; display:flex; align-items:center; gap:6px; margin:-20px -20px 4px; padding:14px 14px 10px 20px; background:var(--card); } /* stays while the page scrolls */
+.dlg .hd h2 { flex:1; margin:0; }
+.dlg .hd .x { flex:none; width:30px; height:30px; border-radius:50%; background:var(--fill); color:var(--muted); font-size:13px; }
+.dlg .hd .bk { flex:none; margin-left:-8px; padding:4px 8px; border-radius:8px; background:none; color:var(--link); font-size:15px; }
+.dlg .grp { border-radius:12px; background:var(--fill); overflow:hidden; } /* a group of rows, as in Settings on iOS */
+.dlg .grp .r { display:flex; align-items:center; gap:10px; width:100%; min-height:44px; margin:0; padding:10px 14px; color:var(--fg); font-size:14px; font-weight:400; text-align:left; background:none; border:0; border-radius:0; text-decoration:none; cursor:pointer; }
+.dlg .grp div.r { cursor:default; }
+.dlg .grp .r + .r { border-top:1px solid var(--line); }
+.dlg .grp a.r:hover, .dlg .grp label.r:hover, .dlg .grp button.r:hover { background:var(--hover); }
+.dlg .grp label.r:has(#imp:focus-visible) { outline:2px solid var(--link); outline-offset:-2px; }
+.dlg .grp .grow { flex:1; min-width:0; overflow-wrap:anywhere; }
+.dlg .grp small { display:block; margin-top:2px; font-size:12px; color:var(--muted); }
+.dlg .grp .val { flex:none; max-width:60%; color:var(--muted); font-size:13px; text-align:right; }
+.dlg .grp .val.err { margin:0; color:var(--danger); }
+.dlg .grp .chev { flex:none; color:var(--muted); font-size:20px; line-height:1; }
+.dlg .pb { flex:none; font-size:12.5px; padding:5px 12px; border-radius:999px; background:var(--fill); }
+.dlg .foot { margin:6px 4px 0; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.dlg .foot:empty { display:none; }
+.dlg .tog { appearance:none; -webkit-appearance:none; flex:none; position:relative; width:44px; height:26px; margin:0; border-radius:999px; background:rgba(120,120,128,.32); cursor:pointer; transition:background .2s var(--ease); }
+.dlg .tog::before { content:""; position:absolute; top:2px; left:2px; width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25); transition:transform .2s var(--ease); }
+.dlg .tog:checked { background:#34c759; }
+.dlg .tog:checked::before { transform:translateX(18px); }
+.dlg .tog:disabled { opacity:.5; cursor:default; }
+.dlg .tog:focus-visible { outline:2px solid var(--link); outline-offset:2px; }
+.dlg ol.steps { padding-left:20px; margin-top:12px; }
 .dlg details.pol { margin:0 0 8px; font-size:12.5px; }
 .dlg details.pol pre { margin:6px 0 0; padding:10px; border-radius:10px; background:var(--fill); font-size:11px; overflow:auto; max-height:240px; }
 .dlg .row .go:disabled { opacity:.5; cursor:default; }

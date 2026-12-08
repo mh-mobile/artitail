@@ -66,36 +66,43 @@
   <div class="choices"><label id="addm-file">ファイルを選ぶ<small>写真・動画・ファイル（いくつでも）</small><input id="pick" type="file" multiple></label><button id="addm-paste" type="button">貼り付けて追加<small>コピーした HTML・SVG・Markdown</small></button></div>
   <div class="row"><button id="addm-no" type="button">やめる</button></div>
 </dialog>
-<dialog id="set" class="dlg" aria-labelledby="set-h">
-  <h2 id="set-h">設定</h2>
+<dialog id="set" class="dlg" aria-labelledby="set-h" autofocus>
+  <div class="hd"><h2 id="set-h">設定</h2><button id="set-no" class="x" type="button" aria-label="閉じる">✕</button></div>
   <h2 class="sub">このアドレス</h2>
-  <p class="files">iPhone アプリで接続するときに入れるアドレスです。</p>
-  <ul class="shl"><li class="addr"><div id="set-addr"></div><div class="b"><button id="set-addr-copy" type="button">コピー</button></div></li></ul>
+  <div class="grp"><div class="r"><span class="grow" id="set-addr"></span><button id="set-addr-copy" class="pb" type="button">コピー</button></div></div>
+  <p class="foot">iPhone アプリで接続するときに入れるアドレスです。</p>
   <h2 class="sub">バックアップ</h2>
-  <div class="choices"><a id="set-export" href="/api/export" download>書き出す<small>すべての成果物と版を zip に</small></a><label id="set-import">読み込む<small>書き出した zip から。ここにある成果物はそのまま（ここで削除した版は戻りません）</small><input id="imp" type="file" accept=".zip,application/zip"></label></div>
+  <div class="grp">
+    <a class="r" id="set-export" href="/api/export" download><span class="grow">書き出す<small>すべての成果物と版を zip に</small></span><span class="chev" aria-hidden="true">›</span></a>
+    <label class="r" id="set-import"><span class="grow">読み込む<small>書き出した zip から。ここにある成果物はそのまま（ここで削除した版は戻りません）</small></span><span class="chev" aria-hidden="true">›</span><input id="imp" type="file" accept=".zip,application/zip"></label>
+  </div>
   <p class="err" id="set-msg" role="alert"></p>
   <h2 class="sub">公開リンク</h2>
-  <label class="sw"><input type="checkbox" id="set-share"> Tailscale を使っていない人にも見せる</label>
-  <p class="files" id="set-share-st"></p>
+  <div class="grp"><label class="r"><span class="grow">Tailscale を使っていない人にも見せる</span><input type="checkbox" class="tog" id="set-share"></label></div>
+  <p class="foot" id="set-share-st"></p>
   <ul class="shl" id="set-shares"></ul>
   <h2 class="sub">AI に聞く</h2>
-  <label class="sw"><input type="checkbox" id="set-ask"> 見ている成果物について、この Mac の Claude Code に聞く</label>
-  <p class="files" id="set-ask-st"></p>
-  <div id="set-iso" hidden>
-  <h2 class="sub">ほかの端末を守る</h2>
-  <details class="iso"><summary><span id="set-iso-sum"></span><span class="more">手順</span></summary>
+  <div class="grp"><label class="r"><span class="grow">見ている成果物について、この Mac の Claude Code に聞く</span><input type="checkbox" class="tog" id="set-ask"></label></div>
+  <p class="foot" id="set-ask-st"></p>
+  <h2 class="sub">そのほか</h2>
+  <div class="grp">
+    <button class="r" id="set-iso" type="button" hidden><span class="grow">ほかの端末を守る</span><span class="val" id="set-iso-sum"></span><span class="chev" aria-hidden="true">›</span></button>
+    <button class="r" id="set-colors-open" type="button"><span class="grow">アイコンの色</span><span class="chev" aria-hidden="true">›</span></button>
+  </div>
+</dialog>
+<dialog id="iso" class="dlg" aria-labelledby="iso-h" autofocus>
+  <div class="hd"><button id="iso-no" class="bk" type="button"><span aria-hidden="true">‹</span> 設定</button><h2 id="iso-h">ほかの端末を守る</h2></div>
   <p class="files">ArtiTail の鍵が漏れても、その鍵で同じ tailnet のほかの端末に届かないようにします。しなくても使えます。</p>
-  <ul class="shl" id="set-iso-nodes"></ul>
-  <p class="files" id="set-iso-st"></p>
+  <div class="grp" id="set-iso-nodes"></div>
+  <p class="foot" id="set-iso-st"></p>
   <ol class="files steps" id="set-iso-steps"></ol>
   <details class="pol"><summary>ポリシーを見る</summary><pre id="set-iso-policy"></pre></details>
-  <div class="row"><button id="set-iso-copy" type="button">ポリシーをコピー</button></div>
-  </details>
-  </div>
-  <h2 class="sub">アイコンの色</h2>
+  <div class="row"><button id="set-iso-copy" class="go" type="button">ポリシーをコピー</button></div>
+</dialog>
+<dialog id="colors" class="dlg" aria-labelledby="colors-h" autofocus>
+  <div class="hd"><button id="colors-no" class="bk" type="button"><span aria-hidden="true">‹</span> 設定</button><h2 id="colors-h">アイコンの色</h2></div>
   <div class="kcols" id="set-colors"></div>
   <p class="files" id="set-colors-st"></p>
-  <div class="row"><button id="set-no" type="button">閉じる</button></div>
 </dialog>
 <dialog id="df" class="dlg wide" aria-labelledby="df-h" tabindex="-1">
   <h2 id="df-h">前の版との差分</h2>

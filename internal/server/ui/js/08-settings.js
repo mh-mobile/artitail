@@ -4,6 +4,13 @@ let importing = false; // reopening the dialog meanwhile keeps the message and c
 const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
 $("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); $("#set-addr-copy").textContent = t("コピー"); $("#set").showModal(); aiStatus().then(refreshShares); isoStatus(); }); // links are the owner's
 $("#set-no").addEventListener("click", () => $("#set").close());
+// Two pages of their own, in place of the settings: back brings the settings again
+const subPage = (open, page, back) => {
+  $(open).addEventListener("click", () => { $("#set").close(); $(page).showModal(); });
+  $(back).addEventListener("click", () => { $(page).close(); $("#set").showModal(); });
+};
+subPage("#set-iso", "#iso", "#iso-no");
+subPage("#set-colors-open", "#colors", "#colors-no");
 // The address the iPhone app is given: a page added to the home screen shows none
 $("#set-addr").textContent = location.host;
 $("#set-addr-copy").addEventListener("click", e => navigator.clipboard.writeText(location.host)
@@ -85,19 +92,19 @@ async function isoStatus() {
   $("#set-iso-policy").textContent = j.policy;
   $("#set-iso-copy").textContent = t("ポリシーをコピー");
   const say = n => n.unknown ? t("わかりません") : n.lost ? t("タグが外れました。ほかの端末に届きます")
-    : n.new ? t("まだ参加していません（公開リンクをオンにすると参加します）")
+    : n.new ? t("まだ参加していません")
     : n.tagged ? (n.off ? t("タグあり（止まっています）") : t("タグあり")) : t("タグなし");
-  $("#set-iso-nodes").replaceChildren(...j.nodes.map(n => el("li", { className: "kv" },
-    el("div", { textContent: n.name }), el("div", { className: n.lost ? "err" : "", textContent: say(n) }))));
+  $("#set-iso-nodes").replaceChildren(...j.nodes.map(n => el("div", { className: "r" },
+    el("span", { className: "grow", textContent: n.name }), el("span", { className: n.lost ? "val err" : "val", textContent: say(n) }))));
   const done = j.nodes.every(n => n.tagged || n.new), lost = j.nodes.some(n => n.lost);
   $("#set-iso-sum").textContent = lost ? t("タグが外れたノードがあります") : done ? t("完了") : t("未設定");
-  $("#set-iso-sum").className = lost ? "err" : "";
+  $("#set-iso-sum").className = lost ? "val err" : "val";
   $("#set-iso-st").textContent = done ? t("完了しています。ArtiTail からはほかの端末に届きません。") : "";
   $("#set-iso-steps").hidden = done;
   $("#set-iso-steps").replaceChildren(...[
     t("下のポリシーをコピーして、Tailscale の管理画面の Access controls に足します。保存できなければ、何も変わりません。"),
     t("Machines で、{0} と {1} に tag:artitail を、{2} に tag:artitail-share を付けます。", app.name, files.name, share.name),
-    t("公開リンクがオンなら、オフにしてからオンに戻します。"),
+    t("公開リンクがオンなら、オフにしてからオンに戻します（{0} は、公開リンクを初めてオンにしたときに参加します）。", share.name),
   ].map(s => el("li", { textContent: s })));
 }
 $("#set-iso-copy").addEventListener("click", e => navigator.clipboard.writeText(isoPolicy)
