@@ -72,6 +72,18 @@ func TestUnread(t *testing.T) {
 	if seen(m.ID, 3) != 204 {
 		t.Error("a late word about v3")
 	}
+	// v4 and v5, neither seen; v5 goes: v4 is still unread
+	publish(t, app, m.ID, map[string]string{"a.html": "4"})
+	publish(t, app, m.ID, map[string]string{"a.html": "5"})
+	if _, err := a.Store.DeleteVersion(m.ID, 5); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := unread(m.ID); !r {
+		t.Error("the newest deleted: the one before, never seen, is read")
+	}
+	if seen(m.ID, 4); func() bool { r, _ := unread(m.ID); return r }() {
+		t.Error("seen v4, still unread")
+	}
 
 	// The owner's publish from the page is seen; another member's from the page, and an agent's, aren't
 	body, ct := multipartBody(t, map[string]string{"title": "t"}, map[string]string{"a.html": "x"})

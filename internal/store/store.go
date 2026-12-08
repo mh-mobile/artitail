@@ -69,17 +69,17 @@ type Meta struct {
 	RequestID string `json:"-"`
 	// IDLater: ID comes with the files (HTTP's multipart), so a request id is matched only once they are read
 	IDLater bool `json:"-"`
-	// Unseen: the version published that the owner hasn't seen yet; it is unread while that is the latest
-	// (Unread). Kept in meta.json (metaFile) only: what the owner has looked at is theirs, not in a response
+	// Unseen: the first version published that the owner hasn't seen; unread while the latest is it or newer
+	// (Unread: numbers aren't reused). Kept in meta.json (metaFile) only: what the owner has looked at is theirs, not in a response
 	// (the server adds unread for the owner) or a backup
 	Unseen int `json:"-"`
 	// Seen: a publish the owner made from the page or the app: not unread for them. Never stored
 	Seen bool `json:"-"`
 }
 
-// Unread: the latest version hasn't been seen by the owner. One they looked at stays read when a newer one is
-// deleted (Unseen names that one).
-func (m *Meta) Unread() bool { return m.Unseen != 0 && m.Unseen == m.Version }
+// Unread: the latest version hasn't been seen by the owner. One they looked at stays read when the newer ones
+// are deleted (they all come after Unseen).
+func (m *Meta) Unread() bool { return m.Unseen != 0 && m.Unseen <= m.Version }
 
 // metaFile is a meta as meta.json holds it: with its creator, which Meta leaves out of everything sent.
 type metaFile struct {
@@ -663,9 +663,10 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	m.CreatedBy = in.CreatedBy
 	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy, Bot: in.Bot})
 	m.Done = false // back on the owner's list: a new version is something to look at
-	m.Unseen = m.Version
 	if in.Seen {
 		m.Unseen = 0
+	} else if m.Unseen == 0 { // the first not seen stays: the newer ones deleted, it is still unread
+		m.Unseen = m.Version
 	}
 	if id != "" {
 		resolve(m, in.Resolves) // in the same write as the version: never marked done by one that didn't land

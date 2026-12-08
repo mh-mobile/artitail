@@ -201,6 +201,8 @@ async function markSeen(a) {
 let puts = 0; // writes answered: a read sent before one may be older than it (fetchOne)
 function put(a) {
   puts++;
+  // The answer's artifact doesn't say unread (the server says it beside it, to the owner): as it was here
+  if (a.unread === undefined) a.unread = (cur?.id === a.id ? cur : all.find(x => x.id === a.id))?.unread;
   if (a.id === parseHash().id) cur = a;
   const i = all.findIndex(x => x.id === a.id), row = brief(a);
   if (!!row.done !== done && !$("#q").value.trim()) { if (i >= 0) all.splice(i, 1); } // marked done (or back): off this list
