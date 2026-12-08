@@ -93,7 +93,8 @@ async function isoStatus() {
   $("#set-iso-copy").textContent = t("ポリシーをコピー");
   const say = n => n.unknown ? t("わかりません") : n.lost ? t("タグが外れました。ほかの端末に届きます")
     : n.new ? t("まだ参加していません")
-    : n.tagged ? (n.off ? t("タグあり（止まっています）") : t("タグあり")) : t("タグなし");
+    : n.off ? (n.tagged ? t("タグあり（止まっています）") : t("止まっています（公開リンクをオンにすると確かめます）")) // tags seen while it ran
+    : n.tagged ? t("タグあり") : t("タグなし");
   $("#set-iso-nodes").replaceChildren(...j.nodes.map(n => el("div", { className: "r" },
     el("span", { className: "grow", textContent: n.name }), el("span", { className: n.lost ? "val err" : "val", textContent: say(n) }))));
   const done = j.nodes.every(n => n.tagged || n.new), lost = j.nodes.some(n => n.lost);

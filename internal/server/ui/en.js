@@ -203,6 +203,7 @@ const EN = {
   "タグが外れました。ほかの端末に届きます": "Its tags are gone: it reaches your other devices",
   "まだ参加していません": "Not joined yet",
   "タグあり（止まっています）": "Tagged (stopped)",
+  "止まっています（公開リンクをオンにすると確かめます）": "Stopped (checked when share links are turned on)",
   "タグあり": "Tagged",
   "タグなし": "Not tagged",
   "完了しています。ArtiTail からはほかの端末に届きません。": "Done: ArtiTail can't reach your other devices.",
