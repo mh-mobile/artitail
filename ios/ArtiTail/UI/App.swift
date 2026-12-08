@@ -10,9 +10,8 @@ struct ArtiTailApp: App {
     init() {
         // Videos keep playing in picture in picture, and with the ring switch on silent
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        // Images and pages read this run are kept in memory only: the phone keeps the address, not the artifacts
-        URLCache.shared.removeAllCachedResponses() // what an earlier version kept on the disk
-        URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 0)
+        URLCache.shared.removeAllCachedResponses() // the system's default cache, which versions before 0.46 kept
+        URLCache.shared = .artifacts
     }
 
     var body: some Scene {

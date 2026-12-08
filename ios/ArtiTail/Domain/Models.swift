@@ -227,3 +227,13 @@ func byStem(_ x: String, _ y: String) -> Bool {
     let c = stem(x).localizedStandardCompare(stem(y))
     return c == .orderedSame ? x.localizedStandardCompare(y) == .orderedAscending : c == .orderedAscending
 }
+
+/// The commands that connect an agent to the ArtiTail at `server` (as the page's Settings): name and command
+func agentCommands(_ server: URL) -> [(name: String, command: String)] {
+    var c = URLComponents()
+    (c.scheme, c.host, c.port) = (server.scheme, server.host(), server.port)
+    let mcp = (c.url?.absoluteString ?? "") + "/mcp"
+    return [("Claude Code", "claude mcp add --scope user --transport http artitail \(mcp)"),
+            ("Codex", "codex mcp add artitail --url \(mcp)"),
+            (String(localized: "スキル"), "npx skills add mh-mobile/artitail")]
+}

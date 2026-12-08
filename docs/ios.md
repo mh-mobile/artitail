@@ -2,7 +2,7 @@
 
 # iPhone app
 
-`ios/` has a SwiftUI app for iPhone (and an unfolded iPhone Duo or an iPad: the list and the artifact side by side). It isn't on the App Store; build it yourself with Xcode. It reaches ArtiTail over Tailscale, as Safari does: turn Tailscale on, then type the address on first launch (the app keeps only that, on the phone, and the widget the last few artifacts' titles and thumbnails; leaving the server deletes both).
+`ios/` has a SwiftUI app for iPhone (and an unfolded iPhone Duo or an iPad: the list and the artifact side by side). It isn't on the App Store; build it yourself with Xcode. It reaches ArtiTail over Tailscale, as Safari does: turn Tailscale on, then type the address on first launch (on the phone the app keeps that, the thumbnails and photos it has shown, so they aren't sent again, and the widget the last few artifacts' titles and thumbnails. The images are in the app's cache, 500 MB at most, not backed up and unreadable while the phone is locked; pages and the list aren't kept. Leaving the server deletes all of it). Settings › Connect an agent has the commands for your agents, with this address, to copy.
 
 ## What it does
 

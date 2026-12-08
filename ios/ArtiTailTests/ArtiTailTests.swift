@@ -300,6 +300,27 @@ import Testing
     #expect(lib.rows.first?.unread == nil && !lib.unread.contains("a"))
 }
 
+/// Settings' commands name this ArtiTail's /mcp, from its address (a path or a slash typed with it dropped)
+@Test func agentCommandsNameTheServer() {
+    for u in ["https://artitail.example.ts.net", "https://artitail.example.ts.net/", "https://artitail.example.ts.net/#x", "http://h:8080/a"] {
+        let c = agentCommands(URL(string: u)!)
+        let base = u.hasPrefix("http:") ? "http://h:8080" : "https://artitail.example.ts.net"
+        #expect(c.map(\.command) == ["claude mcp add --scope user --transport http artitail \(base)/mcp",
+                                      "codex mcp add artitail --url \(base)/mcp", "npx skills add mh-mobile/artitail"])
+    }
+}
+
+/// Images are kept between runs on the disk, bounded, in Caches, in a folder unreadable while the phone is locked
+@Test func imageCacheOnDisk() throws {
+    let c = URLCache.artifacts
+    #expect(c.diskCapacity == 500 << 20 && c.memoryCapacity == 64 << 20)
+    #if !targetEnvironment(simulator) // the simulator has no data protection
+    let dir = URL.cachesDirectory.appending(path: "artifacts").path
+    let attrs = try FileManager.default.attributesOfItem(atPath: dir)
+    #expect(attrs[.protectionKey] as? FileProtectionType == .complete)
+    #endif
+}
+
 /// The list's sections by day, in the calendar's days (not 24-hour spans)
 @Test func days() {
     var cal = Calendar(identifier: .gregorian)

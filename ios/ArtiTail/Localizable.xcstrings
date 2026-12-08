@@ -1499,6 +1499,46 @@
           }
         }
       }
+    },
+    "スキル": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skill"
+          }
+        }
+      }
+    },
+    "エージェントにつなぐ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect an agent"
+          }
+        }
+      }
+    },
+    "%@ のコマンドをコピー": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy the %@ command"
+          }
+        }
+      }
+    },
+    "ターミナルで実行すると、そのエージェントがここに成果物を置けるようになります。スキルは、成果物の作り方とコメントへの対応のしかたをエージェントに教えます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run one in a terminal and that agent can put artifacts here. The skill teaches agents how to make artifacts and how to answer comments."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

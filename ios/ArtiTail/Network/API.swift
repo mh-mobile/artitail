@@ -295,3 +295,17 @@ func say(_ error: any Error) -> String {
     if error is URLError { return String(localized: "つながりません。Tailscale がオンか確かめてください。") }
     return error.localizedDescription
 }
+
+extension URLCache {
+    /// Thumbnails and photos, kept between runs so they aren't sent again over the phone's data: their URLs name a
+    /// version (it never changes, the server says immutable). The API isn't in it (URLSession.artitail is
+    /// ephemeral), nor pages (the web view's store isn't persistent). In Caches (not backed up), unreadable while
+    /// the phone is locked, 500 MB at most; leaving the server empties it (Server.forget).
+    static let artifacts: URLCache = {
+        let dir = URL.cachesDirectory.appending(path: "artifacts", directoryHint: .isDirectory)
+        let complete: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: complete)
+        try? FileManager.default.setAttributes(complete, ofItemAtPath: dir.path) // made by an earlier run: files made in it take its class
+        return URLCache(memoryCapacity: 64 << 20, diskCapacity: 500 << 20, directory: dir)
+    }()
+}
