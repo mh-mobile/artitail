@@ -11,6 +11,14 @@ $("#pa-no").addEventListener("click", () => $("#pa").close());
 // A copied code block may keep its ``` fence; the page is what is inside
 const unfence = t => t.trim().match(/^```[\w-]*\n([\s\S]*?)\n```$/)?.[1] ?? t.trim();
 const kindOf = t => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t) ? "svg" : /<!doctype html|<html[\s>]|<body[\s>]|<\/(div|p|script|style)>/i.test(t) ? "html" : "md";
+// An image (or another file) pasted is added as it is, not as text
+$("#pa-text").addEventListener("paste", e => {
+  const fs = [...(e.clipboardData?.files || [])];
+  if (!fs.length) return;
+  e.preventDefault();
+  $("#pa").close();
+  ask(fs.map(f => ({ file: f, name: f.name || "image." + (f.type.split("/")[1] || "png") })), "", addFor);
+});
 $("#pa-text").addEventListener("input", () => { $("#pa-kind").value = kindOf(unfence($("#pa-text").value)); });
 $("#pa-go").addEventListener("click", () => {
   const text = unfence($("#pa-text").value), k = $("#pa-kind").value;

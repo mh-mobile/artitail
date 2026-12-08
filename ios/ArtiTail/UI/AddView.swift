@@ -29,7 +29,7 @@ struct AddItems: View {
     var body: some View {
         Button { source = .photos } label: { Label("写真やビデオを選ぶ", systemImage: "photo.on.rectangle") }
         Button { source = .files } label: { Label("ファイルを選ぶ", systemImage: "folder") }
-        Button { source = .paste } label: { Label("コピーした HTML などを貼り付け", systemImage: "doc.on.clipboard") }
+        Button { source = .paste } label: { Label("コピーした HTML や画像を貼り付け", systemImage: "doc.on.clipboard") }
     }
 }
 
@@ -64,6 +64,9 @@ private struct AddFlow: ViewModifier {
             .sheet(isPresented: shown(.paste)) {
                 PasteSheet { p in
                     Task { await take(title: p.title) { [try Picked.text(p.text, name: p.name)] } }
+                } images: { providers in
+                    nonisolated(unsafe) let ps = providers // handed over: the paste button doesn't touch them again
+                    Task { await take { try await Picked.images(ps) } }
                 }
             }
             .sheet(item: $adding) { a in
@@ -121,6 +124,25 @@ private enum Picked {
         return out
     }
 
+    /// Images pasted, in a type browsers show (PNG, JPEG, GIF, WebP); another (HEIC) becomes JPEG
+    static func images(_ providers: [NSItemProvider]) async throws -> [UploadFile] {
+        let d = try dir()
+        var out: [UploadFile] = []
+        for (i, p) in providers.enumerated() {
+            let stem = i == 0 ? "image" : "image-\(i + 1)"
+            if let t = [UTType.png, .jpeg, .gif, .webP].first(where: { p.hasItemConformingToTypeIdentifier($0.identifier) }) {
+                let to = d.appending(path: "\(stem).\(t.preferredFilenameExtension ?? "png")")
+                try await p.data(t).write(to: to)
+                out.append(UploadFile(url: to, name: to.lastPathComponent))
+            } else if let data = try? await p.data(.image), let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.9) {
+                let to = d.appending(path: "\(stem).jpg")
+                try jpeg.write(to: to)
+                out.append(UploadFile(url: to, name: to.lastPathComponent))
+            }
+        }
+        return out
+    }
+
     static func text(_ text: String, name: String) throws -> UploadFile {
         let to = try dir().appending(path: name)
         try Data(text.utf8).write(to: to)
@@ -148,10 +170,11 @@ private enum Picked {
     }
 }
 
-/// Text copied from Claude or ChatGPT (a page, an SVG, notes): pasted here, no file app in between
+/// Text copied from Claude or ChatGPT (a page, an SVG, notes), or an image: pasted here, no file app in between
 private struct PasteSheet: View {
     @Environment(\.dismiss) private var dismiss
     let done: (Pasted) -> Void
+    let images: ([NSItemProvider]) -> Void
     @State private var text = ""
 
     var body: some View {
@@ -164,14 +187,20 @@ private struct PasteSheet: View {
                 .padding(.horizontal, 8)
                 .overlay(alignment: .topLeading) {
                     if text.isEmpty {
-                        Text("ここに貼り付け（HTML、SVG、Markdown）").foregroundStyle(.tertiary).padding(.horizontal, 13).padding(.vertical, 8).allowsHitTesting(false)
+                        Text("ここに貼り付け（HTML、SVG、Markdown、画像）").foregroundStyle(.tertiary).padding(.horizontal, 13).padding(.vertical, 8).allowsHitTesting(false)
                     }
                 }
                 .safeAreaInset(edge: .bottom) {
                     HStack {
                         // The system's paste: what was copied, without iOS asking to allow it
-                        PasteButton(payloadType: String.self) { got in text = got.first ?? "" }
-                            .labelStyle(.titleAndIcon)
+                        PasteButton(supportedContentTypes: [.image, .plainText]) { providers in
+                            let pics = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+                            if !pics.isEmpty { dismiss(); images(pics); return } // an image goes as it is
+                            _ = providers.first?.loadObject(ofClass: String.self) { s, _ in
+                                if let s { Task { @MainActor in text = s } }
+                            }
+                        }
+                        .labelStyle(.titleAndIcon)
                         Spacer()
                         if !p.text.isEmpty { Text(p.name).font(.caption).foregroundStyle(.secondary) }
                     }
@@ -352,6 +381,17 @@ struct EditSheet: View {
                 dismiss()
             } catch {
                 self.error = Library.say(error)
+            }
+        }
+    }
+}
+
+private extension NSItemProvider {
+    /// What it holds as type t (a pasted image)
+    func data(_ t: UTType) async throws -> Data {
+        try await withCheckedThrowingContinuation { c in
+            _ = loadDataRepresentation(for: t) { d, e in
+                if let d { c.resume(returning: d) } else { c.resume(throwing: e ?? CocoaError(.fileReadUnknown)) }
             }
         }
     }

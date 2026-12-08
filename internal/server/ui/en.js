@@ -193,7 +193,7 @@ const EN = {
   "ファイルを選ぶ": "Pick files",
   "写真・動画・ファイル（いくつでも）": "Photos, videos, files (any number)",
   "貼り付けて追加": "Paste to add",
-  "コピーした HTML・SVG・Markdown": "Copied HTML, SVG or Markdown",
+  "コピーした HTML・SVG・Markdown・画像": "Copied HTML, SVG, Markdown or an image",
   "やめる": "Cancel",
   "バックアップ": "Backup",
   "このアドレス": "This address",

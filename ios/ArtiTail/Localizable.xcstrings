@@ -154,12 +154,12 @@
         }
       }
     },
-    "ここに貼り付け（HTML、SVG、Markdown）": {
+    "ここに貼り付け（HTML、SVG、Markdown、画像）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paste here (HTML, SVG, Markdown)"
+            "value": "Paste here (HTML, SVG, Markdown, an image)"
           }
         }
       }
@@ -274,12 +274,12 @@
         }
       }
     },
-    "コピーした HTML などを貼り付け": {
+    "コピーした HTML や画像を貼り付け": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paste copied HTML and such"
+            "value": "Paste copied HTML or an image"
           }
         }
       }
