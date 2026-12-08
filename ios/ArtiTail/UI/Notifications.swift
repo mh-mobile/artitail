@@ -2,7 +2,7 @@ import SwiftUI
 import UserNotifications
 
 /// The app's side of push notifications: the token Apple gives this phone, and the artifact a tapped one opens
-@MainActor @Observable final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+@MainActor @Observable final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUserNotificationCenterDelegate {
     private(set) var token: Data?
     /// A tapped notification's artifact, until the list picks it up
     var opened: String?
@@ -22,12 +22,16 @@ import UserNotifications
         UIApplication.shared.registerForRemoteNotifications()
     }
 
-    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, willPresent _: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+    // The completion-handler forms, answered on the main thread: the async ones answer from another thread, and
+    // UIKit stops the app when a tapped notification is answered so
+    func userNotificationCenter(_: UNUserNotificationCenter, willPresent _: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .list, .sound])
     }
 
-    nonisolated func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let id = response.notification.request.content.userInfo["id"] as? String
-        await MainActor.run { opened = id }
+    func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        opened = response.notification.request.content.userInfo["id"] as? String
+        done()
     }
 }
