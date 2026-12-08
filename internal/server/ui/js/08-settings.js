@@ -2,7 +2,7 @@
 // Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
 let importing = false; // reopening the dialog meanwhile keeps the message and can't start a second one
 const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
-$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); document.querySelectorAll("#set .pb").forEach(b => b.textContent = t("コピー")); $("#set").showModal(); aiStatus().then(refreshShares); isoStatus(); }); // links are the owner's
+$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); document.querySelectorAll("#set .pb, #agents .pb").forEach(b => b.textContent = t("コピー")); $("#set").showModal(); aiStatus().then(refreshShares); isoStatus(); }); // links are the owner's
 $("#set-no").addEventListener("click", () => $("#set").close());
 // Two pages of their own, in place of the settings: back brings the settings again
 const subPage = (open, page, back) => {
@@ -12,6 +12,7 @@ const subPage = (open, page, back) => {
 subPage("#set-iso", "#iso", "#iso-no");
 $("#set-iso").addEventListener("click", () => isoStatus()); // as it is now: tagged, or sharing turned on, meanwhile
 subPage("#set-colors-open", "#colors", "#colors-no");
+subPage("#set-agents-open", "#agents", "#agents-no"); // set up once: not on the settings themselves
 // The address the iPhone app is given: a page added to the home screen shows none
 $("#set-addr").textContent = location.host;
 $("#set-addr-copy").addEventListener("click", e => navigator.clipboard.writeText(location.host)

@@ -69,11 +69,11 @@
 <dialog id="set" class="dlg" aria-labelledby="set-h" tabindex="-1" autofocus>
   <div class="hd"><h2 id="set-h">設定</h2><button id="set-no" class="x" type="button" aria-label="閉じる">✕</button></div>
   <h2 class="sub">このアドレス</h2>
-  <div class="grp"><div class="r"><span class="grow" id="set-addr"></span><button id="set-addr-copy" class="pb" type="button">コピー</button></div></div>
+  <div class="grp">
+    <div class="r"><span class="grow" id="set-addr"></span><button id="set-addr-copy" class="pb" type="button">コピー</button></div>
+    <button class="r" id="set-agents-open" type="button"><span class="grow">エージェントにつなぐ</span><span class="chev" aria-hidden="true">›</span></button>
+  </div>
   <p class="foot">iPhone アプリで接続するときに入れるアドレスです。</p>
-  <h2 class="sub">エージェントにつなぐ</h2>
-  <div class="grp" id="set-agents"></div>
-  <p class="foot">ターミナルで実行すると、そのエージェントがここに成果物を置けるようになります。スキルは、成果物の作り方とコメントへの対応のしかたをエージェントに教えます。</p>
   <h2 class="sub">バックアップ</h2>
   <div class="grp">
     <a class="r" id="set-export" href="/api/export" download><span class="grow">書き出す<small>すべての成果物と版を zip に</small></span><span class="chev" aria-hidden="true">›</span></a>
@@ -101,6 +101,11 @@
   <ol class="files steps" id="set-iso-steps"></ol>
   <details class="pol"><summary>ポリシーを見る</summary><pre id="set-iso-policy"></pre></details>
   <div class="row"><button id="set-iso-copy" class="go" type="button">ポリシーをコピー</button></div>
+</dialog>
+<dialog id="agents" class="dlg" aria-labelledby="agents-h" tabindex="-1" autofocus>
+  <div class="hd"><button id="agents-no" class="bk" type="button"><span aria-hidden="true">‹</span> 設定</button><h2 id="agents-h">エージェントにつなぐ</h2></div>
+  <div class="grp" id="set-agents"></div>
+  <p class="foot">ターミナルで実行すると、そのエージェントがここに成果物を置けるようになります。スキルは、成果物の作り方とコメントへの対応のしかたをエージェントに教えます。</p>
 </dialog>
 <dialog id="colors" class="dlg" aria-labelledby="colors-h" tabindex="-1" autofocus>
   <div class="hd"><button id="colors-no" class="bk" type="button"><span aria-hidden="true">‹</span> 設定</button><h2 id="colors-h">アイコンの色</h2></div>
