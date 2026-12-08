@@ -89,7 +89,6 @@ struct SetupView: View {
                         .shadow(color: .pink.opacity(0.35), radius: 18, y: 6)
                         .accessibilityHidden(true)
                     Text("ArtiTail").font(.largeTitle.bold())
-                    Text("AI が作ったものを、tailnet の中で").font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding(.top, 48)
 

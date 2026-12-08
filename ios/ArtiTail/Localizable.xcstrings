@@ -1360,16 +1360,6 @@
         }
       }
     },
-    "AI が作ったものを、tailnet の中で": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "What AI made, inside your tailnet"
-          }
-        }
-      }
-    },
     "iPhone の Tailscale をオンにします。": {
       "localizations": {
         "en": {
