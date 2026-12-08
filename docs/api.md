@@ -1,4 +1,4 @@
-[ArtiTail](../README.md) › Agents and the API · [日本語](ja/agents.md)
+[ArtiTail](../README.md) › Agents and the API · [日本語](ja/api.md)
 
 # Agents and the API
 

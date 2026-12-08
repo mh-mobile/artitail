@@ -42,7 +42,7 @@ Upgrade: `brew upgrade artitail`, then `brew services restart artitail`.
 ## What it does
 
 - **Browse**: a list by day, narrowed by project, device or tag, and searched by title or by the files' text; every version, the changes between two, and "done" to clear the list. [Using ArtiTail](docs/usage.md)
-- **Publish from agents** over MCP or HTTP, with new versions that don't overwrite each other. [Agents and the API](docs/agents.md)
+- **Publish from agents** over MCP or HTTP, with new versions that don't overwrite each other. [Agents and the API](docs/api.md)
 - **iPhone app**: the list and the viewer, the share sheet, a home screen widget and notifications. [iPhone app](docs/ios.md)
 - **Ask AI** about what you're looking at, and leave **comments** for the next version. [Ask AI and comments](docs/ask-ai.md)
 - **Share links** show one version to someone without Tailscale. [Share links](docs/sharing.md)
