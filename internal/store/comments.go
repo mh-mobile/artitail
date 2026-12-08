@@ -121,6 +121,19 @@ func (s *Store) SetDone(id string, latest int, done bool) (*Meta, error) {
 	})
 }
 
+// SetSeen says the owner saw version v. Only v the latest, and unread, is written: opening an artifact again
+// writes nothing, and a word about a version since replaced (a newer one, or one deleted) leaves the latest unread.
+func (s *Store) SetSeen(id string, v int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.get(id)
+	if err != nil || !m.Unread() || v != m.Version {
+		return err
+	}
+	m.Unseen = 0
+	return s.writeMeta(id, m)
+}
+
 // AddComment adds a comment on version v; at (seconds) is kept only when that version is a video.
 func (s *Store) AddComment(id string, v int, at *float64, text, by string) (*Meta, error) {
 	text = strings.TrimSpace(text)

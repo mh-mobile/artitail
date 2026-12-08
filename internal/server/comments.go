@@ -65,6 +65,19 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, a.describe(r, m))
 	})))
+	// {version}: the owner saw that version (the viewer showed it). The latest, if unread, is read then; another
+	// device's dot goes on its next list. The owner's alone: another member looking doesn't make it read.
+	mux.HandleFunc("POST /api/artifacts/{id}/seen", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Version int }
+		if !decodeBody(w, r, &in) {
+			return
+		}
+		if err := a.Store.SetSeen(r.PathValue("id"), in.Version); err != nil {
+			a.httpErr(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})))
 	mux.HandleFunc("DELETE /api/artifacts/{id}/comments/{cid}", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		m, err := a.Store.DeleteComment(r.PathValue("id"), r.PathValue("cid"))
 		if err != nil {

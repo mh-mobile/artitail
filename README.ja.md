@@ -31,9 +31,11 @@ UI は、日本語に設定した端末では日本語、それ以外では英�
    brew services start artitail   # ログイン時に起動。ログ: $(brew --prefix)/var/log/artitail.log
    ```
    ログにログイン用の URL が出ます。それを開くと、ファイル用ノードの URL がもう 1 つ出ます（再利用できる auth key を `TS_AUTHKEY` に設定してもかまいません）。ノードの状態は `~/Library/Application Support/artitail` に置かれます。秘密鍵が入っているので、コミットしないでください。
-3. エージェントをつなぎます（ユーザースコープなので、どのリポジトリのエージェントからも使えます）。
+3. エージェントをつなぎます（ユーザースコープなので、どのリポジトリのエージェントからも使えます。設定の「エージェントにつなぐ」に、あなたのアドレスを入れたコマンドが出ます）。
    ```sh
-   claude mcp add --scope user --transport http artitail https://artitail.<tailnet>.ts.net/mcp
+   claude mcp add --scope user --transport http artitail https://artitail.<tailnet>.ts.net/mcp   # Claude Code
+   codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp                            # Codex
+   npx skills add mh-mobile/artitail   # 任意: 成果物の作り方とコメントへの対応のしかた
    ```
 4. Mac や iPhone で `https://artitail.<tailnet>.ts.net` を開きます。
 5. （任意・おすすめ）設定の「ほかの端末を守る」で、ArtiTail の鍵が漏れてもほかの端末に届かないようにできます。ボットを使うなら、ボットが届く先も絞ります（[アクセス、ボット、セキュリティ](docs/ja/security.md)）。

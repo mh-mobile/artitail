@@ -3,8 +3,11 @@ package store
 import (
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A publish sent again with its request id gets the first one's result: no second version, the version it made
@@ -62,4 +65,72 @@ func TestRequestIDReplaysItsPublisher(t *testing.T) {
 	if b := pub("", "r1", "bot"); b.CreatedBy != "bot" || b.Version != 1 {
 		t.Errorf("replayed v%d by %q", b.Version, b.CreatedBy)
 	}
+}
+
+// The same request sent twice at once: both pass the check before the files are read. The one whose add fails
+// (a patch_artifact retry finds its edits already made in the version the first published) gets the first's
+// answer, not its own error.
+func TestRequestIDReplaysAfterAddFails(t *testing.T) {
+	s := newTestStore(t)
+	m, _ := s.Publish(&Meta{Creator: "n1", CreatedBy: "x"}, func(put func(string, io.Reader) error) error {
+		return put("index.html", strings.NewReader("x"))
+	})
+	inA, inB, done := make(chan bool), make(chan bool), make(chan *Meta)
+	go func() {
+		a, _ := s.Publish(&Meta{ID: m.ID, RequestID: "r", Creator: "n1"}, func(put func(string, io.Reader) error) error {
+			inA <- true
+			<-inA
+			return put("index.html", strings.NewReader("y"))
+		})
+		done <- a
+	}()
+	<-inA
+	go func() {
+		<-inB // B is past its first check; A publishes
+		inA <- true
+		<-done
+		inB <- true
+	}()
+	b, err := s.Publish(&Meta{ID: m.ID, RequestID: "r", Creator: "n1"}, func(put func(string, io.Reader) error) error {
+		inB <- true
+		<-inB
+		return errors.New("old not found")
+	})
+	if err != nil || b.Version != 2 {
+		t.Errorf("the second: %v %+v", err, b)
+	}
+}
+
+// Opening an artifact again writes nothing: only an unread latest is written, once.
+func TestSetSeenWritesOnce(t *testing.T) {
+	s := newTestStore(t)
+	m, _ := s.Publish(&Meta{Creator: "n1", CreatedBy: "x"}, func(put func(string, io.Reader) error) error {
+		return put("index.html", strings.NewReader("x"))
+	})
+	if !m.Unread() {
+		t.Fatal("not unread")
+	}
+	meta := filepath.Join(s.Dir(), m.ID, "meta.json")
+	os.Chtimes(meta, time.Time{}, time.Unix(1, 0))
+	if s.SetSeen(m.ID, 2); stamp(t, meta) != 1 {
+		t.Error("written for a version it hasn't")
+	}
+	if s.SetSeen(m.ID, 1); stamp(t, meta) == 1 {
+		t.Error("not written")
+	}
+	os.Chtimes(meta, time.Time{}, time.Unix(1, 0))
+	if s.SetSeen(m.ID, 1); stamp(t, meta) != 1 {
+		t.Error("written again")
+	}
+	if m, _ := s.Get(m.ID); m.Unread() {
+		t.Error("still unread")
+	}
+}
+
+func stamp(t *testing.T, p string) int64 {
+	st, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.ModTime().Unix()
 }

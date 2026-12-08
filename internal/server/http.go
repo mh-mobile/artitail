@@ -230,7 +230,11 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 func (a *App) describe(r *http.Request, m *store.Meta) map[string]any {
 	_, bot := a.device(r)
 	store.ForBot(m, bot)
-	return map[string]any{"artifact": m, "view_url": a.ViewURL(m), "entry_url": a.FileURL(m, m.Entry), "related": a.relatedRows(r, m)}
+	out := map[string]any{"artifact": m, "view_url": a.ViewURL(m), "entry_url": a.FileURL(m, m.Entry), "related": a.relatedRows(r, m)}
+	if m.Unread() && a.isOwner(r) { // the owner's alone, as ownersRows
+		out["unread"] = true
+	}
+	return out
 }
 
 type relatedRow struct {

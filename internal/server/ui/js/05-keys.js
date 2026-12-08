@@ -26,6 +26,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // A version published while the viewer stays open shows up: the open artifact is read again now and then (one small GET)
 setInterval(() => { const id = parseHash().id; if (id && id !== gone && document.visibilityState === "visible") fetchOne(id); }, 30000);
 addEventListener("hashchange", show);
+addEventListener("focus", () => { if (cur?.unread) show(); }); // looked at again: read (markSeen)
 // ↑/↓ or j/k move through the list (not while typing).
 addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA|VIDEO)$/.test(document.activeElement?.tagName)) return;
@@ -55,6 +56,7 @@ async function fetchOne(id) {
   if (gone === id) gone = ""; // back (a backup read in): refreshed again
   if (seen !== puts && cur?.id === id) return; // a write's answer came meanwhile: newer than this
   if (!$("#offline").hidden) load(); // back after a failed read: the list says whether all is well again (and hides it)
+  m.unread = !!j.unread && !(seenV.get(id) >= m.version); // the owner's alone: the server says it to them only
   cur = m; rel = { id, rows: j.related || [] };
   const i = all.findIndex(x => x.id === id), row = brief(m);
   if (i >= 0 && JSON.stringify(all[i]) !== JSON.stringify(row)) { all[i] = row; apply(); } // its row too (a new version)

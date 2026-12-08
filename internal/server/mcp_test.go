@@ -72,6 +72,8 @@ func TestBotOverMCP(t *testing.T) {
 	}{
 		{"publish_artifact", map[string]any{"id": own, "project": "", "files": files}, true},
 		{"publish_artifact", map[string]any{"id": other, "project": "", "files": files}, false},
+		{"patch_artifact", map[string]any{"id": own, "edits": []map[string]any{{"old": "1", "new": "2"}}}, true},
+		{"patch_artifact", map[string]any{"id": other, "edits": []map[string]any{{"old": "x", "new": "y"}}}, false},
 		{"update_artifact", map[string]any{"id": own, "title": "mine"}, true},
 		{"update_artifact", map[string]any{"id": other, "title": "x"}, false},
 		{"get_artifact", map[string]any{"id": own}, true},
@@ -445,6 +447,47 @@ func TestGetArtifactBinary(t *testing.T) {
 	}
 	if out := get("a.html"); out.Text != "<p>hi" || out.NoText != "" {
 		t.Errorf("text: %+v", out)
+	}
+}
+
+// get_artifact's lines: some lines of a file, of one over 1 MB too; a last line without "\n" counts
+func TestGetArtifactLines(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	big := strings.Repeat(strings.Repeat("x", 99)+"\n", 20000) + "last" // 2 MB
+	m := publish(t, app, "", map[string]string{"a.html": "one\r\ntwo\nthree", "big.txt": big})
+	cs := mcpClient(t, a)
+	get := func(args map[string]any) (GetOut, string) {
+		args["id"] = m.ID
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_artifact", Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.IsError {
+			return GetOut{}, res.Content[0].(*mcp.TextContent).Text
+		}
+		var out GetOut
+		b, _ := json.Marshal(res.StructuredContent)
+		json.Unmarshal(b, &out)
+		return out, ""
+	}
+	for lines, want := range map[string]string{"": "one\r\ntwo\nthree", "2": "two\n", "2-": "two\nthree", "1-2": "one\r\ntwo\n", "3-9": "three"} {
+		if out, e := get(map[string]any{"lines": lines}); e != "" || out.Text != want || out.Total != 3 {
+			t.Errorf("lines %q: %q %d %s", lines, out.Text, out.Total, e)
+		}
+	}
+	for _, bad := range []string{"0", "4", "3-2", "x", "-2"} {
+		if _, e := get(map[string]any{"lines": bad}); e == "" {
+			t.Errorf("lines %q: no error", bad)
+		}
+	}
+	if out, _ := get(map[string]any{"path": "big.txt"}); out.Text != "" || !strings.Contains(out.NoText, "lines") {
+		t.Errorf("big, all of it: %+v", out.NoText)
+	}
+	if out, e := get(map[string]any{"path": "big.txt", "lines": "20000-"}); out.Text != strings.Repeat("x", 99)+"\nlast" || out.Lines != "20000-20001" || out.Total != 20001 {
+		t.Errorf("big, its end: %q %q %d %s", out.Text, out.Lines, out.Total, e)
+	}
+	if _, e := get(map[string]any{"path": "big.txt", "lines": "1-"}); !strings.Contains(e, "fewer") {
+		t.Errorf("big, all its lines: %s", e)
 	}
 }
 

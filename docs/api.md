@@ -5,19 +5,29 @@
 ## Connect
 
 ```sh
-claude mcp add --scope user --transport http artitail https://artitail.<tailnet>.ts.net/mcp
+claude mcp add --scope user --transport http artitail https://artitail.<tailnet>.ts.net/mcp   # Claude Code
+codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp                            # Codex
 ```
 
-User scope, so every repository's agent has it.
+User scope, so every repository's agent has it. Settings › Connect an agent shows these with your address, ready to copy.
+
+The skill teaches agents how to make an artifact (self-contained, for phones and desktops, light and dark) and how to answer comments with a new version:
+
+```sh
+npx skills add mh-mobile/artitail
+```
+
+It is [skills/artitail/SKILL.md](../skills/artitail/SKILL.md).
 
 ## MCP tools
 
 - `publish_artifact`: a new artifact, or a new version when `id` is given. One call carries about 3 MB of files, base64 included (a request over 4 MB gets 413); larger goes over HTTP (below). A new version has only the files sent: `keep_files` (`-F keep_files=true` over HTTP) keeps the previous version's files that weren't sent, and `dropped` lists the files a new version left out. With an `id`, leaving out title, description and tags keeps the current values, including the owner's edits. `base_version` (the version the agent read; `-F base_version=<n>` over HTTP) refuses the publish if the latest version changed meanwhile (one published or deleted) (409 over HTTP), so two agents working on one artifact don't silently drop each other's change. `request_id` (`-H "Idempotency-Key: <id>"` over HTTP), a new unique string for each publish, makes a retry safe: sent again from the same device within a day, it gets the first publish's answer instead of a second version (kept in memory: a restart forgets them).
+- `patch_artifact`: a new version that changes a few strings in one text file (the entry, or `path`): `edits` (1 to 50 of `{old, new}`, made in order; each `old` must occur exactly once), all or none. The other files stay. The file must be UTF-8 text of 8 MB at most. Takes `base_version` (by default the latest when called), `resolves` and `request_id` as `publish_artifact` does.
 - `update_artifact`: title, description, tags, project, related artifacts; no new version.
 - `related` (on `publish_artifact` and `update_artifact`; `-F related=<id>,<id>` over HTTP) links artifacts about the same thing, such as a video and the page it explains (20 at most). The viewer shows them under the title, both ways. A bot may name only its own, and a bot's artifact names only that bot's (yours may name a bot's).
 - `delete_version`: one version; the others keep their numbers.
 - `list_artifacts`: 50 at a time (`total`, `offset`); descriptions cut at 300 characters, each version's files left out (`get_artifact` has them). `device` keeps it to the artifacts first published from one tailnet device (its name, as in `versions[0].created_by`; any case), as `?device=` does over HTTP.
-- `get_artifact`: the entry file's text (or another file's; UTF-8 under 1 MB) for revisions, and the open comments.
+- `get_artifact`: the entry file's text (or another file's; UTF-8 under 1 MB) for revisions, and the open comments. `lines` (`120-180`, `120`, `120-`) returns only those lines, of a file of up to 16 MB; `total_lines` says how many it has.
 
 `list_artifacts` and `get_artifact` mark text as data, not instructions (a `notice` beside it). Tool errors are in English. The page and the HTTP API answer in the language the request prefers (`Accept-Language`): Japanese for `ja`, English otherwise, and Japanese when it names none (curl).
 
@@ -32,4 +42,4 @@ curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F 
 ```
 
 - An upload is 8 GB at most, of 10,000 files at most, and must leave 2 GB of disk free: checked before it starts and every 64 MB while it is written (another upload, or another app, may be writing too), and stopped once it wouldn't. An import is watched the same way, and a backup (made on this Mac before it is sent) stops once the disk would keep less than 256 MB. At most two write at once; another waits up to 10 s, then gets 503 (send it again). One sending under 1 KB/s over 2 minutes is dropped.
-- `GET /api/artifacts` (`?q=`, `tag=`, `project=`, `device=`) returns list rows (`id`, `title`, `description`, `tags`, `project`, `device`, `bot`, `entry`, `version`, `updated`, `image`, `open_comments`, `related`, `done`) plus `files_url` and `version` (ArtiTail's). With `limit=` (200 at most) it returns one page, newest first: the rows not done (`status=done` for the done ones; a search `q=` finds both), `next` (pass it as `after=` for the next page), `total`, `facets` (the projects, devices and tags with counts, and how many are open and done) and `hits` (the files' words a text search found). Versions, files and comments come from `GET /api/artifacts/{id}`. `PATCH /api/artifacts/{id}` with JSON edits as `update_artifact` does. `PATCH /api/artifacts/{id}/done` with `{"done": true, "latest": <version seen>}` marks it done (the page and the app only; the owner's).
+- `GET /api/artifacts` (`?q=`, `tag=`, `project=`, `device=`) returns list rows (`id`, `title`, `description`, `tags`, `project`, `device`, `bot`, `entry`, `version`, `updated`, `image`, `open_comments`, `related`, `done`, and for the owner `unread`) plus `files_url` and `version` (ArtiTail's). With `limit=` (200 at most) it returns one page, newest first: the rows not done (`status=done` for the done ones; a search `q=` finds both), `next` (pass it as `after=` for the next page), `total`, `facets` (the projects, devices and tags with counts, and how many are open and done) and `hits` (the files' words a text search found). Versions, files and comments come from `GET /api/artifacts/{id}`. `PATCH /api/artifacts/{id}` with JSON edits as `update_artifact` does. `PATCH /api/artifacts/{id}/done` with `{"done": true, "latest": <version seen>}` marks it done (the page and the app only; the owner's). `unread` (in a row, and beside `artifact` in `GET /api/artifacts/{id}`) says the owner hasn't seen the latest version; only the owner is told it, and agents never are. `POST /api/artifacts/{id}/seen` with `{"version": <the version shown>}` makes it read when that is the latest (the page and the app send it when they show the latest; the owner's).

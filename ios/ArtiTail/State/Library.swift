@@ -32,6 +32,10 @@ import Observation
     @ObservationIgnored let api: API
     /// The newest read of the list: an older one's answer (another filter, or overtaken) is dropped
     @ObservationIgnored private var seq = 0
+    /// The artifacts opened whose latest version the owner hasn't seen (the server says it to the owner only)
+    private(set) var unread: Set<String> = []
+    /// The version seen here, by artifact: read in a list read before the server heard of it
+    @ObservationIgnored private var seenHere: [String: Int] = [:]
     @ObservationIgnored private var reading = false
 
     init(api: API) { self.api = api }
@@ -83,7 +87,7 @@ import Observation
             filesURL = p.filesURL
             colors = p.colors ?? [:]
             guard s == seq else { return }
-            rows = p.artifacts
+            rows = p.artifacts.map(readHere)
             next = p.next?.isEmpty == false ? p.next : nil // the last page: "" (or none)
             facets = p.facets ?? Facets()
             hits = p.hits ?? [:]
@@ -105,7 +109,7 @@ import Observation
         let s = seq
         guard let p = try? await api.list(filter, after: after, limit: 50), s == seq else { return }
         let have = Set(rows.map(\.id))
-        rows += p.artifacts.filter { !have.contains($0.id) }
+        rows += p.artifacts.filter { !have.contains($0.id) }.map(readHere)
         next = p.next?.isEmpty == false ? p.next : nil // the last page: "" (or none)
         hits.merge(p.hits ?? [:]) { $1 }
     }
@@ -115,6 +119,7 @@ import Observation
             let r = try await api.artifact(id)
             details[id] = r.artifact
             related[id] = r.related ?? []
+            if r.unread == true, (seenHere[id] ?? 0) < r.artifact.version { unread.insert(id) } else { unread.remove(id) }
             detailErrors[id] = nil
         } catch is CancellationError {
         } catch let e as APIError where e.status == 404 {
@@ -123,6 +128,22 @@ import Observation
         } catch {
             if details[id] == nil { detailErrors[id] = Library.say(error) }
         }
+    }
+
+    /// The owner saw version `version` of `id`, the latest: read here at once, and on the server for the other devices
+    func seen(_ id: String, version: Int) async {
+        guard unread.contains(id), details[id]?.version == version, (seenHere[id] ?? 0) < version else { return }
+        seenHere[id] = version
+        do { try await api.seen(id, version: version) } catch { seenHere[id] = nil; return } // tried again when shown again
+        unread.remove(id)
+        if let i = rows.firstIndex(where: { $0.id == id }) { rows[i] = readHere(rows[i]) }
+    }
+
+    private func readHere(_ r: Row) -> Row {
+        guard r.unread == true, let v = seenHere[r.id], v >= r.version else { return r }
+        var r = r
+        r.unread = nil
+        return r
     }
 
     // MARK: changing (each answers with the artifact as it is now)

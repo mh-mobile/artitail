@@ -2,7 +2,7 @@
 // Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
 let importing = false; // reopening the dialog meanwhile keeps the message and can't start a second one
 const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
-$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); $("#set-addr-copy").textContent = t("コピー"); $("#set").showModal(); aiStatus().then(refreshShares); isoStatus(); }); // links are the owner's
+$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); document.querySelectorAll("#set .pb").forEach(b => b.textContent = t("コピー")); $("#set").showModal(); aiStatus().then(refreshShares); isoStatus(); }); // links are the owner's
 $("#set-no").addEventListener("click", () => $("#set").close());
 // Two pages of their own, in place of the settings: back brings the settings again
 const subPage = (open, page, back) => {
@@ -16,6 +16,19 @@ subPage("#set-colors-open", "#colors", "#colors-no");
 $("#set-addr").textContent = location.host;
 $("#set-addr-copy").addEventListener("click", e => navigator.clipboard.writeText(location.host)
   .then(() => e.target.textContent = t("コピーしました"), () => e.target.textContent = t("コピーできませんでした")));
+// The commands that connect an agent to this ArtiTail: its address from the page (no tailnet name in the code)
+const copyButton = (text, label) => {
+  const b = el("button", { className: "pb", type: "button", textContent: t("コピー") });
+  b.setAttribute("aria-label", label);
+  b.onclick = () => navigator.clipboard.writeText(text).then(() => b.textContent = t("コピーしました"), () => b.textContent = t("コピーできませんでした"));
+  return b;
+};
+$("#set-agents").replaceChildren(...[
+  ["Claude Code", `claude mcp add --scope user --transport http artitail ${location.origin}/mcp`],
+  ["Codex", `codex mcp add artitail --url ${location.origin}/mcp`],
+  [t("スキル"), "npx skills add mh-mobile/artitail"],
+].map(([name, cmd]) => el("div", { className: "r" }, el("span", { className: "grow" }, name, el("small", { className: "cmd", textContent: cmd })),
+  copyButton(cmd, t("{0} のコマンドをコピー", name)))));
 // 書き出す: the server makes the whole zip, then answers where to save it from, or with a message when something
 // can't be read (the link alone would save that as a file). The link then saves that zip: nothing of it is held
 // in the page (an iPhone can't keep a backup of videos in memory), and it is made once.

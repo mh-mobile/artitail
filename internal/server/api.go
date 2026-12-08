@@ -65,6 +65,8 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	in.Creator, in.Bot = a.device(r)
 	in.RequestID, in.IDLater = r.Header.Get("Idempotency-Key"), true
 	owner, asked := a.isOwner(r), []string(nil)
+	// The owner publishing from the page or the app has seen it; from a terminal (curl, an agent), not
+	in.Seen = owner && (r.Header.Get("Sec-Fetch-Site") == "same-origin" || r.Header.Get(appHeader) != "")
 	m, err := a.Store.Publish(&in, func(put func(string, io.Reader) error) error {
 		for {
 			p, err := mr.NextPart()
@@ -177,16 +179,27 @@ type listRow struct {
 	Image        string    `json:"image,omitempty"` // the latest version's lead image (store.LeadImage), which the row leads with (Thumb)
 	OpenComments int       `json:"open_comments,omitempty"`
 	Related      []string  `json:"related,omitempty"`
-	Done         bool      `json:"done,omitempty"` // the owner finished with it (off their list until a new version)
+	Done         bool      `json:"done,omitempty"`   // the owner finished with it (off their list until a new version)
+	Unread       bool      `json:"unread,omitempty"` // the owner hasn't seen the latest version; to the owner only (ownersRows)
 }
 
 func listRowOf(m *store.Meta) listRow {
 	row := listRow{ID: m.ID, Title: m.Title, Description: m.Description, Tags: m.Tags, Project: m.Project, Device: m.Versions[0].CreatedBy, Bot: m.Versions[0].Bot, Entry: m.Entry,
-		Version: m.Version, Updated: m.Updated, OpenComments: len(store.OpenComments(m)), Related: m.Related, Done: m.Done}
+		Version: m.Version, Updated: m.Updated, OpenComments: len(store.OpenComments(m)), Related: m.Related, Done: m.Done, Unread: m.Unread()}
 	if i := store.LeadImage(m.Entry, m.Files); i >= 0 {
 		row.Image = m.Files[i]
 	}
 	return row
+}
+
+// ownersRows: unread is the owner's (what they have looked at), not told to others.
+func (a *App) ownersRows(r *http.Request, rows []listRow) []listRow {
+	if !a.isOwner(r) {
+		for i := range rows {
+			rows[i].Unread = false
+		}
+	}
+	return rows
 }
 
 // byDevice keeps the artifacts first published from device (its first version's created_by, any case); "": all.
@@ -211,7 +224,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 				return // the page asked again, or left
 			}
 			writeBigJSON(w, r, map[string]any{"files_url": a.FilesURL, "version": Version, "colors": a.Settings.Load().Colors,
-				"artifacts": p.Rows, "next": p.Next, "total": p.Total, "facets": p.Facets, "hits": p.Hits})
+				"artifacts": a.ownersRows(r, p.Rows), "next": p.Next, "total": p.Total, "facets": p.Facets, "hits": p.Hits})
 			return
 		}
 		list, err := a.Store.List(r.URL.Query().Get("q"), r.URL.Query().Get("tag"), r.URL.Query().Get("project"))
@@ -224,7 +237,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		for i, m := range list {
 			rows[i] = listRowOf(m)
 		}
-		writeBigJSON(w, r, map[string]any{"files_url": a.FilesURL, "artifacts": rows, "version": Version, "colors": a.Settings.Load().Colors})
+		writeBigJSON(w, r, map[string]any{"files_url": a.FilesURL, "artifacts": a.ownersRows(r, rows), "version": Version, "colors": a.Settings.Load().Colors})
 	})
 	// {kind, color}: the list's icon color for a kind ("" the default); the page reads them with the list
 	mux.HandleFunc("POST /api/colors", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {

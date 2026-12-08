@@ -31,9 +31,11 @@ The UI is in English, or in Japanese on a device set to Japanese (the screenshot
    brew services start artitail   # runs at login; log: $(brew --prefix)/var/log/artitail.log
    ```
    The log prints a login URL, and after you open it, a second one for the files node (or set `TS_AUTHKEY` to a reusable auth key). Node state is kept in `~/Library/Application Support/artitail`: it holds private keys, so don't commit it.
-3. Connect your agent (user scope, so every repository's agent has it):
+3. Connect your agent (user scope, so every repository's agent has it; Settings › Connect an agent shows these with your address):
    ```sh
-   claude mcp add --scope user --transport http artitail https://artitail.<tailnet>.ts.net/mcp
+   claude mcp add --scope user --transport http artitail https://artitail.<tailnet>.ts.net/mcp   # Claude Code
+   codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp                            # Codex
+   npx skills add mh-mobile/artitail   # optional: how to make artifacts and answer comments
    ```
 4. Open `https://artitail.<tailnet>.ts.net` on your Mac or iPhone.
 5. (Optional, recommended) In Settings › Protect your other devices, keep ArtiTail's keys, if they leak, from reaching your other devices. If you use bots, also narrow what they reach ([Access, bots and security](docs/security.md)).

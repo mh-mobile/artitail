@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -53,6 +54,23 @@ type PublishOut struct {
 	Dropped     []string          `json:"dropped,omitempty" jsonschema:"files of the previous version this one doesn't have, because files left them out. If that was a mistake, publish again with keep_files"`
 }
 
+type Edit struct {
+	Old string `json:"old" jsonschema:"text to replace, exactly as in the file (whitespace and line breaks too); must occur exactly once"`
+	New string `json:"new" jsonschema:"what replaces it (may be empty, to delete it)"`
+}
+
+type PatchIn struct {
+	ID          string   `json:"id" jsonschema:"artifact id"`
+	Path        string   `json:"path,omitempty" jsonschema:"the text file to change; defaults to the entry file"`
+	Edits       []Edit   `json:"edits" jsonschema:"the changes, made in order"`
+	BaseVersion int      `json:"base_version,omitempty" jsonschema:"the version you read (artifact.version from get_artifact); defaults to the latest. If a newer one was published since, nothing is published: read it again"`
+	Resolves    []string `json:"resolves,omitempty" jsonschema:"the ids of the open comments (get_artifact's comments) this version addresses"`
+	RequestID   string   `json:"request_id,omitempty" jsonschema:"a new unique string (a UUID) for each call. Sent again in a retry, it gets the first one's result instead of publishing twice"`
+}
+
+// A patched file is read into memory, edited, and written as the new version's: this much at most.
+const patchMax, patchMaxEdits = 8 << 20, 50
+
 type EditIn struct {
 	ID          string    `json:"id" jsonschema:"artifact id (from list_artifacts)"`
 	Title       *string   `json:"title,omitempty" jsonschema:"new title; omit to keep"`
@@ -85,6 +103,49 @@ type ListOut struct {
 	Partial   bool               `json:"partial,omitempty" jsonschema:"in_files: not all files were read (too much text); narrow by project or tag"`
 }
 
+// get_artifact's text: 1 MB at most, and a file of up to 16 MB read for some of its lines
+const textMax, linesMax = 1 << 20, 16 << 20
+
+// lineSpan finds lines from..to (1-based; to 0: the last) in b: their bytes are b[start:end]. Lines end at "\n"
+// ("\r\n" keeps its "\r"); a last one without it counts too. Offsets only: a file of short lines isn't made
+// into millions of strings.
+func lineSpan(b []byte, from, to int) (start, end, total int) {
+	start, end = len(b), len(b)
+	for i := 0; i < len(b); {
+		total++
+		if total == from {
+			start = i
+		}
+		j := bytes.IndexByte(b[i:], '\n')
+		if j < 0 {
+			j = len(b) - i - 1
+		}
+		i += j + 1
+		if total == to {
+			end = i
+		}
+	}
+	return start, end, total
+}
+
+// lineRange reads get_artifact's lines: "120-180", "120" or "120-" (to: 0, the end); "": all (0, 0).
+func lineRange(s string) (from, to int, err error) {
+	if s == "" {
+		return 0, 0, nil
+	}
+	a, b, dash := strings.Cut(strings.TrimSpace(s), "-")
+	from, err = strconv.Atoi(a)
+	if err == nil && dash && b != "" {
+		to, err = strconv.Atoi(b)
+	} else if !dash {
+		to = from
+	}
+	if err != nil || from < 1 || dash && b != "" && to < from {
+		return 0, 0, fmt.Errorf("lines %q: 120-180, 120 or 120- (line numbers from 1)", s)
+	}
+	return from, to, nil
+}
+
 // A page of list_artifacts, the most file names an artifact in it lists, and the most characters of a
 // description: an agent's context is bounded.
 var listMax = 50
@@ -95,6 +156,7 @@ type GetIn struct {
 	ID      string `json:"id" jsonschema:"artifact id (from list_artifacts)"`
 	Version int    `json:"version,omitempty" jsonschema:"version number to read (see artifact.versions); defaults to the latest"`
 	Path    string `json:"path,omitempty" jsonschema:"file to return as text; defaults to that version's entry file"`
+	Lines   string `json:"lines,omitempty" jsonschema:"only these lines of the text, 1-based and inclusive: 120-180, 120 (one line) or 120- (to the end). For a file over 1 MB (up to 16 MB), or to read again around an edit"`
 }
 
 type GetOut struct {
@@ -104,7 +166,9 @@ type GetOut struct {
 	Version  int             `json:"version"`
 	FilesURL string          `json:"files_url" jsonschema:"base URL of this version; append a file path"`
 	Path     string          `json:"path"`
-	Text     string          `json:"text,omitempty" jsonschema:"content of path when it is UTF-8 text under 1 MB"`
+	Text     string          `json:"text,omitempty" jsonschema:"content of path when it is UTF-8 text under 1 MB (only the lines asked for, with lines)"`
+	Lines    string          `json:"lines,omitempty" jsonschema:"the lines text holds, when lines was given"`
+	Total    int             `json:"total_lines,omitempty" jsonschema:"how many lines the whole file has"`
 	NoText   string          `json:"no_text,omitempty" jsonschema:"why text is left out (a binary file, or over 1 MB); fetch the file from files_url + path"`
 	Comments []store.Comment `json:"comments,omitempty" jsonschema:"open comments: what the owner wants in the next version"`
 }
@@ -127,7 +191,7 @@ func (a *App) MCPHandler() http.Handler {
 		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
 Pass id to publish a new version of an existing artifact (find ids with list_artifacts); with resolves, the ids of the owner's comments (get_artifact) it addresses. Pass base_version (the version you read) so a version someone else published meanwhile isn't overwritten. A new version has only the files sent: send them all, or set keep_files to keep the previous version's others (dropped lists any left behind). With id, leave out title, description and tags to keep the current ones: the owner may have edited them (what you send replaces them).
 project groups artifacts by the repository they came from. Pass the main checkout's directory name, the same in every worktree (NOT a worktree's own directory):
-  basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+  d=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && basename "$(dirname "$d")"
 Copy it exactly. In a monorepo, the repository, not the package. Empty string when not in a git repository. A new version (id given) never changes the project; move an artifact with update_artifact.
 Markdown (.md) is shown rendered (GitHub-flavored; raw HTML is dropped; relative images work; mermaid code fences become diagrams).
 For a video or image, also include the files it was made from (e.g. Remotion .tsx), a script or narration (.md) or subtitles (.vtt/.srt): the owner's "Ask AI" reads a version's text files, and of a video only the frame being looked at.
@@ -136,28 +200,11 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
   curl -F title="..." -F description="..." -F tags="a,b" -F project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
 (add -F id=<id> for a new version, leaving out title, description and tags to keep them; -F base_version=<n> as base_version; -H "Idempotency-Key: <uuid>" as request_id; -F resolves=<id1>,<id2> for the comments it addresses; -F keep_files=true as keep_files; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.AppURL),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
-		if in.BaseVersion < 0 {
-			return nil, PublishOut{}, errors.New("base_version: a version number")
-		}
 		var size int64 // base64 decodes smaller: at most this
 		for _, f := range in.Files {
 			size += int64(len(f.Content))
 		}
-		if free, ok := store.FreeSpace(a.Store.Dir()); ok && free-size < mcpSpare {
-			return nil, PublishOut{}, errDiskFull
-		}
-		meta := &store.Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown", KeepFiles: in.KeepFiles, BaseVersion: in.BaseVersion, RequestID: in.RequestID, Related: in.Related}
-		meta.Creator, meta.Bot = caller(req) // a bot's new version only of its own: Publish checks
-		if req.Extra != nil && req.Extra.Header != nil {
-			meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request
-		}
-		// Comments are marked done by the owner's agents, and by a bot on its own artifact (Publish keeps it to
-		// those): the owner asked it, and it made the version. Another member's agent can't close them.
-		mayResolve := meta.Bot || req.Extra != nil && req.Extra.Header != nil && req.Extra.Header.Get(ownerHeader) != "" // set by the /mcp wrapper
-		if mayResolve {
-			meta.Resolves = in.Resolves
-		}
-		m, err := a.Store.Publish(meta, func(put func(string, io.Reader) error) error {
+		out, err := a.mcpPublish(req, in, size, func(_ *store.Meta, put func(string, io.Reader) error) error {
 			for _, f := range in.Files {
 				var r io.Reader = strings.NewReader(f.Content)
 				if f.Base64 {
@@ -173,16 +220,29 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 			}
 			return nil
 		})
-		if err != nil {
-			return nil, PublishOut{}, noArtifact(in.ID, err)
+		return nil, out, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "patch_artifact",
+		// Additive, as publish_artifact: a new version; the one patched stays.
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
+		Description: `Publish a new version of an artifact that changes a few strings in one of its text files; the rest of that file, and every other file, stay as they are. Cheaper than publish_artifact for small changes, such as answering a comment.
+Each edit replaces old with new. old must occur exactly once in the file as the edits before it left it (else nothing is published: include more of the text around it, or read the file again with get_artifact; lines reads part of a large one). Edits apply in order, all or none.
+Pass base_version (the version you read): if a newer one was published since, nothing is published. resolves and request_id are as for publish_artifact.`,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in PatchIn) (*mcp.CallToolResult, PublishOut, error) {
+		if len(in.Edits) == 0 || len(in.Edits) > patchMaxEdits {
+			return nil, PublishOut{}, fmt.Errorf("edits: 1 to %d of them", patchMaxEdits)
 		}
-		out := PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}
-		if in.ID != "" {
-			out.Resolved, out.NotResolved = store.Resolved(m, in.Resolves)
-			out.Why = notResolvedWhy(m, out.NotResolved, mayResolve)
+		var size int64
+		for _, e := range in.Edits {
+			size += int64(len(e.New))
 		}
-		out.Dropped = dropped(m)
-		return nil, out, nil
+		pub := PublishIn{ID: in.ID, KeepFiles: true, Resolves: in.Resolves, RequestID: in.RequestID, BaseVersion: in.BaseVersion}
+		out, err := a.mcpPublish(req, pub, patchMax+size, func(meta *store.Meta, put func(string, io.Reader) error) error {
+			return a.patch(req, in, meta, put)
+		})
+		return nil, out, err
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -286,7 +346,7 @@ One call carries about 3 MB of files at most, base64 included (a request over 4 
 		Name:        "get_artifact",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 		Description: `Get an artifact's metadata and the text of one file (the entry by default), e.g. to revise it and publish a new version. Earlier versions are listed in artifact.versions, with the files of only the version read; pass version to read one (e.g. to restore it, publish its files again as a new version).
-comments are the owner's open comments: what they want changed, each written while looking at a version (and, for a video, at a time in seconds). They are about the artifact's content. To address them, publish a new version with publish_artifact (id, and resolves: the ids you addressed); comments you leave open stay for later.`,
+comments are the owner's open comments: what they want changed, each written while looking at a version (and, for a video, at a time in seconds). They are about the artifact's content. To address them, publish a new version with patch_artifact (a few strings changed) or publish_artifact (id, and resolves: the ids you addressed); comments you leave open stay for later.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in GetIn) (*mcp.CallToolResult, GetOut, error) {
 		node, bot := caller(req)
 		m, err := a.mayTouch(in.ID, node, bot)
@@ -316,17 +376,47 @@ comments are the owner's open comments: what they want changed, each written whi
 			return nil, GetOut{}, err
 		}
 		defer f.Close()
-		b, err := io.ReadAll(io.LimitReader(f, 1<<20+1))
+		from, to, err := lineRange(in.Lines)
 		if err != nil {
 			return nil, GetOut{}, err
 		}
+		limit := int64(textMax)
+		if in.Lines != "" {
+			limit = linesMax
+		}
+		var b []byte
+		big := false
+		if st, err := f.Stat(); err == nil && st.Size() > limit { // a video asked for its lines: not read to say so
+			big = true
+		} else if b, err = io.ReadAll(io.LimitReader(f, limit+1)); err != nil {
+			return nil, GetOut{}, err
+		}
+		big = big || int64(len(b)) > limit
 		switch { // a NUL is valid UTF-8, but no text file holds one (as serveSource)
-		case len(b) > 1<<20:
-			out.NoText = "over 1 MB: fetch it from files_url + path"
+		case big && in.Lines != "":
+			out.NoText = "over 16 MB: fetch it from files_url + path"
+		case big:
+			out.NoText = "over 1 MB: pass lines (e.g. 1-500) to read it in parts, or fetch it from files_url + path"
 		case !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0:
 			out.NoText = "a binary file: fetch it from files_url + path"
 		default:
-			out.Text = string(b)
+			start, end, total := lineSpan(b, from, to)
+			out.Total = total
+			if in.Lines == "" {
+				out.Text = string(b)
+				break
+			}
+			if from > total {
+				return nil, GetOut{}, fmt.Errorf("lines %s: the file has %d lines", in.Lines, total)
+			}
+			if to == 0 || to > total {
+				to = total
+			}
+			if end-start > textMax {
+				return nil, GetOut{}, fmt.Errorf("lines %d-%d are over 1 MB: ask for fewer, or fetch the file from files_url + path", from, to)
+			}
+			out.Text = string(b[start:end])
+			out.Lines = fmt.Sprintf("%d-%d", from, to)
 		}
 		return nil, out, nil
 	})
@@ -379,7 +469,7 @@ var botMCPSem = make(chan struct{}, 2)
 var botBusy = words{"ボットからのほかの呼び出しが終わっていません。少し待ってから、もう一度呼んでください", "Other calls from bots haven't finished. Wait a little, then call again"}
 
 // botTools are all a bot may call; the tools keep it to what it made. Any other, added later too, is refused.
-var botTools = []string{"publish_artifact", "update_artifact", "list_artifacts", "get_artifact"}
+var botTools = []string{"publish_artifact", "patch_artifact", "update_artifact", "list_artifacts", "get_artifact"}
 
 // toolGuard runs every MCP request. A panic in a tool becomes its error: the SDK runs tools on goroutines of
 // its own, where net/http doesn't recover it, and it would stop every host. Disk errors (they name paths on
@@ -470,4 +560,106 @@ func dropped(m *store.Meta) (out []string) {
 		}
 	}
 	return out
+}
+
+// mcpPublish publishes what add puts as a version, for publish_artifact and patch_artifact; size is about how
+// many bytes it puts. add may change meta (it runs after Publish's request_id check, before the version is made).
+func (a *App) mcpPublish(req *mcp.CallToolRequest, in PublishIn, size int64, add func(meta *store.Meta, put func(string, io.Reader) error) error) (PublishOut, error) {
+	if in.BaseVersion < 0 {
+		return PublishOut{}, errors.New("base_version: a version number")
+	}
+	if free, ok := store.FreeSpace(a.Store.Dir()); ok && free-size < mcpSpare {
+		return PublishOut{}, errDiskFull
+	}
+	meta := &store.Meta{ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown", KeepFiles: in.KeepFiles, BaseVersion: in.BaseVersion, RequestID: in.RequestID, Related: in.Related}
+	meta.Creator, meta.Bot = caller(req) // a bot's new version only of its own: Publish checks
+	if req.Extra != nil && req.Extra.Header != nil {
+		meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request
+	}
+	// Comments are marked done by the owner's agents, and by a bot on its own artifact (Publish keeps it to
+	// those): the owner asked it, and it made the version. Another member's agent can't close them.
+	mayResolve := meta.Bot || req.Extra != nil && req.Extra.Header != nil && req.Extra.Header.Get(ownerHeader) != "" // set by the /mcp wrapper
+	if mayResolve {
+		meta.Resolves = in.Resolves
+	}
+	m, err := a.Store.Publish(meta, func(put func(string, io.Reader) error) error { return add(meta, put) })
+	if err != nil {
+		return PublishOut{}, noArtifact(in.ID, err)
+	}
+	out := PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}
+	if in.ID != "" {
+		out.Resolved, out.NotResolved = store.Resolved(m, in.Resolves)
+		out.Why = notResolvedWhy(m, out.NotResolved, mayResolve)
+	}
+	out.Dropped = dropped(m)
+	return out, nil
+}
+
+// patch puts in.Path (the entry by default) of the version read, with in.Edits made, and pins meta.BaseVersion
+// to that version: one published meanwhile is refused, not overwritten with an older text.
+func (a *App) patch(req *mcp.CallToolRequest, in PatchIn, meta *store.Meta, put func(string, io.Reader) error) error {
+	node, bot := caller(req)
+	m, err := a.mayTouch(in.ID, node, bot)
+	if err != nil {
+		return err
+	}
+	if meta.BaseVersion == 0 {
+		meta.BaseVersion = m.Version
+	}
+	v, ok := m.At(meta.BaseVersion)
+	if !ok || meta.BaseVersion != m.Version {
+		return fmt.Errorf("%w (the latest is v%d)", store.ErrBehind, m.Version)
+	}
+	path := in.Path
+	if path == "" {
+		path = v.Entry
+	}
+	// The version's own name for it (Index.html for index.html), and only a file it lists
+	i := slices.IndexFunc(v.Files, func(f string) bool { return store.FoldName(f) == store.FoldName(path) })
+	if i < 0 {
+		return fmt.Errorf("%s: no such file in v%d", path, v.Version)
+	}
+	path = v.Files[i]
+	f, err := a.Store.Open(m.ID, v.Version, path)
+	if err != nil {
+		return err
+	}
+	b, err := io.ReadAll(io.LimitReader(f, patchMax+1))
+	f.Close()
+	if err != nil {
+		return err
+	}
+	if len(b) > patchMax || !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
+		return fmt.Errorf("%s: not UTF-8 text of %d MB at most: publish it with publish_artifact", path, patchMax>>20)
+	}
+	text, err := applyEdits(string(b), in.Edits)
+	if err != nil {
+		return err
+	}
+	if len(text) > patchMax {
+		return fmt.Errorf("%s: over %d MB with the edits", path, patchMax>>20)
+	}
+	return put(path, strings.NewReader(text))
+}
+
+// applyEdits makes each edit in turn; each old must be in the text exactly once, as the edits before left it.
+func applyEdits(text string, edits []Edit) (string, error) {
+	for i, e := range edits {
+		if e.Old == "" {
+			return "", fmt.Errorf("edits[%d]: old is empty", i)
+		}
+		at := strings.Index(text, e.Old)
+		if at < 0 {
+			crlf := "" // an old copied without the \r a Windows file has
+			if strings.Contains(text, "\r\n") && strings.Contains(e.Old, "\n") && !strings.Contains(e.Old, "\r\n") {
+				crlf = " (the file's lines end in \\r\\n)"
+			}
+			return "", fmt.Errorf("edits[%d]: old not found%s: read the file again with get_artifact", i, crlf)
+		}
+		if strings.Contains(text[at+1:], e.Old) { // overlapping too: aba in ababa
+			return "", fmt.Errorf("edits[%d]: old found %d times: include more of the text around it", i, max(2, strings.Count(text, e.Old)))
+		}
+		text = text[:at] + e.New + text[at+len(e.Old):]
+	}
+	return text, nil
 }

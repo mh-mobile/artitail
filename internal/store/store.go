@@ -69,17 +69,28 @@ type Meta struct {
 	RequestID string `json:"-"`
 	// IDLater: ID comes with the files (HTTP's multipart), so a request id is matched only once they are read
 	IDLater bool `json:"-"`
+	// Unseen: the version published that the owner hasn't seen yet; it is unread while that is the latest
+	// (Unread). Kept in meta.json (metaFile) only: what the owner has looked at is theirs, not in a response
+	// (the server adds unread for the owner) or a backup
+	Unseen int `json:"-"`
+	// Seen: a publish the owner made from the page or the app: not unread for them. Never stored
+	Seen bool `json:"-"`
 }
+
+// Unread: the latest version hasn't been seen by the owner. One they looked at stays read when a newer one is
+// deleted (Unseen names that one).
+func (m *Meta) Unread() bool { return m.Unseen != 0 && m.Unseen == m.Version }
 
 // metaFile is a meta as meta.json holds it: with its creator, which Meta leaves out of everything sent.
 type metaFile struct {
 	*Meta
 	Creator string `json:"creator_node,omitempty"`
+	Unseen  int    `json:"unseen,omitempty"`
 }
 
 // writeMeta writes m as the meta of artifact id (its folder's name: a copied folder's meta holds another).
 func (s *Store) writeMeta(id string, m *Meta) error {
-	return writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), metaFile{m, m.Creator})
+	return writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), metaFile{m, m.Creator, m.Unseen})
 }
 
 // BotMay says whether a caller (node: its device's stable id) may touch m: anyone but a bot may, a bot only
@@ -546,6 +557,14 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		return f.Close()
 	}
 	if err := add(put); err != nil {
+		// The same request done meanwhile (sent twice at once), or its key used for another artifact: that answer,
+		// not this error (a patch_artifact retry finds its edits already made)
+		s.mu.Lock()
+		m, ok, rerr := s.replayed(in, false)
+		s.mu.Unlock()
+		if ok {
+			return m, rerr
+		}
 		return nil, err
 	}
 	if len(files) == 0 {
@@ -644,6 +663,10 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	m.CreatedBy = in.CreatedBy
 	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy, Bot: in.Bot})
 	m.Done = false // back on the owner's list: a new version is something to look at
+	m.Unseen = m.Version
+	if in.Seen {
+		m.Unseen = 0
+	}
 	if id != "" {
 		resolve(m, in.Resolves) // in the same write as the version: never marked done by one that didn't land
 	}
@@ -839,7 +862,7 @@ func writeJSONAtomic(name string, v any) error {
 // writeMetaSynced writes an artifact's meta.json as WriteJSONSynced does: the one place for meta writes that must
 // know they're synced (a first publish, a version delete).
 func writeMetaSynced(name string, m *Meta) error {
-	return WriteJSONSynced(name, metaFile{m, m.Creator})
+	return WriteJSONSynced(name, metaFile{m, m.Creator, m.Unseen})
 }
 
 // WriteJSONSynced is writeJSONAtomic that says ErrUnsynced when the folder's sync fails, for callers that remove
@@ -930,7 +953,7 @@ func (s *Store) get(id string) (*Meta, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, err
 	}
-	m.Creator = f.Creator
+	m.Creator, m.Unseen = f.Creator, f.Unseen
 	m.OpenComments = 0        // counted for list_artifacts only; one in a meta.json (a backup's) isn't believed
 	if len(m.Versions) == 0 { // written before version history existed (all were v1)
 		m.Versions = []VersionInfo{{Version: m.Version, Entry: m.Entry, Files: m.Files, Created: m.Updated}}

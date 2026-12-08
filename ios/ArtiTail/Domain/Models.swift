@@ -19,9 +19,11 @@ struct Row: Identifiable, Hashable, Sendable, Codable {
     var related: [String]?
     /// The owner has finished with it: off the list until a new version (the done filter and a search show it)
     var done: Bool?
+    /// The owner hasn't seen the latest version (the server tells the owner only)
+    var unread: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, description, tags, project, device, bot, entry, version, updated, image, related, done
+        case id, title, description, tags, project, device, bot, entry, version, updated, image, related, done, unread
         case openComments = "open_comments"
     }
 }
@@ -102,6 +104,8 @@ struct Artifact: Identifiable, Hashable, Sendable, Codable {
 
 struct ArtifactResponse: Sendable, Decodable {
     let artifact: Artifact
+    /// The owner hasn't seen its latest version (said to the owner only)
+    var unread: Bool?
     /// What's related to it both ways, of what this phone sees (the list's page doesn't hold them all)
     var related: [Related]?
 }

@@ -264,6 +264,42 @@ import Testing
     }
 }
 
+/// The owner's unread one, opened at its latest: said seen once, and read at once; a list read before the server
+/// heard of it (still unread there) doesn't bring the dot back
+@MainActor @Test func seenOnce() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var seen: [URLRequest] = []
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let row = #"{"id":"a","title":"a","entry":"i.html","version":2,"updated":"2026-12-07T00:00:00Z","unread":true}"#
+            var body = #"{"files_url":"https://f.example","artifacts":[\#(row)]}"#
+            if r.url?.path() == "/api/artifacts/a" {
+                body = #"{"artifact":{"id":"a","title":"a","entry":"i.html","version":2,"versions":[]},"unread":true}"#
+            } else if r.httpMethod == "POST" {
+                seen.append(r)
+                return (Data(), HTTPURLResponse(url: r.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!)
+            }
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let server = Server()
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
+    await lib.load(Filter())
+    #expect(lib.rows.first?.unread == true)
+    await lib.seen("a", version: 2) // not opened yet: nothing said
+    #expect(server.seen.isEmpty)
+    await lib.open("a")
+    #expect(lib.unread.contains("a"))
+    await lib.seen("a", version: 1) // an older version shown
+    await lib.seen("a", version: 2)
+    await lib.seen("a", version: 2)
+    let p = try #require(server.seen.first)
+    #expect(server.seen.count == 1 && p.url?.path() == "/api/artifacts/a/seen" && p.value(forHTTPHeaderField: "Artitail-App") == "1")
+    #expect(try JSONSerialization.jsonObject(with: p.httpBody ?? Data()) as? [String: AnyHashable] == ["version": 2])
+    #expect(lib.rows.first?.unread == nil && !lib.unread.contains("a"))
+    await lib.refresh() // the server still says unread
+    #expect(lib.rows.first?.unread == nil && !lib.unread.contains("a"))
+}
+
 /// The list's sections by day, in the calendar's days (not 24-hour spans)
 @Test func days() {
     var cal = Calendar(identifier: .gregorian)

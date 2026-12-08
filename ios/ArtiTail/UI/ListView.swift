@@ -285,6 +285,10 @@ struct RowView: View {
             Lead(row: row)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if row.unread == true {
+                        Circle().fill(.tint).frame(width: 8, height: 8).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 } // its middle at the letters' middle
+                            .accessibilityLabel(Text("未読"))
+                    }
                     Text(row.title).font(.headline).lineLimit(2)
                     Spacer(minLength: 0)
                     // Drawn again each minute: a row read again unchanged isn't, and "3分前" would stay

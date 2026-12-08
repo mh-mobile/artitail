@@ -147,6 +147,15 @@ struct API: Sendable {
 
     /// The artifact done (off the list until a new version) or back; latest: the newest version seen (a newer one
     /// meanwhile: 409, not marked)
+    /// The owner saw version `version` (the latest, shown): it is read then, on every device
+    func seen(_ id: String, version: Int) async throws {
+        struct In: Encodable { let version: Int }
+        var r = request("POST", url("api/artifacts/\(id)/seen"))
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONEncoder().encode(In(version: version))
+        _ = try await send(r)
+    }
+
     func markDone(_ id: String, latest: Int, done: Bool) async throws -> Artifact {
         struct In: Encodable { let done: Bool; let latest: Int }
         return try await write("PATCH", "api/artifacts/\(id)/done", In(done: done, latest: latest))

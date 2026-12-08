@@ -1489,6 +1489,16 @@
           }
         }
       }
+    },
+    "未読": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

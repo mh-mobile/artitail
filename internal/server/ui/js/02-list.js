@@ -133,7 +133,7 @@ async function load(fresh) {
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
-    filesURL = j.files_url; all = j.artifacts; next = j.next || ""; total = j.total; facets = j.facets;
+    filesURL = j.files_url; all = j.artifacts.map(readHere); next = j.next || ""; total = j.total; facets = j.facets;
     hits = new Map(Object.entries(j.hits || {})); hitQ = q.toLowerCase();
     loaded = true; $("#ver-app").textContent = j.version || "";
     kindColors = j.colors || {}; paintKinds();
@@ -181,7 +181,22 @@ addEventListener("online", () => { if (!$("#offline").hidden) load(); });
 // A whole artifact as a list row (what listRowOf in api.go makes of it: the image it leads with is leadImage's)
 const brief = m => ({ id: m.id, title: m.title, description: m.description || undefined, tags: m.tags, project: m.project || undefined,
   device: m.versions[0].created_by || undefined, bot: m.versions[0].bot || undefined, entry: m.entry,
-  version: m.version, updated: m.updated, image: kind(m.entry) === "画像" ? m.entry : m.files.find(f => kind(f) === "画像"), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined, done: m.done || undefined });
+  version: m.version, updated: m.updated, image: kind(m.entry) === "画像" ? m.entry : m.files.find(f => kind(f) === "画像"), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined, done: m.done || undefined,
+  unread: m.unread || undefined });
+// Unread: the owner hasn't seen the latest version. Seen here (markSeen), it stays read even in a list read before
+// the server heard (seenV: id → the version seen)
+const seenV = new Map();
+const readHere = row => (row.unread && seenV.get(row.id) >= row.version ? { ...row, unread: undefined } : row);
+async function markSeen(a) {
+  if (seenV.get(a.id) >= a.version) return;
+  seenV.set(a.id, a.version);
+  const r = await fetch(`/api/artifacts/${encodeURIComponent(a.id)}/seen`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: a.version }) }).catch(() => null);
+  if (!r?.ok) { seenV.delete(a.id); return; } // tried again on the next look
+  if (cur?.id === a.id && cur.version === a.version) cur.unread = false;
+  const i = all.findIndex(x => x.id === a.id);
+  if (i >= 0 && all[i].unread) { all[i] = readHere(all[i]); apply(); }
+}
 // A write's answer is the artifact as it is now: shown at once, even if the list refresh after it fails
 let puts = 0; // writes answered: a read sent before one may be older than it (fetchOne)
 function put(a) {
@@ -287,7 +302,8 @@ function render() {
       lead(a),
       el("div", { className: "info" },
         // the time beside the title only: the line under it is all the row's width
-        el("div", { className: "tl" }, el("div", { className: "t", textContent: a.title }), el("span", { className: "when", textContent: ago(a.updated, rtfNarrow) })),
+        el("div", { className: "tl" }, ...(a.unread ? [el("span", { className: "unread", role: "img", ariaLabel: t("未読"), title: t("未読") })] : []),
+          el("div", { className: "t", textContent: a.title }), el("span", { className: "when", textContent: ago(a.updated, rtfNarrow) })),
         el("div", { className: "m" }, // the open comments first: a long row cuts off its end
           ...((n => n ? [el("span", { className: "cmn", title: t("未対応のコメント {0}", n) }, icon("comment"), String(n))] : [])(a.open_comments)),
           ...(!proj && a.project ? [projBadge(spelled(a.project)), el("span", { className: "pn", textContent: spelled(a.project) })] : []),

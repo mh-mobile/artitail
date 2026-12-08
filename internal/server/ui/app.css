@@ -131,6 +131,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .tl { display:flex; gap:8px; align-items:baseline; }
 /* Two lines, then "…": a bot's titles often differ only at the end (… (11/30〜12/6) / … (X調査まとめ)).
    The "…" is the clamp's: with text-overflow's, the iPhone also cut a first line that filled the row to within a pixel. */
+.tl .unread { flex:none; align-self:center; width:8px; height:8px; border-radius:50%; background:var(--accent); }
 .tl .t { flex:1; white-space:normal; text-overflow:clip; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; }
 .tl .when { align-self:auto; margin:0; }
 /* One line (rows keep one height): tags are whole, those past the end counted in "+N" (fitTags); wraps only once it is tapped. */
@@ -306,6 +307,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg .grp label.r:has(#imp:focus-visible) { outline:2px solid var(--link); outline-offset:-2px; }
 .dlg .grp .grow { flex:1; min-width:0; overflow-wrap:anywhere; }
 .dlg .grp small { display:block; margin-top:2px; font-size:12px; color:var(--muted); }
+.dlg .grp small.cmd { font-family:ui-monospace, Menlo, monospace; font-size:11.5px; overflow-wrap:anywhere; user-select:all; }
 .dlg .grp .val { flex:none; max-width:60%; color:var(--muted); font-size:13px; text-align:right; }
 .dlg .grp .val.err { margin:0; color:var(--danger); }
 .dlg .grp .chev { flex:none; color:var(--muted); font-size:20px; line-height:1; }
