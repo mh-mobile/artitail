@@ -375,9 +375,9 @@ func homeless(s string) string {
 // FunnelListener starts the share node and listens through Funnel. It needs the "funnel" node attribute in
 // the tailnet policy; ListenFunnel says so otherwise, and the UI shows it. up is given the running node's client,
 // and nil once it stops (the settings show whether it is tagged).
-func FunnelListener(name, dir string, up func(*local.Client)) func(context.Context, func(string, string)) (net.Listener, string, func(), error) {
+func FunnelListener(name, dir, appDir string, up func(*local.Client)) func(context.Context, func(string, string)) (net.Listener, string, func(), error) {
 	return func(ctx context.Context, wait func(string, string)) (net.Listener, string, func(), error) {
-		s := &tsnet.Server{Hostname: name, Dir: dir, AdvertiseTags: SavedTags(dir)}
+		s := &tsnet.Server{Hostname: name, Dir: dir, AdvertiseTags: ShareTags(dir, appDir)}
 		stop := func() { up(nil); s.Close() }
 		fail := func(err error) (net.Listener, string, func(), error) { stop(); return nil, "", nil, err }
 		if err := s.Start(); err != nil {

@@ -215,3 +215,14 @@ func TestPush(t *testing.T) {
 		t.Fatalf("phones %s", b)
 	}
 }
+
+// A key on another curve than P-256 is refused when loaded, not a panic at the first push
+func TestPushKeyCurve(t *testing.T) {
+	dir := t.TempDir()
+	k, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	der, _ := x509.MarshalPKCS8PrivateKey(k)
+	os.WriteFile(filepath.Join(dir, "AuthKey_KEY1234567.p8"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600)
+	if p, err := LoadPush(dir, filepath.Join(dir, ".push.json")); p != nil || err == nil {
+		t.Errorf("P-384: %v %v", p, err)
+	}
+}

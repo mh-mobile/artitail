@@ -205,13 +205,22 @@ func TestImportComments(t *testing.T) {
 		}
 	}
 	ok := zipOf(func(m *store.Meta) { m.Comments, m.OpenComments = []store.Comment{c}, 42 }) // a count in a backup isn't believed
-	// Over HTTP from someone else: the artifact comes, its comments don't.
+	// Over HTTP from someone else: refused, nothing comes (else the owner's import of it would skip it, comments
+	// and all)
 	r := httptest.NewRequest("POST", "/api/import", bytes.NewReader(ok))
 	r.Header.Set("Content-Type", "application/zip")
 	r.Header.Set("X-Owner", "no")
 	rec := httptest.NewRecorder()
 	a.Handler(nil).ServeHTTP(rec, r)
-	if got, _ := a.Store.Get(badID); rec.Code != 200 || len(comments(t, a, badID)) != 0 || got.OpenComments != 0 {
+	if list, _ := a.Store.List("", "", ""); rec.Code != 403 || len(list) != 0 {
+		t.Fatalf("someone else: %d %s, %d imported", rec.Code, rec.Body, len(list))
+	}
+	// The owner's: its comments come, not the count it says
+	r = httptest.NewRequest("POST", "/api/import", bytes.NewReader(ok))
+	r.Header.Set("Content-Type", "application/zip")
+	rec = httptest.NewRecorder()
+	a.Handler(nil).ServeHTTP(rec, r)
+	if got, _ := a.Store.Get(badID); rec.Code != 200 || len(comments(t, a, badID)) != 1 || got.OpenComments == 42 {
 		t.Fatalf("%d %s: %+v", rec.Code, rec.Body, got)
 	}
 	b, _ := commentApp(t)

@@ -849,6 +849,12 @@ func WriteJSONSynced(name string, v any) error {
 	if err != nil {
 		return err
 	}
+	return WriteFileSynced(name, b)
+}
+
+// WriteFileSynced puts b in name (0600) through a synced temporary file and a rename, then syncs the folder
+// (ErrUnsynced when that fails): never a truncated file after a power loss.
+func WriteFileSynced(name string, b []byte) error {
 	tmp := name + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {

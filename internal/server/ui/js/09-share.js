@@ -38,7 +38,7 @@ function shareState(st) {
     login: login ? [t("初回だけ、公開リンク用のノードで Tailscale にログインします："), el("a", { href: st.auth_url, target: "_blank", rel: "noopener", textContent: t("ログインする") })] : [t("ログインを待っています…")],
     approve: [t("Tailscale の管理画面で、公開リンク用のノード（名前が -share で終わるもの）を承認してください。")],
     on: [t("公開先：") + st.url],
-    error: [t("起動できませんでした：") + st.error + t("（Tailscale の管理画面で Funnel を許可してください。README を参照）")],
+    error: [t("起動できませんでした：") + st.error + t("（Tailscale の管理画面で Funnel を許可してください。docs/sharing.md を参照）")],
     unreadable: [t("設定ファイルを読めませんでした（理由はこの Mac のログにあります）")],
   }[st.state] || [st.state]);
 }

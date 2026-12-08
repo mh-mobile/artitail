@@ -101,7 +101,11 @@ func (a *App) FilesHandler() http.Handler {
 // cache is the file's Cache-Control; pages made from it are no-cache (they change between releases), unless no-store.
 // public: a share link's (the internet reads it).
 func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title, origin, app, cache string, public bool) {
-	st, _ := f.Stat()
+	st, err := f.Stat()
+	if err != nil {
+		serverErr(w, r, "files", err)
+		return
+	}
 	if title == "" {
 		title = path.Base(name)
 	}

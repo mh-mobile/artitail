@@ -326,8 +326,32 @@ import Testing
     var shared: [URL?] = []
     let s = Server(defaults: d) { shared.append($0) }
     #expect(s.url?.absoluteString == "https://a.example" && shared == [URL(string: "https://a.example")])
+    d.set("p", forKey: "filter.project")
+    d.set("phone", forKey: "filter.device")
     s.forget()
     #expect(shared.last == .some(nil) && d.string(forKey: "server") == nil)
+    #expect(d.string(forKey: "filter.project") == nil && d.string(forKey: "filter.device") == nil) // another server's names
+}
+
+/// An id from a link or a notification goes into a request's path only as the server makes them
+@Test func artifactIDs() {
+    #expect(Row.isID("0123456789ab") && Row.isID("ABCDEF012345"))
+    for bad in ["../export", "0123456789a", "0123456789abc", "0123456789a/", "０１２３４５６７８９ａｂ", ""] {
+        #expect(!Row.isID(bad), "\(bad)")
+    }
+}
+
+/// A huge photo is decoded at 4096 pixels on its long side at most
+@Test func zoomedPhotosAreBounded() throws {
+    let w = 6000, h = 3000
+    let ctx = try #require(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    let data = NSMutableData()
+    let dest = try #require(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
+    CGImageDestinationAddImage(dest, try #require(ctx.makeImage()), nil)
+    #expect(CGImageDestinationFinalize(dest))
+    let i = try #require(ZoomPhoto.image(data as Data))
+    #expect(max(i.size.width * i.scale, i.size.height * i.scale) == 4096)
 }
 
 /// The keychain item the extension reads: written, read back, gone

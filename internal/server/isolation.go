@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
+	"artitail/internal/store"
 	"tailscale.com/client/local"
 )
 
@@ -74,6 +76,11 @@ func PolicyFor(login string, others []string, ja bool) string {
 		return "// " + en
 	}
 	L := q(login)
+	var ports []string // SSH, HTTPS, file sharing, screen sharing
+	for _, p := range []string{"22", "443", "445", "5900"} {
+		ports = append(ports, q(login+":"+p))
+	}
+	deny := strings.Join(ports, ", ")
 	return fmt.Sprintf(`%s
 "tagOwners": {
 	%q:       [%s],
@@ -90,22 +97,23 @@ func PolicyFor(login string, others []string, ja bool) string {
 ],
 "tests": [
 	%s
-	{"src": %q, "deny": [%s, %s]},
+	{"src": %q, "deny": [%s]},
+	{"src": %q, "deny": [%s]},
 	{"src": %s, "accept": [%q]},
 ],
 `,
 		c("Tailscale の管理画面の Access controls で、ポリシーファイルに足します（同じ名前の項目がもうあれば、その中に）。",
 			"Add these to the tailnet policy file (Access controls in the admin console), inside any of these sections it already has."),
 		AppTag, L, ShareTag, L,
-		c(`src が "*" のルールがあれば（acls も）、その "*" を [`+strings.Join(src, ", ")+`] に替えます（ほかの端末は今までどおり届き、ArtiTail はどの src にも入らないので、どこにも届きません）。古い "autogroup:members" があれば "autogroup:member" にそろえます。`,
-			`In any rule whose src is "*" (in acls too), replace "*" with [`+strings.Join(src, ", ")+`]: your other devices reach what they did, and ArtiTail, in no src, reaches nothing. Write any old "autogroup:members" as "autogroup:member".`),
+		c(`src が "*" のルールがあれば（acls も）、その "*" を [`+strings.Join(src, ", ")+`] に替えます（ほかの端末は今までどおり届き、ArtiTail はどの src にも入らないので、どこにも届きません）。この並びは ArtiTail から見える端末のタグだけです。ほかにも使っているタグや、共有で入ってきたユーザー（autogroup:member に入りません）があれば足します。古い "autogroup:members" があれば "autogroup:member" にそろえます。`,
+			`In any rule whose src is "*" (in acls too), replace "*" with [`+strings.Join(src, ", ")+`]: your other devices reach what they did, and ArtiTail, in no src, reaches nothing. The list has only the tags of devices ArtiTail sees: add any other tag you use, and any user who joined through sharing (not in autogroup:member). Write any old "autogroup:members" as "autogroup:member".`),
 		c("タグを付けた ArtiTail の持ち主は、あなたです。", "You own the tagged ArtiTail."),
 		L, AppTag, OwnerCap,
 		c("公開リンク（Funnel）は、公開リンク用のノードだけに。", "Share links (Funnel) on the share node only."),
 		ShareTag,
 		c("保存するときに確かめます：ArtiTail からあなたの端末には届かず、あなたからは ArtiTail に届く。",
 			"Checked when you save: ArtiTail can't reach your devices, and you reach ArtiTail."),
-		AppTag, q(login+":22"), q(login+":443"), L, AppTag+":443")
+		AppTag, deny, ShareTag, deny, L, AppTag+":443")
 }
 
 // tagsFile keeps the tags a node was seen with. tsnet asks for no tags at each start, so a node tagged in the
@@ -119,30 +127,45 @@ func SavedTags(dir string) []string {
 	return strings.Fields(string(b))
 }
 
+// ShareTags are the tags the share node asks for: its own once seen, or, joining for the first time with the app
+// node tagged, the share tag. Else sharing turned on after the rest was tagged would join it as the owner's
+// device: Funnel's own node, reaching all of theirs.
+func ShareTags(dir, appDir string) []string {
+	if t := SavedTags(dir); len(t) > 0 {
+		return t
+	}
+	if slices.Contains(SavedTags(appDir), AppTag) {
+		return []string{ShareTag}
+	}
+	return nil
+}
+
 // keepTags records a node's tags once it has some, and says whether it had some before and has none now.
 // Tags taken off stay asked for: deleting the file lets the node join untagged again.
+// One at a time (the settings and a node starting may both record), and on the disk before it is renamed in:
+// an empty file after a power cut would let the node log in untagged.
 func keepTags(dir string, now []string) (lost bool) {
+	tagsMu.Lock()
+	defer tagsMu.Unlock()
 	now = slices.Sorted(slices.Values(now))
 	was := SavedTags(dir)
 	if len(now) == 0 || slices.Equal(was, now) {
 		return len(now) == 0 && len(was) > 0
 	}
-	tmp := tagsFile(dir) + ".tmp"
-	err := os.WriteFile(tmp, []byte(strings.Join(now, "\n")+"\n"), 0o600)
-	if err == nil {
-		err = os.Rename(tmp, tagsFile(dir))
-	}
-	if err != nil {
+	if err := store.WriteFileSynced(tagsFile(dir), []byte(strings.Join(now, "\n")+"\n")); err != nil {
 		log.Printf("tags: %v", err)
 	}
 	return false
 }
 
-// NodeStatus asks a node (lc; nil: not running) what it is now, and records its tags.
-func NodeStatus(ctx context.Context, name, dir string, lc *local.Client) NodeTags {
+var tagsMu sync.Mutex
+
+// NodeStatus asks a node (lc; nil: not running) what it is now, and records its tags. Tagged is whether it has
+// want, the tag the policy keeps from everything: any other tag may be in a rule's src.
+func NodeStatus(ctx context.Context, name, want, dir string, lc *local.Client) NodeTags {
 	if lc == nil {
 		_, err := os.Stat(dir)
-		return NodeTags{Name: name, Tagged: len(SavedTags(dir)) > 0, Off: true, New: err != nil}
+		return NodeTags{Name: name, Tagged: slices.Contains(SavedTags(dir), want), Off: true, New: err != nil}
 	}
 	st, err := lc.StatusWithoutPeers(ctx)
 	if err != nil || st.Self == nil {
@@ -156,7 +179,7 @@ func NodeStatus(ctx context.Context, name, dir string, lc *local.Client) NodeTag
 	if lost {
 		log.Printf("%s: its tags are gone, so it reaches your other devices again: tag it in the admin console", name)
 	}
-	return NodeTags{Name: name, Tagged: len(tags) > 0, Lost: lost}
+	return NodeTags{Name: name, Tagged: slices.Contains(tags, want), Lost: lost}
 }
 
 // PeerTags lists the tags of the other devices a node sees, but ArtiTail's own.

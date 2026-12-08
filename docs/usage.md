@@ -22,7 +22,7 @@ Search: plain text looks in titles, descriptions, tags, the project, the kind an
 
 ## Backup
 
-The gear (Settings) exports every artifact and version as a zip, and imports one. Exporting there needs about as much free disk as the artifacts take.
+The gear (Settings) exports every artifact and version as a zip, and imports one (the owner only). Exporting there needs about as much free disk as the artifacts take.
 
 - Importing adds the artifacts that aren't here and leaves the ones that are as they are, whole: a version deleted here doesn't come back from the zip (to restore the zip's copy instead, delete the artifact here first; versions published since go with it). Each artifact goes in only if it leaves 2 GB of disk free.
 - A file kept into later versions (`keep_files`) is in the zip once per version, so the zip can be larger than the disk the artifacts take; imported, it is one file again (a hard link), as it was.

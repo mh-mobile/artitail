@@ -26,6 +26,12 @@ struct Row: Identifiable, Hashable, Sendable, Codable {
     }
 }
 
+extension Row {
+    /// An artifact id as the server makes them (12 hex digits). One from outside (a link, a notification) is checked
+    /// before it goes into a request's path: "../export" would ask for another route.
+    static func isID(_ s: String) -> Bool { s.wholeMatch(of: /[0-9a-fA-F]{12}/) != nil }
+}
+
 /// A page of the list (GET /api/artifacts?limit=…). An older server sends every row and none of the rest.
 struct ListResponse: Sendable, Decodable {
     let filesURL: URL

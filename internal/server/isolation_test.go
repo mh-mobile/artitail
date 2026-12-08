@@ -54,7 +54,8 @@ func TestPolicyFor(t *testing.T) {
 		if len(p.NodeAttrs) != 1 || !slices.Equal(p.NodeAttrs[0].Target, []string{ShareTag}) {
 			t.Errorf("funnel: %+v", p.NodeAttrs)
 		}
-		if len(p.Tests) != 2 || p.Tests[0].Src != AppTag || len(p.Tests[0].Deny) != 2 {
+		if len(p.Tests) != 3 || p.Tests[0].Src != AppTag || p.Tests[1].Src != ShareTag || len(p.Tests[1].Deny) != 4 ||
+			!slices.Contains(p.Tests[1].Deny, "you@example.com:22") || p.Tests[2].Src != "you@example.com" {
 			t.Errorf("tests: %+v", p.Tests)
 		}
 	}
@@ -79,11 +80,31 @@ func TestKeepTags(t *testing.T) {
 	if !keepTags(dir, nil) || !slices.Equal(SavedTags(dir), []string{"tag:a", "tag:b"}) {
 		t.Error("tags gone: not said, or no longer asked for")
 	}
-	if n := NodeStatus(t.Context(), "artitail-share", dir, nil); !n.Tagged || !n.Off || n.New {
+	if n := NodeStatus(t.Context(), "artitail-share", "tag:a", dir, nil); !n.Tagged || !n.Off || n.New {
 		t.Errorf("off: %+v", n)
 	}
-	if n := NodeStatus(t.Context(), "artitail-share", dir+"/none", nil); n.Tagged || !n.New {
+	if n := NodeStatus(t.Context(), "artitail-share", ShareTag, dir, nil); n.Tagged { // another tag may be in a src
+		t.Errorf("not its tag: %+v", n)
+	}
+	if n := NodeStatus(t.Context(), "artitail-share", ShareTag, dir+"/none", nil); n.Tagged || !n.New {
 		t.Errorf("never joined: %+v", n)
+	}
+}
+
+// The share node asks for its own tags once it has some; joining first with the app node tagged, for the share
+// tag: never as the owner's device
+func TestShareTags(t *testing.T) {
+	app, share := t.TempDir(), t.TempDir()
+	if tags := ShareTags(share, app); tags != nil {
+		t.Errorf("untagged ArtiTail: %v", tags)
+	}
+	keepTags(app, []string{AppTag})
+	if tags := ShareTags(share, app); !slices.Equal(tags, []string{ShareTag}) {
+		t.Errorf("first join, the app tagged: %v", tags)
+	}
+	keepTags(share, []string{"tag:x"})
+	if tags := ShareTags(share, app); !slices.Equal(tags, []string{"tag:x"}) {
+		t.Errorf("its own: %v", tags)
 	}
 }
 

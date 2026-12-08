@@ -24,6 +24,9 @@ extension Transport {
 }
 
 extension URLSession: Transport {
+    /// The API's: nothing kept on the disk (no cache, no cookies), in the app and its extensions alike
+    static let artitail = URLSession(configuration: .ephemeral)
+
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await data(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
@@ -72,7 +75,7 @@ struct APIError: LocalizedError, Sendable {
 /// ArtiTail's JSON API (internal/server/api.go), over the tailnet like the page.
 struct API: Sendable {
     let base: URL
-    var transport: any Transport = URLSession.shared
+    var transport: any Transport = URLSession.artitail
 
     // MARK: reads
 

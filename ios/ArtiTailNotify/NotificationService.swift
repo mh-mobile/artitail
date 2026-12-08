@@ -9,7 +9,7 @@ final class NotificationService: UNNotificationServiceExtension {
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return contentHandler(request.content) }
         shown.set(content, contentHandler)
-        guard let id = content.userInfo["id"] as? String, let server = SharedAddress.get() else { return shown.fire() }
+        guard let id = content.userInfo["id"] as? String, Row.isID(id), let server = SharedAddress.get() else { return shown.fire() }
         content.threadIdentifier = id // one artifact's versions, together
         let shown = shown
         Task {
@@ -41,7 +41,7 @@ private final class Once: @unchecked Sendable {
 
     func fire() {
         let (c, h) = lock.withLock {
-            defer { handler = nil }
+            defer { (content, handler) = (nil, nil) } // handed over: a read that comes later changes nothing
             return (content, handler)
         }
         if let c, let h { h(c) }

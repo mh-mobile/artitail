@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 
 /// One artifact: the version picked (the latest unless another is), what it is, and its comments.
@@ -280,7 +281,7 @@ private struct PhotoPager: View {
 }
 
 /// One photo, loaded here (the zoom view takes a UIImage); a page swiped away stops loading
-private struct ZoomPhoto: View {
+struct ZoomPhoto: View {
     let url: URL
     @State private var image: UIImage?
     @State private var failed = false
@@ -297,11 +298,20 @@ private struct ZoomPhoto: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: url) {
-            guard let (data, _) = try? await URLSession.shared.data(from: url), let i = UIImage(data: data) else {
+            guard let (data, _) = try? await URLSession.shared.data(from: url), let i = Self.image(data) else {
                 failed = !Task.isCancelled
                 return
             }
             image = i
         }
+    }
+
+    /// 4096 pixels on its long side at most: enough to zoom into, and a huge picture (anyone who publishes can send
+    /// one) doesn't take all of the phone's memory, as the whole of it decoded would
+    nonisolated static func image(_ data: Data) -> UIImage? {
+        let opts = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 4096,
+                    kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil), let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts) else { return nil }
+        return UIImage(cgImage: cg)
     }
 }

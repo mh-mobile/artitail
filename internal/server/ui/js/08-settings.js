@@ -10,6 +10,7 @@ const subPage = (open, page, back) => {
   $(back).addEventListener("click", () => { $(page).close(); $("#set").showModal(); });
 };
 subPage("#set-iso", "#iso", "#iso-no");
+$("#set-iso").addEventListener("click", () => isoStatus()); // as it is now: tagged, or sharing turned on, meanwhile
 subPage("#set-colors-open", "#colors", "#colors-no");
 // The address the iPhone app is given: a page added to the home screen shows none
 $("#set-addr").textContent = location.host;
@@ -71,8 +72,9 @@ function colorRows(owner) {
     const save = async color => {
       const r = await fetch("/api/colors", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: i, color }) }).catch(() => null);
       if (r?.ok) kindColors = (await r.json()).colors || {};
-      $("#set-colors-st").textContent = r?.ok ? "" : r ? t("保存できませんでした：") + ((await r.text()).trim() || r.status) : t("送れませんでした。Tailscale の接続を確認してください。");
+      const why = r?.ok ? "" : r ? t("保存できませんでした：") + ((await r.text()).trim() || r.status) : t("送れませんでした。Tailscale の接続を確認してください。");
       paintKinds(); colorRows(owner); // not saved: back to the saved one
+      if (why) $("#set-colors-st").textContent = why; // after the rows, which clear it
     };
     pick.oninput = () => document.documentElement.style.setProperty("--k-" + i, pick.value); // seen while picking
     pick.onchange = () => save(pick.value);

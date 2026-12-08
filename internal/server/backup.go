@@ -166,16 +166,11 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 	})
 	// The zip as the body (Content-Type application/zip: a form can't send that cross-site, on top of csrfGuard).
 	// Adds the artifacts that aren't here; one that is stays as it is. One bad artifact is reported and the rest go in.
-	mux.HandleFunc("POST /api/import", func(w http.ResponseWriter, r *http.Request) {
+	// The owner's only: another member's import would keep the artifacts it added from the owner's own import of
+	// the same backup (what is here is skipped), comments and all.
+	mux.HandleFunc("POST /api/import", a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/zip" {
 			http.Error(w, "send the zip with Content-Type: application/zip", http.StatusUnsupportedMediaType)
-			return
-		}
-		// Asked once, first: a lookup that fails is a 503, not "not the owner", which would import without the
-		// comments, for good (a second import skips what is here)
-		owner, err := a.owner(r)
-		if err != nil {
-			whoIsDown(w, r)
 			return
 		}
 		select { // one at a time: each can take gigabytes of disk while it's checked
@@ -198,15 +193,19 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		}
 		defer os.Remove(f.Name())
 		defer f.Close()
-		n, err := io.Copy(f, &idleBody{r: http.MaxBytesReader(w, r.Body, importMaxBytes), rc: http.NewResponseController(w)})
-		if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {
+		// The room is watched while it comes: a body of no stated length passed the check above as 0 bytes
+		n, err := io.Copy(&store.RoomWriter{Dir: a.Store.Dir(), W: f}, &idleBody{r: http.MaxBytesReader(w, r.Body, importMaxBytes), rc: http.NewResponseController(w)})
+		if errors.Is(err, store.ErrDiskFull) {
+			http.Error(w, errDiskFull.in(r), http.StatusInsufficientStorage)
+			return
+		} else if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {
 			http.Error(w, fmt.Sprintf("larger than %d GB: on the Mac, stop the service and run artitail -import", importMaxBytes>>30), http.StatusRequestEntityTooLarge)
 			return
 		} else if err != nil {
 			http.Error(w, "upload cut short", http.StatusBadRequest)
 			return
 		}
-		res, err := a.Store.ImportContext(r.Context(), f, n, owner)
+		res, err := a.Store.ImportContext(r.Context(), f, n, true)
 		if err != nil && r.Context().Err() != nil { // the client went away: stopped, and what went in stays
 			if res != nil {
 				audit(a.whoami(r), "imported part of a backup (the client went away): %d added", len(res.Added))
@@ -222,5 +221,5 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		}
 		audit(a.whoami(r), "imported a backup: %d added, %d already here, %d failed", len(res.Added), len(res.Skipped), len(res.Failed))
 		writeJSON(w, res)
-	})
+	}))
 }

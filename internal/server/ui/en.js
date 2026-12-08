@@ -94,7 +94,7 @@ const EN = {
   "Tailscale の管理画面で、公開リンク用のノード（名前が -share で終わるもの）を承認してください。": "Approve the share-link node (its name ends in -share) in the Tailscale admin console.",
   "公開先：": "Served at: ",
   "起動できませんでした：": "Couldn't start: ",
-  "（Tailscale の管理画面で Funnel を許可してください。README を参照）": " (allow Funnel in the Tailscale admin console; see the README)",
+  "（Tailscale の管理画面で Funnel を許可してください。docs/sharing.md を参照）": " (allow Funnel in the Tailscale admin console; see docs/sharing.md)",
   "設定ファイルを読めませんでした（理由はこの Mac のログにあります）": "Couldn't read the settings file (the Mac's log says why)",
   "この ArtiTail の持ち主だけが使えます。": "Only the owner of this ArtiTail can use this.",
   "公開リンクの状態を読めませんでした：": "Couldn't read the share links' state: ",

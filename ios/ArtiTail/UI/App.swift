@@ -10,6 +10,9 @@ struct ArtiTailApp: App {
     init() {
         // Videos keep playing in picture in picture, and with the ring switch on silent
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        // Images and pages read this run are kept in memory only: the phone keeps the address, not the artifacts
+        URLCache.shared.removeAllCachedResponses() // what an earlier version kept on the disk
+        URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 0)
     }
 
     var body: some Scene {
@@ -57,7 +60,13 @@ struct RootView: View {
             if now == .background { WidgetCenter.shared.reloadAllTimelines() } // what was added or done here, on the home screen
         }
         // Notifications: asked of the owner only (the server tells no one else); a tapped one opens its artifact
-        .onChange(of: library.isOwner, initial: true) { _, owner in if owner { Task { await delegate.ask() } } }
+        .onChange(of: library.isOwner, initial: true) { _, owner in
+            guard owner else { return }
+            Task {
+                await delegate.ask()
+                if let t = delegate.token { await library.registerPush(t) } // another server: the token is the same, so it won't change
+            }
+        }
         .onChange(of: delegate.token, initial: true) { _, t in if let t { Task { await library.registerPush(t) } } }
         .onChange(of: delegate.opened, initial: true) { _, id in
             if let id {
@@ -66,7 +75,7 @@ struct RootView: View {
             }
         }
         .onOpenURL { url in // artitail://open?id=<id> (a widget)
-            if let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value {
+            if let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value, Row.isID(id) {
                 selected = id
             }
         }

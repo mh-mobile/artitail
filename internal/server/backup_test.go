@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -50,6 +51,7 @@ func TestBackupRoundTrip(t *testing.T) {
 	}
 
 	b, app2, files2 := newTestApp(t)
+	b.Owner = theOwner
 	imp := func() *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/api/import", bytes.NewReader(zipped.Bytes()))
 		r.Header.Set("Content-Type", "application/zip")
@@ -147,7 +149,8 @@ type writerFunc func([]byte) (int, error)
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestBackupHTTPGuards(t *testing.T) {
-	_, app, _ := newTestApp(t)
+	a, app, _ := newTestApp(t)
+	a.Owner = theOwner
 	do := func(method, path string, hdr ...string) int {
 		r := httptest.NewRequest(method, path, strings.NewReader("PK"))
 		for i := 0; i+1 < len(hdr); i += 2 {
@@ -203,7 +206,8 @@ func (d *drip) Read(p []byte) (int, error) {
 func TestImportBounded(t *testing.T) {
 	defer func(i, w time.Duration) { uploadIdle, uploadWait = i, w }(uploadIdle, uploadWait)
 	uploadIdle, uploadWait = 300*time.Millisecond, 100*time.Millisecond
-	_, app, _ := newTestApp(t)
+	a, app, _ := newTestApp(t)
+	a.Owner = theOwner
 	send := func(body io.Reader) chan *httptest.ResponseRecorder {
 		done := make(chan *httptest.ResponseRecorder, 1)
 		go func() {
@@ -238,6 +242,35 @@ func TestImportBounded(t *testing.T) {
 	}
 }
 
+// A backup of no stated length is watched while it comes: once the disk would have less than DiskSpare left,
+// it stops (507) and what came is gone.
+func TestImportDiskFull(t *testing.T) {
+	defer func(f func(string) (int64, bool)) { store.FreeSpace = f }(store.FreeSpace)
+	a, app, _ := newTestApp(t)
+	a.Owner = theOwner
+	var sent atomic.Int64
+	store.FreeSpace = func(string) (int64, bool) { return store.DiskSpare + 100<<20 - sent.Load(), true }
+	r := httptest.NewRequest("POST", "/api/import", io.TeeReader(io.LimitReader(zeros{}, 1<<30), counter{&sent}))
+	r.ContentLength = -1 // chunked: the first check takes it as 0 bytes
+	r.Header.Set("Content-Type", "application/zip")
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, r)
+	if rec.Code != 507 || sent.Load() > 200<<20 {
+		t.Errorf("%d %s after %d MB", rec.Code, rec.Body, sent.Load()>>20)
+	}
+	if left, _ := os.ReadDir(filepath.Join(a.Store.Dir(), ".tmp")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+type counter struct{ n *atomic.Int64 }
+
+func (c counter) Write(p []byte) (int, error) { c.n.Add(int64(len(p))); return len(p), nil }
+
 // cancelAtEOF calls cancel once r is read to its end: a client that sent all of a backup, then went away.
 type cancelAtEOF struct {
 	r      io.Reader
@@ -255,6 +288,7 @@ func (c cancelAtEOF) Read(p []byte) (int, error) {
 // POST /api/import stops once its client goes away after sending the zip: nothing more is added.
 func TestImportHTTPStopsWhenClientGoes(t *testing.T) {
 	a, app, _ := newTestApp(t)
+	a.Owner = theOwner
 	z := buildZip(map[string]string{badID + "/meta.json": backupMeta(badID, nil, "a.txt"), badID + "/v1/a.txt": "x",
 		"ffffffffffff/meta.json": backupMeta("ffffffffffff", nil, "a.txt"), "ffffffffffff/v1/a.txt": "x"})
 	ctx, cancel := context.WithCancel(context.Background())

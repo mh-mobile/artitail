@@ -109,10 +109,10 @@ func main() {
 	var shareLC atomic.Pointer[local.Client] // the share node's, while it runs
 	shareDir := filepath.Join(*stateDir, *hostname+"-share")
 	app.Share = &server.ShareNode{Settings: app.Settings, Handler: app.ShareHandler,
-		Listen: server.FunnelListener(*hostname+"-share", shareDir, func(lc *local.Client) {
+		Listen: server.FunnelListener(*hostname+"-share", shareDir, filepath.Join(*stateDir, *hostname), func(lc *local.Client) {
 			shareLC.Store(lc)
 			if lc != nil {
-				server.NodeStatus(context.Background(), *hostname+"-share", shareDir, lc) // records its tags
+				server.NodeStatus(context.Background(), *hostname+"-share", server.ShareTag, shareDir, lc) // records its tags
 			}
 		})}
 
@@ -167,9 +167,9 @@ func main() {
 			}
 			ctx := r.Context()
 			return server.Tailnet{Login: w.UserProfile.LoginName, Others: server.PeerTags(ctx, lc), Nodes: []server.NodeTags{
-				server.NodeStatus(ctx, *hostname, filepath.Join(*stateDir, *hostname), lc),
-				server.NodeStatus(ctx, *hostname+"-files", filepath.Join(*stateDir, *hostname+"-files"), flc),
-				server.NodeStatus(ctx, *hostname+"-share", shareDir, shareLC.Load()),
+				server.NodeStatus(ctx, *hostname, server.AppTag, filepath.Join(*stateDir, *hostname), lc),
+				server.NodeStatus(ctx, *hostname+"-files", server.AppTag, filepath.Join(*stateDir, *hostname+"-files"), flc),
+				server.NodeStatus(ctx, *hostname+"-share", server.ShareTag, shareDir, shareLC.Load()),
 			}}, nil
 		}
 	}
@@ -225,7 +225,7 @@ func listenTailnet(name, stateDir string) (net.Listener, string, *tsnet.Server) 
 		log.Fatalf("%s: %v", name, err)
 	}
 	if lc, err := s.LocalClient(); err == nil {
-		server.NodeStatus(context.Background(), name, dir, lc) // records its tags, says if they're gone
+		server.NodeStatus(context.Background(), name, server.AppTag, dir, lc) // records its tags, says if they're gone
 	}
 	doms := s.CertDomains()
 	if len(doms) == 0 {

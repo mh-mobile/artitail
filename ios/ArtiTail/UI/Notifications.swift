@@ -31,7 +31,7 @@ import UserNotifications
 
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler done: @escaping () -> Void) {
-        opened = response.notification.request.content.userInfo["id"] as? String
+        opened = (response.notification.request.content.userInfo["id"] as? String).flatMap { Row.isID($0) ? $0 : nil }
         done()
     }
 }

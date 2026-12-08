@@ -2,7 +2,7 @@
 
 # iPhone app
 
-`ios/` has a SwiftUI app for iPhone (and an unfolded iPhone Duo or an iPad: the list and the artifact side by side). It isn't on the App Store; build it yourself with Xcode. It reaches ArtiTail over Tailscale, as Safari does: turn Tailscale on, then type the address on first launch (the app keeps only that, on the phone).
+`ios/` has a SwiftUI app for iPhone (and an unfolded iPhone Duo or an iPad: the list and the artifact side by side). It isn't on the App Store; build it yourself with Xcode. It reaches ArtiTail over Tailscale, as Safari does: turn Tailscale on, then type the address on first launch (the app keeps only that, on the phone, and the widget the last few artifacts' titles and thumbnails; leaving the server deletes both).
 
 ## What it does
 

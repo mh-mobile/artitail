@@ -66,7 +66,7 @@
   <div class="choices"><label id="addm-file">ファイルを選ぶ<small>写真・動画・ファイル（いくつでも）</small><input id="pick" type="file" multiple></label><button id="addm-paste" type="button">貼り付けて追加<small>コピーした HTML・SVG・Markdown</small></button></div>
   <div class="row"><button id="addm-no" type="button">やめる</button></div>
 </dialog>
-<dialog id="set" class="dlg" aria-labelledby="set-h" autofocus>
+<dialog id="set" class="dlg" aria-labelledby="set-h" tabindex="-1" autofocus>
   <div class="hd"><h2 id="set-h">設定</h2><button id="set-no" class="x" type="button" aria-label="閉じる">✕</button></div>
   <h2 class="sub">このアドレス</h2>
   <div class="grp"><div class="r"><span class="grow" id="set-addr"></span><button id="set-addr-copy" class="pb" type="button">コピー</button></div></div>
@@ -78,11 +78,11 @@
   </div>
   <p class="err" id="set-msg" role="alert"></p>
   <h2 class="sub">公開リンク</h2>
-  <div class="grp"><label class="r"><span class="grow">Tailscale を使っていない人にも見せる</span><input type="checkbox" class="tog" id="set-share"></label></div>
+  <div class="grp"><label class="r"><span class="grow">Tailscale を使っていない人にも見せる</span><input type="checkbox" class="tog" id="set-share" role="switch"></label></div>
   <p class="foot" id="set-share-st"></p>
   <ul class="shl" id="set-shares"></ul>
   <h2 class="sub">AI に聞く</h2>
-  <div class="grp"><label class="r"><span class="grow">見ている成果物について、この Mac の Claude Code に聞く</span><input type="checkbox" class="tog" id="set-ask"></label></div>
+  <div class="grp"><label class="r"><span class="grow">見ている成果物について、この Mac の Claude Code に聞く</span><input type="checkbox" class="tog" id="set-ask" role="switch"></label></div>
   <p class="foot" id="set-ask-st"></p>
   <h2 class="sub">そのほか</h2>
   <div class="grp">
@@ -90,7 +90,7 @@
     <button class="r" id="set-colors-open" type="button"><span class="grow">アイコンの色</span><span class="chev" aria-hidden="true">›</span></button>
   </div>
 </dialog>
-<dialog id="iso" class="dlg" aria-labelledby="iso-h" autofocus>
+<dialog id="iso" class="dlg" aria-labelledby="iso-h" tabindex="-1" autofocus>
   <div class="hd"><button id="iso-no" class="bk" type="button"><span aria-hidden="true">‹</span> 設定</button><h2 id="iso-h">ほかの端末を守る</h2></div>
   <p class="files">ArtiTail の鍵が漏れても、その鍵で同じ tailnet のほかの端末に届かないようにします。しなくても使えます。</p>
   <div class="grp" id="set-iso-nodes"></div>
@@ -99,7 +99,7 @@
   <details class="pol"><summary>ポリシーを見る</summary><pre id="set-iso-policy"></pre></details>
   <div class="row"><button id="set-iso-copy" class="go" type="button">ポリシーをコピー</button></div>
 </dialog>
-<dialog id="colors" class="dlg" aria-labelledby="colors-h" autofocus>
+<dialog id="colors" class="dlg" aria-labelledby="colors-h" tabindex="-1" autofocus>
   <div class="hd"><button id="colors-no" class="bk" type="button"><span aria-hidden="true">‹</span> 設定</button><h2 id="colors-h">アイコンの色</h2></div>
   <div class="kcols" id="set-colors"></div>
   <p class="files" id="set-colors-st"></p>

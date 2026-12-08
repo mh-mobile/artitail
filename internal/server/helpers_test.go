@@ -72,3 +72,6 @@ func do(h http.Handler, method, target, body string, hdr ...string) *httptest.Re
 	h.ServeHTTP(rec, r)
 	return rec
 }
+
+// theOwner makes every request the owner's (the import is theirs only)
+func theOwner(*http.Request) (bool, error) { return true, nil }

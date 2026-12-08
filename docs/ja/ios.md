@@ -2,7 +2,7 @@
 
 # iPhone アプリ
 
-`ios/` に iPhone 用の SwiftUI アプリがあります（開いた iPhone Duo や iPad では、一覧と成果物が左右に並びます）。App Store にはないので、Xcode で自分でビルドしてください。Safari と同じく Tailscale 経由でつなぎます。Tailscale をオンにして、初回の起動でアドレスを入力します（アプリが保存するのはこのアドレスだけで、iPhone の中に置きます）。
+`ios/` に iPhone 用の SwiftUI アプリがあります（開いた iPhone Duo や iPad では、一覧と成果物が左右に並びます）。App Store にはないので、Xcode で自分でビルドしてください。Safari と同じく Tailscale 経由でつなぎます。Tailscale をオンにして、初回の起動でアドレスを入力します（アプリが iPhone に保存するのはこのアドレスと、ウィジェット用の最近の成果物のタイトルとサムネイルだけです。サーバーから離れると、どちらも消します）。
 
 ## できること
 

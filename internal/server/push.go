@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -91,7 +92,7 @@ func LoadPush(dir, file string) (*Push, error) {
 	}
 	k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
 	ec, ok := k.(*ecdsa.PrivateKey)
-	if err != nil || !ok {
+	if err != nil || !ok || ec.Curve != elliptic.P256() { // APNs signs with P-256: another curve's signature won't fit
 		return nil, fmt.Errorf("push: %s is not an APNs key", filepath.Base(name))
 	}
 	p := &Push{key: ec, keyID: id, file: file, tokens: map[string]bearer{},

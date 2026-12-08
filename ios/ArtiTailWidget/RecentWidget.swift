@@ -39,7 +39,10 @@ struct Provider: TimelineProvider {
     private static let cache = URL.cachesDirectory.appending(path: "recent.json")
 
     static func load() async -> Entry {
-        guard let server = SharedAddress.get() else { return Entry(date: .now, note: String(localized: "先に ArtiTail アプリでサーバーに接続してください")) }
+        guard let server = SharedAddress.get() else {
+            try? FileManager.default.removeItem(at: cache) // the app left the server: its titles and pictures go too
+            return Entry(date: .now, note: String(localized: "先に ArtiTail アプリでサーバーに接続してください"))
+        }
         do {
             let items = try await API(base: server).recent(limit: 6)
             try? JSONEncoder().encode(Cached(server: server, items: items)).write(to: cache, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

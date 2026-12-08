@@ -418,3 +418,17 @@ while :; do printf '{"type":"stream_event","event":{"type":"content_block_delta"
 	waitFor("never answered", true)
 	waitFor("the slot is still held by a page that reads nothing", false)
 }
+
+// The owner is told where claude is, without the home folder (it names the user, and an agent may read this)
+func TestAskStatusHomeless(t *testing.T) {
+	a, app, _ := askApp(t, askDone)
+	t.Setenv("HOME", filepath.Dir(a.Ask.bin))
+	for _, rec := range []*httptest.ResponseRecorder{
+		do(app, "GET", "/api/ask", ""),
+		do(app, "POST", "/api/ask", `{"on":true}`, page...),
+	} {
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"claude":"~/claude"`) {
+			t.Errorf("%d %s", rec.Code, rec.Body)
+		}
+	}
+}

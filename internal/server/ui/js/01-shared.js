@@ -57,7 +57,7 @@ $("[data-icon=search]").innerHTML = ICONS.search;
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
 const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.pdf$/i.test(f) ? "PDF" : /\.(md|markdown)$/i.test(f) ? "Markdown" : /\.(png|jpe?g|gif|webp|svg|heic|heif|avif)$/i.test(f) ? "画像" : "ファイル";
 // A file as a link to open it (a kind the viewer doesn't show, or a photo this browser can't draw, such as HEIC off Apple)
-const fileLink = (url, name, k = "ファイル") => el("div", { className: "empty" }, capsule(k), el("a", { href: url, textContent: name, target: "_blank", style: "color:var(--link)" }));
+const fileLink = (url, name, k = "ファイル") => el("div", { className: "empty" }, capsule(k), el("a", { href: url, textContent: name, target: "_blank", rel: "noopener", style: "color:var(--link)" }));
 // Each kind's color is a variable of the page: the owner's (settings, kindColors) or KINDS', and a change repaints every icon
 let kindColors = {};
 function paintKinds() { for (const [i, c] of Object.values(KINDS)) document.documentElement.style.setProperty("--k-" + i, kindColors[i] || c); }

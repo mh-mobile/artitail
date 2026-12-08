@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 
 /// Which ArtiTail this app shows: its address, typed once (a tailnet's name is never in the code).
 @MainActor @Observable final class Server {
@@ -27,9 +28,13 @@ import Observation
         use(u)
     }
 
+    /// Leaves the server, and what this phone kept of it: the list's filters, the images read, and the widget's
+    /// last artifacts (it drops them when it finds no address)
     func forget() {
-        defaults.removeObject(forKey: Server.key)
+        for k in [Server.key, "filter.project", "filter.device"] { defaults.removeObject(forKey: k) }
         share(nil)
+        URLCache.shared.removeAllCachedResponses()
+        WidgetCenter.shared.reloadAllTimelines()
         url = nil
         library = nil
     }

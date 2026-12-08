@@ -135,9 +135,10 @@ type askTurn struct {
 
 func (a *App) askRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ask", func(w http.ResponseWriter, r *http.Request) {
-		out := map[string]any{"on": a.Settings.Load().Ask, "available": a.Ask.bin != "", "owner": a.isOwner(r)}
-		if a.isOwner(r) {
-			out["claude"] = a.Ask.bin
+		owner := a.isOwner(r)
+		out := map[string]any{"on": a.Settings.Load().Ask, "available": a.Ask.bin != "", "owner": owner}
+		if owner {
+			out["claude"] = homeless(a.Ask.bin) // an agent may read this: not the home folder, which names the user
 		}
 		writeJSON(w, out)
 	})
@@ -152,7 +153,7 @@ func (a *App) askRoutes(mux *http.ServeMux) {
 			serverErr(w, r, "ask", err)
 			return
 		}
-		writeJSON(w, map[string]any{"on": in.On, "available": a.Ask.bin != "", "owner": true, "claude": a.Ask.bin})
+		writeJSON(w, map[string]any{"on": in.On, "available": a.Ask.bin != "", "owner": true, "claude": homeless(a.Ask.bin)})
 	})))
 	mux.HandleFunc("POST /api/artifacts/{id}/versions/{v}/ask", uiOnly(a.ownerOnly(a.askOne)))
 }

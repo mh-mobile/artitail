@@ -36,7 +36,8 @@ git push -q origin "v$V"
 TAP=$(brew --repo mh-mobile/tap)
 URL=https://github.com/mh-mobile/artitail/archive/refs/tags/v$V.tar.gz
 EMPTY=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 # sha256 of nothing: the tarball isn't there yet
-for i in 1 2 3 4 5; do SHA=$(curl -sfL "$URL" | shasum -a 256 | cut -d' ' -f1) && [ "$SHA" != "$EMPTY" ] && break; sleep 3; done
+SHA= # only from a download that finished: a cut one's hash would be kept otherwise
+for i in 1 2 3 4 5; do S=$(curl -sfL "$URL" | shasum -a 256 | cut -d' ' -f1) && [ "$S" != "$EMPTY" ] && { SHA=$S; break; }; sleep 3; done
 [ -n "$SHA" ] && [ "$SHA" != "$EMPTY" ] || { echo "no tarball at $URL: the tag is pushed; set the formula's url and sha256 by hand"; exit 1; }
 sed -E -i '' "s|^  url \".*\"|  url \"$URL\"|; s|^  sha256 \".*\"|  sha256 \"$SHA\"|" "$TAP/Formula/artitail.rb"
 brew upgrade mh-mobile/tap/artitail > "$LOG/brew.log" 2>&1 || { echo "brew upgrade: $LOG/brew.log"; exit 1; }

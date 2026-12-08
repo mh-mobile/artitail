@@ -75,7 +75,7 @@ function gallery(srcs, names) {
   const photo = (src, name) => {
     const view = () => viewPhotos([...g.querySelectorAll("img")].indexOf(img));
     const img = pressable(el("img", { src, alt: name, loading: "lazy", onclick: view,
-      onerror: () => img.replaceWith(el("a", { href: src, textContent: name, target: "_blank", style: "color:var(--link); padding:8px" })) }), view);
+      onerror: () => img.replaceWith(el("a", { href: src, textContent: name, target: "_blank", rel: "noopener", style: "color:var(--link); padding:8px" })) }), view);
     return img;
   };
   const g = el("div", { className: "gallery" }, ...srcs.map((src, i) => photo(src, names[i])));
