@@ -8,7 +8,6 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var notifications: UNAuthorizationStatus?
     @State private var leaving = false
-    @State private var copied: String?
 
     var body: some View {
         NavigationStack {
@@ -38,34 +37,13 @@ struct SettingsView: View {
                         SettingRow("Web で開く", "safari", .orange, trailing: "arrow.up.right")
                     }
                     .tint(.primary)
+                    if let u = server.url {
+                        NavigationLink { AgentsView(server: u) } label: {
+                            Label { Text("エージェントにつなぐ") } icon: { Tile("terminal", .indigo) }
+                        }
+                    }
                 } footer: {
                     Text("共有リンク、アイコンの色などは、Web のページで使えます。")
-                }
-                if let u = server.url {
-                    Section {
-                        ForEach(agentCommands(u), id: \.command) { a in
-                            Button {
-                                UIPasteboard.general.string = a.command
-                                copied = a.command
-                            } label: {
-                                HStack(alignment: .firstTextBaseline) {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(verbatim: a.name)
-                                        Text(verbatim: a.command).font(.caption.monospaced()).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: copied == a.command ? "checkmark" : "doc.on.doc").foregroundStyle(.tint)
-                                }
-                            }
-                            .tint(.primary)
-                            .accessibilityLabel(Text("\(a.name) のコマンドをコピー"))
-                            .sensoryFeedback(.success, trigger: copied) { _, now in now == a.command }
-                        }
-                    } header: {
-                        Text("エージェントにつなぐ")
-                    } footer: {
-                        Text("ターミナルで実行すると、そのエージェントがここに成果物を置けるようになります。スキルは、成果物の作り方とコメントへの対応のしかたをエージェントに教えます。")
-                    }
                 }
                 Section {
                     Button { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(u) } } label: {
@@ -144,5 +122,40 @@ struct Tile: View {
             .foregroundStyle(.white)
             .frame(width: 30, height: 30)
             .background(color.gradient, in: .rect(cornerRadius: 7))
+    }
+}
+
+/// The commands that connect an agent to this ArtiTail, each copied with a tap: set up once, so a page of its own
+private struct AgentsView: View {
+    let server: URL
+    @State private var copied: String?
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(agentCommands(server), id: \.command) { a in
+                    Button {
+                        UIPasteboard.general.string = a.command
+                        copied = a.command
+                    } label: {
+                        HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(verbatim: a.name)
+                                Text(verbatim: a.command).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: copied == a.command ? "checkmark" : "doc.on.doc").foregroundStyle(.tint)
+                        }
+                    }
+                    .tint(.primary)
+                    .accessibilityLabel(Text("\(a.name) のコマンドをコピー"))
+                    .sensoryFeedback(.success, trigger: copied) { _, now in now == a.command }
+                }
+            } footer: {
+                Text("ターミナルで実行すると、そのエージェントがここに成果物を置けるようになります。スキルは、成果物の作り方とコメントへの対応のしかたをエージェントに教えます。")
+            }
+        }
+        .navigationTitle("エージェントにつなぐ")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
