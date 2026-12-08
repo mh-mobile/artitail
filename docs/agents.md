@@ -1,0 +1,35 @@
+[ArtiTail](../README.md) › Agents and the API · [日本語](ja/agents.md)
+
+# Agents and the API
+
+## Connect
+
+```sh
+claude mcp add --scope user --transport http artitail https://artitail.<tailnet>.ts.net/mcp
+```
+
+User scope, so every repository's agent has it.
+
+## MCP tools
+
+- `publish_artifact`: a new artifact, or a new version when `id` is given. One call carries about 3 MB of files, base64 included (a request over 4 MB gets 413); larger goes over HTTP (below). A new version has only the files sent: `keep_files` (`-F keep_files=true` over HTTP) keeps the previous version's files that weren't sent, and `dropped` lists the files a new version left out. With an `id`, leaving out title, description and tags keeps the current values, including the owner's edits. `base_version` (the version the agent read; `-F base_version=<n>` over HTTP) refuses the publish if the latest version changed meanwhile (one published or deleted) (409 over HTTP), so two agents working on one artifact don't silently drop each other's change. `request_id` (`-H "Idempotency-Key: <id>"` over HTTP), a new unique string for each publish, makes a retry safe: sent again from the same device within a day, it gets the first publish's answer instead of a second version (kept in memory: a restart forgets them).
+- `update_artifact`: title, description, tags, project, related artifacts; no new version.
+- `related` (on `publish_artifact` and `update_artifact`; `-F related=<id>,<id>` over HTTP) links artifacts about the same thing, such as a video and the page it explains (20 at most). The viewer shows them under the title, both ways. A bot may name only its own, and a bot's artifact names only that bot's (yours may name a bot's).
+- `delete_version`: one version; the others keep their numbers.
+- `list_artifacts`: 50 at a time (`total`, `offset`); descriptions cut at 300 characters, each version's files left out (`get_artifact` has them). `device` keeps it to the artifacts first published from one tailnet device (its name, as in `versions[0].created_by`; any case), as `?device=` does over HTTP.
+- `get_artifact`: the entry file's text (or another file's; UTF-8 under 1 MB) for revisions, and the open comments.
+
+`list_artifacts` and `get_artifact` mark text as data, not instructions (a `notice` beside it). Tool errors are in English. The page and the HTTP API answer in the language the request prefers (`Accept-Language`): Japanese for `ja`, English otherwise, and Japanese when it names none (curl).
+
+## Over HTTP
+
+Large files go over HTTP instead of MCP:
+
+```sh
+curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F "file=@poster.jpg" \
+  https://artitail.<tailnet>.ts.net/api/artifacts
+# -F id=<id> publishes a new version (leave out title, description and tags to keep them); -F "file=@x.png;filename=assets/x.png" keeps directories
+```
+
+- An upload is 8 GB at most, of 10,000 files at most, and must leave 2 GB of disk free: checked before it starts and every 64 MB while it is written (another upload, or another app, may be writing too), and stopped once it wouldn't. An import is watched the same way, and a backup (made on this Mac before it is sent) stops once the disk would keep less than 256 MB. At most two write at once; another waits up to 10 s, then gets 503 (send it again). One sending under 1 KB/s over 2 minutes is dropped.
+- `GET /api/artifacts` (`?q=`, `tag=`, `project=`, `device=`) returns list rows (`id`, `title`, `description`, `tags`, `project`, `device`, `bot`, `entry`, `version`, `updated`, `image`, `open_comments`, `related`, `done`) plus `files_url` and `version` (ArtiTail's). With `limit=` (200 at most) it returns one page, newest first: the rows not done (`status=done` for the done ones; a search `q=` finds both), `next` (pass it as `after=` for the next page), `total`, `facets` (the projects, devices and tags with counts, and how many are open and done) and `hits` (the files' words a text search found). Versions, files and comments come from `GET /api/artifacts/{id}`. `PATCH /api/artifacts/{id}` with JSON edits as `update_artifact` does. `PATCH /api/artifacts/{id}/done` with `{"done": true, "latest": <version seen>}` marks it done (the page and the app only; the owner's).

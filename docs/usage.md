@@ -1,0 +1,42 @@
+[ArtiTail](../README.md) › Using ArtiTail · [日本語](ja/usage.md)
+
+# Using ArtiTail
+
+## In the app
+
+By hand: the + button in the list (files or photos on iPhone, or paste HTML, SVG or Markdown copied from a chat app), or drop files or a folder onto the window. "Add a version" in the viewer's ⋯ menu adds a version to the artifact shown, the same two ways. Added by hand, an artifact goes in the project the list shows (none when it shows all). "Edit" in the viewer's ⋯ menu edits the title, tags, description and project ("Open full screen" is there too). "Mark done" beside "Source" marks the artifact done: it leaves the list, and "Done" under the filters shows the done ones (a search finds them too, marked Done). "Not done" brings it back; a new version brings it back by itself. Agents still see it, with `done`. "Delete" in the ⋯ menu deletes the version shown, or (if you choose) every version. "Source" shows the text of an HTML, Markdown or SVG artifact (escaped, nothing runs). "Changes since the version before…", the last item of the version menu, lists the files of the version shown that changed since the version before it (the one before in its history: a deleted one is skipped), with the lines that changed in a text file of 1 MB or less (`GET /api/artifacts/{id}/diff?v=` has the list).
+
+The viewer shows the description under the title: two lines, tap for the rest. The open artifact is read again every 30 s while the page is in view, so a version published meanwhile appears. In one pane (a phone), the viewer has its own reload button.
+
+Send or save: the share button in the viewer offers the version's files. On iPhone they go to the share sheet (AirDrop, Messages, Save to Files or Photos); elsewhere they download. A page with its pictures, or files in folders, goes as one zip (a folder named after the title); otherwise the files go to the share sheet as they are. Downloaded, or opened in Safari, several files are always one zip. Over 100 MB, iPhone opens the file (or that zip) in Safari to share from there.
+
+Icon colors: in Settings, the owner picks each kind's color (HTML, video, PDF, Markdown, image, other files) for the list's icons; Reset puts the default back. They are kept on the Mac (`.settings.json` in the data folder), so every device shows them.
+
+## Projects, devices and search
+
+Projects: an agent files each new artifact under the repository it works in (the main checkout's folder name, the same from every worktree). The list has a project picker (all, each project, no project); it remembers your choice on that device. A new version never moves an artifact; "Edit" (or `update_artifact`) does. Names differing only in case are one project, named in the picker as a person spelled it (a bot's spelling never renames yours).
+
+Devices: under the project picker, a device picker (all, or each tailnet device that first published something, with counts) keeps the list to one device's artifacts, such as Grok Bot's. It shows once there are two or more devices and remembers your choice on that device, like the project picker.
+
+Search: plain text looks in titles, descriptions, tags, the project, the kind and the file name, and (two to 100 characters) in the text of each latest version: pages (not their scripts or styles), Markdown, code and subtitles, 512 KB of each file, read at each search. A row found by its text shows the words found under it. `list_artifacts` does the same with `in_files`; over HTTP, `GET /api/search?q=`. `#text` lists only artifacts with a tag containing it, and `@text` only those first published from a device whose name contains it (`@grok`), in any case. Both suggest what matches above the rows: tap a tag to add it, or a device to pick it in the device menu (which names it `@name`). Nothing matching means no rows.
+
+## Backup
+
+The gear (Settings) exports every artifact and version as a zip, and imports one. Exporting there needs about as much free disk as the artifacts take.
+
+- Importing adds the artifacts that aren't here and leaves the ones that are as they are, whole: a version deleted here doesn't come back from the zip (to restore the zip's copy instead, delete the artifact here first; versions published since go with it). Each artifact goes in only if it leaves 2 GB of disk free.
+- A file kept into later versions (`keep_files`) is in the zip once per version, so the zip can be larger than the disk the artifacts take; imported, it is one file again (a hard link), as it was.
+- If an artifact or version can't be read, or an artifact's folder has files but no `meta.json`, the export fails and names it. The log at start names such a folder too.
+- `artitail -export x.zip` in a terminal works even while the service runs (`-` for stdout). It writes `x.zip.<n>.part` beside the target and puts it in place only once whole. It never overwrites, and an interrupted run leaves only the `.part` file. With `-`, what was written is already out when something can't be read: the exit code is 1 and stderr says what is missing, so don't keep that zip. The zip holds no tailnet keys.
+- A zip over 8 GB can't be sent to the app: stop the service (`brew services stop artitail`) and run `artitail -import x.zip` (it exits with an error if an artifact wasn't added).
+- Over HTTP, one import runs at a time: one that can't get its turn within 10 s gets 503 and is asked to send again. An import stops when the client goes away; artifacts already added stay.
+
+## Thumbnails
+
+Video thumbnails are rendered once per version with `ffmpeg` if it is on `PATH` (optional; without it the list shows the video's first frame in the browser). ffmpeg may run only the decoders for H.264, HEVC, VP8, VP9, AV1, MPEG-4, ProRes and Motion JPEG, on frames up to 8192×8192 pixels; a video in another codec gets no thumbnail. Photos (PNG, JPEG, GIF) get small list thumbnails made in Go, turned upright by their EXIF orientation; other images show the original.
+
+## Markdown
+
+A `.md` file opens rendered (GitHub-flavored; raw HTML is dropped, relative images and `.md` links work, ```` ```mermaid ```` blocks become diagrams). A version's entry page has the artifact's title. Headings get GitHub-style ids (`## 概要` is `#概要`), so a table of contents works.
+
+Each render runs in a child process. A file whose render is too slow (5 s), too large (over 500,000 table cells, 512 MB of memory or 16 MB of HTML) or crashes is shown as source, and tried again after 10 minutes. A file over 2 MB is neither rendered nor shown as source.

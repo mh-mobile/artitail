@@ -1,0 +1,52 @@
+[ArtiTail](../README.md) › iPhone app · [日本語](ja/ios.md)
+
+# iPhone app
+
+`ios/` has a SwiftUI app for iPhone (and an unfolded iPhone Duo or an iPad: the list and the artifact side by side). It isn't on the App Store; build it yourself with Xcode. It reaches ArtiTail over Tailscale, as Safari does: turn Tailscale on, then type the address on first launch (the app keeps only that, on the phone).
+
+## What it does
+
+- The list by day: search by fields and by the files' text, `#tag` and `@device` in the search, a row's tag tapped, projects and devices in the filter menu.
+- The artifact: pages and Markdown in a web view that keeps nothing between artifacts, videos in the system player with picture in picture, PDFs, photos; its versions, description and related artifacts.
+- Adding (+: photos and videos, files, or HTML, SVG or Markdown pasted) as a new artifact or a new version; editing the title, description, tags and project; deleting; the changes since the version before (the last item of the version menu).
+- Ask AI about the version shown (and the scene of a video).
+- Marking an artifact done: swipe its row, or ⋯ in the artifact. "Done" under the filters shows them and brings one back.
+- The owner's comments: tap a comment's circle to mark it addressed, swipe or long-press one to delete it, and send your agent the request to address them.
+- On an unfolded iPhone Duo the artifact's buttons sit in the column at the side, and pages run under them.
+- Share links and settings are on the web page: an artifact's ⋯ → Open on the Web. The web settings show the address to type on first launch.
+
+## Share sheet
+
+From other apps, the share sheet's "ArtiTail" adds what's shared (photos and videos, files from Files, HTML, SVG or Markdown text) as a new artifact: check its title and tap Add.
+
+- A link alone (what a chat app's share button sends) can't be added: there is nothing behind it to fetch.
+- Photos go as JPEG; a video goes as Photos gives it (often HEVC). A big video is sent while the sheet stays open: closing it stops the upload.
+- The extension reads the address the app saved, from a keychain group the two share (the team's development profile covers it: no App Group or App ID to make).
+
+## Widget
+
+The home screen widget "Recent artifacts" (small, medium, large) shows the newest open ones, with photos' and videos' thumbnails; tap one to open it in the app.
+
+- It reads the server itself: every 15 minutes, and when the app goes to the background or the share sheet adds one.
+- With the tailnet out of reach it keeps the last ones read, marked with a crossed-out Wi-Fi.
+- Its titles and pictures are hidden while the phone is locked.
+
+## Notifications
+
+The owner's iPhone is told of each new artifact and new version (not of what it published itself), through Apple's push service.
+
+- Apple is given only the artifact's id, the version and "New artifact" or "New version". The phone reads the title over the tailnet before the notification shows (with Tailscale off it shows without one), and tapping it opens the artifact.
+- To turn them on, make an APNs key on the Apple developer site (Keys → Apple Push Notifications service), put the `AuthKey_<key id>.p8` it gives you in the state folder (`~/Library/Application Support/artitail`, `chmod 600`) and restart the service. The app asks once whether to allow notifications.
+- With no key nothing is sent (the dev server never sends).
+- Building the app with notifications needs Xcode signed in to the developer account (an App ID with Push Notifications is made for it).
+
+## Build
+
+```sh
+brew install xcodegen
+cd ios && xcodegen        # makes ArtiTail.xcodeproj from project.yml
+echo 'DEVELOPMENT_TEAM = <your team id>' > Config/Local.xcconfig   # not committed
+open ArtiTail.xcodeproj   # run on your phone
+```
+
+The app sends `Artitail-App: 1`, which the server takes as its page for what only the page does (comments, as the browser's `Sec-Fetch-Site: same-origin`). Another site's page can't send that header (it would need CORS).
