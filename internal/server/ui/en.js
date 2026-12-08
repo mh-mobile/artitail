@@ -191,6 +191,8 @@ const EN = {
   "コピーした HTML・SVG・Markdown": "Copied HTML, SVG or Markdown",
   "やめる": "Cancel",
   "バックアップ": "Backup",
+  "このアドレス": "This address",
+  "iPhone アプリで接続するときに入れるアドレスです。": "Enter it in the iPhone app to connect.",
   "書き出す": "Export",
   "すべての成果物と版を zip に": "Every artifact and version, in a zip",
   "読み込む": "Import",

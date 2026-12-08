@@ -2,8 +2,12 @@
 // Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
 let importing = false; // reopening the dialog meanwhile keeps the message and can't start a second one
 const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
-$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); $("#set").showModal(); aiStatus().then(refreshShares); }); // links are the owner's
+$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); $("#set-addr-copy").textContent = t("コピー"); $("#set").showModal(); aiStatus().then(refreshShares); }); // links are the owner's
 $("#set-no").addEventListener("click", () => $("#set").close());
+// The address the iPhone app is given: a page added to the home screen shows none
+$("#set-addr").textContent = location.host;
+$("#set-addr-copy").addEventListener("click", e => navigator.clipboard.writeText(location.host)
+  .then(() => e.target.textContent = t("コピーしました"), () => e.target.textContent = t("コピーできませんでした")));
 // 書き出す: the server makes the whole zip, then answers where to save it from, or with a message when something
 // can't be read (the link alone would save that as a file). The link then saves that zip: nothing of it is held
 // in the page (an iPhone can't keep a backup of videos in memory), and it is made once.
