@@ -36,6 +36,7 @@ The UI is in English, or in Japanese on a device set to Japanese (the screenshot
    claude mcp add --scope user --transport http artitail https://artitail.<tailnet>.ts.net/mcp
    ```
 4. Open `https://artitail.<tailnet>.ts.net` on your Mac or iPhone.
+5. (Optional, recommended) In Settings › Protect your other devices, keep ArtiTail's keys, if they leak, from reaching your other devices. If you use bots, also narrow what they reach ([Access, bots and security](docs/security.md)).
 
 Upgrade: `brew upgrade artitail`, then `brew services restart artitail`.
 

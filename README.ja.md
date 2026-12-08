@@ -36,6 +36,7 @@ UI は、日本語に設定した端末では日本語、それ以外では英�
    claude mcp add --scope user --transport http artitail https://artitail.<tailnet>.ts.net/mcp
    ```
 4. Mac や iPhone で `https://artitail.<tailnet>.ts.net` を開きます。
+5. （任意・おすすめ）設定の「ほかの端末を守る」で、ArtiTail の鍵が漏れてもほかの端末に届かないようにできます。ボットを使うなら、ボットが届く先も絞ります（[アクセス、ボット、セキュリティ](docs/ja/security.md)）。
 
 更新するときは、`brew upgrade artitail` のあと `brew services restart artitail` を実行します。
 
