@@ -39,9 +39,22 @@ Settings › Protect your other devices shows whether each node is tagged, and t
 2. In Machines, tag `artitail` and `artitail-files` with `tag:artitail`, and `artitail-share` with `tag:artitail-share` (it joins the first time share links are turned on). Tag after the policy is saved: a tagged node with no owner in the policy lets no one use the owner's things until it is.
 3. If share links are on, turn them off and on again. When every node shows "Tagged", it is done.
 
-- A node once tagged asks for its tags again whenever it logs in (the tags are kept in `artitail-tags` in its folder): without that, one whose key expired would log in again as your device. If its tags are gone anyway, the settings and the log say so. To join untagged again, delete that file and the node's tags in the admin console.
+- A node once tagged asks for its tags again whenever it logs in (the tags are kept in `artitail-tags` in its folder): without that, one whose key expired would log in again as your device. If its tags are gone anyway, the settings and the log say so. To undo this, see [Going back](#going-back).
 - Tagged nodes' keys don't expire by default. That keeps ArtiTail running unattended; a leaked key works until you delete the machine.
 - Tagging stops ArtiTail from reaching your devices. It doesn't stop someone holding its keys from being ArtiTail: your browser, iPhone and agents would go on talking to them (an agent could be sent false tools or pages, a backup imported there would be theirs). The same folder holds the APNs key, and `data/` (with the share links) is under it.
+
+### Going back
+
+The admin console can't take every tag off a device: a tagged node becomes yours again only by logging in again as you.
+1. Stop ArtiTail: `brew services stop artitail`.
+2. Delete its three machines in the admin console (Machines).
+3. Delete `artitail-tags` in each node's folder (`artitail`, `artitail-files`, `artitail-share` under `~/Library/Application Support/artitail`): otherwise the next login asks for the tags again, and the policy still gives them.
+4. Start it again (`brew services start artitail`) and open the login links in the log, as when it was installed.
+5. Then take out of the policy what was added: the owner capability's grant, the two tags in `tagOwners` and `nodeAttrs`, and the `tests`. Put `"*"` back in `src` if you had it.
+
+Artifacts, versions, comments, share links (their tokens) and the iPhones told of new artifacts are in `data/` and stay as they were. The addresses stay the same as long as the old machines are deleted first (otherwise the new ones are named `artitail-1` and so on). The iPhone app and `claude mcp add` need nothing.
+
+### If the state folder leaks
 
 If ArtiTail's state folder may have leaked:
 1. Delete its three machines in the admin console (Machines). This stops the keys at once.
