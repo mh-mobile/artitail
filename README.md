@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" width="128" height="128" alt="ArtiTail"></p>
+
 # ArtiTail
 
 [日本語](README.ja.md)
