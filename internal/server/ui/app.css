@@ -301,6 +301,11 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg .shl li.kv > div:first-child { white-space:nowrap; }
 .dlg .shl li.kv > div:last-child { text-align:right; }
 .dlg ol.steps { padding-left:20px; }
+.dlg details.iso > summary { display:flex; justify-content:space-between; padding:10px 12px; margin-bottom:10px; border-radius:10px; background:var(--fill); font-size:13px; cursor:pointer; list-style:none; }
+.dlg details.iso > summary::-webkit-details-marker { display:none; }
+.dlg details.iso > summary .more { color:var(--muted); }
+.dlg details.iso > summary .more::after { content:" ›"; }
+.dlg details.iso[open] > summary .more::after { content:" ⌄"; }
 .dlg details.pol { margin:0 0 8px; font-size:12.5px; }
 .dlg details.pol pre { margin:6px 0 0; padding:10px; border-radius:10px; background:var(--fill); font-size:11px; overflow:auto; max-height:240px; }
 .dlg .row .go:disabled { opacity:.5; cursor:default; }

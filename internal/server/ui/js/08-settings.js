@@ -89,7 +89,9 @@ async function isoStatus() {
     : n.tagged ? (n.off ? t("タグあり（止まっています）") : t("タグあり")) : t("タグなし");
   $("#set-iso-nodes").replaceChildren(...j.nodes.map(n => el("li", { className: "kv" },
     el("div", { textContent: n.name }), el("div", { className: n.lost ? "err" : "", textContent: say(n) }))));
-  const done = j.nodes.every(n => n.tagged || n.new);
+  const done = j.nodes.every(n => n.tagged || n.new), lost = j.nodes.some(n => n.lost);
+  $("#set-iso-sum").textContent = lost ? t("タグが外れたノードがあります") : done ? t("完了") : t("未設定");
+  $("#set-iso-sum").className = lost ? "err" : "";
   $("#set-iso-st").textContent = done ? t("完了しています。ArtiTail からはほかの端末に届きません。") : "";
   $("#set-iso-steps").hidden = done;
   $("#set-iso-steps").replaceChildren(...[
