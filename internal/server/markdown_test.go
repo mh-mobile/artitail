@@ -227,7 +227,8 @@ func TestMarkdownPanic(t *testing.T) {
 // 4 GB in the renderer and 200 MB of HTML) is shown as source, and so is a page past mdOutMax.
 func TestMarkdownTooLarge(t *testing.T) {
 	_, app, files := newTestApp(t)
-	defer func(n int) { mdOutMax = n }(mdOutMax)
+	defer func(n int, w time.Duration) { mdOutMax, mdWait = n, w }(mdOutMax, mdWait)
+	mdWait = time.Minute // ok.md's 400,000 cells take seconds under -race on a busy runner: it must render, not time out
 	table := func(rows int) string {
 		return strings.Repeat("|a", 1000) + "|\n" + strings.Repeat("|-", 1000) + "|\n" + strings.Repeat("a\n", rows)
 	}

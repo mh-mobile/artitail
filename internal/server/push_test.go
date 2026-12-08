@@ -31,8 +31,9 @@ func fakeAPNs(t *testing.T, gone map[string]bool) (*httptest.Server, chan apnsRe
 	got := make(chan apnsReq, 10)
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
+		removed := gone[strings.TrimPrefix(r.URL.Path, "/3/device/")] // read before the test is told: it changes gone next
 		got <- apnsReq{r.URL.Path, r.Header.Clone(), b}
-		if gone[strings.TrimPrefix(r.URL.Path, "/3/device/")] {
+		if removed {
 			w.WriteHeader(410)
 			w.Write([]byte(`{"reason":"Unregistered"}`))
 		}

@@ -18,7 +18,7 @@ git archive HEAD | tar -x -C "$SRC"
   [ -z "$(gofmt -l .)" ] || { echo "gofmt"; exit 1; }
   go vet ./...
   command -v ffmpeg >/dev/null || { echo "ffmpeg is missing: its tests would be skipped"; exit 1; }
-  go test -count=1 ./... > "$LOG/test.log" 2>&1 || { echo "tests failed: $LOG/test.log"; exit 1; }
+  go test -race -count=1 ./... > "$LOG/test.log" 2>&1 || { echo "tests failed: $LOG/test.log"; exit 1; }
   GOVULN=$(command -v govulncheck || echo "$(go env GOPATH)/bin/govulncheck")
   "$GOVULN" ./... > "$LOG/vuln.log" 2>&1 || { echo "govulncheck: $LOG/vuln.log"; exit 1; }
 )
