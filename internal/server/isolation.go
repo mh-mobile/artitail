@@ -81,7 +81,6 @@ func PolicyFor(login string, others []string, ja bool) string {
 },
 "grants": [
 	%s
-	{"src": [%s], "dst": ["*"], "ip": ["*"]},
 	%s
 	{"src": [%s], "dst": [%q], "ip": ["443"], "app": {%q: [{}]}},
 ],
@@ -98,9 +97,8 @@ func PolicyFor(login string, others []string, ja bool) string {
 		c("Tailscale の管理画面の Access controls で、ポリシーファイルに足します（同じ名前の項目がもうあれば、その中に）。",
 			"Add these to the tailnet policy file (Access controls in the admin console), inside any of these sections it already has."),
 		AppTag, L, ShareTag, L,
-		c(`あなたの端末と、ほかのタグ付き端末は今までどおり届きます。ArtiTail は src にないので、どこにも届きません。src が "*" のルールがあれば（acls も）、"*" をこの並びに替えます。`,
-			`Your devices and other tagged devices reach what they did; ArtiTail isn't in any src, so it reaches nothing. In any rule whose src is "*" (in acls too), replace "*" with this list.`),
-		strings.Join(src, ", "),
+		c(`src が "*" のルールがあれば（acls も）、その "*" を [`+strings.Join(src, ", ")+`] に替えます（ほかの端末は今までどおり届き、ArtiTail はどの src にも入らないので、どこにも届きません）。古い "autogroup:members" があれば "autogroup:member" にそろえます。`,
+			`In any rule whose src is "*" (in acls too), replace "*" with [`+strings.Join(src, ", ")+`]: your other devices reach what they did, and ArtiTail, in no src, reaches nothing. Write any old "autogroup:members" as "autogroup:member".`),
 		c("タグを付けた ArtiTail の持ち主は、あなたです。", "You own the tagged ArtiTail."),
 		L, AppTag, OwnerCap,
 		c("公開リンク（Funnel）は、公開リンク用のノードだけに。", "Share links (Funnel) on the share node only."),

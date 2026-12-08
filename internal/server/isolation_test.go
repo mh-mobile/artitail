@@ -47,7 +47,8 @@ func TestPolicyFor(t *testing.T) {
 				owner = slices.Equal(g.Src, []string{"you@example.com"}) && slices.Equal(g.Dst, []string{AppTag})
 			}
 		}
-		if !owner || !slices.Equal(p.Grants[0].Src, []string{"autogroup:member", "tag:grokbot"}) {
+		// Only the owner's grant: a rule for everyone would open a tailnet whose policy was narrower
+		if !owner || len(p.Grants) != 1 || !strings.Contains(text, `["autogroup:member", "tag:grokbot"]`) {
 			t.Errorf("grants: %+v", p.Grants)
 		}
 		if len(p.NodeAttrs) != 1 || !slices.Equal(p.NodeAttrs[0].Target, []string{ShareTag}) {
