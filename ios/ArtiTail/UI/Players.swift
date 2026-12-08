@@ -83,3 +83,59 @@ struct VideoView: UIViewControllerRepresentable {
         c.player?.pause()
     }
 }
+
+/// A photo the size of the screen: pinch or double-tap to zoom (UIScrollView's own zoom, as in Photos)
+struct ZoomImage: UIViewRepresentable {
+    let image: UIImage
+
+    func makeUIView(context: Context) -> Zoom { Zoom(image) }
+    func updateUIView(_ v: Zoom, context: Context) {}
+
+    final class Zoom: UIScrollView, UIScrollViewDelegate {
+        private let view: UIImageView
+        private var fitted = CGSize.zero // the size the photo was last fitted to
+
+        init(_ image: UIImage) {
+            view = UIImageView(image: image)
+            super.init(frame: .zero)
+            delegate = self
+            maximumZoomScale = 5
+            showsHorizontalScrollIndicator = false
+            showsVerticalScrollIndicator = false
+            contentInsetAdjustmentBehavior = .never
+            addSubview(view)
+            let tap = UITapGestureRecognizer(target: self, action: #selector(doubleTap))
+            tap.numberOfTapsRequired = 2
+            addGestureRecognizer(tap)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        // A new size (turned, or the Duo opened): the photo fits it again
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard bounds.size != fitted, bounds.width > 0, let size = view.image?.size, size.width > 0 else { return }
+            fitted = bounds.size
+            zoomScale = 1
+            let s = min(bounds.width / size.width, bounds.height / size.height)
+            view.frame = CGRect(x: 0, y: 0, width: size.width * s, height: size.height * s)
+            contentSize = view.frame.size
+            center()
+        }
+
+        func viewForZooming(in _: UIScrollView) -> UIView? { view }
+        func scrollViewDidZoom(_: UIScrollView) { center() }
+
+        /// Smaller than the screen: in its middle
+        private func center() {
+            let x = max(0, (bounds.width - contentSize.width) / 2), y = max(0, (bounds.height - contentSize.height) / 2)
+            contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
+        }
+
+        @objc private func doubleTap(_ g: UITapGestureRecognizer) {
+            if zoomScale > 1 { return setZoomScale(1, animated: true) }
+            let p = g.location(in: view), w = bounds.width / 2.5, h = bounds.height / 2.5
+            zoom(to: CGRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h), animated: true)
+        }
+    }
+}

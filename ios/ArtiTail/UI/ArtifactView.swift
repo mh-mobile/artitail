@@ -224,9 +224,10 @@ extension Content {
     }
 }
 
-/// Photos uploaded together: all of them, in order
+/// Photos uploaded together: all of them, in order. A tap or a pinch shows one full screen, to zoom.
 private struct Photos: View {
     let urls: [URL]
+    @State private var open: URL?
 
     var body: some View {
         ScrollView {
@@ -235,6 +236,11 @@ private struct Photos: View {
                     AsyncImage(url: u) { phase in
                         if let image = phase.image {
                             image.resizable().scaledToFit()
+                                .contentShape(Rectangle())
+                                .onTapGesture { open = u }
+                                .simultaneousGesture(MagnifyGesture().onChanged { if $0.magnification > 1.1 { open = u } })
+                                .accessibilityLabel(Text(verbatim: u.lastPathComponent))
+                                .accessibilityAddTraits(.isButton)
                         } else if phase.error != nil {
                             Link(u.lastPathComponent, destination: u).padding()
                         } else {
@@ -244,6 +250,58 @@ private struct Photos: View {
                 }
             }
             .padding(.vertical, 8)
+        }
+        .fullScreenCover(isPresented: Binding { open != nil } set: { if !$0 { open = nil } }) {
+            if let open { PhotoPager(urls: urls, page: open) }
+        }
+    }
+}
+
+/// The photos full screen, one at a time as in Photos: swipe for the next, pinch or double-tap to zoom
+private struct PhotoPager: View {
+    let urls: [URL]
+    @State var page: URL
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        TabView(selection: $page) {
+            ForEach(urls, id: \.self) { ZoomPhoto(url: $0).ignoresSafeArea().tag($0) }
+        }
+        .tabViewStyle(.page(indexDisplayMode: urls.count > 1 ? .automatic : .never))
+        .background(.black)
+        .ignoresSafeArea()
+        .overlay(alignment: .topTrailing) {
+            Button("閉じる", systemImage: "xmark") { dismiss() }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.glass)
+                .padding()
+        }
+    }
+}
+
+/// One photo, loaded here (the zoom view takes a UIImage); a page swiped away stops loading
+private struct ZoomPhoto: View {
+    let url: URL
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                ZoomImage(image: image)
+            } else if failed {
+                ContentUnavailableView("読み込めませんでした", systemImage: "photo")
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: url) {
+            guard let (data, _) = try? await URLSession.shared.data(from: url), let i = UIImage(data: data) else {
+                failed = !Task.isCancelled
+                return
+            }
+            image = i
         }
     }
 }
