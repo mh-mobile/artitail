@@ -323,7 +323,7 @@ const pageThumbMax = 8 << 20
 const pageCSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">`
 
 var reEquiv = regexp.MustCompile(`(?i)http-equiv(\s*=\s*["']?\s*[^\s"'>]*)?`)
-var reDoctype = regexp.MustCompile(`(?i)^(\xef\xbb\xbf)?\s*<!doctype[^>]*>`)
+var reDoctype = regexp.MustCompile(`(?i)^\x{FEFF}?\s*<!doctype[^>]*>`) // after a BOM too
 
 // equiv makes the page's own http-equiv inert (a refresh, a policy), but for Content-Type: its charset
 func equiv(src []byte) []byte {

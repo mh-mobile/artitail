@@ -278,6 +278,7 @@ func TestPageThumb(t *testing.T) {
 		`<script>document.write("made by a script")</script><style>p{display:none}</style>`:                                                                                                                              {},               // drawn white: none
 		`<img ` + full + ` src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(pngOf(color.RGBA{0, 255, 0, 255})) + `">`:                                                                                    {0, 255, 0, 255},
 		`<!DOCTYPE html><style>body{background:#00f}</style><div style="height:100%;background:#0f0"></div>`:                                                                                                             {0, 0, 255, 255}, // drawn as a standard page: no height (in quirks mode, the whole of it)
+		"\ufeff" + `<!doctype html><style>body{background:#00f}</style><div style="height:100%;background:#0f0"></div>`:                                                                                                  {0, 0, 255, 255},
 	} {
 		m := publish(t, s, "", map[string]string{"index.html": page + mark})
 		p, err := s.Thumb(context.Background(), m.ID, 1)
