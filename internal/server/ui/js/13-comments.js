@@ -17,7 +17,7 @@ function renderCm() {
       el("button", { type: "button", disabled: cmBusy.has(c.id), textContent: t(c.done_in ? "未対応に戻す" : "対応済みにする"), onclick: () => cmAct(c, "PATCH", { done: !c.done_in }) }),
       el("button", { type: "button", className: "danger", disabled: cmBusy.has(c.id), textContent: t("削除"), onclick: () => cmAct(c, "DELETE") }))))
     : [el("p", { className: "cm-empty", textContent: t("まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。") })]));
-  $("#cm-copy").textContent = t(grokBy(a) ? "Grok Bot に頼む" : cmSheet ? "エージェントに頼む文を送る" : "エージェントに頼む文をコピー");
+  $("#cm-grok").hidden = !grokBy(a);
   renderRev();
 }
 // A Grok bot published a version: its app (on the Mac too) opens with the request typed in, not sent (its main bot)
@@ -102,9 +102,11 @@ $("#cm-q").addEventListener("keydown", e => { if (enter(e) && !e.shiftKey) { e.p
 // What to tell the agent: only the id (nothing the publisher wrote); it reads the comments itself.
 // On a phone it goes to the share sheet (to the agent's app), elsewhere to the clipboard: the button says which
 const cmSheet = matchMedia("(pointer: coarse)").matches && !!navigator.share;
+const cmAsk = () => t("ArtiTail の成果物 {0} の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。", cur?.id);
+$("#cm-grok").addEventListener("click", () => { location.href = "grokbot://app/v1/prompt?text=" + encodeURIComponent(cmAsk()); });
+$("#cm-copy").textContent = t(cmSheet ? "エージェントに頼む文を送る" : "エージェントに頼む文をコピー");
 $("#cm-copy").addEventListener("click", async () => {
-  const text = t("ArtiTail の成果物 {0} の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。", cur?.id);
-  if (cur && grokBy(cur)) return void (location.href = "grokbot://app/v1/prompt?text=" + encodeURIComponent(text));
+  const text = cmAsk();
   try {
     if (cmSheet) await navigator.share({ text });
     else { await navigator.clipboard.writeText(text); $("#ai-st").textContent = t("コピーしました"); }

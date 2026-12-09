@@ -46,9 +46,8 @@ struct CommentsView: View {
                                 UIPasteboard.general.string = ask
                                 openURL(u)
                             } label: { Label("頼む文をコピーして Muse を開く", systemImage: "arrow.up.forward.app") }
-                        } else {
-                            ShareLink(item: ask) { Label("エージェントに頼む文を送る", systemImage: "square.and.arrow.up") }
                         }
+                        ShareLink(item: ask) { Label("エージェントに頼む文を送る", systemImage: "square.and.arrow.up") } // to any other agent
                     }
                 }
                 if !open.isEmpty { Section("未対応 \(open.count)") { ForEach(open) { row($0) } } }
