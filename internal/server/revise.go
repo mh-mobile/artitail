@@ -386,6 +386,14 @@ func reviseSafe(entry, old, new, asked string) error {
 				"The edits added something CSS loads (a url()…), so they were stopped to be safe. Ask your agent if you need it"}
 		}
 	}
+	// A script of the page's may write its text out as markup (a contents list: innerHTML += h.textContent) or go
+	// where it says: no more of what that could make (a <, an address, a comment a framework reads)
+	for k, c := range n.text {
+		if o.scripted && c > o.text[k] && !have[k] {
+			return words{"スクリプトのあるページに、スクリプトがタグやリンクにしうる文字（< やアドレスなど）を足す直しだったので、安全のため止めました。必要ならエージェントに頼んでください",
+				"The page has a script, and the edits added text it could make into markup or a link (a <, an address…), so they were stopped to be safe. Ask your agent if you need it"}
+		}
+	}
 	return nil
 }
 
@@ -397,6 +405,25 @@ type parts struct {
 	code  map[string]int
 	loads map[string]bool
 	base  bool // a <base>: a relative address may be anywhere
+	// Its text (and plain attributes' values): what a script could make markup or a link of, and whether it has one
+	text     map[string]int
+	scripted bool
+}
+
+func newParts() parts {
+	return parts{urls: map[string]bool{}, code: map[string]int{}, loads: map[string]bool{}, text: map[string]int{}}
+}
+
+var reviseJS = regexp.MustCompile(`(?i)javascript\s*:|data\s*:`)
+
+func (p *parts) words(s string) {
+	for _, k := range []string{"<", "${", "[["} {
+		p.text[k] += strings.Count(s, k)
+	}
+	p.text["javascript:"] += len(reviseJS.FindAllString(s, -1))
+	for _, u := range reviseURL.FindAllString(s, -1) {
+		p.text[strings.TrimLeft(u, " \t\r\n([{\"'")]++ // as the owner's are taken
+	}
 }
 
 var (
@@ -409,7 +436,7 @@ var (
 	reviseCodeTags = map[string]bool{"script": true, "iframe": true, "frame": true, "frameset": true, "object": true,
 		"embed": true, "applet": true, "form": true, "base": true, "portal": true, "link": true, "noscript": true,
 		"animate": true, "set": true, "animatemotion": true, "animatetransform": true, "handler": true, "listener": true,
-		"param": true}
+		"param": true, "meta": true}
 	// Attributes of a page's words and looks (and addresses, checked as those). Any other added or changed counts
 	// as code: what a framework the page loads acts on (x-init, @click, x-on:click, hx-get, data-bind, _, is…)
 	revisePlain = func() map[string]bool {
@@ -421,7 +448,7 @@ var (
 			hidden high hreflang id inert inputmode integrity ismap itemid itemprop itemref itemscope itemtype kind
 			label lang list loading loop low marginheight marginwidth max maxlength media method min minlength multiple
 			muted name nomodule noshade novalidate nowrap open optimum part pattern placeholder playsinline preload
-			readonly referrerpolicy rel required rev reversed role rows rowspan rules scope scrolling selected shape
+			readonly rel required rev reversed role rows rowspan rules scope scrolling selected shape
 			size sizes slot span spellcheck start step style summary tabindex target text title translate type valign
 			value valuetype vlink width wrap xmlns
 			alignment-baseline baseline-shift baseprofile clip clip-path clip-rule clippathunits
@@ -443,8 +470,7 @@ var (
 		return m
 	}()
 	// Namespaces an attribute may be in (HTML's parser names them so; XML by their URI): xlink:href is href
-	reviseNS      = map[string]bool{"xlink": true, "xml": true, "xmlns": true, "http": true}
-	reviseMermaid = regexp.MustCompile(`(?i)click|href|call|%%|:/|//`)
+	reviseNS = map[string]bool{"xlink": true, "xml": true, "xmlns": true, "http": true}
 	// What in CSS loads; an escape (\75 rl) hides one, so a string with one is taken whole
 	reviseLoads = regexp.MustCompile(`(?i)(?:url|image-set|image|cross-fade|element|paint|expression)\s*\(\s*(?:"[^"]*"|'[^']*'|[^)]*)|@import[^;{}]*|-moz-binding[^;{}]*|behavior\s*:[^;{}]*`)
 )
@@ -478,7 +504,7 @@ func htmlParts(text string) (parts, error) {
 	if err != nil {
 		return parts{}, err
 	}
-	p := parts{map[string]bool{}, map[string]int{}, map[string]bool{}, false}
+	p := newParts()
 	var textOf func(*html.Node, *strings.Builder)
 	textOf = func(n *html.Node, b *strings.Builder) { // all of it, as a script's or a style's textContent
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
@@ -500,6 +526,11 @@ func htmlParts(text string) (parts, error) {
 			p.element(n.Namespace, n.Data, attrs, inner.String())
 		} else if n.Type == html.TextNode {
 			p.code["{{"] += strings.Count(n.Data, "{{")
+			if n.Parent == nil || n.Parent.Type != html.ElementNode || n.Parent.Data != "script" && n.Parent.Data != "style" {
+				p.words(n.Data)
+			}
+		} else if n.Type == html.CommentNode {
+			p.text["<!--"+n.Data]++ // Knockout's <!-- ko … -->
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			walk(c)
@@ -511,7 +542,7 @@ func htmlParts(text string) (parts, error) {
 
 // svgParts reads an SVG as XML, as a browser does an SVG file: entities it doesn't know (a DTD's) are an error
 func svgParts(text string) (parts, error) {
-	p := parts{map[string]bool{}, map[string]int{}, map[string]bool{}, false}
+	p := newParts()
 	type open struct {
 		el    xml.StartElement
 		inner strings.Builder
@@ -533,6 +564,11 @@ func svgParts(text string) (parts, error) {
 				o.inner.Write(t)
 			}
 			p.code["{{"] += strings.Count(string(t), "{{")
+			if l := len(stack); l == 0 || !slices.Contains([]string{"script", "style"}, strings.ToLower(stack[l-1].el.Name.Local)) {
+				p.words(string(t))
+			}
+		case xml.Comment:
+			p.text["<!--"+string(t)]++
 		case xml.EndElement:
 			e := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
@@ -560,6 +596,14 @@ func (p *parts) element(ns, name string, attrs [][2]string, inner string) {
 		all = append(all, strings.ToLower(a[0])+"="+v)
 		p.code["{{"] += strings.Count(v, "{{") // a template's (Vue, Angular): text it runs
 		pre, _, named := strings.Cut(strings.ToLower(a[0]), ":")
+		if strings.HasPrefix(k, "on") {
+			p.scripted = true
+		}
+		if k == "class" && slices.ContainsFunc(strings.Fields(strings.ToLower(v)), func(c string) bool {
+			return strings.HasPrefix(strings.TrimPrefix(strings.TrimPrefix(c, "data-"), "x-"), "ng") // AngularJS's class directives
+		}) {
+			p.code[tag+" class="+v]++
+		}
 		switch {
 		case named && !reviseNS[pre] || !revisePlain[k] && !reviseURLAttrs[k] && !strings.HasPrefix(k, "aria-") && k != "http-equiv":
 			p.code[tag+" "+strings.ToLower(a[0])+"="+v]++
@@ -587,6 +631,9 @@ func (p *parts) element(ns, name string, attrs [][2]string, inner string) {
 				p.urls[u] = true
 			}
 		}
+		if !reviseURLAttrs[k] && k != "style" {
+			p.words(v) // title, alt, value…
+		}
 		if l := strings.ToLower(v); k == "style" || strings.Contains(l, "url") || strings.Contains(l, "\\") {
 			p.css(v) // and SVG's fill="url(…)", filter, mask…
 		}
@@ -595,14 +642,12 @@ func (p *parts) element(ns, name string, attrs [][2]string, inner string) {
 		p.css(inner)
 	}
 	p.base = p.base || tag == "base"
+	p.scripted = p.scripted || tag == "script"
 	if c := slices.IndexFunc(attrs, func(a [2]string) bool { return local(a[0]) == "class" }); c >= 0 &&
 		slices.ContainsFunc(strings.Fields(attrs[c][1]), func(c string) bool { return c == "mermaid" || c == "language-mermaid" }) {
-		// a diagram mermaid draws (a Markdown page's, or one the page loads it for): a line that links or runs
-		for _, l := range strings.Split(inner, "\n") {
-			if reviseMermaid.MatchString(l) {
-				p.code["mermaid "+strings.TrimSpace(l)]++
-			}
-		}
+		// a diagram mermaid draws (a Markdown page's, or one the page loads it for): it links, loads, styles
+		// (front matter, themeCSS), each kind its own way
+		p.code["mermaid "+inner]++
 	}
 	if reviseCodeTags[tag] || equiv {
 		if tag == "form" {

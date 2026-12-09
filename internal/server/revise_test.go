@@ -340,7 +340,19 @@ func TestReviseSafe(t *testing.T) {
 		{"a.html", `<div data-bind="a">Hi</div>`, `<div data-bind="b">Hi</div>`, false},
 		{"a.html", `<div id="app">Hi</div>`, `<div id="app">&#123;&#123; fetch(1) }}</div>`, false},
 		{"a.html", `<p>Hi</p>`, `<p title="{{fetch(1)}}">Hi</p>`, false},
-		{"a.md", "```mermaid\ngraph TD\nA-->B\n```\n", "```mermaid\ngraph TD\nA[Start]-->B[End]\n```\n", true},
+		{"a.md", "```mermaid\ngraph TD\nA-->B\n```\n", "```mermaid\ngraph TD\nA[Start]-->B[End]\n```\n", false}, // mermaid links and loads too many ways
+		{"a.md", "# Hi\n", "# Hi\n```mermaid\nsequenceDiagram\nlink Alice: x @ https:\\\\evil.example/\n```\n", false},
+		// A page with a script: what it could make markup or a link of
+		{"a.html", `<h2>Intro</h2><script>toc()</script>`, `<h2>Introduction</h2><script>toc()</script>`, true},
+		{"a.html", `<h2>Intro</h2><script>toc()</script>`, `<h2>Intro&lt;img src=x onerror=fetch(1)&gt;</h2><script>toc()</script>`, false},
+		{"a.html", `<h2>Intro</h2><script>toc()</script>`, `<h2 title="&lt;b">Intro</h2><script>toc()</script>`, false},
+		{"a.html", `<h2>Intro</h2><script>toc()</script>`, `<h2>Intro https://evil.example/</h2><script>toc()</script>`, false},
+		{"a.html", `<h2>Intro</h2><script>toc()</script>`, `<h2>Intro javascript:fetch(1)</h2><script>toc()</script>`, false},
+		{"a.html", `<h2>Intro</h2><script>ko()</script>`, `<!-- ko text: fetch(1) --><!-- /ko --><h2>Intro</h2><script>ko()</script>`, false},
+		{"a.html", `<h2>Intro</h2>`, `<h2>Intro &lt; and https://example.org/</h2>`, true}, // no script to make anything of it
+		{"a.html", `<p class="a">Hi</p>`, `<p class="ng-init: fetch(1)">Hi</p>`, false},
+		{"a.html", `<p>Hi</p>`, `<meta name="referrer" content="unsafe-url"><p>Hi</p>`, false},
+		{"a.html", `<a href="https://cdn.example.com/">Hi</a>`, `<a href="https://cdn.example.com/" referrerpolicy="unsafe-url">Hi</a>`, false},
 		{"a.md", "```mermaid\ngraph TD\nA-->B\n```\n", "```mermaid\ngraph TD\nA-->B\nclick B href \"https://evil.example/\"\n```\n", false},
 		{"a.html", `<img src="https://cdn.example.com/x">`, `<img srcset="https://cdn.example.com/x,Hi">`, false},
 		{"a.html", `<base href="https://cdn.example.com/"><p>Hi</p>`, `<base href="https://cdn.example.com/"><p><a href="x?Hi">x</a></p>`, false},
