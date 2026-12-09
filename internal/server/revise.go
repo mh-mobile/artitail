@@ -369,7 +369,7 @@ func reviseSafe(entry, old, new, asked string) error {
 		have[strings.TrimLeft(u, " \t\r\n([{\"'")] = true // as the pattern takes it, with what precedes "//"
 	}
 	for u := range n.urls {
-		if !o.urls[u] && !have[u] && !reviseURLInert(u) {
+		if !o.urls[u] && !have[u] && !(reviseURLInert(u) && !o.base) {
 			return words{"前の版になかったアドレス（リンクや画像など）を足す直しだったので、安全のため止めました。必要ならエージェントに頼んでください",
 				"The edits added an address (a link, an image…) the page didn't have, so they were stopped to be safe. Ask your agent if you need it"}
 		}
@@ -396,6 +396,7 @@ type parts struct {
 	urls  map[string]bool
 	code  map[string]int
 	loads map[string]bool
+	base  bool // a <base>: a relative address may be anywhere
 }
 
 var (
@@ -409,6 +410,41 @@ var (
 		"embed": true, "applet": true, "form": true, "base": true, "portal": true, "link": true, "noscript": true,
 		"animate": true, "set": true, "animatemotion": true, "animatetransform": true, "handler": true, "listener": true,
 		"param": true}
+	// Attributes of a page's words and looks (and addresses, checked as those). Any other added or changed counts
+	// as code: what a framework the page loads acts on (x-init, @click, x-on:click, hx-get, data-bind, _, is…)
+	revisePlain = func() map[string]bool {
+		m := map[string]bool{}
+		for _, a := range strings.Fields(`accept accept-charset accesskey align alink alt autocapitalize autocomplete
+			autofocus autoplay bgcolor border cellpadding cellspacing char charoff charset checked class clear color
+			cols colspan compact content contenteditable controls coords crossorigin datetime decoding default dir
+			dirname disabled download draggable enctype enterkeyhint face fetchpriority for frameborder headers height
+			hidden high hreflang id inert inputmode integrity ismap itemid itemprop itemref itemscope itemtype kind
+			label lang list loading loop low marginheight marginwidth max maxlength media method min minlength multiple
+			muted name nomodule noshade novalidate nowrap open optimum part pattern placeholder playsinline preload
+			readonly referrerpolicy rel required rev reversed role rows rowspan rules scope scrolling selected shape
+			size sizes slot span spellcheck start step style summary tabindex target text title translate type valign
+			value valuetype vlink width wrap xmlns
+			alignment-baseline baseline-shift baseprofile clip clip-path clip-rule clippathunits
+			color-interpolation color-interpolation-filters cursor cx cy d direction display dominant-baseline dx dy
+			edgemode fill fill-opacity fill-rule filter filterunits flood-color flood-opacity font-family font-size
+			font-size-adjust font-stretch font-style font-variant font-weight fr fx fy gradienttransform gradientunits
+			image-rendering in in2 k k1 k2 k3 k4 kernelmatrix lengthadjust letter-spacing lighting-color marker-end
+			marker-mid marker-start markerheight markerunits markerwidth mask maskcontentunits maskunits mode
+			numoctaves offset opacity operator order orient overflow paint-order pathlength patterncontentunits
+			patterntransform patternunits points pointer-events preserveaspectratio primitiveunits r radius refx refy
+			result rotate rx ry scale seed shape-rendering spacing specularconstant specularexponent spreadmethod
+			startoffset stddeviation stitchtiles stop-color stop-opacity stroke stroke-dasharray stroke-dashoffset
+			stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width surfacescale systemlanguage
+			tablevalues text-anchor text-decoration text-rendering textlength transform transform-origin unicode-bidi
+			vector-effect version viewbox visibility word-spacing writing-mode x x1 x2 xchannelselector y y1 y2
+			ychannelselector z`) {
+			m[a] = true
+		}
+		return m
+	}()
+	// Namespaces an attribute may be in (HTML's parser names them so; XML by their URI): xlink:href is href
+	reviseNS      = map[string]bool{"xlink": true, "xml": true, "xmlns": true, "http": true}
+	reviseMermaid = regexp.MustCompile(`(?i)click|href|call|%%|:/|//`)
 	// What in CSS loads; an escape (\75 rl) hides one, so a string with one is taken whole
 	reviseLoads = regexp.MustCompile(`(?i)(?:url|image-set|image|cross-fade|element|paint|expression)\s*\(\s*(?:"[^"]*"|'[^']*'|[^)]*)|@import[^;{}]*|-moz-binding[^;{}]*|behavior\s*:[^;{}]*`)
 )
@@ -442,7 +478,7 @@ func htmlParts(text string) (parts, error) {
 	if err != nil {
 		return parts{}, err
 	}
-	p := parts{map[string]bool{}, map[string]int{}, map[string]bool{}}
+	p := parts{map[string]bool{}, map[string]int{}, map[string]bool{}, false}
 	var textOf func(*html.Node, *strings.Builder)
 	textOf = func(n *html.Node, b *strings.Builder) { // all of it, as a script's or a style's textContent
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
@@ -462,6 +498,8 @@ func htmlParts(text string) (parts, error) {
 				attrs[i] = [2]string{strings.TrimPrefix(a.Namespace+":"+a.Key, ":"), a.Val}
 			}
 			p.element(n.Namespace, n.Data, attrs, inner.String())
+		} else if n.Type == html.TextNode {
+			p.code["{{"] += strings.Count(n.Data, "{{")
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			walk(c)
@@ -473,7 +511,7 @@ func htmlParts(text string) (parts, error) {
 
 // svgParts reads an SVG as XML, as a browser does an SVG file: entities it doesn't know (a DTD's) are an error
 func svgParts(text string) (parts, error) {
-	p := parts{map[string]bool{}, map[string]int{}, map[string]bool{}}
+	p := parts{map[string]bool{}, map[string]int{}, map[string]bool{}, false}
 	type open struct {
 		el    xml.StartElement
 		inner strings.Builder
@@ -494,6 +532,7 @@ func svgParts(text string) (parts, error) {
 			for _, o := range stack { // textContent: a script's text is all of it
 				o.inner.Write(t)
 			}
+			p.code["{{"] += strings.Count(string(t), "{{")
 		case xml.EndElement:
 			e := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
@@ -511,7 +550,7 @@ func svgParts(text string) (parts, error) {
 }
 
 // element notes what one element loads or runs. name and attribute names may carry a namespace or prefix.
-func (p parts) element(ns, name string, attrs [][2]string, inner string) {
+func (p *parts) element(ns, name string, attrs [][2]string, inner string) {
 	local := func(s string) string { return strings.ToLower(s[strings.LastIndex(s, ":")+1:]) }
 	tag := local(name)
 	var all []string
@@ -519,22 +558,33 @@ func (p parts) element(ns, name string, attrs [][2]string, inner string) {
 	for _, a := range attrs {
 		k, v := local(a[0]), a[1]
 		all = append(all, strings.ToLower(a[0])+"="+v)
+		p.code["{{"] += strings.Count(v, "{{") // a template's (Vue, Angular): text it runs
+		pre, _, named := strings.Cut(strings.ToLower(a[0]), ":")
 		switch {
-		case strings.HasPrefix(k, "on"):
-			p.code[tag+" "+k+"="+v]++
+		case named && !reviseNS[pre] || !revisePlain[k] && !reviseURLAttrs[k] && !strings.HasPrefix(k, "aria-") && k != "http-equiv":
+			p.code[tag+" "+strings.ToLower(a[0])+"="+v]++
 		case k == "http-equiv":
 			equiv = true
 		case reviseURLAttrs[k]:
-			us := []string{v}
-			if strings.HasSuffix(k, "srcset") {
-				us = strings.Split(v, ",")
+			if !strings.HasSuffix(k, "srcset") {
+				p.urls[reviseClean(v)] = true
+				break
 			}
-			for _, u := range us {
-				if k != "srcset" && k != "imagesrcset" || len(strings.Fields(u)) == 0 {
-					p.urls[reviseClean(u)] = true
-				} else {
-					p.urls[reviseClean(strings.Fields(u)[0])] = true
+			// as a browser splits it: an address runs to a space (commas in it too), its descriptors to a comma
+			for v = strings.TrimLeft(v, " \t\n\r\f,"); v != ""; v = strings.TrimLeft(v, " \t\n\r\f,") {
+				i := strings.IndexAny(v, " \t\n\r\f")
+				if i < 0 {
+					i = len(v)
 				}
+				u := v[:i]
+				if v = v[i:]; strings.HasSuffix(u, ",") {
+					u = strings.TrimRight(u, ",")
+				} else if _, rest, ok := strings.Cut(v, ","); ok {
+					v = rest
+				} else {
+					v = ""
+				}
+				p.urls[u] = true
 			}
 		}
 		if l := strings.ToLower(v); k == "style" || strings.Contains(l, "url") || strings.Contains(l, "\\") {
@@ -543,6 +593,16 @@ func (p parts) element(ns, name string, attrs [][2]string, inner string) {
 	}
 	if tag == "style" {
 		p.css(inner)
+	}
+	p.base = p.base || tag == "base"
+	if c := slices.IndexFunc(attrs, func(a [2]string) bool { return local(a[0]) == "class" }); c >= 0 &&
+		slices.ContainsFunc(strings.Fields(attrs[c][1]), func(c string) bool { return c == "mermaid" || c == "language-mermaid" }) {
+		// a diagram mermaid draws (a Markdown page's, or one the page loads it for): a line that links or runs
+		for _, l := range strings.Split(inner, "\n") {
+			if reviseMermaid.MatchString(l) {
+				p.code["mermaid "+strings.TrimSpace(l)]++
+			}
+		}
 	}
 	if reviseCodeTags[tag] || equiv {
 		if tag == "form" {
