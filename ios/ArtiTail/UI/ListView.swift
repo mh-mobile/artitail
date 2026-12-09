@@ -382,7 +382,7 @@ struct ProjectBadge: View {
     }
 }
 
-/// The row's picture: a photo or a video's still from the server, else the kind's icon in its color
+/// The row's picture: a photo, a video's still or a page as drawn, from the server, else the kind's icon in its color
 struct Lead: View {
     @Environment(Library.self) private var library
     let row: Row
@@ -393,7 +393,7 @@ struct Lead: View {
             .fill(Color(hex: library.color(kind)).gradient)
             .overlay { Image(systemName: kind.symbol).font(.title3).foregroundStyle(.white).accessibilityHidden(true) }
         Group {
-            if row.image != nil || kind == .video {
+            if row.image != nil || kind == .video || kind == .html {
                 AsyncImage(url: library.api.thumbURL(row.id, version: row.version)) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() } else { icon }
                 }

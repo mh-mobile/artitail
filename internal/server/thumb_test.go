@@ -53,7 +53,7 @@ func TestVideoThumb(t *testing.T) {
 	if st1 == nil || !st1.ModTime().Equal(st2.ModTime()) {
 		t.Fatal("thumb regenerated instead of reused")
 	}
-	for _, url := range []string{"/api/artifacts/" + id + "/thumb", "/api/artifacts/" + id + "/thumb?v=2", "/api/artifacts/" + publish("index.html", "x") + "/thumb?v=1"} {
+	for _, url := range []string{"/api/artifacts/" + id + "/thumb", "/api/artifacts/" + id + "/thumb?v=2", "/api/artifacts/" + publish("notes.txt", "x") + "/thumb?v=1"} {
 		if rr := get(url); rr.Code != 404 || rr.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: %d %q", url, rr.Code, rr.Header().Get("Cache-Control"))
 		}

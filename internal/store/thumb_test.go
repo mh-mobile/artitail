@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"hash/crc32"
 	"image"
@@ -232,4 +233,55 @@ func TestCanceledThumbNotQueued(t *testing.T) {
 		t.Error("canceled thumbnail request queued behind the ffmpeg slot")
 	}
 	<-thumbSem
+}
+
+// An HTML page's thumbnail is the page as drawn, its own styles and data: images in it, and nothing of the Mac's
+// files it names (file:// in an img, an iframe, a refresh): anyone on the tailnet can publish a page.
+func TestPageThumb(t *testing.T) {
+	if _, err := exec.LookPath("qlmanage"); err != nil {
+		t.Skip("no qlmanage (not macOS)")
+	}
+	pngOf := func(c color.Color) []byte {
+		img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+		for i := range 64 * 64 {
+			img.Set(i%64, i/64, c)
+		}
+		var b bytes.Buffer
+		png.Encode(&b, img)
+		return b.Bytes()
+	}
+	red := filepath.Join(t.TempDir(), "red.png") // a file of the Mac's, outside the store
+	os.WriteFile(red, pngOf(color.RGBA{255, 0, 0, 255}), 0o600)
+	os.WriteFile(red+".html", []byte(`<body style="background:red">`), 0o600)
+	full := `style="position:fixed;left:0;top:0;width:100%;height:100%"`
+	mark := `<p style="position:fixed;bottom:0;left:0;margin:0;background:#fff;color:#000">文</p>` // not all one color
+	s := newTestStore(t)
+	for page, want := range map[string]color.RGBA{
+		`<meta http-equiv="refresh" content="0;url=file://` + red + `.html"><style>body{background:#00f}</style><img ` + full + ` src="file://` + red + `"><iframe ` + full + ` src="file://` + red + `.html"></iframe>`: {0, 0, 255, 255},
+		`<style>body{background:#00f}</style><span style="position:fixed;right:0;top:0;bottom:0;font-size:400px;background:#0f0;color:#0f0">あ</span>`:                                                                    {0, 0, 255, 255}, // UTF-8 not said: あ, narrower than ã and two more (Latin-1)
+		`<script>document.write("made by a script")</script><style>p{display:none}</style>`:                                                                                                                              {},               // drawn white: none
+		`<img ` + full + ` src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(pngOf(color.RGBA{0, 255, 0, 255})) + `">`:                                                                                    {0, 255, 0, 255},
+	} {
+		m := publish(t, s, "", map[string]string{"index.html": page + mark})
+		p, err := s.Thumb(context.Background(), m.ID, 1)
+		if (err != nil) != (want == color.RGBA{}) {
+			t.Fatalf("%.60s…: %v", page, err)
+		} else if err != nil {
+			continue
+		}
+		f, _ := os.Open(p)
+		got, err := jpeg.Decode(f)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, g, b, _ := got.At(88, 88).RGBA()
+		if d := func(x uint32, y uint8) int { return int(x>>8) - int(y) }; max(d(r, want.R), d(g, want.G), d(b, want.B), -d(r, want.R), -d(g, want.G), -d(b, want.B)) > 40 {
+			t.Errorf("%.60s…: %d %d %d, want %v", page, r>>8, g>>8, b>>8, want)
+		}
+	}
+	big := publish(t, s, "", map[string]string{"index.html": "<h1>big</h1>" + strings.Repeat(" ", pageThumbMax)})
+	if _, err := s.Thumb(context.Background(), big.ID, 1); err == nil {
+		t.Error("a page over pageThumbMax was drawn")
+	}
 }

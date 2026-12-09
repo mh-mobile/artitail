@@ -27,13 +27,9 @@ Three Go packages: `main` (the root) starts the service, `internal/store` keeps 
 | Files origin | `internal/server/`: `files.go`: serving stored files · `markdown.go`: rendered Markdown and Mermaid |
 | Share links | `internal/server/`: `share.go`: the links and the app's share API · `share_public.go`: the public server and its Funnel node |
 | Other devices | `internal/server/isolation.go`: the nodes' tags, kept and asked for again, and the policy the settings show ([Protect your other devices](security.md#protect-your-other-devices)); the owner of a tagged node is `isOwnerOf` in `main.go` |
-| Disk | `internal/store/`: `store.go`: artifacts, versions, names, limits, what a bot may touch, and the errors a person can cause (with their Japanese, `Words`) · `comments.go`: comments for the next version · `backup.go`: the backup zip (also `-export`, `-import`) · `settings.go`: the settings switches · `thumb.go`: video and photo thumbnails, and a video's frame for Ask AI |
+| Disk | `internal/store/`: `store.go`: artifacts, versions, names, limits, what a bot may touch, and the errors a person can cause (with their Japanese, `Words`) · `comments.go`: comments for the next version · `backup.go`: the backup zip (also `-export`, `-import`) · `settings.go`: the settings switches · `thumb.go`: video, photo and page thumbnails, and a video's frame for Ask AI |
 | UI | `internal/server/ui/`: `index.html`, `app.css`, `en.js`, `js/*.js`: edited apart, served as one page (the script stays inline, pinned by hash). `js/`'s files (list, viewer, diff, upload, share, ask, comments…) are joined in their names' order and run top to bottom, so keep it. Its texts are Japanese, through `t()`; `en.js` has the English for each, which `i18n_test.go` checks. |
 | iOS app | `ios/`: `project.yml` (XcodeGen), `ArtiTail/Domain` (the server's JSON as values), `Network/API.swift` (the requests), `State/` (`Library`: what the screens read; `Server`: the address), `UI/` (list, artifact, players, comments, adding and editing, Ask AI, diffs). `ArtiTailShare/`: the share extension, `ArtiTailWidget/`: the widget, `ArtiTailNotify/`: a notification's title (each compiles `Domain` and `Network` too). The server's side of notifications: `internal/server/push.go`. Tests: `ArtiTailTests`, run with `xcodebuild test`. |
 | Release | `scripts/release.sh <version>`: the release gate (gofmt, vet, tests and govulncheck on a clean export of HEAD), then the tag, the Homebrew formula, a restart of the service and a check that it's live. `GATE_ONLY=1` runs the gate only. |
 
 A new route goes in the `*Routes` function of its part; a check for every request goes in `internal/server/http.go`, and a route bots may use also in `botRoutes` (`http.go`).
-
-## Not yet
-
-HTML thumbnails.

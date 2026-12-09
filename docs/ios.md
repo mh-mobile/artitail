@@ -25,7 +25,7 @@ From other apps, the share sheet's "ArtiTail" adds what's shared (photos and vid
 
 ## Widget
 
-The home screen widget "Recent artifacts" (small, medium, large) shows the newest open ones, with photos' and videos' thumbnails; tap one to open it in the app.
+The home screen widget "Recent artifacts" (small, medium, large) shows the newest open ones, with thumbnails of photos, videos and pages; tap one to open it in the app.
 
 - It reads the server itself: every 15 minutes, and when the app goes to the background or the share sheet adds one.
 - With the tailnet out of reach it keeps the last ones read, marked with a crossed-out Wi-Fi.
@@ -35,7 +35,7 @@ The home screen widget "Recent artifacts" (small, medium, large) shows the newes
 
 The owner's iPhone is told of each new artifact and new version (not of what it published itself), through Apple's push service.
 
-- Apple is given only the artifact's id, the version and "New artifact" or "New version". The phone reads the title over the tailnet before the notification shows (with Tailscale off it shows without one), and tapping it opens the artifact.
+- Apple is given only the artifact's id, the version and "New artifact" or "New version". The phone reads the title and the thumbnail over the tailnet before the notification shows (with Tailscale off it shows without them), and tapping it opens the artifact.
 - To turn them on, make an APNs key on the Apple developer site (Keys → Apple Push Notifications service), put the `AuthKey_<key id>.p8` it gives you in the state folder (`~/Library/Application Support/artitail`, `chmod 600`) and restart the service. The app asks once whether to allow notifications.
 - With no key nothing is sent (the dev server never sends).
 - Building the app with notifications needs Xcode signed in to the developer account (an App ID with Push Notifications is made for it).

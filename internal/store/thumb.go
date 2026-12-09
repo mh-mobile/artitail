@@ -18,10 +18,12 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // GETs can trigger ffmpeg or decoding a photo (even from artifact pages), and so can questions: one at a time
@@ -95,10 +97,10 @@ func (s *Store) Frame(ctx context.Context, id string, ver VersionInfo, sec float
 }
 
 // Thumb returns the path of a 176px square JPEG of what the list shows for version v (lead in
-// internal/server/ui/js): its lead image (LeadImage: the entry, else the first by order), else its video entry. Made on first use (ffmpeg for a
-// video); versions never change after publish, so the file is valid forever. ErrNotFound if v is missing, it
-// has neither, the image is of a kind Go can't read (WebP, HEIC, SVG…: the list shows the file itself), or
-// ffmpeg is unavailable.
+// internal/server/ui/js): its lead image (LeadImage: the entry, else the first by order), else its video entry,
+// else its HTML entry as drawn (pageThumb). Made on first use (ffmpeg for a video); versions never change after
+// publish, so the file is valid forever. ErrNotFound if v is missing, it has none, the image is of a kind Go
+// can't read (WebP, HEIC, SVG…: the list shows the file itself), or ffmpeg or qlmanage is unavailable.
 func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	m, err := s.get(id)
 	if err != nil {
@@ -111,7 +113,8 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	ext := func(f string) string { return strings.ToLower(path.Ext(f)) }
 	pic := LeadImage(ver.Entry, ver.Files)
 	demux := VideoDemux(ver.Entry)
-	if pic >= 0 && !thumbImage[ext(ver.Files[pic])] || pic < 0 && demux == "" {
+	page := pic < 0 && demux == "" && (ext(ver.Entry) == ".html" || ext(ver.Entry) == ".htm")
+	if pic >= 0 && !thumbImage[ext(ver.Files[pic])] || pic < 0 && demux == "" && !page {
 		return "", ErrNotFound
 	}
 	out := filepath.Join(s.dir, id, fmt.Sprintf(thumbFile, v))
@@ -140,6 +143,8 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	var b []byte
 	if pic >= 0 {
 		b, err = imageThumb(filepath.Join(dir, filepath.FromSlash(ver.Files[pic])))
+	} else if page {
+		b, err = pageThumb(ctx, filepath.Join(dir, filepath.FromSlash(ver.Entry)))
 	} else {
 		b, err = videoFrame(ctx, filepath.Join(dir, filepath.FromSlash(ver.Entry)), demux, 0.1, "scale=176:176:force_original_aspect_ratio=increase,crop=176:176")
 	}
@@ -252,6 +257,67 @@ func imageThumb(in string) ([]byte, error) {
 	}
 	return buf.Bytes(), nil
 }
+
+// pageThumb draws the HTML page in as Quick Look does (qlmanage, macOS's: no JavaScript) and makes imageThumb's
+// square of it. Anyone on the tailnet can publish a page, and Quick Look would draw the Mac's own files into it
+// (file:// in an iframe, an img, CSS…): it draws a copy that loads nothing, a CSP before all of it (its own
+// styles, and images and fonts in it as data:), with no http-equiv of its own (a refresh would go elsewhere).
+// One drawn in one color (empty, or made by its scripts) is none: the kind's icon says more.
+func pageThumb(ctx context.Context, in string) ([]byte, error) {
+	ql, err := exec.LookPath("qlmanage")
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := os.Stat(in); err != nil || fi.Size() > pageThumbMax {
+		return nil, fmt.Errorf("a page over %d MB, or none: %v", pageThumbMax>>20, err)
+	}
+	src, err := os.ReadFile(in)
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.MkdirTemp("", "artitail-page-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	head := pageCSP
+	if utf8.Valid(src) {
+		head = `<meta charset="utf-8">` + head // read as UTF-8 also without saying so (it would be Latin-1); before the page's own
+	}
+	page := filepath.Join(tmp, "page.html")
+	if err := os.WriteFile(page, append([]byte(head), reEquiv.ReplaceAll(src, []byte("data-equiv"))...), 0o600); err != nil {
+		return nil, err
+	}
+	run, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(run, ql, "-t", "-s", "800", "-o", tmp, page).CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("%v: %s", err, out)
+	}
+	b, err := imageThumb(page + ".png") // none: qlmanage drew nothing
+	if err != nil {
+		return nil, err
+	}
+	img, err := jpeg.Decode(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	r0, g0, b0, _ := img.At(0, 0).RGBA()
+	for y := range img.Bounds().Dy() {
+		for x := range img.Bounds().Dx() {
+			if r, g, bl, _ := img.At(x, y).RGBA(); max(r, r0)-min(r, r0)+max(g, g0)-min(g, g0)+max(bl, b0)-min(bl, b0) > 0x1800 {
+				return b, nil
+			}
+		}
+	}
+	return nil, errors.New("a page drawn in one color")
+}
+
+// The largest page drawn: read whole, as Quick Look would
+const pageThumbMax = 8 << 20
+
+const pageCSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">`
+
+var reEquiv = regexp.MustCompile(`(?i)http-equiv`)
 
 // The most memory decoding one photo for its thumbnail may take: 64M pixels of RGBA. One that needs more (16-bit
 // or progressive, and large) gets none: the list shows the file itself. (Thumb decodes one at a time.)

@@ -33,7 +33,7 @@ The gear (Settings) exports every artifact and version as a zip, and imports one
 
 ## Thumbnails
 
-Video thumbnails are rendered once per version with `ffmpeg` if it is on `PATH` (optional; without it the list shows the video's first frame in the browser). ffmpeg may run only the decoders for H.264, HEVC, VP8, VP9, AV1, MPEG-4, ProRes and Motion JPEG, on frames up to 8192×8192 pixels; a video in another codec gets no thumbnail. Photos (PNG, JPEG, GIF) get small list thumbnails made in Go, turned upright by their EXIF orientation; other images show the original.
+Video thumbnails are rendered once per version with `ffmpeg` if it is on `PATH` (optional; without it the list shows the video's first frame in the browser). ffmpeg may run only the decoders for H.264, HEVC, VP8, VP9, AV1, MPEG-4, ProRes and Motion JPEG, on frames up to 8192×8192 pixels; a video in another codec gets no thumbnail. Photos (PNG, JPEG, GIF) get small list thumbnails made in Go, turned upright by their EXIF orientation; other images show the original. An HTML page with no image gets a thumbnail of the page as macOS's Quick Look (`qlmanage`) draws it: without JavaScript and loading nothing (only its own styles, and images and fonts embedded in it as `data:`), so a page that builds itself with scripts looks bare or blank.
 
 ## Markdown
 

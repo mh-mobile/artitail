@@ -25,7 +25,7 @@ extension API {
                           color: p.colors?[kind.rawValue] ?? kind.defaultColor)
         }
         await withTaskGroup(of: (Int, Data?).self) { g in
-            for (i, r) in p.artifacts.enumerated() where r.image != nil || Kind(of: r.entry) == .video {
+            for (i, r) in p.artifacts.enumerated() where r.image != nil || [.video, .html].contains(Kind(of: r.entry)) {
                 g.addTask { (i, try? shrink(await send(request("GET", thumbURL(r.id, version: r.version))), side: side)) }
             }
             for await (i, d) in g { out[i].thumb = d }
