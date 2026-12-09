@@ -162,6 +162,7 @@ const EN = {
   "v{0} で {1} 件に対応": "{1} addressed in v{0}",
   "（{0} 件は見送り：{1}）": " ({0} left: {1})",
   "エージェントに頼む文をコピー": "Copy a request for your agent",
+  "Grok Bot に頼む": "Ask Grok Bot",
   "ArtiTail の成果物 {0} の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。": "Read the open comments on ArtiTail artifact {0} with get_artifact, and publish a next version that addresses them with publish_artifact (give the id, and list the comment ids it addresses in resolves).",
   "成果物一覧": "Artifacts",
   "追加（ファイルやフォルダのドロップでも）": "Add (or drop files or a folder)",
