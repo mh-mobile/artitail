@@ -416,6 +416,31 @@ func TestReviseBigPage(t *testing.T) {
 			t.Errorf("%d bytes: claude read %d bytes", len(p), len(in))
 		}
 	}
+
+	// A page with a stand-in's text of its own (placeholder="…"): one copied from what was left out (the path) is
+	// still stopped; its own, kept in an edit, isn't
+	own := `<input placeholder="…">`
+	m = pub(t, app, map[string]string{"title": "t"}, map[string]string{"index.html": "<h1>Old</h1>" + own + "<svg><path d=\"" + path + "\"/></svg>" + lib})
+	for _, c := range []struct {
+		edit Edit
+		ok   bool
+	}{
+		{Edit{"<h1>Old</h1>", `<h1>Old</h1><svg><path d="…"/></svg>`}, false},
+		{Edit{"<h1>Old</h1>" + own, "<h1>New</h1>" + own}, true},
+	} {
+		cid := reviseComment(t, a, m.ID, "見出しを New に")
+		ans, _ := json.Marshal(reviseOut{Edits: []Edit{c.edit}, Resolves: []string{cid}})
+		reviseAnswer(t, rec, string(ans))
+		if r := do(app, "POST", "/api/artifacts/"+m.ID+"/revise", "", page...); r.Code != 202 {
+			t.Fatalf("%d %s", r.Code, r.Body)
+		}
+		if st := reviseWait(t, a, m.ID); (st.Error == nil) != c.ok || !c.ok && !strings.Contains(st.Error.Ja, "省略") {
+			t.Errorf("%v: %+v %v", c.edit, st, st.Error)
+		}
+	}
+	if s := entryText(t, a, m.ID, 2, "index.html"); !strings.HasPrefix(s, "<h1>New</h1>"+own+"<svg><path d=\""+path) {
+		t.Errorf("v2: %.80s", s)
+	}
 }
 
 func TestReviseCountsWhatItDid(t *testing.T) {

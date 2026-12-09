@@ -140,6 +140,9 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 		return "", ErrNotFound
 	}
 	dir := filepath.Join(s.dir, id, fmt.Sprintf("v%d", v))
+	// Made to the end (20 s at most) also when the client goes: else one that keeps giving up (a phone scrolling
+	// past) has it begun again each time, and nothing kept says it failed, while the others wait
+	ctx = context.WithoutCancel(ctx)
 	var b []byte
 	if pic >= 0 {
 		b, err = imageThumb(filepath.Join(dir, filepath.FromSlash(ver.Files[pic])))
@@ -152,11 +155,8 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 		return "", ErrNotFound
 	}
 	if err != nil {
-		log.Printf("thumb %s v%d: %q", id, v, err) // quoted: it can carry file names
-		// The file's fault (bad file, no frame or 20s timeout), not a client that went away
-		if ctx.Err() == nil {
-			s.InArtifact(id, v, func() { os.WriteFile(failed, nil, 0o600) })
-		}
+		log.Printf("thumb %s v%d: %q", id, v, err)                       // quoted: it can carry file names
+		s.InArtifact(id, v, func() { os.WriteFile(failed, nil, 0o600) }) // the file's: bad, no frame or 20 s
 		return "", ErrNotFound
 	}
 	// Written in .tmp, not the artifact dir, so a concurrent Delete can't trip over it.
@@ -284,8 +284,13 @@ func pageThumb(ctx context.Context, in string) ([]byte, error) {
 	if utf8.Valid(src) {
 		head = `<meta charset="utf-8">` + head // read as UTF-8 also without saying so (it would be Latin-1); before the page's own
 	}
+	src = equiv(src)
+	at := 0 // after its doctype: before it, the page would be drawn in quirks mode
+	if m := reDoctype.FindIndex(src); m != nil {
+		at = m[1]
+	}
 	page := filepath.Join(tmp, "page.html")
-	if err := os.WriteFile(page, append([]byte(head), reEquiv.ReplaceAll(src, []byte("data-equiv"))...), 0o600); err != nil {
+	if err := os.WriteFile(page, slices.Concat(src[:at], []byte(head), src[at:]), 0o600); err != nil {
 		return nil, err
 	}
 	run, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -317,7 +322,18 @@ const pageThumbMax = 8 << 20
 
 const pageCSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">`
 
-var reEquiv = regexp.MustCompile(`(?i)http-equiv`)
+var reEquiv = regexp.MustCompile(`(?i)http-equiv(\s*=\s*["']?\s*[^\s"'>]*)?`)
+var reDoctype = regexp.MustCompile(`(?i)^(\xef\xbb\xbf)?\s*<!doctype[^>]*>`)
+
+// equiv makes the page's own http-equiv inert (a refresh, a policy), but for Content-Type: its charset
+func equiv(src []byte) []byte {
+	return reEquiv.ReplaceAllFunc(src, func(m []byte) []byte {
+		if strings.TrimLeft(strings.ToLower(string(m[len("http-equiv"):])), " \t\r\n\f=\"'") == "content-type" {
+			return m
+		}
+		return append([]byte("data-equiv"), m[len("http-equiv"):]...)
+	})
+}
 
 // The most memory decoding one photo for its thumbnail may take: 64M pixels of RGBA. One that needs more (16-bit
 // or progressive, and large) gets none: the list shows the file itself. (Thumb decodes one at a time.)

@@ -299,7 +299,11 @@ func (a *App) reviseRun(m *store.Meta, ver store.VersionInfo, text, shown string
 	}
 	for _, e := range out.Edits {
 		for _, x := range reviseElided {
-			if strings.Contains(e.Old+e.New, x) && strings.Contains(shown, x) && !strings.Contains(text, x) {
+			// A stand-in claude was shown and the page didn't have: one more in new than in old was copied from
+			// what was left out; old with one that isn't the page's own text was read from it. Counted, as a page
+			// may have the same text itself (placeholder="…")
+			if strings.Count(shown, x) > strings.Count(text, x) &&
+				(strings.Count(e.New, x) > strings.Count(e.Old, x) || strings.Contains(e.Old, x) && !strings.Contains(text, e.Old)) {
 				return st, words{"省略して渡した部分（ライブラリや埋め込みの画像）に触れる直しだったので、止めました", "The edits touched what was left out (a library, an embedded image), so they were stopped"}
 			}
 		}

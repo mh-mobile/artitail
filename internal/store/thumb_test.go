@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -237,6 +238,21 @@ func TestCanceledThumbNotQueued(t *testing.T) {
 
 // An HTML page's thumbnail is the page as drawn, its own styles and data: images in it, and nothing of the Mac's
 // files it names (file:// in an img, an iframe, a refresh): anyone on the tailnet can publish a page.
+// A page's own http-equiv is made inert, but for its charset
+func TestEquiv(t *testing.T) {
+	for in, want := range map[string]string{
+		`<meta http-equiv="Content-Type" content="text/html; charset=Shift_JIS">`: `<meta http-equiv="Content-Type" content="text/html; charset=Shift_JIS">`,
+		`<meta HTTP-EQUIV = 'content-type' content="x">`:                          `<meta HTTP-EQUIV = 'content-type' content="x">`,
+		`<meta http-equiv="refresh" content="0;url=file:///x">`:                   `<meta data-equiv="refresh" content="0;url=file:///x">`,
+		`<meta http-equiv="&#99;ontent-type" content="0">`:                        `<meta data-equiv="&#99;ontent-type" content="0">`,
+		`<meta http-equiv="content-type-x"><meta http-equiv>`:                     `<meta data-equiv="content-type-x"><meta data-equiv>`,
+	} {
+		if got := string(equiv([]byte(in))); got != want {
+			t.Errorf("%s: %s", in, got)
+		}
+	}
+}
+
 func TestPageThumb(t *testing.T) {
 	if _, err := exec.LookPath("qlmanage"); err != nil {
 		t.Skip("no qlmanage (not macOS)")
@@ -261,6 +277,7 @@ func TestPageThumb(t *testing.T) {
 		`<style>body{background:#00f}</style><span style="position:fixed;right:0;top:0;bottom:0;font-size:400px;background:#0f0;color:#0f0">あ</span>`:                                                                    {0, 0, 255, 255}, // UTF-8 not said: あ, narrower than ã and two more (Latin-1)
 		`<script>document.write("made by a script")</script><style>p{display:none}</style>`:                                                                                                                              {},               // drawn white: none
 		`<img ` + full + ` src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(pngOf(color.RGBA{0, 255, 0, 255})) + `">`:                                                                                    {0, 255, 0, 255},
+		`<!DOCTYPE html><style>body{background:#00f}</style><div style="height:100%;background:#0f0"></div>`:                                                                                                             {0, 0, 255, 255}, // drawn as a standard page: no height (in quirks mode, the whole of it)
 	} {
 		m := publish(t, s, "", map[string]string{"index.html": page + mark})
 		p, err := s.Thumb(context.Background(), m.ID, 1)
@@ -280,6 +297,25 @@ func TestPageThumb(t *testing.T) {
 			t.Errorf("%.60s…: %d %d %d, want %v", page, r>>8, g>>8, b>>8, want)
 		}
 	}
+	// A client that gives up doesn't stop it: it's drawn to the end, and one that failed isn't drawn again. Each
+	// asks with its own 50 ms, to be let in (one already gone isn't queued)
+	gone := func() context.Context {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	white := publish(t, s, "", map[string]string{"index.html": "<p>"})
+	if _, err := s.Thumb(gone(), white.ID, 1); err != ErrNotFound {
+		t.Errorf("a page drawn in one color: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, white.ID, fmt.Sprintf(thumbFailed, 1))); err != nil {
+		t.Error("its failure isn't kept:", err)
+	}
+	blue := publish(t, s, "", map[string]string{"index.html": `<style>body{background:#00f}</style>` + mark})
+	if _, err := s.Thumb(gone(), blue.ID, 1); err != nil {
+		t.Error("a page drawn after its client went:", err)
+	}
+
 	big := publish(t, s, "", map[string]string{"index.html": "<h1>big</h1>" + strings.Repeat(" ", pageThumbMax)})
 	if _, err := s.Thumb(context.Background(), big.ID, 1); err == nil {
 		t.Error("a page over pageThumbMax was drawn")
