@@ -363,6 +363,61 @@ func TestReviseRefusesUnsafeEdits(t *testing.T) {
 	}
 }
 
+func TestReviseBigPage(t *testing.T) {
+	// A page with a library and an image in it: claude reads it without them, its edit lands in the page
+	lib := "<script>" + strings.Repeat("var x=1;", 40<<10) + "</script>"
+	img := `<img src="data:image/png;base64,` + strings.Repeat("QUFB", 20<<10) + `">`
+	pageText := "<h1>Old</h1>" + img + lib
+	a, rec := reviseApp(t, "", 0)
+	app := a.Handler(nil)
+	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"index.html": pageText})
+	cid := reviseComment(t, a, m.ID, "見出しを New に")
+	for _, c := range []struct {
+		edit Edit
+		ok   bool
+	}{
+		{Edit{"<h1>Old</h1>", "<h1>New</h1>"}, true},
+		{Edit{"<h1>New</h1>", `<h1>New</h1><img src="data:image/png;base64,…">`}, false}, // the stand-in would go into the page
+		{Edit{`<img src="data:image/png;base64,…">`, `<img alt="x">`}, false},            // it isn't in the page
+	} {
+		ans, _ := json.Marshal(reviseOut{Edits: []Edit{c.edit}, Resolves: []string{cid}})
+		reviseAnswer(t, rec, string(ans))
+		if r := do(app, "POST", "/api/artifacts/"+m.ID+"/revise", "", page...); r.Code != 202 && c.ok {
+			t.Fatalf("%d %s", r.Code, r.Body)
+		}
+		if st := reviseWait(t, a, m.ID); (st.Error == nil) != c.ok || !c.ok && !strings.Contains(st.Error.Ja, "省略") {
+			t.Errorf("%v: %+v %v", c.edit, st, st.Error)
+		}
+		if c.ok {
+			in := recFile(t, rec, "stdin")
+			if len(in) > reviseMaxText || !strings.Contains(in, "/*…*/") || !strings.Contains(in, "base64,…") {
+				t.Errorf("claude read %d bytes", len(in))
+			}
+			reviseComment(t, a, m.ID, "もう一度")
+		}
+	}
+	if s := entryText(t, a, m.ID, 2, "index.html"); s != "<h1>New</h1>"+img+lib {
+		t.Errorf("v2 is the page with the edit: %d bytes", len(s))
+	}
+
+	// Only what doesn't fit is left out: a page that fits goes whole, one that fits without the image's bytes keeps its script
+	js, path := strings.Repeat("var y=2;", 10<<10), strings.Repeat("L1 1", 1000)
+	data := "<script>" + js + "</script><svg><path d=\"" + path + "\"/></svg>"
+	for _, p := range []string{"<h1>Old</h1>" + data, "<h1>Old</h1>" + img + img + img + data} {
+		m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"index.html": p})
+		cid := reviseComment(t, a, m.ID, "見出しを New に")
+		ans, _ := json.Marshal(reviseOut{Edits: []Edit{{"<h1>Old</h1>", "<h1>New</h1>"}}, Resolves: []string{cid}})
+		reviseAnswer(t, rec, string(ans))
+		if r := do(app, "POST", "/api/artifacts/"+m.ID+"/revise", "", page...); r.Code != 202 {
+			t.Fatalf("%d %s", r.Code, r.Body)
+		}
+		reviseWait(t, a, m.ID)
+		if in := recFile(t, rec, "stdin"); !strings.Contains(in, js) || !strings.Contains(in, path) || strings.Contains(in, "QUFBQUFB") {
+			t.Errorf("%d bytes: claude read %d bytes", len(p), len(in))
+		}
+	}
+}
+
 func TestReviseCountsWhatItDid(t *testing.T) {
 	a, rec := reviseApp(t, "", 1)
 	app := a.Handler(nil)

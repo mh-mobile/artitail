@@ -32,7 +32,8 @@ import (
 // what Ask sends (the text and the comments), so it is on with Ask.
 
 const (
-	reviseMaxText = 200 << 10 // the entry, read whole: claude copies old from it, so it isn't slimmed like Ask's
+	reviseMaxText = 200 << 10 // what claude reads of the entry: slimmed as Ask's (but its styles whole), as copies old from it
+	reviseMaxFile = patchMax  // the entry itself
 	reviseMaxSkip = 300       // runes of a reason claude gives for a comment it left
 )
 
@@ -57,6 +58,7 @@ const reviseSystem = `あなたは ArtiTail（AI エージェントが作った�
 答えは次の形の JSON オブジェクト 1 つだけにしてください。前後に説明や Markdown のコードブロックを付けないでください。
 {"edits":[{"old":"ファイルからそのまま写した文字列","new":"置き換える文字列"}],"resolves":["直したコメントの id"],"skipped":[{"id":"直さなかったコメントの id","why":"短い理由"}]}
 - old は FILE の目印の内側（ファイルの中身）から写し、その中にちょうど 1 回だけ現れる文字列にしてください。new も必ず書いてください（消すときは空文字）。空白・改行・引用符もそのまま写し、1 回に決まるだけの前後を含めてください。
+- ファイルの中の /*…*/、;base64,…、="…" は、ArtiTail が省略した部分（ライブラリや埋め込みの画像など）です。そこは変えられないので、old にも new にも含めないでください（省略を含まない範囲を old にすれば、その前後は直せます）。
 - edits は上から順に当てます。前の edit で変わったあとの文字列に対して、次の old を探します。
 - 直せないコメント、直すべきでないと考えたコメントは skipped に入れ、理由を短く書いてください。
 - 直す箇所がなければ edits は空にしてください。`
@@ -149,7 +151,7 @@ func (a *App) revise(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, words{"直せるのは HTML・Markdown・SVG のページです", "Only an HTML, Markdown or SVG page can be revised"}.in(r), http.StatusConflict)
 		return
 	}
-	text, err := a.reviseText(m.ID, ver)
+	text, shown, err := a.reviseText(m.ID, ver)
 	if wd := (words{}); errors.As(err, &wd) {
 		http.Error(w, wd.in(r), http.StatusConflict)
 		return
@@ -200,7 +202,7 @@ func (a *App) revise(w http.ResponseWriter, r *http.Request) {
 	}
 	go func() {
 		defer func() { <-a.Ask.slot }()
-		out, err := a.reviseRun(m, ver, text, open)
+		out, err := a.reviseRun(m, ver, text, shown, open)
 		if err != nil {
 			e := toWords(err)
 			out.Error = &e
@@ -222,29 +224,46 @@ func toWords(err error) words {
 	return words{"直せませんでした", "Couldn't revise it"}
 }
 
-// reviseText is ver's entry, whole: UTF-8 text of reviseMaxText at most.
-func (a *App) reviseText(id string, ver store.VersionInfo) (string, error) {
+// reviseText is ver's entry, whole, and what claude reads of it (shown), reviseMaxText at most: the entry itself
+// when it fits; else without embedded files' bytes (claude can't see an image in them; the tag, its type, alt
+// and size stay); only if that still doesn't fit, also without a library's script and long SVG paths
+// (slimMarkup), its own styles whole. claude copies old from shown; outside what was left out it is the
+// entry's text, so an edit there finds its place in text.
+func (a *App) reviseText(id string, ver store.VersionInfo) (text, shown string, err error) {
 	f, err := a.Store.Open(id, ver.Version, ver.Entry)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, reviseMaxText+1))
+	b, err := io.ReadAll(io.LimitReader(f, reviseMaxFile+1))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if len(b) > reviseMaxText || !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
-		return "", words{fmt.Sprintf("ページが大きすぎるか、文字のファイルではありません（%d KB まで）", reviseMaxText>>10),
-			fmt.Sprintf("The page is too large or isn't text (%d KB at most)", reviseMaxText>>10)}
+	if len(b) <= reviseMaxFile && utf8.Valid(b) && bytes.IndexByte(b, 0) < 0 {
+		text = string(b)
+		styles := 64 << 10
+		if isMarkdown(ver.Entry) {
+			styles = len(text) // a Markdown file's own text
+		}
+		slim, _ := slimMarkup(text, styles)
+		for _, shown := range []string{text, reData.ReplaceAllString(text, "data:$1;base64,…"), slim} {
+			if len(shown) <= reviseMaxText {
+				return text, shown, nil
+			}
+		}
 	}
-	return string(b), nil
+	return "", "", words{fmt.Sprintf("ページが大きすぎるか、文字のファイルではありません（ライブラリや埋め込みの画像を除いて %d KB まで）", reviseMaxText>>10),
+		fmt.Sprintf("The page is too large or isn't text (%d KB at most, libraries and embedded images aside)", reviseMaxText>>10)}
 }
+
+// reviseElided: what slimMarkup puts in place of what it leaves out. An edit writing one would put it in the page.
+var reviseElided = []string{"/*…*/", ";base64,…", `="…"`}
 
 // reviseRun asks claude for the edits and publishes them as a new version of m made from ver. The state is
 // how it went, with the comments claude left even when it fails (err).
-func (a *App) reviseRun(m *store.Meta, ver store.VersionInfo, text string, open []store.Comment) (*reviseState, error) {
+func (a *App) reviseRun(m *store.Meta, ver store.VersionInfo, text, shown string, open []store.Comment) (*reviseState, error) {
 	st := &reviseState{Started: time.Now().UTC(), Base: ver.Version}
-	msg, err := reviseInput(m, ver, text, open)
+	msg, err := reviseInput(m, ver, shown, open)
 	if err != nil {
 		return st, err
 	}
@@ -277,6 +296,13 @@ func (a *App) reviseRun(m *store.Meta, ver store.VersionInfo, text string, open 
 	}
 	if len(out.Edits) > patchMaxEdits {
 		return st, words{"直す箇所が多すぎました", "Too many edits"}
+	}
+	for _, e := range out.Edits {
+		for _, x := range reviseElided {
+			if strings.Contains(e.Old+e.New, x) && strings.Contains(shown, x) && !strings.Contains(text, x) {
+				return st, words{"省略して渡した部分（ライブラリや埋め込みの画像）に触れる直しだったので、止めました", "The edits touched what was left out (a library, an embedded image), so they were stopped"}
+			}
+		}
 	}
 	newText, err := applyEdits(text, out.Edits)
 	if err != nil {

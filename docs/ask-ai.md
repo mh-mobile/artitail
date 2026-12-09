@@ -32,6 +32,6 @@ The speech-bubble button in the viewer (owner only, like Ask AI) keeps notes for
   - A version claude made loads only from ArtiTail itself and the common CDNs (cdnjs, jsDelivr, unpkg, Tailwind, jQuery, Plotly, Google Fonts). If the version before used images or APIs elsewhere, they don't show in claude's.
   - Edits that change nothing, that lack a `new` (which would delete text), or whose result is too large are stopped too.
 - Earlier versions stay. If you don't like it, delete the new version.
-- It works on a page whose entry is HTML, Markdown or SVG, UTF-8, 200 KB at most; not on videos, PDFs or images.
+- It works on a page whose entry is HTML, Markdown or SVG, UTF-8; not on videos, PDFs or images. claude is given 200 KB at most: only when the page doesn't fit, it leaves out the bytes of embedded images first (the tag, type and alt text stay), then, if still needed, large library scripts and long SVG paths. Edits touching what was left out are stopped.
 - claude gets the whole entry, its file name, the title and the open comments; they go to Anthropic through your Claude Code.
 - One at a time, 5 minutes at most, never alongside Ask AI; taps from two devices at once run it once. When the replacements don't fit the page or the versions changed meanwhile, no version is made and the panel says why. The result shows while its version is the latest, and is kept in the server's memory only (a restart forgets it).
