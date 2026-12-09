@@ -102,7 +102,7 @@ func (a *App) askInput(ctx context.Context, m *store.Meta, ver store.VersionInfo
 		slimmed := false
 		if markup {
 			var s string
-			s, slimmed = slimMarkup(string(b), 2<<10)
+			s, slimmed = slimMarkup(string(b))
 			if cut { // read up to askReadMarkup: a script or style whose end wasn't read isn't slimmed, and would fill the budget
 				t := openTail(s)
 				s, slimmed = t, slimmed || len(t) < len(s)
@@ -314,9 +314,9 @@ var (
 )
 
 // slimMarkup leaves out what is bulk rather than content, so a page made with a big library (archify's are
-// ~900 KB, ~60 KB without it) fits: styles longer than styleMax, long scripts, embedded files, long SVG paths.
-// A page's own small script stays (questions about how it works). Reports whether anything was left out.
-func slimMarkup(s string, styleMax int) (string, bool) {
+// ~900 KB, ~60 KB without it) fits: long styles and scripts, embedded files, long SVG paths. A page's own
+// small script stays (questions about how it works). Reports whether anything was left out.
+func slimMarkup(s string) (string, bool) {
 	drop := func(re *regexp.Regexp, max int) func(string) string {
 		return func(m string) string {
 			p := re.FindStringSubmatch(m)
@@ -326,7 +326,7 @@ func slimMarkup(s string, styleMax int) (string, bool) {
 			return p[1] + "/*…*/" + p[3]
 		}
 	}
-	out := reStyle.ReplaceAllStringFunc(s, drop(reStyle, styleMax))
+	out := reStyle.ReplaceAllStringFunc(s, drop(reStyle, 2<<10))
 	out = reScript.ReplaceAllStringFunc(out, drop(reScript, 16<<10))
 	out = reData.ReplaceAllString(out, "data:$1;base64,…")
 	out = rePath.ReplaceAllString(out, "${1}…${2}")

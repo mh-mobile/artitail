@@ -133,7 +133,7 @@ func (a *App) ShareHandler(base string) http.Handler {
 		if name != v.Entry { // a page made of the version's entry has the link's title
 			title = ""
 		}
-		serveStored(lw, r, f, name, title, base, "", "no-store", true, false) // only the shared pages read files here
+		serveStored(lw, r, f, name, title, base, "", "no-store", true) // only the shared pages read files here
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()                                       // on every answer, the host guard's too

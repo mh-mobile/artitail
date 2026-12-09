@@ -83,18 +83,15 @@ func (a *App) FilesHandler() http.Handler {
 		if n > 0 {
 			cache = "public, max-age=31536000, immutable"
 		}
-		title, confine := "", false // a page made of the version's entry has the artifact's title
-		if q := r.URL.Query(); q.Has("render") || q.Has("source") || isPage(name) {
+		title := "" // a page made of the version's entry has the artifact's title
+		if q := r.URL.Query(); q.Has("render") || q.Has("source") {
 			if m, err := a.Store.Get(id); err == nil {
-				if v, ok := m.At(n); ok {
-					if v.Entry == name {
-						title = m.Title
-					}
-					confine = v.CreatedBy == reviser
+				if v, ok := m.At(n); ok && v.Entry == name {
+					title = m.Title
 				}
 			}
 		}
-		serveStored(w, r, f, name, title, a.FilesURL, a.AppURL, cache, false, confine)
+		serveStored(w, r, f, name, title, a.FilesURL, a.AppURL, cache, false)
 	}))
 }
 
@@ -102,9 +99,8 @@ func (a *App) FilesHandler() http.Handler {
 // title is a page's made of it (Markdown rendered, a source view); "": the file's name.
 // app is the one site that may read it besides the artifacts ("": none).
 // cache is the file's Cache-Control; pages made from it are no-cache (they change between releases), unless no-store.
-// public: a share link's (the internet reads it). confine: a version claude made (revise.go), which reaches no
-// outside host but the common CDNs.
-func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title, origin, app, cache string, public, confine bool) {
+// public: a share link's (the internet reads it).
+func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title, origin, app, cache string, public bool) {
 	st, err := f.Stat()
 	if err != nil {
 		serverErr(w, r, "files", err)
@@ -135,7 +131,7 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 		return
 	}
 	if render {
-		serveMarkdown(w, r, f, title, origin, public || confine)
+		serveMarkdown(w, r, f, title, origin, public)
 		return
 	}
 	if source {
@@ -171,8 +167,6 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 		csp := "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
 		if public {
 			csp += "; default-src " + origin + " 'unsafe-inline' 'unsafe-eval' data: blob:; form-action " + origin
-		} else if confine { // as Claude's own artifacts: planted text could have it send the page out (revise.go)
-			csp += "; default-src " + origin + " 'unsafe-inline' 'unsafe-eval' data: blob: " + reviseCDNs + "; form-action " + origin
 		}
 		w.Header().Set("Content-Security-Policy", csp)
 		// Not kept for a year with its header: a later fix of this policy has to reach pages already seen (ETag).

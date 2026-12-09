@@ -143,22 +143,6 @@ func renderBounded(ctx context.Context, f *os.File, title, assets string) (out [
 	return out, diagram, true
 }
 
-// mdHTML is Markdown's HTML as a page shows it (the body), made in a render child with its bounds
-func mdHTML(ctx context.Context, src []byte) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, mdWait)
-	defer cancel()
-	exe, err := mdChild()
-	if err != nil {
-		return nil, err
-	}
-	body := &capWriter{max: mdOutMax}
-	cmd := exec.CommandContext(ctx, exe)
-	cmd.Env = []string{mdChildEnv + "=1"}
-	cmd.Stdin = bytes.NewReader(src)
-	cmd.Stdout = body
-	return body.b, cmd.Run()
-}
-
 // slow notes a file a render failed, and forgets those past mdRetry (the map would grow with every file that
 // ever failed, in a service that runs for months).
 func slow(key string) {

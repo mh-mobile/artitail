@@ -341,9 +341,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 /* Folded: just the title bar, so the artifact shows; the answer keeps coming */
 #ai.min { height:auto; }
 #ai.min .aih { padding-bottom:6px; }
-#ai.min .note, #ai.min #ai-log, #ai.min #cm-log, #ai.min .aif, #ai.min .cm-fix { display:none; }
-#ai .cm-fix { display:flex; gap:8px; align-items:center; padding:8px 12px 0; font-size:.9em; color:var(--muted, inherit); }
-#ai .cm-fix:has(#cm-fix[hidden]):has(#cm-rev:empty) { display:none; }
+#ai.min .note, #ai.min #ai-log, #ai.min #cm-log, #ai.min .aif { display:none; }
 #ai[data-mode=cm] .ask-only, #ai:not([data-mode=cm]) .cm-only { display:none !important; }
 #ai.min #ai-min .ic svg { transform:rotate(180deg); }
 #ai .note { margin:0 16px 8px; font-size:12px; color:var(--muted); }

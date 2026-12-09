@@ -1,36 +1,6 @@
 {
   "sourceLanguage": "ja",
   "strings": {
-    "claude が直したページが、ほかのサイトを開こうとしています": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A page claude revised is trying to open another site"
-          }
-        }
-      }
-    },
-    "開かない": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Don't Open"
-          }
-        }
-      }
-    },
-    "開く": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open"
-          }
-        }
-      }
-    },
     "頼む文をコピーして Muse を開く": {
       "localizations": {
         "en": {
@@ -930,56 +900,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Read the open comments on ArtiTail artifact %@ with get_artifact, and publish a next version that addresses them with publish_artifact (give the id, and list the comment ids it addresses in resolves)."
-          }
-        }
-      }
-    },
-    "直してもらう": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Revise with claude"
-          }
-        }
-      }
-    },
-    "claude が直しています…（終わると新しい版が出ます）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "claude is revising it… (a new version comes when done)"
-          }
-        }
-      }
-    },
-    "直せませんでした：%@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't revise it: %@"
-          }
-        }
-      }
-    },
-    "v%lld で %lld 件に対応": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%2$lld addressed in v%1$lld"
-          }
-        }
-      }
-    },
-    "（%lld 件は見送り：%@）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " (%1$lld left: %2$@)"
           }
         }
       }

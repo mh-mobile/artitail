@@ -163,13 +163,6 @@ struct API: Sendable {
         _ = try await send(r)
     }
 
-    /// 直してもらう: claude on the Mac makes the open comments into a new version; answered at once (it runs on)
-    func revise(_ id: String) async throws -> Revise {
-        var r = request("POST", url("api/artifacts/\(id)/revise"))
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        return try (decode(await send(r)) as ReviseResponse).revise
-    }
-
     func markDone(_ id: String, latest: Int, done: Bool) async throws -> Artifact {
         struct In: Encodable { let done: Bool; let latest: Int }
         return try await write("PATCH", "api/artifacts/\(id)/done", In(done: done, latest: latest))
