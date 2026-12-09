@@ -194,10 +194,15 @@ private struct PasteSheet: View {
                     HStack {
                         // The system's paste: what was copied, without iOS asking to allow it
                         PasteButton(supportedContentTypes: [.image, .plainText]) { providers in
-                            let pics = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
-                            if !pics.isEmpty { dismiss(); images(pics); return } // an image goes as it is
-                            _ = providers.first?.loadObject(ofClass: String.self) { s, _ in
-                                if let s { Task { @MainActor in text = s } }
+                            Task { @MainActor in
+                                // An image goes as it is; text with an image of itself (Excel, Word copy both) stays
+                                // text: lines of it
+                                let s = await withCheckedContinuation { c in
+                                    guard let p = providers.first, p.canLoadObject(ofClass: String.self) else { return c.resume(returning: String?.none) }
+                                    _ = p.loadObject(ofClass: String.self) { s, _ in c.resume(returning: s) }
+                                }
+                                let pics = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+                                if !pics.isEmpty && !(s ?? "").contains("\n") { dismiss(); images(pics) } else if let s { text = s }
                             }
                         }
                         .labelStyle(.titleAndIcon)

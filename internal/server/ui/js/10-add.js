@@ -11,10 +11,11 @@ $("#pa-no").addEventListener("click", () => $("#pa").close());
 // A copied code block may keep its ``` fence; the page is what is inside
 const unfence = t => t.trim().match(/^```[\w-]*\n([\s\S]*?)\n```$/)?.[1] ?? t.trim();
 const kindOf = t => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t) ? "svg" : /<!doctype html|<html[\s>]|<body[\s>]|<\/(div|p|script|style)>/i.test(t) ? "html" : "md";
-// An image (or another file) pasted is added as it is, not as text
+// An image (or another file) pasted is added as it is, not as text; text with an image of itself (Excel, Word
+// copy both) stays text: lines of it (a file's name, copied in Finder, is one)
 $("#pa-text").addEventListener("paste", e => {
   const fs = [...(e.clipboardData?.files || [])];
-  if (!fs.length) return;
+  if (!fs.length || e.clipboardData.getData("text/plain").includes("\n")) return;
   e.preventDefault();
   $("#pa").close();
   ask(fs.map(f => ({ file: f, name: f.name || "image." + (f.type.split("/")[1] || "png") })), "", addFor);
