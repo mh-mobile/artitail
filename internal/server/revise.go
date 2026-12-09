@@ -386,10 +386,10 @@ func reviseSafe(entry, old, new, asked string) error {
 				"The edits added something CSS loads (a url()…), so they were stopped to be safe. Ask your agent if you need it"}
 		}
 	}
-	// A script of the page's may write its text out as markup (a contents list: innerHTML += h.textContent) or go
-	// where it says: no more of what that could make (a <, an address, a comment a framework reads)
+	// A script of the page's may write its text out as markup (a contents list: innerHTML += h.textContent), go
+	// where it says, or be a framework acting on attributes and {{ }}: nothing new of what it could make into those
 	for k, c := range n.text {
-		if o.scripted && c > o.text[k] && !have[k] {
+		if o.scripted && c > o.text[k] {
 			return words{"スクリプトのあるページに、スクリプトがタグやリンクにしうる文字（< やアドレスなど）を足す直しだったので、安全のため止めました。必要ならエージェントに頼んでください",
 				"The page has a script, and the edits added text it could make into markup or a link (a <, an address…), so they were stopped to be safe. Ask your agent if you need it"}
 		}
@@ -414,15 +414,14 @@ func newParts() parts {
 	return parts{urls: map[string]bool{}, code: map[string]int{}, loads: map[string]bool{}, text: map[string]int{}}
 }
 
-var reviseJS = regexp.MustCompile(`(?i)javascript\s*:|data\s*:`)
+// What a script could make markup, an address (a scheme, //, \\: as a browser's URL parser reads them) or a
+// template of
+var reviseRisky = regexp.MustCompile("[<>\\\\`:]|//|\\$\\{|\\[\\[|\\{\\{")
 
+// words notes a piece of text that has any of it, whole: one new or changed is refused, not only more of it
 func (p *parts) words(s string) {
-	for _, k := range []string{"<", "${", "[["} {
-		p.text[k] += strings.Count(s, k)
-	}
-	p.text["javascript:"] += len(reviseJS.FindAllString(s, -1))
-	for _, u := range reviseURL.FindAllString(s, -1) {
-		p.text[strings.TrimLeft(u, " \t\r\n([{\"'")]++ // as the owner's are taken
+	if reviseRisky.MatchString(reviseClean(s)) {
+		p.text["t "+s]++
 	}
 }
 
@@ -470,6 +469,11 @@ var (
 		return m
 	}()
 	// Namespaces an attribute may be in (HTML's parser names them so; XML by their URI): xlink:href is href
+	// Attributes that act by themselves, without a framework
+	reviseNative = map[string]bool{"srcdoc": true, "popovertarget": true, "popovertargetaction": true, "commandfor": true,
+		"command": true, "is": true, "form": true, "formmethod": true, "formtarget": true, "formenctype": true,
+		"formnovalidate": true, "attributionsrc": true, "referrerpolicy": true}
+	reviseJS = regexp.MustCompile(`(?i)^(javascript|vbscript)\s*:`)
 	reviseNS = map[string]bool{"xlink": true, "xml": true, "xmlns": true, "http": true}
 	// What in CSS loads; an escape (\75 rl) hides one, so a string with one is taken whole
 	reviseLoads = regexp.MustCompile(`(?i)(?:url|image-set|image|cross-fade|element|paint|expression)\s*\(\s*(?:"[^"]*"|'[^']*'|[^)]*)|@import[^;{}]*|-moz-binding[^;{}]*|behavior\s*:[^;{}]*`)
@@ -525,7 +529,6 @@ func htmlParts(text string) (parts, error) {
 			}
 			p.element(n.Namespace, n.Data, attrs, inner.String())
 		} else if n.Type == html.TextNode {
-			p.code["{{"] += strings.Count(n.Data, "{{")
 			if n.Parent == nil || n.Parent.Type != html.ElementNode || n.Parent.Data != "script" && n.Parent.Data != "style" {
 				p.words(n.Data)
 			}
@@ -563,7 +566,6 @@ func svgParts(text string) (parts, error) {
 			for _, o := range stack { // textContent: a script's text is all of it
 				o.inner.Write(t)
 			}
-			p.code["{{"] += strings.Count(string(t), "{{")
 			if l := len(stack); l == 0 || !slices.Contains([]string{"script", "style"}, strings.ToLower(stack[l-1].el.Name.Local)) {
 				p.words(string(t))
 			}
@@ -594,19 +596,15 @@ func (p *parts) element(ns, name string, attrs [][2]string, inner string) {
 	for _, a := range attrs {
 		k, v := local(a[0]), a[1]
 		all = append(all, strings.ToLower(a[0])+"="+v)
-		p.code["{{"] += strings.Count(v, "{{") // a template's (Vue, Angular): text it runs
 		pre, _, named := strings.Cut(strings.ToLower(a[0]), ":")
-		if strings.HasPrefix(k, "on") {
+		if strings.HasPrefix(k, "on") || k == "srcdoc" || reviseURLAttrs[k] && reviseJS.MatchString(reviseClean(v)) {
 			p.scripted = true
 		}
-		if k == "class" && slices.ContainsFunc(strings.Fields(strings.ToLower(v)), func(c string) bool {
-			return strings.HasPrefix(strings.TrimPrefix(strings.TrimPrefix(c, "data-"), "x-"), "ng") // AngularJS's class directives
-		}) {
-			p.code[tag+" class="+v]++
-		}
 		switch {
-		case named && !reviseNS[pre] || !revisePlain[k] && !reviseURLAttrs[k] && !strings.HasPrefix(k, "aria-") && k != "http-equiv":
+		case strings.HasPrefix(k, "on") || reviseNative[k]:
 			p.code[tag+" "+strings.ToLower(a[0])+"="+v]++
+		case named && !reviseNS[pre] || !revisePlain[k] && !reviseURLAttrs[k] && !strings.HasPrefix(k, "aria-") && k != "http-equiv":
+			p.text[tag+" "+strings.ToLower(a[0])+"="+v]++ // what a framework the page loads acts on
 		case k == "http-equiv":
 			equiv = true
 		case reviseURLAttrs[k]:
@@ -631,8 +629,8 @@ func (p *parts) element(ns, name string, attrs [][2]string, inner string) {
 				p.urls[u] = true
 			}
 		}
-		if !reviseURLAttrs[k] && k != "style" {
-			p.words(v) // title, alt, value…
+		if k != "style" && (!reviseURLAttrs[k] || strings.ContainsAny(v, "<>`") || strings.Contains(v, "${")) {
+			p.words(v) // title, alt, value…; an address with markup in it (href="#a\"><img …")
 		}
 		if l := strings.ToLower(v); k == "style" || strings.Contains(l, "url") || strings.Contains(l, "\\") {
 			p.css(v) // and SVG's fill="url(…)", filter, mask…
@@ -644,7 +642,9 @@ func (p *parts) element(ns, name string, attrs [][2]string, inner string) {
 	p.base = p.base || tag == "base"
 	p.scripted = p.scripted || tag == "script"
 	if c := slices.IndexFunc(attrs, func(a [2]string) bool { return local(a[0]) == "class" }); c >= 0 &&
-		slices.ContainsFunc(strings.Fields(attrs[c][1]), func(c string) bool { return c == "mermaid" || c == "language-mermaid" }) {
+		slices.ContainsFunc(strings.Fields(attrs[c][1]), func(c string) bool {
+			return strings.EqualFold(c, "mermaid") || strings.EqualFold(c, "language-mermaid") // a page in quirks mode: any case
+		}) {
 		// a diagram mermaid draws (a Markdown page's, or one the page loads it for): it links, loads, styles
 		// (front matter, themeCSS), each kind its own way
 		p.code["mermaid "+inner]++
