@@ -389,7 +389,7 @@ func reviseSafe(entry, old, new, asked string) error {
 	// A script of the page's may write its text out as markup (a contents list: innerHTML += h.textContent), go
 	// where it says, or be a framework acting on attributes and {{ }}: nothing new of what it could make into those
 	for k, c := range n.text {
-		if o.scripted && c > o.text[k] {
+		if o.scripted && c > o.text[k] && !(strings.HasPrefix(k, "u ") && have[k[2:]]) {
 			return words{"スクリプトのあるページに、スクリプトがタグやリンクにしうる文字（< やアドレスなど）を足す直しだったので、安全のため止めました。必要ならエージェントに頼んでください",
 				"The page has a script, and the edits added text it could make into markup or a link (a <, an address…), so they were stopped to be safe. Ask your agent if you need it"}
 		}
@@ -414,14 +414,23 @@ func newParts() parts {
 	return parts{urls: map[string]bool{}, code: map[string]int{}, loads: map[string]bool{}, text: map[string]int{}}
 }
 
-// What a script could make markup, an address (a scheme, //, \\: as a browser's URL parser reads them) or a
-// template of
-var reviseRisky = regexp.MustCompile("[<>\\\\`:]|//|\\$\\{|\\[\\[|\\{\\{")
+var (
+	// What a script could make markup or a template of (\\ starts a host too, to a browser's URL parser)
+	reviseMarkup = regexp.MustCompile("[<\\\\`]|\\$\\{|\\[\\[|\\{\\{")
+	// An address: one that reaches a host or runs (an app's scheme, mailto:, hands it to the owner's app)
+	reviseAddr = regexp.MustCompile(`(?i)\S*(?:\b(?:https?|ftp|wss?|javascript|vbscript|data|blob|file):|//)\S*`)
+)
 
-// words notes a piece of text that has any of it, whole: one new or changed is refused, not only more of it
+// words notes what a script could make markup or a link of in a piece of text: the piece whole when it could be
+// markup (one moved or changed is new, not only more of it), each address in it as written
 func (p *parts) words(s string) {
-	if reviseRisky.MatchString(reviseClean(s)) {
+	c := reviseClean(s) // a tab or a newline in an address is dropped
+	if reviseMarkup.MatchString(c) {
 		p.text["t "+s]++
+		return
+	}
+	for _, u := range reviseAddr.FindAllString(c, -1) {
+		p.text["u "+strings.TrimLeft(u, "([{\"'")]++ // as the owner's are taken
 	}
 }
 
@@ -474,6 +483,7 @@ var (
 		"command": true, "is": true, "form": true, "formmethod": true, "formtarget": true, "formenctype": true,
 		"formnovalidate": true, "attributionsrc": true, "referrerpolicy": true}
 	reviseJS = regexp.MustCompile(`(?i)^(javascript|vbscript)\s*:`)
+	reviseNg = regexp.MustCompile(`(?:^|\s)(?i:data-|x-)?ng[-:_A-Z]`)
 	reviseNS = map[string]bool{"xlink": true, "xml": true, "xmlns": true, "http": true}
 	// What in CSS loads; an escape (\75 rl) hides one, so a string with one is taken whole
 	reviseLoads = regexp.MustCompile(`(?i)(?:url|image-set|image|cross-fade|element|paint|expression)\s*\(\s*(?:"[^"]*"|'[^']*'|[^)]*)|@import[^;{}]*|-moz-binding[^;{}]*|behavior\s*:[^;{}]*`)
@@ -600,6 +610,9 @@ func (p *parts) element(ns, name string, attrs [][2]string, inner string) {
 		if strings.HasPrefix(k, "on") || k == "srcdoc" || reviseURLAttrs[k] && reviseJS.MatchString(reviseClean(v)) {
 			p.scripted = true
 		}
+		if k == "class" && reviseNg.MatchString(v) {
+			p.text[tag+" class="+v]++ // AngularJS's class directives
+		}
 		switch {
 		case strings.HasPrefix(k, "on") || reviseNative[k]:
 			p.code[tag+" "+strings.ToLower(a[0])+"="+v]++
@@ -629,7 +642,7 @@ func (p *parts) element(ns, name string, attrs [][2]string, inner string) {
 				p.urls[u] = true
 			}
 		}
-		if k != "style" && (!reviseURLAttrs[k] || strings.ContainsAny(v, "<>`") || strings.Contains(v, "${")) {
+		if k != "style" && (!reviseURLAttrs[k] || reviseMarkup.MatchString(v)) {
 			p.words(v) // title, alt, value…; an address with markup in it (href="#a\"><img …")
 		}
 		if l := strings.ToLower(v); k == "style" || strings.Contains(l, "url") || strings.Contains(l, "\\") {
