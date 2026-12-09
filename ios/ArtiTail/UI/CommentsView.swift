@@ -40,8 +40,8 @@ struct CommentsView: View {
                         let ask = String(localized: "ArtiTail の成果物 \(id) の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。")
                         if let u = grokURL(ask) {
                             Link(destination: u) { Label("Grok Bot に頼む", systemImage: "arrow.up.forward.app") }
-                        } else if by("muse"), let u = URL(string: "hatch://") {
-                            // Muse's app takes no text: it's copied, to paste there
+                        } else if by("muse"), !ProcessInfo.processInfo.isiOSAppOnMac, let u = URL(string: "hatch://") {
+                            // Muse's app takes no text: it's copied, to paste there (there's no Muse for the Mac)
                             Button {
                                 UIPasteboard.general.string = ask
                                 openURL(u)
