@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "ja",
   "strings": {
+    "頼む文をコピーして Muse を開く": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy the request and open Muse"
+          }
+        }
+      }
+    },
     "Grok Bot に頼む": {
       "localizations": {
         "en": {

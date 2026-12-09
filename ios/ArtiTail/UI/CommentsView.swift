@@ -5,6 +5,7 @@ import SwiftUI
 struct CommentsView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     let id: String
     let shown: Int
     let playhead: Playhead? // a video's: a comment says which scene it's about
@@ -39,6 +40,12 @@ struct CommentsView: View {
                         let ask = String(localized: "ArtiTail の成果物 \(id) の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。")
                         if let u = grokURL(ask) {
                             Link(destination: u) { Label("Grok Bot に頼む", systemImage: "arrow.up.forward.app") }
+                        } else if by("muse"), let u = URL(string: "hatch://") {
+                            // Muse's app takes no text: it's copied, to paste there
+                            Button {
+                                UIPasteboard.general.string = ask
+                                openURL(u)
+                            } label: { Label("頼む文をコピーして Muse を開く", systemImage: "arrow.up.forward.app") }
                         } else {
                             ShareLink(item: ask) { Label("エージェントに頼む文を送る", systemImage: "square.and.arrow.up") }
                         }
@@ -57,10 +64,14 @@ struct CommentsView: View {
         .presentationBackground(Color(uiColor: .systemGroupedBackground)) // glass let the page show through the comments
     }
 
+    /// A bot whose name starts so published a version
+    private func by(_ bot: String) -> Bool {
+        (library.details[id]?.versions ?? []).contains { $0.bot == true && $0.createdBy?.hasPrefix(bot) == true }
+    }
+
     /// Grok Bot's app opened on its chat with the request typed in (not sent), when a Grok bot published a version
     private func grokURL(_ text: String) -> URL? {
-        let versions = library.details[id]?.versions ?? []
-        guard versions.contains(where: { $0.bot == true && $0.createdBy?.hasPrefix("grokbot") == true }) else { return nil }
+        guard by("grokbot") else { return nil }
         var c = URLComponents(string: "grokbot://app/v1/prompt")
         c?.queryItems = [URLQueryItem(name: "text", value: text)]
         return c?.url
