@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import Testing
+import UniformTypeIdentifiers
 @testable import ArtiTail
 
 /// The server's JSON as Go writes it: times with and without fractions, fields left out when empty
@@ -509,4 +510,15 @@ import Testing
     #expect(r.httpMethod == "POST" && r.url?.path() == "/api/push" && r.value(forHTTPHeaderField: "Artitail-App") == "1")
     #expect(r.value(forHTTPHeaderField: "Content-Type") == "application/json")
     #expect(try JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: String] == ["token": "ab12", "team": "ABCDE12345", "env": "sandbox"])
+}
+
+/// A pasted image goes in the first type the clipboard offers: a GIF stays a GIF, not its still PNG
+@Test func pastedImageType() async throws {
+    let p = NSItemProvider()
+    for t in [UTType.gif, .png] {
+        p.registerDataRepresentation(for: t, visibility: .all) { done in done(Data(t.identifier.utf8), nil); return nil }
+    }
+    let f = try await Picked.images([p])
+    #expect(f.map(\.name) == ["image.gif"])
+    #expect(try String(contentsOf: #require(f.first).url, encoding: .utf8) == UTType.gif.identifier)
 }

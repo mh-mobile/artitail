@@ -94,7 +94,7 @@ private struct AddFlow: ViewModifier {
 }
 
 /// Files picked, copied where this app may read them until they're sent
-private enum Picked {
+enum Picked {
     static func dir() throws -> URL {
         let d = FileManager.default.temporaryDirectory.appending(path: "add-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
@@ -130,7 +130,8 @@ private enum Picked {
         var out: [UploadFile] = []
         for (i, p) in providers.enumerated() {
             let stem = i == 0 ? "image" : "image-\(i + 1)"
-            if let t = [UTType.png, .jpeg, .gif, .webP].first(where: { p.hasItemConformingToTypeIdentifier($0.identifier) }) {
+            // the first the clipboard offers (its best: a GIF's still PNG comes after it)
+            if let t = p.registeredContentTypes.lazy.compactMap({ r in [UTType.png, .jpeg, .gif, .webP].first { r.conforms(to: $0) } }).first {
                 let to = d.appending(path: "\(stem).\(t.preferredFilenameExtension ?? "png")")
                 try await p.data(t).write(to: to)
                 out.append(UploadFile(url: to, name: to.lastPathComponent))
