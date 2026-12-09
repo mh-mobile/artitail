@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,8 @@ import (
 	"unicode/utf8"
 
 	"artitail/internal/store"
+
+	"golang.org/x/net/html"
 )
 
 // Revise: the owner taps "直してもらう" and the claude Ask uses (ask.go: same flags, no tools, same slot) writes the
@@ -323,7 +326,7 @@ func (a *App) reviseRun(m *store.Meta, ver store.VersionInfo, text, shown string
 	for _, c := range open {
 		asked.WriteString(c.Text + "\n")
 	}
-	if err := reviseSafe(text, newText, asked.String()); err != nil {
+	if err := reviseSafe(ver.Entry, text, newText, asked.String()); err != nil {
 		return st, err
 	}
 	rnd := make([]byte, 8)
@@ -345,35 +348,232 @@ func (a *App) reviseRun(m *store.Meta, ver store.VersionInfo, text, shown string
 	return st, nil
 }
 
-var (
-	// An address to elsewhere: http(s), ws(s) or ftp (slashes or not: a browser reads https:x.com and https:\\x.com
-	// too), or protocol-relative (//host.tld), with what precedes it so a JS comment ("// x") isn't one
-	reviseURL = regexp.MustCompile(`(?i)\b(?:https?|wss?|ftp):[/\\]*[^\s"'<>()]+|(?:^|[^:\w/])//[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s"'<>()]*`)
-	// What runs or sends: script elements whole, event attributes, javascript:, meta refresh, frames, forms, @import
-	reviseCode = regexp.MustCompile(`(?is)<script\b.*?</script\s*>|<script\b|\son[a-z]+\s*=|javascript:|<meta\b[^>]*http-equiv|<(?:iframe|frame|object|embed|base|form|portal)\b|@import`)
-)
+// An address the owner wrote in a comment (plain text): http(s), ws(s) or ftp, or protocol-relative
+var reviseURL = regexp.MustCompile(`(?i)\b(?:https?|wss?|ftp):[/\\]*[^\s"'<>()]+|(?:^|[^:\w/])//[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s"'<>()]*`)
 
-// reviseSafe refuses a revision that could send something out: an address neither the page nor the owner's
-// comments (asked) had (a link, an image, a stylesheet, with the page's data in it), or a script added or changed
-// (it could build one). Planted text can
-// steer claude; this can't be talked round. ponytail: patterns, not a parser; the CSP for claude's versions
-// (files.go) backs it.
-func reviseSafe(old, new, asked string) error {
-	have := map[string]bool{} // the same address again tells its site nothing new
-	for _, u := range reviseURL.FindAllString(old+"\n"+asked, -1) {
-		have[u] = true
+// reviseSafe refuses a revision that could send something out or run: an address neither the page nor the
+// owner's comments (asked) had (a link, an image, a stylesheet, with the page's data in it), CSS that loads, or
+// a script, an event attribute, a frame, a form, a meta refresh, an SVG animation… added or changed. Planted
+// text can steer claude; this can't be talked round. Both versions are read as the viewer reads them (HTML's
+// parser, XML for SVG, Markdown rendered), so text, comments and entities can't hide what a browser would
+// find. The CSP for claude's versions (files.go) backs it.
+func reviseSafe(entry, old, new, asked string) error {
+	o, err := pageParts(entry, old)
+	n, err2 := pageParts(entry, new)
+	if err = errors.Join(err, err2); err != nil {
+		log.Printf("revise: reading %q: %q", entry, err)
+		return words{"直した版が安全か確かめられなかったので、止めました", "Couldn't check that the revised version is safe, so it stopped"}
 	}
-	for _, u := range reviseURL.FindAllString(new, -1) {
-		if !have[u] {
+	have := map[string]bool{}
+	for _, u := range reviseURL.FindAllString(asked, -1) {
+		have[strings.TrimLeft(u, " \t\r\n([{\"'")] = true // as the pattern takes it, with what precedes "//"
+	}
+	for u := range n.urls {
+		if !o.urls[u] && !have[u] && !reviseURLInert(u) {
 			return words{"前の版になかったアドレス（リンクや画像など）を足す直しだったので、安全のため止めました。必要ならエージェントに頼んでください",
 				"The edits added an address (a link, an image…) the page didn't have, so they were stopped to be safe. Ask your agent if you need it"}
 		}
 	}
-	if !slices.Equal(reviseCode.FindAllString(old, -1), reviseCode.FindAllString(new, -1)) {
-		return words{"スクリプトや送信の部品を足したり変えたりする直しだったので、安全のため止めました。必要ならエージェントに頼んでください",
-			"The edits added or changed a script or something that sends, so they were stopped to be safe. Ask your agent if you need it"}
+	for k, c := range n.code {
+		if c > o.code[k] {
+			return words{"スクリプトや送信の部品を足したり変えたりする直しだったので、安全のため止めました。必要ならエージェントに頼んでください",
+				"The edits added or changed a script or something that sends, so they were stopped to be safe. Ask your agent if you need it"}
+		}
+	}
+	for st := range n.loads {
+		if !o.loads[st] {
+			return words{"前の版になかった読み込み（CSS の url() など）を足す直しだったので、安全のため止めました。必要ならエージェントに頼んでください",
+				"The edits added something CSS loads (a url()…), so they were stopped to be safe. Ask your agent if you need it"}
+		}
 	}
 	return nil
+}
+
+// What a page loads or runs, as the viewer finds it: addresses (decoded, whitespace a browser drops taken out),
+// what runs or sends, each with its attributes and text (so a changed one is a new one), and what CSS (or an
+// attribute: fill="url(…)") loads.
+type parts struct {
+	urls  map[string]bool
+	code  map[string]int
+	loads map[string]bool
+}
+
+var (
+	// Attributes holding addresses (their local name: xlink:href is href)
+	reviseURLAttrs = map[string]bool{"href": true, "src": true, "srcset": true, "imagesrcset": true, "action": true,
+		"formaction": true, "poster": true, "data": true, "background": true, "cite": true, "ping": true,
+		"longdesc": true, "manifest": true, "codebase": true, "archive": true, "usemap": true, "lowsrc": true,
+		"dynsrc": true, "icon": true, "profile": true}
+	// Elements that run, send or go elsewhere by themselves, and SVG's animations (they can set an href)
+	reviseCodeTags = map[string]bool{"script": true, "iframe": true, "frame": true, "frameset": true, "object": true,
+		"embed": true, "applet": true, "form": true, "base": true, "portal": true, "link": true, "noscript": true,
+		"animate": true, "set": true, "animatemotion": true, "animatetransform": true, "handler": true, "listener": true,
+		"param": true}
+	// What in CSS loads; an escape (\75 rl) hides one, so a string with one is taken whole
+	reviseLoads = regexp.MustCompile(`(?i)(?:url|image-set|image|cross-fade|element|paint|expression)\s*\(\s*(?:"[^"]*"|'[^']*'|[^)]*)|@import[^;{}]*|-moz-binding[^;{}]*|behavior\s*:[^;{}]*`)
+)
+
+// reviseURLInert: an address that sends nothing out: a place in the page, an image written in it, or a file of
+// the version itself (relative, not climbing out of it)
+func reviseURLInert(u string) bool {
+	l := strings.ToLower(u)
+	if u == "" || strings.HasPrefix(u, "#") || strings.HasPrefix(l, "data:image/") && !strings.Contains(l, "svg") {
+		return true
+	}
+	return !strings.ContainsAny(u, ":\\") && !strings.HasPrefix(u, "/") && !strings.Contains(u, "..") && !strings.Contains(l, "%2e")
+}
+
+func pageParts(entry, text string) (parts, error) {
+	switch strings.ToLower(path.Ext(entry)) {
+	case ".svg":
+		return svgParts(text)
+	case ".md", ".markdown":
+		b, err := mdHTML(context.Background(), []byte(text))
+		if err != nil {
+			return parts{}, err
+		}
+		return htmlParts(string(b))
+	}
+	return htmlParts(text)
+}
+
+func htmlParts(text string) (parts, error) {
+	doc, err := html.Parse(strings.NewReader(text))
+	if err != nil {
+		return parts{}, err
+	}
+	p := parts{map[string]bool{}, map[string]int{}, map[string]bool{}}
+	var textOf func(*html.Node, *strings.Builder)
+	textOf = func(n *html.Node, b *strings.Builder) { // all of it, as a script's or a style's textContent
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if c.Type == html.TextNode {
+				b.WriteString(c.Data)
+			}
+			textOf(c, b)
+		}
+	}
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			var inner strings.Builder
+			textOf(n, &inner)
+			attrs := make([][2]string, len(n.Attr))
+			for i, a := range n.Attr {
+				attrs[i] = [2]string{strings.TrimPrefix(a.Namespace+":"+a.Key, ":"), a.Val}
+			}
+			p.element(n.Namespace, n.Data, attrs, inner.String())
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return p, nil
+}
+
+// svgParts reads an SVG as XML, as a browser does an SVG file: entities it doesn't know (a DTD's) are an error
+func svgParts(text string) (parts, error) {
+	p := parts{map[string]bool{}, map[string]int{}, map[string]bool{}}
+	type open struct {
+		el    xml.StartElement
+		inner strings.Builder
+	}
+	var stack []*open
+	d := xml.NewDecoder(strings.NewReader(text))
+	for {
+		t, err := d.Token()
+		if err == io.EOF {
+			return p, nil
+		} else if err != nil {
+			return parts{}, err
+		}
+		switch t := t.(type) {
+		case xml.StartElement:
+			stack = append(stack, &open{el: t.Copy()})
+		case xml.CharData:
+			for _, o := range stack { // textContent: a script's text is all of it
+				o.inner.Write(t)
+			}
+		case xml.EndElement:
+			e := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			attrs := make([][2]string, len(e.el.Attr))
+			for i, a := range e.el.Attr {
+				attrs[i] = [2]string{strings.TrimPrefix(a.Name.Space+":"+a.Name.Local, ":"), a.Value}
+			}
+			p.element(e.el.Name.Space, e.el.Name.Local, attrs, e.inner.String())
+		case xml.ProcInst: // <?xml-stylesheet href=…?>
+			p.code["?"+t.Target+" "+string(t.Inst)]++
+		case xml.Directive: // a DOCTYPE, its entities
+			p.code["!"+string(t)]++
+		}
+	}
+}
+
+// element notes what one element loads or runs. name and attribute names may carry a namespace or prefix.
+func (p parts) element(ns, name string, attrs [][2]string, inner string) {
+	local := func(s string) string { return strings.ToLower(s[strings.LastIndex(s, ":")+1:]) }
+	tag := local(name)
+	var all []string
+	equiv := false
+	for _, a := range attrs {
+		k, v := local(a[0]), a[1]
+		all = append(all, strings.ToLower(a[0])+"="+v)
+		switch {
+		case strings.HasPrefix(k, "on"):
+			p.code[tag+" "+k+"="+v]++
+		case k == "http-equiv":
+			equiv = true
+		case reviseURLAttrs[k]:
+			us := []string{v}
+			if strings.HasSuffix(k, "srcset") {
+				us = strings.Split(v, ",")
+			}
+			for _, u := range us {
+				if k != "srcset" && k != "imagesrcset" || len(strings.Fields(u)) == 0 {
+					p.urls[reviseClean(u)] = true
+				} else {
+					p.urls[reviseClean(strings.Fields(u)[0])] = true
+				}
+			}
+		}
+		if l := strings.ToLower(v); k == "style" || strings.Contains(l, "url") || strings.Contains(l, "\\") {
+			p.css(v) // and SVG's fill="url(…)", filter, mask…
+		}
+	}
+	if tag == "style" {
+		p.css(inner)
+	}
+	if reviseCodeTags[tag] || equiv {
+		if tag == "form" {
+			inner = "" // what it holds isn't what sends: its words can change
+		}
+		slices.Sort(all)
+		p.code[ns+" "+tag+" "+strings.Join(all, " ")+" "+inner]++
+	}
+}
+
+func (p parts) css(s string) {
+	if strings.Contains(s, "\\") {
+		p.loads[s] = true
+	}
+	for _, l := range reviseLoads.FindAllString(s, -1) {
+		if u := strings.Trim(strings.TrimSpace(l[strings.IndexByte(l, '(')+1:]), `"' `); !strings.HasPrefix(u, "#") || !strings.HasPrefix(strings.ToLower(l), "url") {
+			p.loads[l] = true
+		}
+	}
+}
+
+// reviseClean is an address as a browser takes it: tabs and newlines in it dropped, spaces and controls at its
+// ends trimmed
+func reviseClean(u string) string {
+	u = strings.Map(func(r rune) rune {
+		if r == '\t' || r == '\n' || r == '\r' {
+			return -1
+		}
+		return r
+	}, u)
+	return strings.TrimFunc(u, func(r rune) bool { return r <= ' ' })
 }
 
 // reviseInput is the message for claude: ArtiTail's note, the owner's comments, then the file as data.
