@@ -382,6 +382,29 @@ struct ProjectBadge: View {
     }
 }
 
+/// A thumbnail through URLSession.images: one it keeps shows at once, not after the icon (as AsyncImage's would)
+struct Thumb<Icon: View>: View {
+    let url: URL
+    @ViewBuilder let icon: Icon
+    @State private var image: UIImage?
+
+    init(url: URL, @ViewBuilder icon: () -> Icon) {
+        self.url = url
+        self.icon = icon()
+        _image = State(initialValue: URLCache.artifacts.cachedResponse(for: URLRequest(url: url)).flatMap { UIImage(data: $0.data) })
+    }
+
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFill() } else { icon }
+        }
+        .task(id: url) {
+            let d = try? await URLSession.images.data(from: url).0 // kept: no network
+            if !Task.isCancelled { image = d.flatMap(UIImage.init(data:)) } // a new version without one: the icon
+        }
+    }
+}
+
 /// The row's picture: a photo, a video's still or a page as drawn, from the server, else the kind's icon in its color
 struct Lead: View {
     @Environment(Library.self) private var library
@@ -394,10 +417,8 @@ struct Lead: View {
             .overlay { Image(systemName: kind.symbol).font(.title3).foregroundStyle(.white).accessibilityHidden(true) }
         Group {
             if row.image != nil || kind == .video || kind == .html {
-                AsyncImage(url: library.api.thumbURL(row.id, version: row.version)) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill() } else { icon }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                Thumb(url: library.api.thumbURL(row.id, version: row.version)) { icon }
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
             } else {
                 icon
             }

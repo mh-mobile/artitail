@@ -33,6 +33,7 @@ import WidgetKit
     func forget() {
         for k in [Server.key, "filter.project", "filter.device"] { defaults.removeObject(forKey: k) }
         share(nil)
+        URLCache.artifacts.removeAllCachedResponses()
         URLCache.shared.removeAllCachedResponses()
         WidgetCenter.shared.reloadAllTimelines()
         url = nil
