@@ -24,7 +24,8 @@ struct ArtifactView: View {
         Group {
             if let a = library.details[id], let files = library.filesURL, let ver = a.at(version) {
                 // The description over the page, as a bar the page scrolls under
-                Content(id: a.id, ver: ver, files: files, title: a.title, playhead: playhead)
+                Content(id: a.id, ver: ver, files: files, title: a.title, playhead: playhead,
+                        revised: a.versions.contains { $0.version <= ver.version && $0.createdBy == "claude" })
                     .safeAreaBar(edge: .top) { Header(artifact: a, ver: ver, select: select) }
                     .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
                     // the latest, shown: read. Not while the app isn't looked at (a video playing, locked): the
@@ -196,6 +197,8 @@ private struct Content: View {
     let files: URL
     let title: String
     let playhead: Playhead
+    /// claude revised it (this version or one before): another site opens only once the owner says so
+    let revised: Bool
     @State private var covered = EdgeInsets() // the side column and the bottom, over a page that runs under them
 
     var body: some View {
@@ -225,7 +228,7 @@ private struct Content: View {
 
 extension Content {
     func page(_ url: URL) -> some View {
-        WebView(url: url, covered: covered)
+        WebView(url: url, covered: covered, ask: revised)
             .ignoresSafeArea(edges: [.bottom, .trailing]) // from under the bars (WebKit won't keep a page's top below them)
             .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { covered = $0 }
     }

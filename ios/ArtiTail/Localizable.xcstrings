@@ -1,6 +1,36 @@
 {
   "sourceLanguage": "ja",
   "strings": {
+    "claude が直したページが、ほかのサイトを開こうとしています": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A page claude revised is trying to open another site"
+          }
+        }
+      }
+    },
+    "開かない": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don't Open"
+          }
+        }
+      }
+    },
+    "開く": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        }
+      }
+    },
     "頼む文をコピーして Muse を開く": {
       "localizations": {
         "en": {

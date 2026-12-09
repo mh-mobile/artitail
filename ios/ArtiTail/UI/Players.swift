@@ -8,6 +8,9 @@ struct WebView: UIViewRepresentable {
     let url: URL
     /// What covers the page where it runs under the bars (SwiftUI's safe area, which UIKit isn't given)
     var covered = EdgeInsets()
+    /// Ask before another site opens: planted text may have steered claude's revision into sending the page out
+    /// (a script of the page's can go there without a tap)
+    var ask = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -23,11 +26,13 @@ struct WebView: UIViewRepresentable {
         inset(v)
         v.load(URLRequest(url: url))
         context.coordinator.home = url
+        context.coordinator.ask = ask
         return v
     }
 
     func updateUIView(_ v: WKWebView, context: Context) {
         inset(v)
+        context.coordinator.ask = ask
         guard context.coordinator.home != url else { return }
         context.coordinator.home = url
         v.load(URLRequest(url: url))
@@ -42,20 +47,38 @@ struct WebView: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var home: URL?
+        var ask = false
 
         // The artifact's own pages stay here; any other site opens in Safari
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let u = action.request.url else { return .cancel }
             let ours = u.host() == home?.host() && u.port == home?.port || u.scheme == "about" || u.scheme == "blob" || u.scheme == "data"
             if ours || action.targetFrame?.isMainFrame == false { return .allow }
-            if u.scheme == "http" || u.scheme == "https" || u.scheme == "mailto" { await UIApplication.shared.open(u) }
+            if u.scheme == "http" || u.scheme == "https" || u.scheme == "mailto", await may(u, webView) { await UIApplication.shared.open(u) }
             return .cancel
         }
 
         // target=_blank and window.open: Safari
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if let u = action.request.url, u.scheme == "http" || u.scheme == "https" { UIApplication.shared.open(u) }
+            if let u = action.request.url, u.scheme == "http" || u.scheme == "https" {
+                Task { if await may(u, webView) { await UIApplication.shared.open(u) } }
+            }
             return nil
+        }
+
+        /// Without ask, yes; else the owner's answer, the whole address shown. One at a time: a page asking again
+        /// meanwhile is told no.
+        private func may(_ u: URL, _ v: WKWebView) async -> Bool {
+            guard ask else { return true }
+            guard var top = v.window?.rootViewController else { return false }
+            while let p = top.presentedViewController { top = p }
+            if top is UIAlertController { return false }
+            return await withCheckedContinuation { c in
+                let a = UIAlertController(title: String(localized: "claude が直したページが、ほかのサイトを開こうとしています"), message: u.absoluteString, preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: String(localized: "開かない"), style: .cancel) { _ in c.resume(returning: false) })
+                a.addAction(UIAlertAction(title: String(localized: "開く"), style: .default) { _ in c.resume(returning: true) })
+                top.present(a, animated: true)
+            }
         }
     }
 }
