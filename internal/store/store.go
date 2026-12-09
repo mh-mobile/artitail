@@ -557,13 +557,13 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		return f.Close()
 	}
 	if err := add(put); err != nil {
-		// The same request done meanwhile (sent twice at once), or its key used for another artifact: that answer,
-		// not this error (a patch_artifact retry finds its edits already made)
+		// The same request done meanwhile (sent twice at once): that answer, not this error (a patch_artifact retry
+		// finds its edits already made). Its key used for another artifact: this error (a refusal is logged as one).
 		s.mu.Lock()
 		m, ok, rerr := s.replayed(in, false)
 		s.mu.Unlock()
-		if ok {
-			return m, rerr
+		if ok && rerr == nil {
+			return m, nil
 		}
 		return nil, err
 	}

@@ -59,7 +59,7 @@ func TestBotOverMCP(t *testing.T) {
 		return text, isErr
 	}
 	files := []map[string]any{{"path": "index.html", "content": "1"}}
-	text, isErr := try(bot, "publish_artifact", map[string]any{"title": "t", "project": "", "files": files})
+	text, isErr := try(bot, "publish_artifact", map[string]any{"title": "t", "project": "", "files": files, "request_id": "R1"})
 	var out PublishOut
 	if json.Unmarshal([]byte(text), &out); isErr || out.ID == "" {
 		t.Fatalf("a new artifact: %s", text)
@@ -74,6 +74,7 @@ func TestBotOverMCP(t *testing.T) {
 		{"publish_artifact", map[string]any{"id": other, "project": "", "files": files}, false},
 		{"patch_artifact", map[string]any{"id": own, "edits": []map[string]any{{"old": "1", "new": "2"}}}, true},
 		{"patch_artifact", map[string]any{"id": other, "edits": []map[string]any{{"old": "x", "new": "y"}}}, false},
+		{"patch_artifact", map[string]any{"id": other, "edits": []map[string]any{{"old": "x", "new": "y"}}, "request_id": "R1"}, false}, // its key again: still refused as another's (and logged so)
 		{"update_artifact", map[string]any{"id": own, "title": "mine"}, true},
 		{"update_artifact", map[string]any{"id": other, "title": "x"}, false},
 		{"get_artifact", map[string]any{"id": own}, true},
