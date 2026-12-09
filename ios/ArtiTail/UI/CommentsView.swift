@@ -36,8 +36,11 @@ struct CommentsView: View {
                     if let rv { reviseStatus(rv).font(.footnote).foregroundStyle(.secondary) }
                     if !open.isEmpty {
                         // As the page: only the id goes (the agent reads the comments itself); the sheet also copies
-                        ShareLink(item: String(localized: "ArtiTail の成果物 \(id) の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。")) {
-                            Label("エージェントに頼む文を送る", systemImage: "square.and.arrow.up")
+                        let ask = String(localized: "ArtiTail の成果物 \(id) の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。")
+                        if let u = grokURL(ask) {
+                            Link(destination: u) { Label("Grok Bot に頼む", systemImage: "arrow.up.forward.app") }
+                        } else {
+                            ShareLink(item: ask) { Label("エージェントに頼む文を送る", systemImage: "square.and.arrow.up") }
                         }
                     }
                 }
@@ -52,6 +55,15 @@ struct CommentsView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(Color(uiColor: .systemGroupedBackground)) // glass let the page show through the comments
+    }
+
+    /// Grok Bot's app opened on its chat with the request typed in (not sent), when a Grok bot published a version
+    private func grokURL(_ text: String) -> URL? {
+        let versions = library.details[id]?.versions ?? []
+        guard versions.contains(where: { $0.bot == true && $0.createdBy?.hasPrefix("grokbot") == true }) else { return nil }
+        var c = URLComponents(string: "grokbot://app/v1/prompt")
+        c?.queryItems = [URLQueryItem(name: "text", value: text)]
+        return c?.url
     }
 
     private func row(_ c: Comment) -> some View {

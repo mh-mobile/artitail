@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "ja",
   "strings": {
+    "Grok Bot に頼む": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask Grok Bot"
+          }
+        }
+      }
+    },
     "": {
       "shouldTranslate": false
     },
