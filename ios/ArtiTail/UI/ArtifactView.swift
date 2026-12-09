@@ -18,6 +18,7 @@ struct ArtifactView: View {
     @State private var playhead = Playhead()
     @State private var add: AddSource?
     @State private var error: String?
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         Group {
@@ -26,8 +27,10 @@ struct ArtifactView: View {
                 Content(id: a.id, ver: ver, files: files, title: a.title, playhead: playhead)
                     .safeAreaBar(edge: .top) { Header(artifact: a, ver: ver, select: select) }
                     .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
-                    .task(id: "\(a.id)/\(ver.version)/\(library.unread.contains(a.id))") { // the latest, shown: read
-                        if ver.version == a.version { await library.seen(a.id, version: ver.version) }
+                    // the latest, shown: read. Not while the app isn't looked at (a video playing, locked): the
+                    // 30 s refresh brings a new version in
+                    .task(id: "\(a.id)/\(ver.version)/\(library.unread.contains(a.id))/\(phase == .active)") {
+                        if phase == .active && ver.version == a.version { await library.seen(a.id, version: ver.version) }
                     }
                 .navigationSubtitle(subtitle(a, ver)) // under the title, as Mail's: the page gets the rest
                 .toolbar { toolbar(a, ver) }
