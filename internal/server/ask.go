@@ -213,7 +213,7 @@ func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 	case a.Ask.slot <- struct{}{}:
 		defer func() { <-a.Ask.slot }() // after run has waited for claude to end
 	case <-time.After(a.Ask.wait):
-		http.Error(w, words{"ほかの質問に答えています。少し待ってから聞いてください", "Answering another question. Wait a little, then ask"}.in(r), http.StatusTooManyRequests)
+		http.Error(w, words{"ほかの質問か直しを処理中です。少し待ってから聞いてください", "Busy with another question or revision. Wait a little, then ask"}.in(r), http.StatusTooManyRequests)
 		return
 	case <-r.Context().Done():
 		return

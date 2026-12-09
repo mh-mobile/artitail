@@ -10,6 +10,7 @@ struct CommentsView: View {
     let playhead: Playhead? // a video's: a comment says which scene it's about
     @State private var text = ""
     @State private var sending = false
+    @State private var revising = false // a tap on its way, and the reading after it
     @State private var error: String?
     @FocusState private var typing: Bool
 
@@ -22,12 +23,15 @@ struct CommentsView: View {
                     Text("次の版への要望を書いておけます。あなたのエージェント（Claude Code など）に頼むと、ArtiTail の MCP で読んで直し、対応した版がここに出ます。")
                         .font(.footnote).foregroundStyle(.secondary)
                     let rv = library.revisions[id]
-                    if !open.isEmpty || rv?.isRunning == true {
+                    if !open.isEmpty && library.revisable.contains(id) || rv?.isRunning == true {
                         // claude on the Mac makes the open comments into a new version (as Ask AI: the page and the comments go to Anthropic)
-                        Button { run { try await library.revise(id) } } label: {
+                        Button {
+                            revising = true
+                            run { defer { revising = false }; try await library.revise(id) }
+                        } label: {
                             Label("直してもらう", systemImage: "wand.and.stars")
                         }
-                        .disabled(rv?.isRunning == true)
+                        .disabled(revising || rv?.isRunning == true)
                     }
                     if let rv { reviseStatus(rv).font(.footnote).foregroundStyle(.secondary) }
                     if !open.isEmpty {
@@ -94,10 +98,7 @@ struct CommentsView: View {
         if rv.isRunning {
             return Text("claude が直しています…（終わると新しい版が出ます）")
         }
-        if let e = rv.error {
-            return Text("直せませんでした：\(e)")
-        }
-        var s = String(localized: "v\(rv.version ?? 0) で \(rv.resolved ?? 0) 件に対応")
+        var s = rv.error.map { String(localized: "直せませんでした：\($0)") } ?? String(localized: "v\(rv.version ?? 0) で \(rv.resolved ?? 0) 件に対応")
         if let k = rv.skipped, !k.isEmpty {
             s += String(localized: "（\(k.count) 件は見送り：\(k.map(\.why).joined(separator: " / "))）")
         }

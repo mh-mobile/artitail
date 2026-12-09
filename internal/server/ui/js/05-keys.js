@@ -59,7 +59,7 @@ async function fetchOne(id) {
   if (seen !== puts && cur?.id === id) return; // a write's answer came meanwhile: newer than this
   if (!$("#offline").hidden) load(); // back after a failed read: the list says whether all is well again (and hides it)
   m.unread = !!j.unread && !(seenV.get(id) >= m.version); // the owner's alone: the server says it to them only
-  m.revise = j.revise; // the owner's too: how 直してもらう went (13-comments.js)
+  m.revise = j.revise; m.revisable = j.revisable; // the owner's too: how 直してもらう went, and whether it may (13-comments.js)
   cur = m; rel = { id, rows: j.related || [] };
   const i = all.findIndex(x => x.id === id), row = brief(m);
   if (i >= 0 && JSON.stringify(all[i]) !== JSON.stringify(row)) { all[i] = row; apply(); } // its row too (a new version)

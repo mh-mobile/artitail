@@ -27,7 +27,11 @@ The speech-bubble button in the viewer (owner only, like Ask AI) keeps notes for
 "Have it fixed" in the comments panel has the claude on the Mac that runs ArtiTail revise the page along the open comments and publish it as a new version, without you going to the Mac. Owner only, and only while Ask AI is on (it uses that setting).
 
 - claude runs without tools, as for Ask AI. All it can give back is a list of "replace this text with that", the ids of the comments it handled, and those it skipped with why. ArtiTail applies them to the page and publishes a new version that keeps the other files (`KeepFiles`), made by `claude`, unread, with the usual notification.
+- Anyone on the tailnet (bots too) can publish an artifact, so one may carry text meant to steer claude (prompt injection). claude is told that only your comments are requests and that the title, the file name and the content are data (fenced with markers that change each time). It can still be steered, so ArtiTail stops edits that could send something out:
+  - Edits that add an address (a link, an image, a stylesheet…) that neither the page nor your comments had, or that add or change a script, an event attribute, a form, an embed or a `<meta http-equiv>`, make no version; the panel says why. Ask your agent for those.
+  - A version claude made loads only from ArtiTail itself and the common CDNs (cdnjs, jsDelivr, unpkg, Tailwind, jQuery, Plotly, Google Fonts). If the version before used images or APIs elsewhere, they don't show in claude's.
+  - Edits that change nothing, that lack a `new` (which would delete text), or whose result is too large are stopped too.
 - Earlier versions stay. If you don't like it, delete the new version.
 - It works on a page whose entry is HTML, Markdown or SVG, UTF-8, 200 KB at most; not on videos, PDFs or images.
 - claude gets the whole entry, its file name, the title and the open comments; they go to Anthropic through your Claude Code.
-- One at a time, 5 minutes at most, never alongside Ask AI. When the replacements don't fit the page or another version came out meanwhile, no version is made and the panel says why. The result is kept in the server's memory only, until it restarts.
+- One at a time, 5 minutes at most, never alongside Ask AI; taps from two devices at once run it once. When the replacements don't fit the page or the versions changed meanwhile, no version is made and the panel says why. The result shows while its version is the latest, and is kept in the server's memory only (a restart forgets it).

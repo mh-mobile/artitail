@@ -28,6 +28,10 @@ import Observation
     private(set) var related: [String: [Related]] = [:]
     /// How the last 直してもらう of an opened artifact went (the owner's only)
     private(set) var revisions: [String: Revise] = [:]
+    /// Opened artifacts whose 直してもらう may be asked: Ask AI on, an HTML, Markdown or SVG page
+    private(set) var revisable: Set<String> = []
+    /// Reads of an artifact under way: one answered after a later one (or after a tap's answer) is older, and dropped
+    @ObservationIgnored private var reads: [String: Int] = [:]
     /// Ones that couldn't be read, and why (deleted elsewhere: not found)
     private(set) var detailErrors: [String: String] = [:]
 
@@ -75,7 +79,11 @@ import Observation
                 await open(id)
             }
         }
-        if let a = try? await api.askStatus() { ask = a }
+        if let a = try? await api.askStatus(), a != ask {
+            let was = ask?.usable
+            ask = a
+            if was != nil, was != a.usable { for id in details.keys { await open(id) } } // whether 直してもらう may be asked
+        }
     }
 
     private func read() async {
@@ -117,16 +125,21 @@ import Observation
     }
 
     func open(_ id: String) async {
+        reads[id, default: 0] += 1
+        let n = reads[id]
         do {
             let r = try await api.artifact(id)
+            guard reads[id] == n else { return }
             details[id] = r.artifact
             related[id] = r.related ?? []
             revisions[id] = r.revise
+            if r.revisable == true { revisable.insert(id) } else { revisable.remove(id) }
             if r.unread == true, (seenHere[id] ?? 0) < r.artifact.version { unread.insert(id) } else { unread.remove(id) }
             detailErrors[id] = nil
         } catch is CancellationError {
         } catch let e as APIError where e.status == 404 {
             details[id] = nil
+            revisions[id] = nil
             detailErrors[id] = String(localized: "見つかりません")
         } catch {
             if details[id] == nil { detailErrors[id] = Library.say(error) }
@@ -135,13 +148,21 @@ import Observation
 
     /// 直してもらう: claude on the Mac revises `id` from its open comments; read again every few seconds until it ends
     func revise(_ id: String) async throws {
-        revisions[id] = try await api.revise(id)
+        do {
+            let r = try await api.revise(id)
+            reads[id, default: 0] += 1 // a read sent before the tap says it isn't running
+            revisions[id] = r
+        } catch {
+            await open(id) // refused: maybe running from another device, which then shows
+            throw error
+        }
         var tries = 0 // ponytail: polls; the server's 5 minutes are 100 of them
         while revisions[id]?.isRunning == true, tries < 120 {
             tries += 1
             try await Task.sleep(for: .seconds(3))
             await open(id)
         }
+        await refresh() // its row: the new version and the comments left
     }
 
     /// The owner saw version `version` of `id`, the latest: read here at once, and on the server for the other devices
@@ -184,6 +205,7 @@ import Observation
     func upload(_ files: [UploadFile], as target: UploadTarget, progress: @escaping @Sendable (Double) -> Void) async throws -> Artifact {
         let a = try await api.upload(files, as: target, progress: progress)
         details[a.id] = a
+        await open(a.id) // whether 直してもらう may be asked of the new entry, and how it went no longer applies
         await refresh()
         return a
     }
@@ -195,12 +217,14 @@ import Observation
 
     func deleteVersion(_ id: String, _ v: Int) async throws {
         put(try await api.deleteVersion(id, v))
+        await open(id) // how 直してもらう went is about a version: maybe this one
         await refresh()
     }
 
     func delete(_ id: String, latest: Int) async throws {
         try await api.delete(id, latest: latest)
         details[id] = nil
+        revisions[id] = nil
         rows.removeAll { $0.id == id }
         await refresh()
     }

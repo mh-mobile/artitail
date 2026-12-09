@@ -108,8 +108,9 @@ struct ArtifactResponse: Sendable, Decodable {
     var unread: Bool?
     /// What's related to it both ways, of what this phone sees (the list's page doesn't hold them all)
     var related: [Related]?
-    /// How its last 直してもらう went (said to the owner only)
+    /// How its last 直してもらう went, and whether it may be asked (said to the owner only)
     var revise: Revise?
+    var revisable: Bool?
 }
 
 /// The last revision of an artifact by claude on the Mac, from its open comments (the server's revise.go)

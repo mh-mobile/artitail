@@ -42,8 +42,8 @@ import Testing
     let r = try API.decoder.decode(ArtifactResponse.self, from: Data(#"{"artifact":{"id":"a1","title":"T","entry":"i.html","version":1,"versions":[],"done":true},"related":[{"id":"b2","title":"U"}]}"#.utf8))
     #expect(r.artifact.done == true && r.related == [Related(id: "b2", title: "U")])
     // How the last 直してもらう went: the server's revise beside the artifact
-    let rv = try API.decoder.decode(ArtifactResponse.self, from: Data(#"{"artifact":{"id":"a1","title":"T","entry":"i.html","version":2,"versions":[]},"revise":{"started":"2026-12-07T00:00:00Z","version":2,"resolved":1,"skipped":[{"id":"x","why":"広すぎる"}]}}"#.utf8))
-    #expect(rv.revise?.isRunning == false && rv.revise?.version == 2 && rv.revise?.skipped?.first?.why == "広すぎる")
+    let rv = try API.decoder.decode(ArtifactResponse.self, from: Data(#"{"artifact":{"id":"a1","title":"T","entry":"i.html","version":2,"versions":[]},"revise":{"started":"2026-12-07T00:00:00Z","version":2,"resolved":1,"skipped":[{"id":"x","why":"広すぎる"}]},"revisable":true}"#.utf8))
+    #expect(rv.revise?.isRunning == false && rv.revise?.version == 2 && rv.revise?.skipped?.first?.why == "広すぎる" && rv.revisable == true)
 }
 
 @Test func kinds() {

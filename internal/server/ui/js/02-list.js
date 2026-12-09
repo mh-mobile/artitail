@@ -203,7 +203,8 @@ function put(a) {
   puts++;
   // The answer's artifact doesn't say unread (the server says it beside it, to the owner): as it was here
   if (a.unread === undefined) a.unread = (cur?.id === a.id ? cur : all.find(x => x.id === a.id))?.unread;
-  if (a.revise === undefined && cur?.id === a.id) a.revise = cur.revise; // beside it too (13-comments.js)
+  // Beside it too (13-comments.js), while still about this version: a deleted or new one reads it anew (load)
+  if (a.revise === undefined && cur?.id === a.id && (a.version === cur.version || cur.revise?.running)) { a.revise = cur.revise; a.revisable = cur.revisable; }
   if (a.id === parseHash().id) cur = a;
   const i = all.findIndex(x => x.id === a.id), row = brief(a);
   if (!!row.done !== done && !$("#q").value.trim()) { if (i >= 0) all.splice(i, 1); } // marked done (or back): off this list

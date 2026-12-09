@@ -235,8 +235,11 @@ func (a *App) describe(r *http.Request, m *store.Meta) map[string]any {
 		if m.Unread() {
 			out["unread"] = true
 		}
-		if rv := a.reviseView(r, m.ID); rv != nil {
+		if rv := a.reviseView(r, m); rv != nil {
 			out["revise"] = rv
+		}
+		if a.revisable(m) {
+			out["revisable"] = true
 		}
 	}
 	return out

@@ -24,26 +24,28 @@ function renderRev() {
   const a = cur, rv = a?.revise;
   if (!a) return;
   const open = (a.comments || []).some(c => !c.done_in);
-  $("#cm-fix").hidden = !open && !rv?.running;
-  $("#cm-fix").disabled = revSending || !!rv?.running;
-  $("#cm-rev").textContent = !rv ? "" : rv.running ? t("claude が直しています…（終わると新しい版が出ます）")
-    : rv.error ? t("直せませんでした：{0}", rv.error)
-    : t("v{0} で {1} 件に対応", rv.version, rv.resolved || 0) + (rv.skipped?.length ? t("（{0} 件は見送り：{1}）", rv.skipped.length, rv.skipped.map(s => s.why).join(" / ")) : "");
+  $("#cm-fix").hidden = !(open && a.revisable) && !rv?.running;
+  $("#cm-fix").disabled = revSending.has(a.id) || !!rv?.running;
+  const s = !rv ? "" : rv.running ? t("claude が直しています…（終わると新しい版が出ます）")
+    : (rv.error ? t("直せませんでした：{0}", rv.error) : t("v{0} で {1} 件に対応", rv.version, rv.resolved || 0))
+      + (rv.skipped?.length ? t("（{0} 件は見送り：{1}）", rv.skipped.length, rv.skipped.map(s => s.why).join(" / ")) : "");
+  if ($("#cm-rev").textContent !== s) $("#cm-rev").textContent = s; // read out once (aria-live), not at each poll
 }
-let revSending = false;
+const revSending = new Set(); // the ids whose tap is on its way
 $("#cm-fix").addEventListener("click", async () => {
   const id = cur?.id;
-  if (!id || revSending) return;
-  revSending = true;
+  if (!id || revSending.has(id)) return;
+  revSending.add(id);
   renderRev();
   let why = "";
   try {
     const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/revise`, { method: "POST", headers: { "Content-Type": "application/json" } });
-    if (r.ok) { const j = await r.json(); if (cur?.id === id) cur.revise = j.revise; }
-    else why = (await r.text()).trim() || t("エラー {0}", r.status);
+    if (r.ok) { const j = await r.json(); puts++; if (cur?.id === id) cur.revise = j.revise; } // a read sent before it is older
+    else { why = (await r.text()).trim() || t("エラー {0}", r.status); if (cur?.id === id) fetchOne(id); } // maybe running from elsewhere
   } catch { why = t("送れませんでした"); }
-  revSending = false;
-  if (cur?.id === id) { $("#ai-st").textContent = why; renderRev(); }
+  revSending.delete(id);
+  if (cur?.id === id && $("#ai").dataset.mode === "cm") $("#ai-st").textContent = why;
+  renderRev();
 });
 // A comment's buttons are off while its request runs: a double tap would send two (the second finding it gone).
 // A set, not the buttons: every show() draws them anew, and the old ones still take a tap.

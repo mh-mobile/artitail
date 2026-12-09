@@ -22,6 +22,7 @@ $("#set-ask").addEventListener("change", async e => {
   const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: e.target.checked }) }).catch(() => null);
   if (r?.ok) aiSt = await r.json();
   aiSettings(); show();
+  if (r?.ok && cur) fetchOne(cur.id); // whether 直してもらう may be asked of it (revisable) follows the switch
   if (!r?.ok) $("#set-ask-st").textContent = r ? t("切り替えられませんでした：") + ((await r.text()).trim() || r.status) : t("送れませんでした。Tailscale の接続を確認してください。");
 });
 // The moment of the video shown (for a question about it): never the very end, which has no frame to show.
