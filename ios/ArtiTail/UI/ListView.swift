@@ -382,25 +382,29 @@ struct ProjectBadge: View {
     }
 }
 
-/// A thumbnail through URLSession.images: one it keeps shows at once, not after the icon (as AsyncImage's would)
-struct Thumb<Icon: View>: View {
+/// AsyncImage's, read through URLSession.images (kept between runs). now: one it keeps is drawn at once, not after
+/// the placeholder (for a small one: it's read on the main thread)
+struct CachedImage<Content: View>: View {
     let url: URL
-    @ViewBuilder let icon: Icon
-    @State private var image: UIImage?
+    @ViewBuilder let content: (AsyncImagePhase) -> Content
+    @State private var phase: AsyncImagePhase
 
-    init(url: URL, @ViewBuilder icon: () -> Icon) {
+    init(url: URL, now: Bool = false, @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) {
         self.url = url
-        self.icon = icon()
-        _image = State(initialValue: URLCache.artifacts.cachedResponse(for: URLRequest(url: url)).flatMap { UIImage(data: $0.data) })
+        self.content = content
+        let kept = now ? URLCache.artifacts.cachedResponse(for: URLRequest(url: url)).flatMap { UIImage(data: $0.data) } : nil
+        _phase = State(initialValue: kept.map { .success(Image(uiImage: $0)) } ?? .empty)
     }
 
     var body: some View {
-        Group {
-            if let image { Image(uiImage: image).resizable().scaledToFill() } else { icon }
-        }
-        .task(id: url) {
-            let d = try? await URLSession.images.data(from: url).0 // kept: no network
-            if !Task.isCancelled { image = d.flatMap(UIImage.init(data:)) } // a new version without one: the icon
+        content(phase).task(id: url) {
+            do {
+                let (d, _) = try await URLSession.images.data(from: url) // kept: no network
+                guard let i = UIImage(data: d) else { throw URLError(.cannotDecodeContentData) } // e.g. none for a new version
+                phase = .success(Image(uiImage: i))
+            } catch {
+                if !Task.isCancelled { phase = .failure(error) }
+            }
         }
     }
 }
@@ -417,8 +421,10 @@ struct Lead: View {
             .overlay { Image(systemName: kind.symbol).font(.title3).foregroundStyle(.white).accessibilityHidden(true) }
         Group {
             if row.image != nil || kind == .video || kind == .html {
-                Thumb(url: library.api.thumbURL(row.id, version: row.version)) { icon }
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                CachedImage(url: library.api.thumbURL(row.id, version: row.version), now: true) { phase in
+                    if let image = phase.image { image.resizable().scaledToFill() } else { icon }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 12))
             } else {
                 icon
             }

@@ -237,7 +237,7 @@ private struct Photos: View {
         ScrollView {
             LazyVStack(spacing: 8) {
                 ForEach(urls, id: \.self) { u in
-                    AsyncImage(url: u) { phase in
+                    CachedImage(url: u) { phase in
                         if let image = phase.image {
                             image.resizable().scaledToFit()
                                 .contentShape(Rectangle())
@@ -301,7 +301,7 @@ struct ZoomPhoto: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: url) {
-            guard let (data, _) = try? await URLSession.shared.data(from: url), let i = Self.image(data) else {
+            guard let (data, _) = try? await URLSession.images.data(from: url), let i = Self.image(data) else {
                 failed = !Task.isCancelled
                 return
             }

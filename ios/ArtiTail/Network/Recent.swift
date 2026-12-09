@@ -16,16 +16,18 @@ struct Recent: Identifiable, Hashable, Sendable, Codable {
 
 extension API {
     /// The list's first rows (the open ones, newest first), each with its thumbnail when it has one; a thumbnail
-    /// that fails is left out (the kind's icon instead)
-    func recent(limit: Int, side: Int = 200) async throws -> [Recent] {
+    /// that fails is left out (the kind's icon instead). One kept (the last rows read) for the same version isn't
+    /// read again: a version's thumbnail never changes
+    func recent(limit: Int, side: Int = 200, kept: [Recent] = []) async throws -> [Recent] {
         let p = try await list(Filter(), limit: limit)
+        let had = Dictionary(kept.compactMap { r in r.thumb.map { ("\(r.id)/\(r.version)", $0) } }, uniquingKeysWith: { a, _ in a })
         var out = p.artifacts.map { r in
             let kind = Kind(of: r.entry)
             return Recent(id: r.id, title: r.title, entry: r.entry, version: r.version, updated: r.updated,
-                          color: p.colors?[kind.rawValue] ?? kind.defaultColor)
+                          color: p.colors?[kind.rawValue] ?? kind.defaultColor, thumb: had["\(r.id)/\(r.version)"])
         }
         await withTaskGroup(of: (Int, Data?).self) { g in
-            for (i, r) in p.artifacts.enumerated() where r.image != nil || [.video, .html].contains(Kind(of: r.entry)) {
+            for (i, r) in p.artifacts.enumerated() where out[i].thumb == nil && (r.image != nil || [.video, .html].contains(Kind(of: r.entry))) {
                 g.addTask { (i, try? shrink(await send(request("GET", thumbURL(r.id, version: r.version))), side: side)) }
             }
             for await (i, d) in g { out[i].thumb = d }

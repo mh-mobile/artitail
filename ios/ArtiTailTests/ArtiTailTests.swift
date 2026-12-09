@@ -317,6 +317,7 @@ import Testing
 @Test func imageCacheOnDisk() throws {
     let c = URLCache.artifacts
     #expect(c.diskCapacity == 500 << 20 && c.memoryCapacity == 64 << 20)
+    #expect(URLSession.images.configuration.urlCache === c) // thumbnails and photos are read through it
     #if !targetEnvironment(simulator) // the simulator has no data protection
     let dir = URL.cachesDirectory.appending(path: "artifacts").path
     let attrs = try FileManager.default.attributesOfItem(atPath: dir)
@@ -439,16 +440,17 @@ import Testing
     #expect(defaultTitle([f("a.jpg"), f("b.jpg")]) == "")
 }
 
-/// The widget's rows: in the list's order with their kinds' colors, a thumbnail asked only for a row that has one,
-/// shrunk; one that fails leaves the icon
+/// The widget's rows: in the list's order with their kinds' colors, a thumbnail asked only for a row that has one
+/// (a photo, a video, a page), shrunk; one that fails leaves the icon
 @Test func widgetRows() async throws {
     final class Server: Transport, @unchecked Sendable {
         var asked: [String] = []
+        let lock = NSLock() // the thumbnails are asked for at once
         let picture: Data
         init(_ p: Data) { picture = p }
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let path = r.url!.path()
-            asked.append(path)
+            lock.withLock { asked.append(path) }
             func ok(_ d: Data, _ s: Int = 200) -> (Data, HTTPURLResponse) { (d, HTTPURLResponse(url: r.url!, statusCode: s, httpVersion: nil, headerFields: nil)!) }
             if path == "/api/artifacts" {
                 return ok(Data(#"""
@@ -476,7 +478,15 @@ import Testing
     #expect(rows[1].thumb == nil && rows[2].thumb == nil)
     let thumb = try #require(rows[0].thumb.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
     #expect(thumb.width == 200 && thumb.height == 150)
-    #expect(Set(server.asked) == ["/api/artifacts", "/api/artifacts/a/thumb", "/api/artifacts/b/thumb"]) // not c's
+    #expect(Set(server.asked) == ["/api/artifacts", "/api/artifacts/a/thumb", "/api/artifacts/b/thumb", "/api/artifacts/c/thumb"])
+
+    // Read again with those kept: a's (same version) isn't asked again; one kept for another version is
+    server.asked = []
+    var old = rows
+    old[1] = Recent(id: "b", title: "B", entry: "v.mp4", version: 0, updated: .now, color: "", thumb: Data("old".utf8))
+    let again = try await API(base: URL(string: "https://a.example")!, transport: server).recent(limit: 6, kept: old)
+    #expect(again[0].thumb == rows[0].thumb && again[1].thumb == nil)
+    #expect(Set(server.asked) == ["/api/artifacts", "/api/artifacts/b/thumb", "/api/artifacts/c/thumb"])
 }
 
 /// Notifications: the team read from the keychain group filled in at build (none when it wasn't), and the phone

@@ -43,14 +43,14 @@ struct Provider: TimelineProvider {
             try? FileManager.default.removeItem(at: cache) // the app left the server: its titles and pictures go too
             return Entry(date: .now, note: String(localized: "先に ArtiTail アプリでサーバーに接続してください"))
         }
+        let last = (try? Data(contentsOf: cache)).flatMap { try? JSONDecoder().decode(Cached.self, from: $0) }
+        let kept = last?.server == server ? last?.items ?? [] : []
         do {
-            let items = try await API(base: server).recent(limit: 6)
+            let items = try await API(base: server).recent(limit: 6, kept: kept)
             try? JSONEncoder().encode(Cached(server: server, items: items)).write(to: cache, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             return Entry(date: .now, items: items)
         } catch {
-            if let d = try? Data(contentsOf: cache), let c = try? JSONDecoder().decode(Cached.self, from: d), c.server == server, !c.items.isEmpty {
-                return Entry(date: .now, items: c.items, note: say(error))
-            }
+            if !kept.isEmpty { return Entry(date: .now, items: kept, note: say(error)) }
             return Entry(date: .now, note: say(error))
         }
     }

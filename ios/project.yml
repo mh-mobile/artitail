@@ -160,6 +160,9 @@ targets:
       - ArtiTailTests
     dependencies:
       - target: ArtiTail
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES # else xcodebuild test can't sign it
 schemes:
   ArtiTail:
     build:

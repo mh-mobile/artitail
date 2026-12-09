@@ -26,7 +26,7 @@ extension Transport {
 extension URLSession: Transport {
     /// The API's: nothing kept on the disk (no cache, no cookies), in the app and its extensions alike
     static let artitail = URLSession(configuration: .ephemeral)
-    /// Thumbnails, kept in URLCache.artifacts. Named here: setting URLCache.shared at launch didn't reach
+    /// Thumbnails and photos, kept in URLCache.artifacts. Named here: setting URLCache.shared at launch didn't reach
     /// AsyncImage, which kept them in the system's cache (emptied at each launch)
     static let images: URLSession = {
         let c = URLSessionConfiguration.default
