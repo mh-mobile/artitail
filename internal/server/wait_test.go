@@ -224,6 +224,9 @@ func TestGoneTakesNothing(t *testing.T) {
 	if ids, _ := s.take(ctx, time.Second, false, func(string) bool { return true }); len(ids) != 0 {
 		t.Errorf("gone, took %v", ids)
 	}
+	if w, r, _ := s.status(); w || r {
+		t.Errorf("gone, still waiting %v, recent %v", w, r)
+	}
 	if ids, _ := s.take(context.Background(), time.Second, false, func(string) bool { return true }); !slices.Equal(ids, []string{"a"}) {
 		t.Errorf("the next: %v", ids)
 	}

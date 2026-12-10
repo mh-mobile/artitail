@@ -161,10 +161,14 @@ struct DigestView: View {
         mark(row, done: true) { _ = deck?.back() }
     }
 
-    /// The last card back on top; it was done: not any more
+    /// The last card back on top; it was done: not any more. Left for later after its page was read: read again
     private func undo() {
         guard !busy, let (row, done) = withAnimation(.snappy, { deck?.back() }) else { return }
-        if done { mark(row, done: false) { deck?.pass(done: true) } }
+        if done { mark(row, done: false) { deck?.pass(done: true) } } else if opened.contains(row.id) {
+            Task {
+                do { try await library.setRead(row, read: true) } catch { self.error = Library.say(error) }
+            }
+        }
     }
 
     private func mark(_ row: Row, done: Bool, else undo: @escaping () -> Void) {

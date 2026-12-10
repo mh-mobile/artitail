@@ -59,7 +59,7 @@ struct SettingsView: View {
                                 Task {
                                     do {
                                         try await library.stopAgents()
-                                        self.waiting = try await library.agentWaiting()
+                                        if let w = try? await library.agentWaiting() { self.waiting = w } // stopped even if this fails
                                     } catch { self.error = Library.say(error) }
                                 }
                             }

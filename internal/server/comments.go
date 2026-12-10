@@ -222,7 +222,9 @@ func (s *sent) take(ctx context.Context, d time.Duration, start bool, keep func(
 	defer func() {
 		s.mu.Lock()
 		s.waiting--
-		s.last = time.Now()
+		if ctx.Err() == nil { // gone (interrupted), it won't call again: not counted as waiting
+			s.last = time.Now()
+		}
 		s.mu.Unlock()
 	}()
 	for {

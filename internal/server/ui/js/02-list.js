@@ -163,7 +163,7 @@ async function more() {
   reading = false;
   if (!j || seq !== loadSeq) return; // failed (scrolling to the end again tries again), or the list was read anew
   const have = new Set(all.map(a => a.id));
-  all = all.concat(j.artifacts.filter(a => !have.has(a.id)));
+  all = all.concat(j.artifacts.filter(a => !have.has(a.id)).map(readHere));
   next = j.next || "";
   for (const [k, v] of Object.entries(j.hits || {})) hits.set(k, v);
   apply();

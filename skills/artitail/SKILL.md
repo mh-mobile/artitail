@@ -60,7 +60,7 @@ When the user asks you to wait for their comments (they send them from the app's
 
 1. Call `wait_for_comments` with `start: true` (it waits up to 30 seconds; `start` lifts a stop the owner made before). Leave `start` out on the calls after.
 2. For each id in `ids`, address its comments as in "Answering comments" above, and tell the user what you published.
-3. Call it again. Empty `ids` means nothing came yet: keep calling, in the foreground, until the user says stop, the answer has `stop: true` (they stopped it from the app's settings), or about 30 minutes pass with nothing. Then say you stopped, and that they can ask you to wait again.
+3. Call it again. Empty `ids` means nothing came yet: keep calling, in the foreground, until the user says stop, the answer has `stop: true` (they stopped it from the app or the page), or about 30 minutes pass with nothing. Then say you stopped, and that they can ask you to wait again.
 
 Only the owner's agents can wait. A send goes to one waiting agent only.
 
