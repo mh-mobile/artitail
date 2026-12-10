@@ -1344,6 +1344,16 @@
         }
       }
     },
+    "下書きは最新の版（v%lld）にあります": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The draft is on the latest version (v%lld)"
+          }
+        }
+      }
+    },
     "ボード": {
       "localizations": {
         "en": {

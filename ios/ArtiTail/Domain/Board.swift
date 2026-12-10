@@ -69,12 +69,14 @@ struct Board: Sendable, Equatable {
             return s.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        fileprivate mutating func put(_ r: CGRect) {
-            func whole(_ v: CGFloat) -> JSON { .number(min(max(v.rounded(), -Board.plane), Board.plane)) }
+        /// Whole pixels on the plane, at least least across (a moved node keeps its size: one pixel is all the
+        /// server needs)
+        fileprivate mutating func put(_ r: CGRect, least: CGSize = CGSize(width: 1, height: 1)) {
+            func whole(_ v: CGFloat, _ low: CGFloat = -Board.plane) -> JSON { .number(min(max(v.rounded(), low), Board.plane)) }
             raw["x"] = whole(r.minX)
             raw["y"] = whole(r.minY)
-            raw["width"] = whole(max(r.width, Board.minSize.width))
-            raw["height"] = whole(max(r.height, Board.minSize.height))
+            raw["width"] = whole(r.width, least.width)
+            raw["height"] = whole(r.height, least.height)
         }
     }
 
@@ -135,7 +137,7 @@ struct Board: Sendable, Equatable {
 
     mutating func resize(_ id: String, to size: CGSize) {
         guard let i = nodes.firstIndex(where: { $0.id == id }) else { return }
-        nodes[i].put(CGRect(origin: nodes[i].frame.origin, size: size))
+        nodes[i].put(CGRect(origin: nodes[i].frame.origin, size: size), least: Board.minSize)
     }
 
     mutating func setText(_ id: String, _ text: String) {
@@ -206,8 +208,6 @@ struct Board: Sendable, Equatable {
         guard let c = color else { return nil }
         let presets = ["1": "#e5484d", "2": "#f76b15", "3": "#e2a336", "4": "#30a46c", "5": "#0ea5b7", "6": "#8b5cf6"]
         if let p = presets[c] { return p }
-        if c.wholeMatch(of: /#[0-9a-fA-F]{6}/) != nil { return c }
-        if c.wholeMatch(of: /#[0-9a-fA-F]{3}/) != nil { return "#" + c.dropFirst().map { "\($0)\($0)" }.joined() }
-        return nil
+        return c.wholeMatch(of: /#[0-9a-fA-F]{6}/) != nil ? c : nil
     }
 }

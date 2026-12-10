@@ -9,6 +9,7 @@ struct BoardView: View {
     @Environment(Library.self) private var library
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     let id: String
     let ver: VersionInfo
     let latest: Int
@@ -16,6 +17,7 @@ struct BoardView: View {
 
     @State private var stored: BoardDraft? // the version shown, as read (base: its number)
     @State private var failed: String?
+    @State private var attempt = 0 // もう一度: read again
     @State private var scale: CGFloat = 1
     @State private var offset = CGPoint.zero // a board's point p is at p × scale + offset
     @State private var size = CGSize.zero
@@ -25,6 +27,11 @@ struct BoardView: View {
     @State private var panStart: (offset: CGPoint, at: CGSize)?
     @State private var moving: BoardDraft? // as a move or a resize found it (its undo step)
     @State private var pinched = false // a second finger came during a move: the move is taken back, the rest is a pinch
+    // On while a gesture is: they go off when it ends and when it is cancelled (a call, a swipe from the edge),
+    // which calls no onEnded, so what a gesture left is cleared either way
+    @GestureState private var dragging = false
+    @GestureState private var pinching = false
+    @GestureState private var panning = false
     @State private var past: [Board] = []
     @State private var selected: String?
     @State private var joining: String? // the node an arrow goes from, till the one it goes to is tapped
@@ -37,8 +44,10 @@ struct BoardView: View {
     @State private var error: String?
 
     private var draft: BoardDraft? { library.drafts[id] }
-    private var current: BoardDraft? { draft ?? stored }
-    private var editable: Bool { draft != nil || stored?.base == latest }
+    /// The draft, on the latest version; an older one picked from the menu shows that one as it was
+    private var showsDraft: Bool { draft != nil && ver.version == latest }
+    private var current: BoardDraft? { showsDraft ? draft : stored }
+    private var editable: Bool { showsDraft || draft == nil && stored?.base == latest }
 
     var body: some View {
         GeometryReader { geo in
@@ -47,7 +56,12 @@ struct BoardView: View {
                 if let b = current?.board {
                     plane(b)
                 } else if let failed {
-                    ContentUnavailableView(failed, systemImage: "rectangle.on.rectangle.slash").frame(width: geo.size.width, height: geo.size.height)
+                    ContentUnavailableView {
+                        Label(failed, systemImage: "rectangle.on.rectangle.slash")
+                    } actions: {
+                        Button("もう一度") { attempt += 1 }
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
                 } else {
                     ProgressView().frame(width: geo.size.width, height: geo.size.height)
                 }
@@ -63,16 +77,22 @@ struct BoardView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0; if !fitted { fit() } }
         .overlay(alignment: .top) { banner }
         .overlay(alignment: .bottom) { tools.padding(.bottom, 8) }
-        .task(id: ver.version) {
+        .task(id: "\(ver.version)/\(attempt)") {
             do {
                 stored = BoardDraft(base: ver.version, name: ver.entry, board: try await library.board(id, ver))
                 failed = nil
                 if !fitted { fit() }
             } catch is CancellationError {
+            } catch let e as URLError where e.code == .cancelled { // another version, before this one came
             } catch {
-                if stored == nil { failed = Library.say(error) }
+                failed = Library.say(error)
             }
         }
+        .onChange(of: dragging) { _, on in if !on { ended() } }
+        .onChange(of: pinching) { _, on in if !on { pinchStart = nil; panStart = nil } } // a finger left on: the pan goes on from here
+        .onChange(of: panning) { _, on in if !on { panStart = nil } }
+        .onChange(of: draft == nil) { _, gone in if gone { past = [] } } // saved or thrown away: nothing to undo to
+        .onChange(of: editable) { _, on in if !on { selected = nil; joining = nil } } // an older version picked
         .sheet(item: $writing) { w in BoardText(text: w.text) { t in edit { $0.setText(w.id, t) } } }
         .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil) }
         .alert("保存する間に新しい版が出ました", isPresented: $conflict) {
@@ -92,7 +112,7 @@ struct BoardView: View {
     @ViewBuilder private func plane(_ b: Board) -> some View {
         let seen = CGRect(x: -offset.x / scale, y: -offset.y / scale, width: size.width / scale, height: size.height / scale)
             .insetBy(dx: -200 / scale, dy: -200 / scale)
-        let near = b.nodes.filter { $0.frame.intersects(seen) }
+        let near = voiceOver ? b.nodes : b.nodes.filter { $0.frame.intersects(seen) } // VoiceOver goes through all of them
         ForEach(near.filter { $0.type == "group" }) { node($0) }
         Canvas { ctx, _ in edges(ctx, b) }.allowsHitTesting(false).accessibilityHidden(true)
         // the one selected over the others while it is (its place in the file stays)
@@ -112,7 +132,8 @@ struct BoardView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { tap(n) }
-            .gesture(move(n), including: editable ? .all : .subviews)
+            // Only the one selected moves: a drag elsewhere, on notes or groups, moves the board
+            .gesture(move(n), including: editable && selected == n.id ? .all : .subviews)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(n.words.isEmpty ? String(localized: "空のメモ") : n.words))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -138,9 +159,12 @@ struct BoardView: View {
         var at: [String: CGRect] = [:]
         for n in b.nodes where at[n.id] == nil { at[n.id] = n.frame }
         let s = { (p: CGPoint) in CGPoint(x: p.x * scale + offset.x, y: p.y * scale + offset.y) }
+        let seen = CGRect(x: -offset.x / scale, y: -offset.y / scale, width: size.width / scale, height: size.height / scale).insetBy(dx: -40, dy: -40)
         for e in b.edges {
             guard let f = at[e.from], let t = at[e.to] else { continue } // a node not there: nothing to join
             let c = Board.curve(f, e.fromSide, t, e.toSide)
+            let xs = [c.p0.x, c.c1.x, c.c2.x, c.p3.x], ys = [c.p0.y, c.c1.y, c.c2.y, c.p3.y] // the curve is inside them
+            guard CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!).intersects(seen) else { continue }
             var path = Path()
             path.move(to: s(c.p0))
             path.addCurve(to: s(c.p3), control1: s(c.c1), control2: s(c.c2))
@@ -177,14 +201,14 @@ struct BoardView: View {
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 1)
+                .updating($dragging) { _, on, _ in on = true }
                 .onChanged { v in
                     guard pinchStart == nil, !pinched else { return }
                     if moving == nil { moving = current }
                     guard var d = moving, let o = d.board.nodes.first(where: { $0.id == n.id }) else { return }
                     d.board.resize(n.id, to: CGSize(width: o.frame.width + v.translation.width / scale, height: o.frame.height + v.translation.height / scale))
                     put(d)
-                }
-                .onEnded { _ in ended() })
+                })
             .position(x: n.frame.maxX * scale + offset.x, y: n.frame.maxY * scale + offset.y)
             .accessibilityHidden(true)
     }
@@ -193,18 +217,19 @@ struct BoardView: View {
 
     private var pan: some Gesture {
         DragGesture(minimumDistance: 1)
+            .updating($panning) { _, on, _ in on = true }
             .onChanged { v in
                 guard pinchStart == nil else { return } // two fingers: the pinch moves it
                 let s = panStart ?? (offset, v.translation)
                 panStart = s
                 offset = CGPoint(x: s.offset.x + v.translation.width - s.at.width, y: s.offset.y + v.translation.height - s.at.height)
             }
-            .onEnded { _ in panStart = nil }
     }
 
     /// Zoomed about where the fingers began: what is under them stays there
     private var pinch: some Gesture {
         MagnifyGesture()
+            .updating($pinching) { _, on, _ in on = true }
             .onChanged { v in
                 if pinchStart == nil, let m = moving { // a finger on a node first: it isn't moved
                     put(m)
@@ -217,7 +242,6 @@ struct BoardView: View {
                 offset = CGPoint(x: a.x - (a.x - g.offset.x) * s / g.scale, y: a.y - (a.y - g.offset.y) * s / g.scale)
                 scale = s
             }
-            .onEnded { _ in pinchStart = nil; panStart = nil } // a finger left on: the pan goes on from here
     }
 
     /// All of it in what is seen (beside the side column, under the bars), at 1.5× at most
@@ -237,18 +261,15 @@ struct BoardView: View {
     // MARK: editing
 
     private func move(_ n: Board.Node) -> some Gesture {
-        DragGesture(minimumDistance: 2)
+        DragGesture(minimumDistance: 6) // a tap that wobbles a little isn't a move
+            .updating($dragging) { _, on, _ in on = true }
             .onChanged { v in
                 guard pinchStart == nil, !pinched else { return }
-                if moving == nil {
-                    moving = current
-                    selected = n.id
-                }
+                if moving == nil { moving = current }
                 guard var d = moving else { return }
                 d.board.move(n.id, by: CGSize(width: v.translation.width / scale, height: v.translation.height / scale))
                 put(d)
             }
-            .onEnded { _ in ended() }
     }
 
     private func ended() {
@@ -305,9 +326,11 @@ struct BoardView: View {
         put(d)
     }
 
-    /// The draft as it is now; none when it is the version it was read from again
+    /// The draft as it is now; none when it is the version it was read from again. It builds on the draft's
+    /// version, or the one shown: a move begun before a save ended goes on from the version saved
     private func put(_ d: BoardDraft) {
-        library.keep(id, draft: d == stored ? nil : d)
+        let next = BoardDraft(base: draft?.base ?? stored?.base ?? d.base, name: d.name, board: d.board)
+        library.keep(id, draft: next == stored ? nil : next)
         saved = nil
     }
 
@@ -326,20 +349,23 @@ struct BoardView: View {
     }
 
     private func save(over: Bool = false) {
+        guard let d = draft else { return }
         busy = true
         selected = nil
         Task {
             defer { busy = false }
             do {
-                let b = draft?.board
-                let a = try await library.save(id, over: over)
-                if let b { stored = BoardDraft(base: a.version, name: draft?.name ?? ver.entry, board: b) } // not the old one till it's read
-                past = []
+                let a = try await library.save(id, d, over: over)
+                // At once, with the draft settled: not the version before (nor the draft with the new number
+                // beside it) while the new one is read. Not over a newer one read meanwhile.
+                if (stored?.base ?? 0) < a.version { stored = BoardDraft(base: a.version, name: d.name, board: d.board) }
+                library.settle(id, d, saved: a.version)
                 saved = a.version
                 feel = Feel(.success)
             } catch let e as APIError where e.status == 409 {
                 conflict = true
                 feel = Feel(.warning)
+                await library.open(id) // the version that came out, for the draft's line
             } catch {
                 self.error = Library.say(error)
             }
@@ -351,7 +377,7 @@ struct BoardView: View {
     /// The draft: from which version, whether another came since, and its save. Or the version just saved, to
     /// tell the agent with a comment.
     @ViewBuilder private var banner: some View {
-        if let d = draft {
+        if let d = draft, showsDraft {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("下書き").font(.subheadline.bold())
@@ -364,7 +390,7 @@ struct BoardView: View {
                 Menu {
                     Button("下書きを捨てる", systemImage: "trash", role: .destructive) { discard() }
                 } label: { Label("その他", systemImage: "ellipsis") }
-                    .labelStyle(.iconOnly)
+                    .labelStyle(.iconOnly).disabled(busy) // being sent: the version comes anyway
                 Button { save() } label: { if busy { ProgressView() } else { Text("保存") } }
                     .buttonStyle(.glassProminent).disabled(busy)
             }
@@ -386,8 +412,12 @@ struct BoardView: View {
     @ViewBuilder private var tools: some View {
         if let b = current?.board {
             HStack(spacing: 4) {
-                if !editable {
-                    Text("最新の版（v\(latest)）で編集できます").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12)
+                if let failed, stored?.base != ver.version { // the one shown is another version's
+                    Text(failed).font(.footnote).foregroundStyle(.secondary).padding(.leading, 12)
+                    Button("もう一度") { attempt += 1 }.buttonStyle(.glass)
+                } else if !editable {
+                    Text(draft != nil ? "下書きは最新の版（v\(latest)）にあります" : "最新の版（v\(latest)）で編集できます")
+                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12)
                 } else if joining != nil {
                     Text("つなぐ先をタップ").font(.subheadline).padding(.horizontal, 12)
                     Button("やめる") { joining = nil }.buttonStyle(.glass)
@@ -503,13 +533,26 @@ private struct NodeFace: View {
                 case "link":
                     Label(node.url ?? "", systemImage: "link").font(.system(size: 14 * s)).foregroundStyle(.tint).padding(10 * s)
                 default: // a note, and a kind of node this app doesn't know (its box)
-                    Text(boardText(node.text)).font(.system(size: 15 * s)).padding(.horizontal, 12 * s).padding(.vertical, 10 * s)
+                    Text(BoardTexts.of(node.text)).font(.system(size: 15 * s)).padding(.horizontal, 12 * s).padding(.vertical, 10 * s)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipShape(shape)
         .overlay { shape.strokeBorder(tint ?? Color(uiColor: .separator), lineWidth: max(1, 2 * s)) }
+    }
+}
+
+/// Notes' text as drawn, kept: a pinch draws each note again at every step
+@MainActor private enum BoardTexts {
+    private final class Box { let text: AttributedString; init(_ t: AttributedString) { text = t } }
+    private static let kept = NSCache<NSString, Box>()
+
+    static func of(_ s: String) -> AttributedString {
+        if let b = kept.object(forKey: s as NSString) { return b.text }
+        let t = boardText(s)
+        kept.setObject(Box(t), forKey: s as NSString)
+        return t
     }
 }
 

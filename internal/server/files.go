@@ -131,7 +131,7 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 		return
 	}
 	if render && store.IsBoard(name) {
-		serveBoard(w, r, f, name, title, origin)
+		serveBoard(w, r, f, title, origin)
 		return
 	}
 	if render {

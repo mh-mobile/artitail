@@ -589,6 +589,10 @@ import UniformTypeIdentifiers
     #expect(b.nodes[2].frame.minX == 1_000_000)
     b.resize("in", to: CGSize(width: 3, height: -9))
     #expect(b.nodes[1].frame.size == Board.minSize)
+    var small = try Board(Data(#"{"nodes":[{"id":"s","x":0,"y":0,"width":30,"height":20.4},{"id":"z","x":0,"y":0,"width":0.2,"height":5}]}"#.utf8))
+    small.move("s", by: CGSize(width: 1, height: 1))
+    small.move("z", by: CGSize(width: 1, height: 1))
+    #expect(small.nodes.map(\.frame) == [CGRect(x: 1, y: 1, width: 30, height: 20), CGRect(x: 1, y: 1, width: 1, height: 5)]) // moved, not grown (but to a pixel)
     b.setColor("in", "red;x")
     #expect(b.nodes[1].color == nil)
     b.setColor("in", "4")
@@ -607,5 +611,8 @@ import UniformTypeIdentifiers
     // Sides that face each other, as the server's page draws them
     let c = Board.curve(CGRect(x: 0, y: 0, width: 100, height: 50), nil, CGRect(x: 300, y: 0, width: 100, height: 50), nil)
     #expect(c.p0 == CGPoint(x: 100, y: 25) && c.p3 == CGPoint(x: 300, y: 25) && c.c1.x > 100 && c.c2.x < 300)
-    #expect(Board.hex("6") == "#8b5cf6" && Board.hex("#abc") == "#aabbcc" && Board.hex("red") == nil)
+    // Saved: the board stays the entry beside the files kept; the version it was read from checked unless saved over
+    #expect(UploadTarget.board(of: "a", entry: "x/b.canvas", base: 3).fields.map { "\($0)=\($1)" } == ["id=a", "entry=x/b.canvas", "keep_files=true", "base_version=3"])
+    #expect(!UploadTarget.board(of: "a", entry: "b.canvas", base: nil).fields.contains { $0.0 == "base_version" })
+    #expect(Board.hex("6") == "#8b5cf6" && Board.hex("#AbCdEf") == "#AbCdEf" && Board.hex("#abc") == nil && Board.hex("red") == nil)
 }

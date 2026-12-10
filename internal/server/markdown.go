@@ -21,6 +21,8 @@ import (
 	"time"
 	"unicode"
 
+	"artitail/internal/store"
+
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -231,7 +233,7 @@ func (linkFix) Transform(doc *ast.Document, r text.Reader, pc parser.Context) {
 			}
 			if u.Scheme != "" || u.Host != "" {
 				l.SetAttributeString("target", "_blank")
-			} else if isMarkdown(u.Path) && u.RawQuery == "" {
+			} else if (isMarkdown(u.Path) || store.IsBoard(u.Path)) && u.RawQuery == "" {
 				u.RawQuery = "render"
 				l.Destination = []byte(u.String())
 			}

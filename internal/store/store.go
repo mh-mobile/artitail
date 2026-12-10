@@ -808,15 +808,18 @@ func pickEntry(want string, files []string) string {
 		}
 		return ""
 	}
-	// Prefer what a viewer would open: index.html, then by kind, shallowest path first, then the first in the
-	// order the viewer shows photos (image-2 before image-10).
+	// Prefer what a viewer would open: a board (it shows the others, pages too), index.html, then by kind,
+	// shallowest path first, then the first in the order the viewer shows photos (image-2 before image-10).
 	rank := func(f string) int {
-		if f == "index.html" {
+		switch {
+		case IsBoard(f):
 			return 0
+		case f == "index.html":
+			return 1
 		}
-		for i, exts := range []string{".html .htm", ".canvas", ".mp4 .mov .m4v .webm", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg .heic .heif .avif"} {
+		for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg .heic .heif .avif"} {
 			if strings.Contains(exts+" ", strings.ToLower(path.Ext(f))+" ") && path.Ext(f) != "" {
-				return 1 + i
+				return 2 + i
 			}
 		}
 		return 9

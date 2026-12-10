@@ -96,7 +96,7 @@ $("#share").addEventListener("click", () => {
   // A page with its pictures, or anything in folders, goes as one zip; otherwise the files as they are to the share
   // sheet (photos can be saved to Photos), in the viewer's order. Opened in Safari or saved, several files are
   // always one zip (many).
-  const zip = ver.files.length > 1 && /\.(html?|md|markdown)$/i.test(ver.entry) || ver.files.some(f => f.includes("/"));
+  const zip = ver.files.length > 1 && /\.(html?|md|markdown|canvas)$/i.test(ver.entry) || ver.files.some(f => f.includes("/"));
   job = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files.slice().sort(byName), zip, many: zip || ver.files.length > 1, ctl: new AbortController(),
     sheet: matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.({ files: [new File([""], "a.txt", { type: "text/plain" })] }) };
   shareFor = { id: a.id, v, title: a.title, entry: ver.entry, files: ver.files };

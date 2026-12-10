@@ -18,7 +18,7 @@ import (
 // serveBoard shows a board (.canvas) as a page without scripts: its nodes where they are, its edges as curves,
 // fitted to the width. Text is shown as written (not as Markdown: the app draws that). One that can't be read
 // (kept from before boards were checked) shows its source.
-func serveBoard(w http.ResponseWriter, r *http.Request, f *os.File, name, title, origin string) {
+func serveBoard(w http.ResponseWriter, r *http.Request, f *os.File, title, origin string) {
 	b, err := io.ReadAll(io.LimitReader(f, store.BoardMax+1))
 	if err != nil {
 		serverErr(w, r, "files", err)
@@ -33,7 +33,9 @@ func serveBoard(w http.ResponseWriter, r *http.Request, f *os.File, name, title,
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// Images only from this artifact's files (a file node's), never from another site: it would learn who looked
 	w.Header().Set("Content-Security-Policy", "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src "+origin+" data:")
-	w.Write(boardPage(d, title, strings.Repeat("../", strings.Count(name, "/"))))
+	// From the page's folder up to the version's, as the browser sees the URL: /<id>/v<n>/ and /s/<token>/
+	// are three slashes, and an escaped one (sub%2Fb.canvas) is no folder to it
+	w.Write(boardPage(d, title, strings.Repeat("../", max(strings.Count(r.URL.EscapedPath(), "/")-3, 0))))
 }
 
 // The presets "1" to "6": red, orange, yellow, green, cyan, purple (as JSON Canvas names them)
@@ -198,10 +200,10 @@ body { margin:0; overflow:auto; }
 .b { position:relative; container-type:inline-size; margin:0 auto; }
 .b > svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
 .b > svg text { font-size:15px; fill:var(--fg); text-anchor:middle; dominant-baseline:middle; paint-order:stroke; stroke:var(--bg); stroke-width:5px; stroke-linejoin:round; }
-.n { position:absolute; box-sizing:border-box; overflow:hidden; white-space:pre-wrap; overflow-wrap:anywhere;
+.n { position:absolute; box-sizing:border-box; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere;
   font-size:calc(15 * var(--u)); padding:calc(10 * var(--u)) calc(12 * var(--u));
   border:calc(2 * var(--u)) solid var(--c, var(--line)); border-radius:calc(10 * var(--u));
-  background:color-mix(in srgb, var(--c, transparent) 12%, var(--card)); }
+  background:color-mix(in srgb, var(--c, var(--card)) 12%, var(--card)); }
 .n.g { background:color-mix(in srgb, var(--c, var(--line)) 10%, transparent); }
 .n.g > b { position:relative; font-size:calc(17 * var(--u)); }
 .n.f { padding:0; display:flex; align-items:center; justify-content:center; }

@@ -199,17 +199,22 @@ import Observation
 
     func keep(_ id: String, draft: BoardDraft?) { drafts[id] = draft }
 
-    /// The draft as a new version, the other files kept. Not if a version came after the one it was read from
-    /// (409: the draft stays), unless over: then the draft is the latest, and the other one stays among the versions.
-    func save(_ id: String, over: Bool = false) async throws -> Artifact {
-        guard let d = drafts[id] else { throw CancellationError() }
+    /// A draft as a new version, its other files kept and it their entry. Not if a version came after the one it
+    /// was read from (409), unless over: then the draft is the latest, and the other one stays among the versions.
+    /// The draft stays till the caller settles it.
+    func save(_ id: String, _ d: BoardDraft, over: Bool = false) async throws -> Artifact {
         let tmp = FileManager.default.temporaryDirectory.appending(path: "board-\(UUID().uuidString)")
         try d.board.data().write(to: tmp)
         defer { try? FileManager.default.removeItem(at: tmp) }
-        let a = try await upload([UploadFile(url: tmp, name: d.name)], as: .board(of: id, base: over ? nil : d.base)) { _ in }
-        // Edited while it was sent: the rest of the draft builds on the version just made, not on the one before
-        if let now = drafts[id] { drafts[id] = now == d ? nil : BoardDraft(base: a.version, name: d.name, board: now.board) }
+        let a = try await api.upload([UploadFile(url: tmp, name: d.name)], as: .board(of: id, entry: d.name, base: over ? nil : d.base)) { _ in }
+        details[a.id] = a
+        Task { await refresh() }
         return a
+    }
+
+    /// After d was saved as version v: the draft gone, or, edited while it was sent, building on v
+    func settle(_ id: String, _ d: BoardDraft, saved v: Int) {
+        if let now = drafts[id] { drafts[id] = now == d ? nil : BoardDraft(base: v, name: d.name, board: now.board) }
     }
 
     func edit(_ id: String, title: String?, description: String?, tags: [String]?, project: String?) async throws {
