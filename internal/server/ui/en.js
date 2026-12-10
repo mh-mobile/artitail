@@ -159,7 +159,7 @@ const EN = {
   "待っているエージェントに送る": "Send to your waiting agent",
   "待つのをやめさせる": "Stop it waiting",
   "待っているエージェントに送りました。": "Sent to your waiting agent.",
-  "待っているエージェントはまだいません。次に待ちはじめたエージェントに渡ります。": "No agent is waiting yet. The next one that waits gets them.",
+  "この成果物を受け取るエージェントは、まだ待っていません。待ちはじめたら渡ります。": "No agent that takes this artifact is waiting yet. It gets them once one waits.",
   "待つのをやめさせました": "Stopped it waiting",
   "Grok Bot に頼む": "Ask Grok Bot",
   "ArtiTail の成果物 {0} の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。": "Read the open comments on ArtiTail artifact {0} with get_artifact, and publish a next version that addresses them with publish_artifact (give the id, and list the comment ids it addresses in resolves).",

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -89,8 +90,8 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})))
-	// The open comments to the owner's agent waiting in wait_for_comments (mcp.go), or the next one to wait.
-	// waiting: one is waiting now, or was a moment ago (it calls again after each wait).
+	// The open comments to the owner's agent waiting in wait_for_comments (mcp.go) for the artifact's project (or for
+	// any), or the next one to wait. waiting: one is waiting now, or was a moment ago (it calls again after each wait).
 	mux.HandleFunc("POST /api/artifacts/{id}/send", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		m, err := a.Store.Get(r.PathValue("id"))
 		if err != nil {
@@ -101,7 +102,7 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 			http.Error(w, words{"未対応のコメントがありません", "There are no open comments"}.in(r), http.StatusConflict)
 			return
 		}
-		writeJSON(w, map[string]bool{"waiting": a.sent.add(m.ID)})
+		writeJSON(w, map[string]bool{"waiting": a.sent.add(m.ID, m.Project)})
 	})))
 	// Whether the owner's agent waits in wait_for_comments, and whether the owner's stop holds; stop: the agents
 	// are told to stop waiting, now or when they call again (the app's settings, the page's comments).
@@ -152,23 +153,43 @@ func notResolvedWhy(m *store.Meta, not []string, may bool) map[string]string {
 // at most without anything sent).
 var waitMax, waitGap, stopFor = 30 * time.Second, 20 * time.Second, 30 * time.Minute
 
-// sent: the ids of artifacts whose comments the owner sent, oldest first, each taken by one waiting agent.
+// sent: the ids of artifacts whose comments the owner sent, oldest first, each taken by one waiting agent: one that
+// waits for its project, or for any.
 // ponytail: in memory: a restart forgets them (the comments stay open, to send again); on disk if that matters.
 type sent struct {
 	mu      sync.Mutex
-	ids     []string
-	wake    chan struct{} // closed when an id comes, or a stop
-	waiting int           // calls waiting now
-	last    time.Time     // when the last one ended
+	queue   []sentID
+	wake    chan struct{}        // closed when an id comes, or a stop
+	waiting map[string]int       // calls waiting now, by the project they wait for (lower case; "": any)
+	last    map[string]time.Time // when the last one for each ended
 	// When the owner asked the agents to stop: every call is told so, one waiting and one an agent makes after
 	// addressing comments, until one starts a new wait (the user asked it again) or stopFor passes. The calls
 	// carry no agent's name (no sessions): a new wait lifts it for all.
 	stopped time.Time
 }
 
-// waitingNow: one waits now, or did a moment ago (it calls again), and no stop holds; the caller holds mu
-func (s *sent) waitingNow() bool {
-	return !s.stoppedNow() && (s.waiting > 0 || time.Since(s.last) < waitGap)
+type sentID struct{ id, project string }
+
+// takes: an agent waiting for want gets an artifact of project; one of none goes to any
+func takes(want, project string) bool { return want == "" || project == "" || want == strings.ToLower(project) }
+
+// waitingFor: an agent that takes it waits now, or did a moment ago (it calls again), and no stop holds; the caller
+// holds mu
+func (s *sent) waitingFor(takes func(want string) bool) bool {
+	if s.stoppedNow() {
+		return false
+	}
+	for want, n := range s.waiting {
+		if n > 0 && takes(want) {
+			return true
+		}
+	}
+	for want, t := range s.last {
+		if time.Since(t) < waitGap && takes(want) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *sent) stoppedNow() bool { return !s.stopped.IsZero() && time.Since(s.stopped) < stopFor }
@@ -178,8 +199,12 @@ func (s *sent) stoppedNow() bool { return !s.stopped.IsZero() && time.Since(s.st
 func (s *sent) status() (waiting, recent, stopped bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	waiting, stopped = s.waitingNow(), s.stoppedNow()
-	return waiting, waiting || !stopped && !s.last.IsZero() && time.Since(s.last) < stopFor, stopped
+	waiting, stopped = s.waitingFor(func(string) bool { return true }), s.stoppedNow()
+	recent = waiting
+	for _, t := range s.last {
+		recent = recent || !stopped && time.Since(t) < stopFor
+	}
+	return waiting, recent, stopped
 }
 
 func (s *sent) stop() {
@@ -197,33 +222,40 @@ func (s *sent) wakeAll() {
 	}
 }
 
-// add queues id and says whether an agent is waiting
-func (s *sent) add(id string) bool {
+// add queues id (of project) and says whether an agent that takes it is waiting
+func (s *sent) add(id, project string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !slices.Contains(s.ids, id) {
-		s.ids = append(s.ids, id)
+	if !slices.ContainsFunc(s.queue, func(e sentID) bool { return e.id == id }) {
+		s.queue = append(s.queue, sentID{id, project})
 	}
 	s.wakeAll()
-	return s.waitingNow()
+	return s.waitingFor(func(want string) bool { return takes(want, project) })
 }
 
-// take waits up to d for ids and takes them all; keep drops those with nothing left to do. start: a new wait the
-// user asked for, which lifts the owner's stop. stop: the owner asked the agent to stop waiting.
-func (s *sent) take(ctx context.Context, d time.Duration, start bool, keep func(string) bool) (ids []string, stop bool) {
+// take waits up to d for ids and takes them all, those of project only when it isn't "" (the others stay for an
+// agent that takes them); keep drops those with nothing left to do. start: a new wait the user asked for, which lifts
+// the owner's stop. stop: the owner asked the agent to stop waiting.
+func (s *sent) take(ctx context.Context, d time.Duration, start bool, project string, keep func(string) bool) (ids []string, stop bool) {
+	want := strings.ToLower(project)
 	t := time.NewTimer(d)
 	defer t.Stop()
 	s.mu.Lock()
 	if start {
 		s.stopped = time.Time{}
 	}
-	s.waiting++
+	if s.waiting == nil {
+		s.waiting, s.last = map[string]int{}, map[string]time.Time{}
+	}
+	s.waiting[want]++
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		s.waiting--
+		if s.waiting[want]--; s.waiting[want] == 0 {
+			delete(s.waiting, want)
+		}
 		if ctx.Err() == nil { // gone (interrupted), it won't call again: not counted as waiting
-			s.last = time.Now()
+			s.last[want] = time.Now()
 		}
 		s.mu.Unlock()
 	}()
@@ -237,8 +269,14 @@ func (s *sent) take(ctx context.Context, d time.Duration, start bool, keep func(
 			s.mu.Unlock()
 			return nil, false
 		}
-		ids = s.ids
-		s.ids = nil
+		ids = nil
+		s.queue = slices.DeleteFunc(s.queue, func(e sentID) bool {
+			if takes(want, e.project) {
+				ids = append(ids, e.id)
+				return true
+			}
+			return false
+		})
 		if s.wake == nil {
 			s.wake = make(chan struct{})
 		}

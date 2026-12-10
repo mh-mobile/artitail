@@ -74,7 +74,7 @@ func TestWaitForComments(t *testing.T) {
 	}
 	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		a.sent.mu.Lock()
-		n := a.sent.waiting
+		n := a.sent.waiting[""]
 		a.sent.mu.Unlock()
 		if n == 2 {
 			break
@@ -218,16 +218,80 @@ func TestWaitEndsWithTheAgent(t *testing.T) {
 // A call whose agent is gone takes nothing: it stays for the next
 func TestGoneTakesNothing(t *testing.T) {
 	var s sent
-	s.add("a")
+	s.add("a", "")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if ids, _ := s.take(ctx, time.Second, false, func(string) bool { return true }); len(ids) != 0 {
+	if ids, _ := s.take(ctx, time.Second, false, "", func(string) bool { return true }); len(ids) != 0 {
 		t.Errorf("gone, took %v", ids)
 	}
 	if w, r, _ := s.status(); w || r {
 		t.Errorf("gone, still waiting %v, recent %v", w, r)
 	}
-	if ids, _ := s.take(context.Background(), time.Second, false, func(string) bool { return true }); !slices.Equal(ids, []string{"a"}) {
+	if ids, _ := s.take(context.Background(), time.Second, false, "", func(string) bool { return true }); !slices.Equal(ids, []string{"a"}) {
 		t.Errorf("the next: %v", ids)
+	}
+}
+
+// Each to the agent of its project: one waiting for another project doesn't take it, nor say it waits; one waiting for
+// any project does. Over MCP, project is the call's
+func TestWaitByProject(t *testing.T) {
+	defer func(g time.Duration) { waitGap = g }(waitGap)
+	waitGap = 0
+	all := func(string) bool { return true }
+	var s sent
+	if s.add("b1", "Repo-B") {
+		t.Error("none waiting, said one")
+	}
+	if ids, _ := s.take(context.Background(), 10*time.Millisecond, false, "repo-a", all); len(ids) != 0 {
+		t.Errorf("repo-a took %v", ids)
+	}
+	got := make(chan []string)
+	go func() { ids, _ := s.take(context.Background(), 2*time.Second, false, "repo-a", all); got <- ids }()
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		s.mu.Lock()
+		n := s.waiting["repo-a"]
+		s.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("repo-a not waiting")
+		}
+	}
+	if s.add("b2", "repo-b") {
+		t.Error("only repo-a waits, said one waits for repo-b's")
+	}
+	if !s.add("a1", "repo-a") {
+		t.Error("repo-a waits, said none")
+	}
+	if ids := <-got; !slices.Equal(ids, []string{"a1"}) {
+		t.Errorf("repo-a got %v", ids)
+	}
+	if ids, _ := s.take(context.Background(), time.Second, false, "REPO-B", all); !slices.Equal(ids, []string{"b1", "b2"}) {
+		t.Errorf("repo-b got %v", ids)
+	}
+	if ids, _ := s.take(context.Background(), time.Second, false, "", all); len(ids) != 0 {
+		t.Errorf("any got %v", ids)
+	}
+	// one of no project: to an agent of any
+	s.add("none", "")
+	if ids, _ := s.take(context.Background(), time.Second, false, "repo-a", all); !slices.Equal(ids, []string{"none"}) {
+		t.Errorf("none's: %v", ids)
+	}
+
+	a, app, _ := newTestApp(t)
+	a.Owner = theOwner
+	defer func(m time.Duration) { waitMax = m }(waitMax)
+	waitMax = 300 * time.Millisecond
+	body, ct := multipartBody(t, map[string]string{"project": "repo-c"}, map[string]string{"a.html": "x"})
+	m := publishOK(t, app, body, ct)
+	do(app, "POST", "/api/artifacts/"+m.ID+"/comments", `{"version":1,"text":"bigger"}`, page...)
+	do(app, "POST", "/api/artifacts/"+m.ID+"/send", "{}", page...)
+	owner := mcpClient(t, a)
+	if text, _ := call(t, owner, "wait_for_comments", map[string]any{"project": "repo-d"}); strings.Contains(text, m.ID) {
+		t.Errorf("another project's: %s", text)
+	}
+	if text, _ := call(t, owner, "wait_for_comments", map[string]any{"project": "repo-c"}); !strings.Contains(text, m.ID) {
+		t.Errorf("its project's: %s", text)
 	}
 }

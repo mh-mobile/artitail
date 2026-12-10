@@ -95,7 +95,7 @@ $("#cm-send").addEventListener("click", async () => {
   const id = cur?.id;
   if (!id) return;
   const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
-  const why = await cmSay(r, async r => t((await r.json()).waiting ? "待っているエージェントに送りました。" : "待っているエージェントはまだいません。次に待ちはじめたエージェントに渡ります。"));
+  const why = await cmSay(r, async r => t((await r.json()).waiting ? "待っているエージェントに送りました。" : "この成果物を受け取るエージェントは、まだ待っていません。待ちはじめたら渡ります。"));
   if (cur?.id === id) $("#ai-st").textContent = why;
   cmAgents();
 });

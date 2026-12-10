@@ -29,7 +29,7 @@ struct CommentsView: View {
                             run {
                                 sent = try await library.sendToAgent(id)
                                     ? "待っているエージェントに送りました。"
-                                    : "待っているエージェントはまだいません。次に待ちはじめたエージェントに渡ります。"
+                                    : "この成果物を受け取るエージェントは、まだ待っていません。待ちはじめたら渡ります。"
                             }
                         } label: { Label("待っているエージェントに送る", systemImage: "paperplane") }
                         // As the page: only the id goes (the agent reads the comments itself); the sheet also copies

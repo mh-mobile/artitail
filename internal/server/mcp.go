@@ -81,8 +81,9 @@ type EditIn struct {
 }
 
 type WaitIn struct {
-	Timeout int  `json:"timeout,omitempty" jsonschema:"seconds to wait: 30 at most, the default"`
-	Start   bool `json:"start,omitempty" jsonschema:"true on the first call after the user asks you to wait (it lifts a stop the owner made before); leave it out on the calls after"`
+	Timeout int    `json:"timeout,omitempty" jsonschema:"seconds to wait: 30 at most, the default"`
+	Start   bool   `json:"start,omitempty" jsonschema:"true on the first call after the user asks you to wait (it lifts a stop the owner made before); leave it out on the calls after"`
+	Project string `json:"project,omitempty" jsonschema:"the git repository you are working in, as for publish_artifact: only the comments on that project's artifacts come to you (the others wait for the agent of theirs). Omit to take any"`
 }
 
 // requestCtx carries the HTTP request's context to wait_for_comments: it ends when the agent goes.
@@ -437,7 +438,7 @@ comments are the owner's open comments: what they want changed, each written whi
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "wait_for_comments",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
-		Description: `Wait for the owner to send you their comments from ArtiTail (its "send to agent" button), for up to timeout seconds (30 at most, the default). ids are the artifacts whose open comments they sent, each given to one agent only: read the comments with get_artifact, and address them as it says (a new version, with resolves). Empty ids: nothing came in time; call again to keep waiting. Pass start: true on the first call after the user asks you to wait. stop: the owner asked you to stop waiting (from the app): don't call it again until the user asks, and tell them you stopped. For the owner's agents only.`,
+		Description: `Wait for the owner to send you their comments from ArtiTail (its "send to agent" button), for up to timeout seconds (30 at most, the default). ids are the artifacts whose open comments they sent, each given to one agent only: read the comments with get_artifact, and address them as it says (a new version, with resolves). Empty ids: nothing came in time; call again to keep waiting. Pass start: true on the first call after the user asks you to wait, and project (as for publish_artifact) on every call, so only your project's come to you. stop: the owner asked you to stop waiting (from the app): don't call it again until the user asks, and tell them you stopped. For the owner's agents only.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in WaitIn) (*mcp.CallToolResult, WaitOut, error) {
 		if req.Extra == nil || req.Extra.Header == nil || req.Extra.Header.Get(ownerHeader) == "" { // set by the /mcp wrapper
 			return nil, WaitOut{}, errors.New("only the owner's agents wait for their comments")
@@ -453,7 +454,7 @@ comments are the owner's open comments: what they want changed, each written whi
 			defer cancel()
 			defer context.AfterFunc(r, cancel)()
 		}
-		ids, stop := a.sent.take(ctx, d, in.Start, func(id string) bool {
+		ids, stop := a.sent.take(ctx, d, in.Start, in.Project, func(id string) bool {
 			m, err := a.Store.Get(id)
 			return err == nil && len(store.OpenComments(m)) > 0 // deleted, or addressed meanwhile: nothing to do
 		})

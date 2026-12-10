@@ -1300,12 +1300,12 @@
         }
       }
     },
-    "待っているエージェントはまだいません。次に待ちはじめたエージェントに渡ります。": {
+    "この成果物を受け取るエージェントは、まだ待っていません。待ちはじめたら渡ります。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No agent is waiting yet. The next one that waits gets them."
+            "value": "No agent that takes this artifact is waiting yet. It gets them once one waits."
           }
         }
       }
