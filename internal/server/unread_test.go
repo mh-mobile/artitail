@@ -84,6 +84,25 @@ func TestUnread(t *testing.T) {
 	if seen(m.ID, 4); func() bool { r, _ := unread(m.ID); return r }() {
 		t.Error("seen v4, still unread")
 	}
+	// Unread again, as the owner asks; another member can't
+	again := func(hdr ...string) int {
+		return do(app, "POST", "/api/artifacts/"+m.ID+"/seen", `{"version":4,"unread":true}`, append(append([]string{}, page...), hdr...)...).Code
+	}
+	if c := again(member...); c != 403 {
+		t.Errorf("another member's unread: %d", c)
+	}
+	if r, _ := unread(m.ID); r {
+		t.Error("another member made it unread")
+	}
+	if c := again(); c != 204 {
+		t.Errorf("unread: %d", c)
+	}
+	if r, d := unread(m.ID); !r || !d {
+		t.Errorf("unread again: row %v, detail %v", r, d)
+	}
+	if seen(m.ID, 4); func() bool { r, _ := unread(m.ID); return r }() {
+		t.Error("seen again, still unread")
+	}
 
 	// The owner's publish from the page is seen; another member's from the page, and an agent's, aren't
 	body, ct := multipartBody(t, map[string]string{"title": "t"}, map[string]string{"a.html": "x"})

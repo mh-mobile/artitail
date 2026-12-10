@@ -139,6 +139,14 @@ import Observation
         if let i = rows.firstIndex(where: { $0.id == id }) { rows[i] = readHere(rows[i]) }
     }
 
+    /// A row read or unread, as the owner asks from the list. Unread, the artifact shown beside it stays so (it's
+    /// read again when opened again)
+    func setRead(_ row: Row, read: Bool) async throws {
+        try await api.seen(row.id, version: row.version, unread: !read)
+        if read { seenHere[row.id] = row.version; unread.remove(row.id) } else { seenHere[row.id] = nil }
+        if let i = rows.firstIndex(where: { $0.id == row.id }) { rows[i].unread = read ? nil : true }
+    }
+
     private func readHere(_ r: Row) -> Row {
         guard r.unread == true, let v = seenHere[r.id], v >= r.version else { return r }
         var r = r

@@ -58,6 +58,7 @@ struct DigestView: View {
             }
             .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
         }
+        .presentationBackground(Color(uiColor: .systemBackground)) // glass let the list show through, back from a page
         .task {
             do {
                 // ponytail: the 200 newest of the list's project and device, as the list's page holds at most: the

@@ -299,6 +299,17 @@ import UniformTypeIdentifiers
     #expect(lib.rows.first?.unread == nil && !lib.unread.contains("a"))
     await lib.refresh() // the server still says unread
     #expect(lib.rows.first?.unread == nil && !lib.unread.contains("a"))
+
+    // Unread again from the list: it stays so beside it, read again when opened again
+    try await lib.setRead(try #require(lib.rows.first), read: false)
+    #expect(try JSONSerialization.jsonObject(with: server.seen.last?.httpBody ?? Data()) as? [String: AnyHashable] == ["version": 2, "unread": true])
+    await lib.refresh()
+    #expect(lib.rows.first?.unread == true)
+    await lib.seen("a", version: 2)
+    #expect(server.seen.count == 2)
+    await lib.open("a")
+    await lib.seen("a", version: 2)
+    #expect(server.seen.count == 3 && lib.rows.first?.unread == nil)
 }
 
 /// Settings' commands name this ArtiTail's /mcp, from its address (a path or a slash typed with it dropped)

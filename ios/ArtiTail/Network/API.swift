@@ -154,12 +154,13 @@ struct API: Sendable {
 
     /// The artifact done (off the list until a new version) or back; latest: the newest version seen (a newer one
     /// meanwhile: 409, not marked)
-    /// The owner saw version `version` (the latest, shown): it is read then, on every device
-    func seen(_ id: String, version: Int) async throws {
-        struct In: Encodable { let version: Int }
+    /// The owner saw version `version` (the latest, shown): it is read then, on every device. unread: the latest
+    /// unread again, as the owner asked
+    func seen(_ id: String, version: Int, unread: Bool = false) async throws {
+        struct In: Encodable { let version: Int; let unread: Bool? } // left out when false: as before
         var r = request("POST", url("api/artifacts/\(id)/seen"))
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try JSONEncoder().encode(In(version: version))
+        r.httpBody = try JSONEncoder().encode(In(version: version, unread: unread ? true : nil))
         _ = try await send(r)
     }
 

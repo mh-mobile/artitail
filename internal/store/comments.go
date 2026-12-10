@@ -134,6 +134,18 @@ func (s *Store) SetSeen(id string, v int) error {
 	return s.writeMeta(id, m)
 }
 
+// SetUnread puts the latest version back as unseen, as the owner asked (read already, else nothing is written)
+func (s *Store) SetUnread(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.get(id)
+	if err != nil || m.Unread() {
+		return err
+	}
+	m.Unseen = m.Version
+	return s.writeMeta(id, m)
+}
+
 // AddComment adds a comment on version v; at (seconds) is kept only when that version is a video.
 func (s *Store) AddComment(id string, v int, at *float64, text, by string) (*Meta, error) {
 	text = strings.TrimSpace(text)

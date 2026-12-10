@@ -33,6 +33,15 @@ struct ListView: View {
                         ForEach(rs) { row in
                             RowView(row: row, hit: library.hits[row.id], showProject: project.isEmpty, showBot: device.isEmpty, showDone: library.shown?.done == false) { pick($0) }
                                 .tag(row.id)
+                                .swipeActions(edge: .leading) {
+                                    if library.isOwner {
+                                        let on = row.unread == true
+                                        Button { read(row, on) } label: { // unread: read; read: unread again
+                                            Label(on ? "既読にする" : "未読に戻す", systemImage: on ? "envelope.open" : "envelope.badge")
+                                        }
+                                        .tint(.blue)
+                                    }
+                                }
                                 .swipeActions(edge: .trailing) {
                                     if library.isOwner {
                                         let on = row.done == true
@@ -95,6 +104,13 @@ struct ListView: View {
             selected = a.id
         }
         .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+    }
+
+    /// Read, or unread again
+    private func read(_ row: Row, _ read: Bool) {
+        Task {
+            do { try await library.setRead(row, read: read) } catch { self.error = Library.say(error) }
+        }
     }
 
     /// Done (off the list), or back

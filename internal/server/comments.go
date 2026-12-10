@@ -67,12 +67,20 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 	})))
 	// {version}: the owner saw that version (the viewer showed it). The latest, if unread, is read then; another
 	// device's dot goes on its next list. The owner's alone: another member looking doesn't make it read.
+	// {unread: true}: the latest unread again, as the owner asked (the app's list).
 	mux.HandleFunc("POST /api/artifacts/{id}/seen", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Version int }
+		var in struct {
+			Version int
+			Unread  bool
+		}
 		if !decodeBody(w, r, &in) {
 			return
 		}
-		if err := a.Store.SetSeen(r.PathValue("id"), in.Version); err != nil {
+		set := func() error { return a.Store.SetSeen(r.PathValue("id"), in.Version) }
+		if in.Unread {
+			set = func() error { return a.Store.SetUnread(r.PathValue("id")) }
+		}
+		if err := set(); err != nil {
 			a.httpErr(w, r, err)
 			return
 		}
