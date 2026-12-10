@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The unread, one card at a time: swiped left (or 完了) it's done, right (or あとで) it stays as it is; a tap reads it,
+/// The unread, one card at a time: swiped right (or 完了) it's done, left (or あとで) it stays as it is; a tap reads it,
 /// with the same two under the page. Each goes on to the next card; ↩ takes the last one back.
 struct DigestView: View {
     @Environment(Library.self) private var library
@@ -100,7 +100,7 @@ struct DigestView: View {
                     .gesture(DragGesture(minimumDistance: 20)
                         .onChanged { drag = $0.translation }
                         .onEnded { v in
-                            if abs(v.translation.width) > 110 { pass(done: v.translation.width < 0) } else { withAnimation(.snappy) { drag = .zero } }
+                            if abs(v.translation.width) > 110 { pass(done: v.translation.width > 0) } else { withAnimation(.snappy) { drag = .zero } }
                         })
                     .accessibilityAction(named: Text("完了")) { pass(done: true) }
                     .accessibilityAction(named: Text("あとで")) { pass(done: false) }
@@ -119,7 +119,7 @@ struct DigestView: View {
     @ViewBuilder
     private var stamp: some View {
         if abs(drag.width) > 40 {
-            let done = drag.width < 0
+            let done = drag.width > 0
             Label(done ? "完了" : "あとで", systemImage: done ? "checkmark" : "clock")
                 .font(.headline).foregroundStyle(.white)
                 .padding(.horizontal, 14).padding(.vertical, 8)
@@ -131,8 +131,9 @@ struct DigestView: View {
 
     @ViewBuilder
     private var choices: some View {
-        Button { pass(done: true) } label: { Label("完了", systemImage: "checkmark") }
+        // As the swipes: あとで on the left, 完了 on the right
         Button { pass(done: false) } label: { Label("あとで", systemImage: "clock") }
+        Button { pass(done: true) } label: { Label("完了", systemImage: "checkmark") }
     }
 
     /// The card on top gone by, done or kept; done, the server's told (and it's back on top if it can't be)
