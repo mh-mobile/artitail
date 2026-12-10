@@ -1,0 +1,213 @@
+import CoreGraphics
+import Foundation
+
+/// A JSON value, kept whole: what the app doesn't know of a board (keys an agent or Obsidian added) goes back as
+/// it came, its keys sorted
+enum JSON: Sendable, Hashable, Codable {
+    case null, bool(Bool), number(Double), string(String), array([JSON]), object([String: JSON])
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
+        else if let n = try? c.decode(Double.self) { self = .number(n) }
+        else if let s = try? c.decode(String.self) { self = .string(s) }
+        else if let a = try? c.decode([JSON].self) { self = .array(a) }
+        else { self = .object(try c.decode([String: JSON].self)) }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let b): try c.encode(b)
+        case .number(let n): try c.encode(n)
+        case .string(let s): try c.encode(s)
+        case .array(let a): try c.encode(a)
+        case .object(let o): try c.encode(o)
+        }
+    }
+
+    var string: String? { if case .string(let s) = self { s } else { nil } }
+    var number: Double? { if case .number(let n) = self { n } else { nil } }
+}
+
+/// What a draft of a board is: the board as edited, and the version (and file) it was read from
+struct BoardDraft: Sendable, Equatable {
+    let base: Int
+    let name: String
+    var board: Board
+}
+
+/// A board (.canvas, JSON Canvas 1.0, as internal/store/board.go reads it): nodes back to front, edges between
+/// them. Each keeps its own JSON; only what is edited changes, always as the server accepts it (whole pixels, a
+/// size, the plane's bounds, a preset color).
+struct Board: Sendable, Equatable {
+    var nodes: [Node]
+    var edges: [Edge]
+    var rest: [String: JSON] // the file's other keys
+
+    static let presets = ["1", "2", "3", "4", "5", "6"] // red, orange, yellow, green, cyan, purple
+    static let minSize = CGSize(width: 60, height: 40)
+    private static let plane = 1_000_000.0
+
+    struct Node: Identifiable, Sendable, Equatable {
+        var raw: [String: JSON]
+        var id: String { raw["id"]?.string ?? "" }
+        var type: String { raw["type"]?.string ?? "" }
+        var text: String { raw["text"]?.string ?? "" }
+        var color: String? { raw["color"]?.string }
+        var file: String? { raw["file"]?.string }
+        var url: String? { raw["url"]?.string }
+        var label: String? { raw["label"]?.string }
+        var frame: CGRect {
+            CGRect(x: raw["x"]?.number ?? 0, y: raw["y"]?.number ?? 0, width: raw["width"]?.number ?? 0, height: raw["height"]?.number ?? 0)
+        }
+        /// What it says, for a list or VoiceOver
+        var words: String {
+            let s = [text, label ?? "", url ?? "", file ?? ""].first { !$0.isEmpty } ?? ""
+            return s.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        fileprivate mutating func put(_ r: CGRect) {
+            func whole(_ v: CGFloat) -> JSON { .number(min(max(v.rounded(), -Board.plane), Board.plane)) }
+            raw["x"] = whole(r.minX)
+            raw["y"] = whole(r.minY)
+            raw["width"] = whole(max(r.width, Board.minSize.width))
+            raw["height"] = whole(max(r.height, Board.minSize.height))
+        }
+    }
+
+    struct Edge: Identifiable, Sendable, Equatable {
+        var raw: [String: JSON]
+        var id: String { raw["id"]?.string ?? "" }
+        var from: String { raw["fromNode"]?.string ?? "" }
+        var to: String { raw["toNode"]?.string ?? "" }
+        var fromSide: String? { raw["fromSide"]?.string }
+        var toSide: String? { raw["toSide"]?.string }
+        var fromArrow: Bool { raw["fromEnd"]?.string == "arrow" }
+        var toArrow: Bool { raw["toEnd"]?.string != "none" }
+        var color: String? { raw["color"]?.string }
+        var label: String? { raw["label"]?.string }
+    }
+
+    init(nodes: [Node] = [], edges: [Edge] = [], rest: [String: JSON] = [:]) {
+        self.nodes = nodes
+        self.edges = edges
+        self.rest = rest
+    }
+
+    init(_ data: Data) throws {
+        guard case .object(var o) = try JSONDecoder().decode(JSON.self, from: data) else { throw CocoaError(.fileReadCorruptFile) }
+        func list(_ k: String) -> [[String: JSON]] {
+            guard case .array(let a)? = o.removeValue(forKey: k) else { return [] }
+            return a.compactMap { if case .object(let x) = $0 { x } else { nil } }
+        }
+        nodes = list("nodes").map { Node(raw: $0) }
+        edges = list("edges").map { Edge(raw: $0) }
+        rest = o
+    }
+
+    func data() throws -> Data {
+        var o = rest
+        o["nodes"] = .array(nodes.map { .object($0.raw) })
+        o["edges"] = .array(edges.map { .object($0.raw) })
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try e.encode(JSON.object(o))
+    }
+
+    /// Where its nodes are (none: an empty square at the origin)
+    var bounds: CGRect {
+        nodes.map(\.frame).reduce(nil) { $0?.union($1) ?? $1 } ?? CGRect(x: 0, y: 0, width: 400, height: 300)
+    }
+
+    // MARK: editing
+
+    /// Moves a node by d. A group takes the nodes inside it along, as on the Mac.
+    mutating func move(_ id: String, by d: CGSize) {
+        guard let i = nodes.firstIndex(where: { $0.id == id }) else { return }
+        let g = nodes[i].frame
+        for k in nodes.indices where k == i || nodes[i].type == "group" && g.contains(nodes[k].frame) {
+            nodes[k].put(nodes[k].frame.offsetBy(dx: d.width, dy: d.height))
+        }
+    }
+
+    mutating func resize(_ id: String, to size: CGSize) {
+        guard let i = nodes.firstIndex(where: { $0.id == id }) else { return }
+        nodes[i].put(CGRect(origin: nodes[i].frame.origin, size: size))
+    }
+
+    mutating func setText(_ id: String, _ text: String) {
+        guard let i = nodes.firstIndex(where: { $0.id == id }) else { return }
+        nodes[i].raw[nodes[i].type == "group" ? "label" : "text"] = .string(text)
+    }
+
+    /// One of presets, or nil for none
+    mutating func setColor(_ id: String, _ color: String?) {
+        guard let i = nodes.firstIndex(where: { $0.id == id }) else { return }
+        nodes[i].raw["color"] = color.flatMap { Board.presets.contains($0) ? .string($0) : nil }
+    }
+
+    /// A new note, its middle at center, on top of the others; its id
+    @discardableResult
+    mutating func addNote(at center: CGPoint, text: String = "") -> String {
+        let id = Board.newID(), size = CGSize(width: 260, height: 120)
+        var n = Node(raw: ["id": .string(id), "type": .string("text"), "text": .string(text)])
+        n.put(CGRect(origin: CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2), size: size))
+        nodes.append(n)
+        return id
+    }
+
+    /// A node and the edges to and from it
+    mutating func delete(_ id: String) {
+        nodes.removeAll { $0.id == id }
+        edges.removeAll { $0.from == id || $0.to == id }
+    }
+
+    /// An arrow from a to b (none if they are one, or already joined that way)
+    mutating func connect(_ a: String, _ b: String) {
+        guard a != b, !edges.contains(where: { $0.from == a && $0.to == b }),
+              nodes.contains(where: { $0.id == a }), nodes.contains(where: { $0.id == b }) else { return }
+        edges.append(Edge(raw: ["id": .string(Board.newID()), "fromNode": .string(a), "toNode": .string(b)]))
+    }
+
+    mutating func disconnect(_ edge: String) { edges.removeAll { $0.id == edge } }
+
+    private static func newID() -> String { String((0..<16).map { _ in "0123456789abcdef".randomElement()! }) }
+
+    // MARK: drawing (as the server's page, internal/server/board.go)
+
+    /// An edge's curve: from the middle of one side to another's, leaving and arriving square to them; sides not
+    /// given are those that face each other
+    static func curve(_ a: CGRect, _ fromSide: String?, _ b: CGRect, _ toSide: String?) -> (p0: CGPoint, c1: CGPoint, c2: CGPoint, p3: CGPoint) {
+        var fs = fromSide, ts = toSide
+        if fs == nil || ts == nil {
+            let dx = b.midX - a.midX, dy = b.midY - a.midY
+            let (s, e) = abs(dx) > abs(dy) ? (dx < 0 ? ("left", "right") : ("right", "left")) : (dy < 0 ? ("top", "bottom") : ("bottom", "top"))
+            fs = fs ?? s
+            ts = ts ?? e
+        }
+        func side(_ r: CGRect, _ s: String?) -> (CGPoint, CGVector) {
+            switch s {
+            case "top": (CGPoint(x: r.midX, y: r.minY), CGVector(dx: 0, dy: -1))
+            case "bottom": (CGPoint(x: r.midX, y: r.maxY), CGVector(dx: 0, dy: 1))
+            case "left": (CGPoint(x: r.minX, y: r.midY), CGVector(dx: -1, dy: 0))
+            default: (CGPoint(x: r.maxX, y: r.midY), CGVector(dx: 1, dy: 0))
+            }
+        }
+        let (p, n) = side(a, fs), (q, m) = side(b, ts)
+        let k = max(40, hypot(q.x - p.x, q.y - p.y) / 3)
+        return (p, CGPoint(x: p.x + n.dx * k, y: p.y + n.dy * k), CGPoint(x: q.x + m.dx * k, y: q.y + m.dy * k), q)
+    }
+
+    /// A preset's color, or the hex itself; nil for none or one that isn't a color
+    static func hex(_ color: String?) -> String? {
+        guard let c = color else { return nil }
+        let presets = ["1": "#e5484d", "2": "#f76b15", "3": "#e2a336", "4": "#30a46c", "5": "#0ea5b7", "6": "#8b5cf6"]
+        if let p = presets[c] { return p }
+        if c.wholeMatch(of: /#[0-9a-fA-F]{6}/) != nil { return c }
+        if c.wholeMatch(of: /#[0-9a-fA-F]{3}/) != nil { return "#" + c.dropFirst().map { "\($0)\($0)" }.joined() }
+        return nil
+    }
+}

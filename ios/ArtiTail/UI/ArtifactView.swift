@@ -24,7 +24,7 @@ struct ArtifactView: View {
         Group {
             if let a = library.details[id], let files = library.filesURL, let ver = a.at(version) {
                 // The description over the page, as a bar the page scrolls under
-                Content(id: a.id, ver: ver, files: files, title: a.title, playhead: playhead)
+                Content(id: a.id, ver: ver, latest: a.version, files: files, title: a.title, playhead: playhead)
                     .safeAreaBar(edge: .top) { Header(artifact: a, ver: ver, select: select) }
                     .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
                     // the latest, shown: read. Not while the app isn't looked at (a video playing, locked): the
@@ -199,6 +199,7 @@ private struct Header: View {
 private struct Content: View {
     let id: String
     let ver: VersionInfo
+    let latest: Int
     let files: URL
     let title: String
     let playhead: Playhead
@@ -210,8 +211,10 @@ private struct Content: View {
         switch Kind(of: ver.entry) {
         case .html, .pdf:
             page(url) // to the screen's edges beside and below (as Kindle): under the side column's buttons
-        case .doc, .board: // the server's script-free rendering
+        case .doc: // the server's script-free rendering
             page(url.appending(queryItems: [URLQueryItem(name: "render", value: nil)]))
+        case .board:
+            BoardView(id: id, ver: ver, latest: latest, files: files)
         case .video:
             VideoView(url: url, playhead: playhead).ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture
         case .image where ver.entry.lowercased().hasSuffix(".svg"):

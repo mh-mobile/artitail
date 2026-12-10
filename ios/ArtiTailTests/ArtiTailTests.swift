@@ -556,3 +556,56 @@ import UniformTypeIdentifiers
     #expect(e.top?.id == "c" && e.left == 1 && e.past.count == 1)
     #expect(e.back()?.row.id == "a" && e.top?.id == "a")
 }
+
+/// A board goes back as it came but for what was edited: keys and node types the app doesn't know (nested too),
+/// numbers as numbers (0 and 1 not true or false; whole ones without ".0"), fractions, URLs without "\/", Japanese
+@Test func boardKeepsWhatItDoesntKnow() throws {
+    let src = #"""
+    {"nodes":[{"id":"a","type":"text","x":0,"y":1,"width":250.5,"height":120,"text":"# 見出し\nこんにちは","mine":{"deep":[1,true,null,"s"]}},
+              {"id":"b","type":"sticky","x":-10,"y":20,"width":100,"height":100,"flag":false}],
+     "edges":[{"id":"e","fromNode":"a","toNode":"b","toEnd":"none","extra":1}],
+     "url":"https://jsoncanvas.org/spec/1.0/","version":1}
+    """#
+    let b = try Board(Data(src.utf8))
+    let out = try b.data()
+    let text = String(decoding: out, as: UTF8.self)
+    #expect(try Board(out) == b)
+    #expect(try JSONDecoder().decode(JSON.self, from: out) == JSONDecoder().decode(JSON.self, from: Data(src.utf8)))
+    #expect(text.contains(#""x" : 0,"#) && text.contains("\"y\" : 1\n") && text.contains(#""width" : 250.5"#) && text.contains(#""height" : 120,"#))
+    #expect(!text.contains(".0,") && !text.contains(#"\/"#) && text.contains("こんにちは") && text.contains(#""flag" : false"#))
+    #expect(b.nodes[0].frame == CGRect(x: 0, y: 1, width: 250.5, height: 120) && b.nodes[1].type == "sticky" && !b.edges[0].toArrow)
+}
+
+/// Edits write only what the server takes (ParseBoard): whole pixels within the plane, a size, a preset color,
+/// ids of their own; a group moves the nodes inside it; a node deleted takes its edges along
+@Test func boardEditsAsTheServerTakes() throws {
+    var b = try Board(Data(#"""
+    {"nodes":[{"id":"g","type":"group","x":0,"y":0,"width":500,"height":500},{"id":"in","type":"text","x":10,"y":10,"width":100,"height":100},
+              {"id":"out","type":"text","x":600,"y":0,"width":100,"height":100}]}
+    """#.utf8))
+    b.move("g", by: CGSize(width: 10.4, height: -5.6))
+    #expect(b.nodes.map(\.frame.origin) == [CGPoint(x: 10, y: -6), CGPoint(x: 20, y: 4), CGPoint(x: 600, y: 0)])
+    b.move("out", by: CGSize(width: 5e6, height: 0))
+    #expect(b.nodes[2].frame.minX == 1_000_000)
+    b.resize("in", to: CGSize(width: 3, height: -9))
+    #expect(b.nodes[1].frame.size == Board.minSize)
+    b.setColor("in", "red;x")
+    #expect(b.nodes[1].color == nil)
+    b.setColor("in", "4")
+    #expect(b.nodes[1].color == "4")
+    let n = b.addNote(at: CGPoint(x: 100, y: 100), text: "新しい")
+    #expect(b.nodes.last?.id == n && n.count == 16 && b.nodes.last?.frame == CGRect(x: -30, y: 40, width: 260, height: 120))
+    b.connect("in", n)
+    b.connect("in", n)
+    b.connect("in", "in")
+    b.connect("in", "nowhere")
+    #expect(b.edges.count == 1 && b.edges[0].from == "in" && b.edges[0].to == n && b.edges[0].id != n)
+    b.setText("g", "枠")
+    #expect(b.nodes[0].label == "枠" && b.nodes[0].raw["text"] == nil)
+    b.delete(n)
+    #expect(b.edges.isEmpty && !b.nodes.contains { $0.id == n })
+    // Sides that face each other, as the server's page draws them
+    let c = Board.curve(CGRect(x: 0, y: 0, width: 100, height: 50), nil, CGRect(x: 300, y: 0, width: 100, height: 50), nil)
+    #expect(c.p0 == CGPoint(x: 100, y: 25) && c.p3 == CGPoint(x: 300, y: 25) && c.c1.x > 100 && c.c2.x < 300)
+    #expect(Board.hex("6") == "#8b5cf6" && Board.hex("#abc") == "#aabbcc" && Board.hex("red") == nil)
+}

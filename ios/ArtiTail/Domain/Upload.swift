@@ -10,11 +10,14 @@ struct UploadFile: Hashable, Sendable {
 enum UploadTarget: Hashable, Sendable {
     case new(title: String, tags: [String], project: String)
     case version(of: String)
+    /// A board edited: its other files kept, and refused if a version came after base (nil: not checked)
+    case board(of: String, base: Int?)
 
     var fields: [(String, String)] {
         switch self {
         case let .new(title, tags, project): [("title", title), ("tags", tags.joined(separator: ",")), ("project", project)]
         case let .version(id): [("id", id)]
+        case let .board(id, base): [("id", id), ("keep_files", "true")] + (base.map { [("base_version", String($0))] } ?? [])
         }
     }
 }

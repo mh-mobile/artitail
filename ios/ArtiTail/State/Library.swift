@@ -28,6 +28,9 @@ import Observation
     private(set) var related: [String: [Related]] = [:]
     /// Ones that couldn't be read, and why (deleted elsewhere: not found)
     private(set) var detailErrors: [String: String] = [:]
+    /// Boards being edited, by artifact, until saved or thrown away (kept while the app runs: another artifact
+    /// opened and this one again, the draft is there)
+    private(set) var drafts: [String: BoardDraft] = [:]
 
     @ObservationIgnored let api: API
     /// The newest read of the list: an older one's answer (another filter, or overtaken) is dropped
@@ -185,6 +188,27 @@ import Observation
         let a = try await api.upload(files, as: target, progress: progress)
         details[a.id] = a
         await refresh()
+        return a
+    }
+
+    /// A board of a version as it is stored
+    func board(_ id: String, _ ver: VersionInfo) async throws -> Board {
+        guard let files = filesURL else { throw CancellationError() }
+        return try Board(Data(try await api.text(fileURL(files, id, ver.version, ver.entry)).utf8))
+    }
+
+    func keep(_ id: String, draft: BoardDraft?) { drafts[id] = draft }
+
+    /// The draft as a new version, the other files kept. Not if a version came after the one it was read from
+    /// (409: the draft stays), unless over: then the draft is the latest, and the other one stays among the versions.
+    func save(_ id: String, over: Bool = false) async throws -> Artifact {
+        guard let d = drafts[id] else { throw CancellationError() }
+        let tmp = FileManager.default.temporaryDirectory.appending(path: "board-\(UUID().uuidString)")
+        try d.board.data().write(to: tmp)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let a = try await upload([UploadFile(url: tmp, name: d.name)], as: .board(of: id, base: over ? nil : d.base)) { _ in }
+        // Edited while it was sent: the rest of the draft builds on the version just made, not on the one before
+        if let now = drafts[id] { drafts[id] = now == d ? nil : BoardDraft(base: a.version, name: d.name, board: now.board) }
         return a
     }
 

@@ -1,0 +1,533 @@
+import SwiftUI
+
+/// A board (.canvas), drawn here: moved with a finger, zoomed with two, a double tap to see all of it. On the
+/// latest version it is edited (a note added, moved, resized, written, colored, joined or deleted) and saved as a
+/// new version of the version it was read from. The draft stays (Library.drafts) until saved or thrown away: a
+/// version an agent publishes meanwhile is said to be there, never put in its place, and the save is refused
+/// (409) until the owner says to save over it.
+struct BoardView: View {
+    @Environment(Library.self) private var library
+    @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let id: String
+    let ver: VersionInfo
+    let latest: Int
+    let files: URL
+
+    @State private var stored: BoardDraft? // the version shown, as read (base: its number)
+    @State private var failed: String?
+    @State private var scale: CGFloat = 1
+    @State private var offset = CGPoint.zero // a board's point p is at p × scale + offset
+    @State private var size = CGSize.zero
+    @State private var inset = EdgeInsets() // the bars and the side column over it
+    @State private var fitted = false
+    @State private var pinchStart: (scale: CGFloat, offset: CGPoint)?
+    @State private var panStart: (offset: CGPoint, at: CGSize)?
+    @State private var moving: BoardDraft? // as a move or a resize found it (its undo step)
+    @State private var pinched = false // a second finger came during a move: the move is taken back, the rest is a pinch
+    @State private var past: [Board] = []
+    @State private var selected: String?
+    @State private var joining: String? // the node an arrow goes from, till the one it goes to is tapped
+    @State private var writing: Writing?
+    @State private var busy = false
+    @State private var conflict = false
+    @State private var saved: Int?
+    @State private var comments = false
+    @State private var feel: Feel?
+    @State private var error: String?
+
+    private var draft: BoardDraft? { library.drafts[id] }
+    private var current: BoardDraft? { draft ?? stored }
+    private var editable: Bool { draft != nil || stored?.base == latest }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                Color(uiColor: .systemGroupedBackground)
+                if let b = current?.board {
+                    plane(b)
+                } else if let failed {
+                    ContentUnavailableView(failed, systemImage: "rectangle.on.rectangle.slash").frame(width: geo.size.width, height: geo.size.height)
+                } else {
+                    ProgressView().frame(width: geo.size.width, height: geo.size.height)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(pan)
+            .simultaneousGesture(pinch)
+            .onTapGesture(count: 2) { fit(animated: true) }
+            .onTapGesture { selected = nil; joining = nil }
+        }
+        .ignoresSafeArea(edges: [.bottom, .trailing]) // as a page: under the side column and the bottom
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { inset = $0; if !fitted { fit() } }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0; if !fitted { fit() } }
+        .overlay(alignment: .top) { banner }
+        .overlay(alignment: .bottom) { tools.padding(.bottom, 8) }
+        .task(id: ver.version) {
+            do {
+                stored = BoardDraft(base: ver.version, name: ver.entry, board: try await library.board(id, ver))
+                failed = nil
+                if !fitted { fit() }
+            } catch is CancellationError {
+            } catch {
+                if stored == nil { failed = Library.say(error) }
+            }
+        }
+        .sheet(item: $writing) { w in BoardText(text: w.text) { t in edit { $0.setText(w.id, t) } } }
+        .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil) }
+        .alert("保存する間に新しい版が出ました", isPresented: $conflict) {
+            Button("上書きして保存") { save(over: true) }
+            Button("下書きを捨てる", role: .destructive) { discard() }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("下書きはそのままです。上書きしても、出た版は版の一覧に残ります。")
+        }
+        .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+        .feels(feel, error: error)
+    }
+
+    // MARK: drawing
+
+    /// The nodes near what is seen (a board may have 2,000), groups under the edges, the others over them
+    @ViewBuilder private func plane(_ b: Board) -> some View {
+        let seen = CGRect(x: -offset.x / scale, y: -offset.y / scale, width: size.width / scale, height: size.height / scale)
+            .insetBy(dx: -200 / scale, dy: -200 / scale)
+        let near = b.nodes.filter { $0.frame.intersects(seen) }
+        ForEach(near.filter { $0.type == "group" }) { node($0) }
+        Canvas { ctx, _ in edges(ctx, b) }.allowsHitTesting(false).accessibilityHidden(true)
+        // the one selected over the others while it is (its place in the file stays)
+        ForEach(near.filter { $0.type != "group" && $0.id != selected } + near.filter { $0.type != "group" && $0.id == selected }) { node($0) }
+        if editable, joining == nil, let s = selected, let n = b.nodes.first(where: { $0.id == s }) { handle(n) }
+    }
+
+    private func node(_ n: Board.Node) -> some View {
+        let r = n.frame, on = selected == n.id || joining == n.id
+        return NodeFace(node: n, scale: scale, picture: picture(n))
+            .frame(width: r.width * scale, height: r.height * scale)
+            .overlay {
+                if on {
+                    RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
+                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: joining == n.id ? [6, 4] : []))
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { tap(n) }
+            .gesture(move(n), including: editable ? .all : .subviews)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(n.words.isEmpty ? String(localized: "空のメモ") : n.words))
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            .accessibilityActions {
+                if editable {
+                    if n.type == "text" || n.type == "group" { Button("書く") { write(n) } }
+                    Button("つなぐ") { joining = n.id; selected = nil }
+                    Button("削除") { delete(n) }
+                }
+            }
+            .position(x: r.midX * scale + offset.x, y: r.midY * scale + offset.y)
+    }
+
+    /// An image a file node names, of the version the board was read from; nil for another file, or a name that
+    /// would leave the version (/x, ../x)
+    private func picture(_ n: Board.Node) -> URL? {
+        guard n.type == "file", let f = n.file, let v = current?.base, !f.hasPrefix("/"),
+              !f.split(separator: "/").contains(".."), Kind(of: f) == .image, !f.lowercased().hasSuffix(".svg") else { return nil }
+        return fileURL(files, id, v, f)
+    }
+
+    private func edges(_ ctx: GraphicsContext, _ b: Board) {
+        var at: [String: CGRect] = [:]
+        for n in b.nodes where at[n.id] == nil { at[n.id] = n.frame }
+        let s = { (p: CGPoint) in CGPoint(x: p.x * scale + offset.x, y: p.y * scale + offset.y) }
+        for e in b.edges {
+            guard let f = at[e.from], let t = at[e.to] else { continue } // a node not there: nothing to join
+            let c = Board.curve(f, e.fromSide, t, e.toSide)
+            var path = Path()
+            path.move(to: s(c.p0))
+            path.addCurve(to: s(c.p3), control1: s(c.c1), control2: s(c.c2))
+            let shade: GraphicsContext.Shading = Board.hex(e.color).map { .color(Color(hex: $0)) } ?? .style(.secondary)
+            ctx.stroke(path, with: shade, lineWidth: max(1, 2.5 * scale))
+            if e.toArrow { arrow(ctx, s(c.p3), from: s(c.c2), shade) }
+            if e.fromArrow { arrow(ctx, s(c.p0), from: s(c.c1), shade) }
+            if let l = e.label, !l.isEmpty, 14 * scale >= 3 {
+                let m = CGPoint(x: (c.p0.x + 3 * c.c1.x + 3 * c.c2.x + c.p3.x) / 8, y: (c.p0.y + 3 * c.c1.y + 3 * c.c2.y + c.p3.y) / 8)
+                let text = ctx.resolve(Text(l).font(.system(size: 14 * scale)))
+                let sz = text.measure(in: CGSize(width: 400, height: 100)), p = s(m)
+                let box = CGRect(x: p.x - sz.width / 2 - 4, y: p.y - sz.height / 2 - 2, width: sz.width + 8, height: sz.height + 4)
+                ctx.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(Color(uiColor: .systemGroupedBackground)))
+                ctx.draw(text, at: p)
+            }
+        }
+    }
+
+    private func arrow(_ ctx: GraphicsContext, _ tip: CGPoint, from c: CGPoint, _ shade: GraphicsContext.Shading) {
+        let d = hypot(tip.x - c.x, tip.y - c.y)
+        guard d > 0 else { return }
+        let (ux, uy) = ((tip.x - c.x) / d, (tip.y - c.y) / d), l = max(6, 14 * scale), w = l / 2
+        var p = Path()
+        p.move(to: tip)
+        p.addLine(to: CGPoint(x: tip.x - ux * l - uy * w, y: tip.y - uy * l + ux * w))
+        p.addLine(to: CGPoint(x: tip.x - ux * l + uy * w, y: tip.y - uy * l - ux * w))
+        p.closeSubpath()
+        ctx.fill(p, with: shade)
+    }
+
+    /// The selected node's corner, dragged to resize it
+    private func handle(_ n: Board.Node) -> some View {
+        Circle().fill(Color(uiColor: .systemBackground)).stroke(Color.accentColor, lineWidth: 2.5).frame(width: 20, height: 20)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 1)
+                .onChanged { v in
+                    guard pinchStart == nil, !pinched else { return }
+                    if moving == nil { moving = current }
+                    guard var d = moving, let o = d.board.nodes.first(where: { $0.id == n.id }) else { return }
+                    d.board.resize(n.id, to: CGSize(width: o.frame.width + v.translation.width / scale, height: o.frame.height + v.translation.height / scale))
+                    put(d)
+                }
+                .onEnded { _ in ended() })
+            .position(x: n.frame.maxX * scale + offset.x, y: n.frame.maxY * scale + offset.y)
+            .accessibilityHidden(true)
+    }
+
+    // MARK: moving around
+
+    private var pan: some Gesture {
+        DragGesture(minimumDistance: 1)
+            .onChanged { v in
+                guard pinchStart == nil else { return } // two fingers: the pinch moves it
+                let s = panStart ?? (offset, v.translation)
+                panStart = s
+                offset = CGPoint(x: s.offset.x + v.translation.width - s.at.width, y: s.offset.y + v.translation.height - s.at.height)
+            }
+            .onEnded { _ in panStart = nil }
+    }
+
+    /// Zoomed about where the fingers began: what is under them stays there
+    private var pinch: some Gesture {
+        MagnifyGesture()
+            .onChanged { v in
+                if pinchStart == nil, let m = moving { // a finger on a node first: it isn't moved
+                    put(m)
+                    moving = nil
+                    pinched = true
+                }
+                let g = pinchStart ?? (scale, offset)
+                pinchStart = g
+                let s = min(max(g.scale * v.magnification, 0.05), 4), a = v.startLocation
+                offset = CGPoint(x: a.x - (a.x - g.offset.x) * s / g.scale, y: a.y - (a.y - g.offset.y) * s / g.scale)
+                scale = s
+            }
+            .onEnded { _ in pinchStart = nil; panStart = nil } // a finger left on: the pan goes on from here
+    }
+
+    /// All of it in what is seen (beside the side column, under the bars), at 1.5× at most
+    private func fit(animated: Bool = false) {
+        guard let b = current?.board, size.width > 0 else { return }
+        fitted = true
+        let r = b.bounds.insetBy(dx: -40, dy: -40)
+        let w = size.width - inset.leading - inset.trailing, h = size.height - inset.top - inset.bottom
+        let s = max(min(w / r.width, h / r.height, 1.5), 0.05)
+        let o = CGPoint(x: inset.leading + (w - r.width * s) / 2 - r.minX * s, y: inset.top + (h - r.height * s) / 2 - r.minY * s)
+        withAnimation(animated && !reduceMotion ? .snappy : nil) {
+            scale = s
+            offset = o
+        }
+    }
+
+    // MARK: editing
+
+    private func move(_ n: Board.Node) -> some Gesture {
+        DragGesture(minimumDistance: 2)
+            .onChanged { v in
+                guard pinchStart == nil, !pinched else { return }
+                if moving == nil {
+                    moving = current
+                    selected = n.id
+                }
+                guard var d = moving else { return }
+                d.board.move(n.id, by: CGSize(width: v.translation.width / scale, height: v.translation.height / scale))
+                put(d)
+            }
+            .onEnded { _ in ended() }
+    }
+
+    private func ended() {
+        if let m = moving, m.board != current?.board { past.append(m.board) }
+        moving = nil
+        pinched = false
+    }
+
+    private func tap(_ n: Board.Node) {
+        if let j = joining {
+            if j != n.id {
+                edit { $0.connect(j, n.id) }
+                feel = Feel(.success)
+            }
+            joining = nil
+            selected = n.id
+        } else if selected == n.id, editable, n.type == "text" || n.type == "group" {
+            write(n) // tapped again: write it
+        } else {
+            selected = n.id
+            feel = Feel(.selection)
+        }
+    }
+
+    private func write(_ n: Board.Node) {
+        writing = Writing(id: n.id, text: n.type == "group" ? n.label ?? "" : n.text)
+    }
+
+    private func delete(_ n: Board.Node) {
+        edit { $0.delete(n.id) }
+        selected = nil
+        feel = Feel(.impact(weight: .medium))
+    }
+
+    /// A note in the middle of what is seen, to write at once
+    private func add() {
+        let c = CGPoint(x: (inset.leading + (size.width - inset.leading - inset.trailing) / 2 - offset.x) / scale,
+                        y: (inset.top + (size.height - inset.top - inset.bottom) / 2 - offset.y) / scale)
+        var n = ""
+        edit { n = $0.addNote(at: c) }
+        selected = n
+        writing = Writing(id: n, text: "")
+        feel = Feel(.impact(weight: .light))
+    }
+
+    /// One change, as one undo step
+    private func edit(_ f: (inout Board) -> Void) {
+        guard editable, var d = current else { return }
+        let before = d.board
+        f(&d.board)
+        guard d.board != before else { return }
+        past.append(before)
+        if past.count > 100 { past.removeFirst() }
+        put(d)
+    }
+
+    /// The draft as it is now; none when it is the version it was read from again
+    private func put(_ d: BoardDraft) {
+        library.keep(id, draft: d == stored ? nil : d)
+        saved = nil
+    }
+
+    private func undo() {
+        guard var d = current, let b = past.popLast() else { return }
+        d.board = b
+        put(d)
+        selected = nil
+    }
+
+    private func discard() {
+        library.keep(id, draft: nil)
+        past = []
+        selected = nil
+        joining = nil
+    }
+
+    private func save(over: Bool = false) {
+        busy = true
+        selected = nil
+        Task {
+            defer { busy = false }
+            do {
+                let b = draft?.board
+                let a = try await library.save(id, over: over)
+                if let b { stored = BoardDraft(base: a.version, name: draft?.name ?? ver.entry, board: b) } // not the old one till it's read
+                past = []
+                saved = a.version
+                feel = Feel(.success)
+            } catch let e as APIError where e.status == 409 {
+                conflict = true
+                feel = Feel(.warning)
+            } catch {
+                self.error = Library.say(error)
+            }
+        }
+    }
+
+    // MARK: controls
+
+    /// The draft: from which version, whether another came since, and its save. Or the version just saved, to
+    /// tell the agent with a comment.
+    @ViewBuilder private var banner: some View {
+        if let d = draft {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("下書き").font(.subheadline.bold())
+                    Text(latest > d.base ? "新しい版 v\(latest) が出ています" : "v\(d.base) から")
+                        .font(.caption).foregroundStyle(latest > d.base ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                }
+                Spacer(minLength: 0)
+                Button { undo() } label: { Label("取り消す", systemImage: "arrow.uturn.backward") }
+                    .labelStyle(.iconOnly).disabled(past.isEmpty)
+                Menu {
+                    Button("下書きを捨てる", systemImage: "trash", role: .destructive) { discard() }
+                } label: { Label("その他", systemImage: "ellipsis") }
+                    .labelStyle(.iconOnly)
+                Button { save() } label: { if busy { ProgressView() } else { Text("保存") } }
+                    .buttonStyle(.glassProminent).disabled(busy)
+            }
+            .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.horizontal).padding(.top, 8)
+        } else if let v = saved {
+            HStack(spacing: 12) {
+                Label("v\(v) を保存しました", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.green)
+                Button("コメントで伝える") { comments = true }.buttonStyle(.glass)
+                Button { saved = nil } label: { Label("閉じる", systemImage: "xmark") }.labelStyle(.iconOnly)
+            }
+            .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.top, 8)
+        }
+    }
+
+    @ViewBuilder private var tools: some View {
+        if let b = current?.board {
+            HStack(spacing: 4) {
+                if !editable {
+                    Text("最新の版（v\(latest)）で編集できます").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12)
+                } else if joining != nil {
+                    Text("つなぐ先をタップ").font(.subheadline).padding(.horizontal, 12)
+                    Button("やめる") { joining = nil }.buttonStyle(.glass)
+                } else if let s = selected, let n = b.nodes.first(where: { $0.id == s }) {
+                    picked(n, b)
+                } else {
+                    Button { add() } label: { Label("メモを追加", systemImage: "plus") }.buttonStyle(.glassProminent)
+                }
+            }
+            .labelStyle(.iconOnly)
+            .controlSize(.large)
+            .padding(6)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.horizontal)
+        }
+    }
+
+    /// What can be done to the node selected
+    @ViewBuilder private func picked(_ n: Board.Node, _ b: Board) -> some View {
+        if n.type == "text" || n.type == "group" {
+            Button { write(n) } label: { Label("書く", systemImage: "pencil") }
+        }
+        if n.type == "link", let u = n.url.flatMap(URL.init(string:)), ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
+            Button { openURL(u) } label: { Label("開く", systemImage: "safari") }
+        }
+        Menu {
+            Button("なし") { edit { $0.setColor(n.id, nil) } }
+            ForEach(Array(zip(Board.presets, [String(localized: "赤"), String(localized: "オレンジ"), String(localized: "黄"),
+                                                 String(localized: "緑"), String(localized: "水色"), String(localized: "紫")])), id: \.0) { c, name in
+                Button { edit { $0.setColor(n.id, c) } } label: {
+                    Label { Text(name) } icon: { Image(systemName: n.color == c ? "checkmark.circle.fill" : "circle.fill").foregroundStyle(Color(hex: Board.hex(c) ?? "")) }
+                }
+            }
+        } label: { Label("色", systemImage: "paintpalette") }
+        Button { joining = n.id; selected = nil } label: { Label("つなぐ", systemImage: "arrow.right") }
+        let mine = b.edges.filter { $0.from == n.id || $0.to == n.id }
+        if !mine.isEmpty {
+            Menu {
+                ForEach(mine) { e in
+                    let other = b.nodes.first { $0.id == (e.from == n.id ? e.to : e.from) }?.words ?? ""
+                    Button(role: .destructive) { edit { $0.disconnect(e.id) } } label: {
+                        Text((e.from == n.id ? "→ " : "← ") + String(other.prefix(30)))
+                    }
+                }
+            } label: { Label("線を外す", systemImage: "scissors") }
+        }
+        Button(role: .destructive) { delete(n) } label: { Label("削除", systemImage: "trash") }
+        Button { selected = nil } label: { Label("選択をやめる", systemImage: "xmark") }
+    }
+}
+
+private struct Writing: Identifiable {
+    let id: String
+    let text: String
+}
+
+/// A node's text, written in a sheet. Kept when the sheet is swiped away, as with 完了; not with キャンセル.
+private struct BoardText: View {
+    @State var text: String
+    let done: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+    @State private var cancelled = false
+
+    var body: some View {
+        NavigationStack {
+            TextEditor(text: $text)
+                .focused($focused)
+                .padding(.horizontal)
+                .navigationTitle("メモ")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { cancelled = true; dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) { Button("完了") { dismiss() } }
+                }
+        }
+        .presentationDetents([.medium, .large])
+        .onAppear { focused = true }
+        .onDisappear { if !cancelled { done(text) } }
+    }
+}
+
+/// A node as the server's page draws it: a note's text (its headings bold, its lists with bullets), a group's
+/// label over its tint, a file's picture or name, a link
+private struct NodeFace: View {
+    let node: Board.Node
+    let scale: CGFloat
+    let picture: URL?
+
+    var body: some View {
+        let s = scale, tint = Board.hex(node.color).map { Color(hex: $0) }
+        let shape = RoundedRectangle(cornerRadius: 10 * s, style: .continuous)
+        ZStack(alignment: .topLeading) {
+            if node.type == "group" {
+                shape.fill((tint ?? .secondary).opacity(0.08))
+            } else {
+                shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+                shape.fill((tint ?? .clear).opacity(0.14))
+            }
+            if 15 * s >= 3 { // smaller can't be read: not laid out
+                switch node.type {
+                case "group":
+                    Text(node.label ?? "").font(.system(size: 17 * s, weight: .semibold)).padding(10 * s)
+                case "file":
+                    if let picture {
+                        CachedImage(url: picture) { p in
+                            if let i = p.image { i.resizable().scaledToFit() } else if p.error == nil { ProgressView() }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        Label(node.file ?? "", systemImage: "doc").font(.system(size: 14 * s)).padding(10 * s)
+                    }
+                case "link":
+                    Label(node.url ?? "", systemImage: "link").font(.system(size: 14 * s)).foregroundStyle(.tint).padding(10 * s)
+                default: // a note, and a kind of node this app doesn't know (its box)
+                    Text(boardText(node.text)).font(.system(size: 15 * s)).padding(.horizontal, 12 * s).padding(.vertical, 10 * s)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(tint ?? Color(uiColor: .separator), lineWidth: max(1, 2 * s)) }
+    }
+}
+
+/// A note's Markdown as a note shows it: inline marks, a heading's line bold, a list's lines with bullets
+func boardText(_ s: String) -> AttributedString {
+    var out = AttributedString()
+    for (i, line) in s.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+        if i > 0 { out += AttributedString("\n") }
+        var l = String(line), heading = false
+        if let r = l.range(of: #"^#{1,6}\s+"#, options: .regularExpression) {
+            l.removeSubrange(r)
+            heading = true
+        } else if let r = l.range(of: #"^\s*[-*+]\s+"#, options: .regularExpression) {
+            l.replaceSubrange(r, with: "• ")
+        }
+        var a = (try? AttributedString(markdown: l, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(l)
+        if heading { a.inlinePresentationIntent = .stronglyEmphasized }
+        out += a
+    }
+    return out
+}
