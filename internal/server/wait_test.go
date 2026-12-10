@@ -61,8 +61,8 @@ func TestWaitForComments(t *testing.T) {
 		t.Errorf("given twice: %v", ids)
 	}
 
-	// two waiting, one send: one of them gets it
-	waitMax = 1500 * time.Millisecond
+	// two waiting, one send: one of them gets it; said waiting, though none ended a moment ago
+	waitMax, waitGap = 1500*time.Millisecond, 0
 	var mu sync.Mutex
 	var got [][]string
 	var wg sync.WaitGroup
@@ -73,8 +73,11 @@ func TestWaitForComments(t *testing.T) {
 		a.sent.mu.Lock()
 		n := a.sent.waiting
 		a.sent.mu.Unlock()
-		if n == 2 || time.Now().After(deadline) {
+		if n == 2 {
 			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d waiting", n)
 		}
 	}
 	if _, w := send(); !w {
@@ -86,7 +89,7 @@ func TestWaitForComments(t *testing.T) {
 	}
 
 	// addressed meanwhile: not given
-	waitMax, waitGap = 300*time.Millisecond, 0
+	waitMax = 300 * time.Millisecond
 	send()
 	do(app, "PATCH", "/api/artifacts/"+m.ID+"/comments/"+comments(t, a, m.ID)[0].ID, `{"done":true}`, page...)
 	if ids := wait(); len(ids) != 0 {
