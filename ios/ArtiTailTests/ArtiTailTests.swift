@@ -519,3 +519,20 @@ import UniformTypeIdentifiers
     #expect(f.map(\.name) == ["image.gif"])
     #expect(try String(contentsOf: #require(f.first).url, encoding: .utf8) == UTType.gif.identifier)
 }
+
+/// The cards: passed in turn, taken back last first with what became of each, none past the end
+@Test func deckPassesAndTakesBack() {
+    let rows = ["a", "b", "c"].map { Row(id: $0, title: $0, entry: "index.html", version: 1, updated: .now) }
+    var d = Deck(rows)
+    #expect(d.top?.id == "a" && d.next?.id == "b" && d.left == 3)
+    d.pass(done: true)
+    d.pass(done: false)
+    #expect(d.top?.id == "c" && d.next == nil && d.left == 1)
+    let b = d.back()
+    #expect(b?.row.id == "b" && b?.done == false && d.top?.id == "b")
+    let a = d.back()
+    #expect(a?.row.id == "a" && a?.done == true && d.top?.id == "a")
+    #expect(d.back() == nil)
+    for _ in 0..<5 { d.pass(done: true) }
+    #expect(d.top == nil && d.left == 0 && d.past.count == 3)
+}

@@ -15,6 +15,7 @@ struct ListView: View {
     @State private var error: String?
     @State private var showSettings = false
     @State private var add: AddSource?
+    @State private var digesting = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
 
@@ -71,6 +72,11 @@ struct ListView: View {
         .refreshable { await library.refresh() }
         .navigationTitle("ArtiTail")
         .toolbar {
+            if library.isOwner { // the unread: the server tells the owner only
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { digesting = true } label: { Label("未読をさばく", systemImage: "rectangle.stack") }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showSettings = true } label: { Label("設定", systemImage: "gearshape") }
             }
@@ -82,6 +88,8 @@ struct ListView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .fullScreenCover(isPresented: $digesting) { DigestView(filter: filter) }
+        .onChange(of: selected) { digesting = false } // a notification or a widget opened one: shown, not under the cards
         .adding($add, project: project.isEmpty || project == Filter.noProject ? nil : library.facets.spelled(project)) { a in
             follow(a)
             selected = a.id
