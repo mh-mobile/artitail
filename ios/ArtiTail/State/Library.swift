@@ -172,6 +172,8 @@ import Observation
 
     /// The open comments to the agent waiting for them; whether one is
     func sendToAgent(_ id: String) async throws -> Bool { try await api.sendToAgent(id) }
+    func agentWaiting() async throws -> Bool { try await api.agentWaiting() }
+    func stopAgents() async throws { try await api.stopAgents() }
 
     func deleteComment(_ id: String, comment: String) async throws {
         put(try await api.deleteComment(id, comment: comment))

@@ -103,6 +103,15 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]bool{"waiting": a.sent.add(m.ID)})
 	})))
+	// Whether the owner's agent waits in wait_for_comments; stop: every one waiting, or calling again in a moment,
+	// is told to stop (the app's settings).
+	mux.HandleFunc("GET /api/agents/waiting", a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]bool{"waiting": a.sent.isWaiting()})
+	}))
+	mux.HandleFunc("POST /api/agents/stop", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
+		a.sent.stop()
+		w.WriteHeader(http.StatusNoContent)
+	})))
 	mux.HandleFunc("DELETE /api/artifacts/{id}/comments/{cid}", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		m, err := a.Store.DeleteComment(r.PathValue("id"), r.PathValue("cid"))
 		if err != nil {
@@ -148,6 +157,30 @@ type sent struct {
 	wake    chan struct{} // closed when an id comes
 	waiting int           // calls waiting now
 	last    time.Time     // when the last one ended
+	// Calls until then are told to stop: those waiting, and those an agent makes after one ended (waitGap).
+	// ponytail: an agent busy longer than that (publishing) waits again after; a stop it keeps if that matters
+	stopUntil time.Time
+}
+
+func (s *sent) isWaiting() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waitingNow()
+}
+
+// waitingNow: one waits now, or did a moment ago (it calls again); the caller holds mu
+func (s *sent) waitingNow() bool {
+	return time.Now().After(s.stopUntil) && (s.waiting > 0 || time.Since(s.last) < waitGap)
+}
+
+func (s *sent) stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopUntil = time.Now().Add(waitGap)
+	if s.wake != nil {
+		close(s.wake)
+		s.wake = nil
+	}
 }
 
 // add queues id and says whether an agent is waiting
@@ -161,11 +194,12 @@ func (s *sent) add(id string) bool {
 		close(s.wake)
 		s.wake = nil
 	}
-	return s.waiting > 0 || time.Since(s.last) < waitGap
+	return s.waitingNow()
 }
 
-// take waits up to d for ids and takes them all; keep drops those with nothing left to do.
-func (s *sent) take(ctx context.Context, d time.Duration, keep func(string) bool) []string {
+// take waits up to d for ids and takes them all; keep drops those with nothing left to do. stop: the owner
+// asked the agent to stop waiting.
+func (s *sent) take(ctx context.Context, d time.Duration, keep func(string) bool) (ids []string, stop bool) {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	s.mu.Lock()
@@ -179,7 +213,11 @@ func (s *sent) take(ctx context.Context, d time.Duration, keep func(string) bool
 	}()
 	for {
 		s.mu.Lock()
-		ids := s.ids
+		if time.Now().Before(s.stopUntil) {
+			s.mu.Unlock()
+			return nil, true
+		}
+		ids = s.ids
 		s.ids = nil
 		if s.wake == nil {
 			s.wake = make(chan struct{})
@@ -187,14 +225,14 @@ func (s *sent) take(ctx context.Context, d time.Duration, keep func(string) bool
 		wake := s.wake
 		s.mu.Unlock()
 		if ids = slices.DeleteFunc(ids, func(id string) bool { return !keep(id) }); len(ids) > 0 {
-			return ids
+			return ids, false
 		}
 		select {
 		case <-wake:
 		case <-t.C:
-			return nil
+			return nil, false
 		case <-ctx.Done():
-			return nil
+			return nil, false
 		}
 	}
 }

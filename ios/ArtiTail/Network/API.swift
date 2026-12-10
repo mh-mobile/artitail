@@ -179,6 +179,20 @@ struct API: Sendable {
         return try (decode(await send(r)) as Out).waiting
     }
 
+    /// Whether the owner's agent waits for comments (wait_for_comments)
+    func agentWaiting() async throws -> Bool {
+        struct Out: Decodable { let waiting: Bool }
+        return try (await get("api/agents/waiting") as Out).waiting
+    }
+
+    /// Every agent waiting for comments told to stop
+    func stopAgents() async throws {
+        var r = request("POST", url("api/agents/stop"))
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = Data("{}".utf8)
+        _ = try await send(r)
+    }
+
     func deleteComment(_ id: String, comment: String) async throws -> Artifact {
         try await write("DELETE", "api/artifacts/\(id)/comments/\(comment)", Optional<Int>.none)
     }

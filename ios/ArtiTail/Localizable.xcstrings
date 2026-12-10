@@ -1340,6 +1340,56 @@
         }
       }
     },
+    "待っています": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting"
+          }
+        }
+      }
+    },
+    "いません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        }
+      }
+    },
+    "コメントを待つエージェント": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent waiting for comments"
+          }
+        }
+      }
+    },
+    "待つのをやめさせる": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop it waiting"
+          }
+        }
+      }
+    },
+    "やめさせると、待っているエージェントはすべて待つのをやめます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every agent waiting stops waiting."
+          }
+        }
+      }
+    },
     "戻す": {
       "localizations": {
         "en": {

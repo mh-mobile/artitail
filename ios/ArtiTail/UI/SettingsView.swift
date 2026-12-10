@@ -8,6 +8,8 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var notifications: UNAuthorizationStatus?
     @State private var leaving = false
+    @State private var waiting: Bool? // an agent waits for comments: the owner's
+    @State private var error: String?
 
     var body: some View {
         NavigationStack {
@@ -45,6 +47,27 @@ struct SettingsView: View {
                 } footer: {
                     Text("共有リンク、アイコンの色などは、Web のページで使えます。")
                 }
+                if let library = server.library, let waiting {
+                    Section {
+                        LabeledContent {
+                            waiting ? Text("待っています") : Text("いません")
+                        } label: {
+                            Label { Text("コメントを待つエージェント") } icon: { Tile("hourglass", .teal) }
+                        }
+                        if waiting {
+                            Button("待つのをやめさせる", role: .destructive) {
+                                Task {
+                                    do {
+                                        try await library.stopAgents()
+                                        self.waiting = false
+                                    } catch { self.error = Library.say(error) }
+                                }
+                            }
+                        }
+                    } footer: {
+                        Text("やめさせると、待っているエージェントはすべて待つのをやめます。")
+                    }
+                }
                 Section {
                     Button { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(u) } } label: {
                         SettingRow("通知", "bell.badge.fill", .red, value: say(notifications))
@@ -76,6 +99,8 @@ struct SettingsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } } }
             // Read again on coming back from the Settings app
             .task { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+            .task { waiting = try? await server.library?.agentWaiting() } // another member's: 403, no row
+            .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 Task { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
             }

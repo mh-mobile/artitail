@@ -100,3 +100,69 @@ func TestWaitForComments(t *testing.T) {
 		t.Error("no one waiting, said waiting")
 	}
 }
+
+// The owner's stop: the agents waiting are told to stop, and so is one calling again a moment after; then waiting
+// works again. Another member can't see or stop them.
+func TestStopWaiting(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	a.Owner = func(r *http.Request) (bool, error) { return r.Header.Get("X-Member") == "", nil }
+	defer func(m, g time.Duration) { waitMax, waitGap = m, g }(waitMax, waitGap)
+	waitMax, waitGap = 3*time.Second, 500*time.Millisecond
+	owner := mcpClient(t, a)
+	wait := func() WaitOut {
+		t.Helper()
+		text, isErr := call(t, owner, "wait_for_comments", map[string]any{})
+		var out WaitOut
+		if isErr || json.Unmarshal([]byte(text), &out) != nil {
+			t.Fatalf("wait_for_comments: %s", text)
+		}
+		return out
+	}
+	waiting := func(hdr ...string) (int, bool) {
+		rec := do(app, "GET", "/api/agents/waiting", "", hdr...)
+		var out struct{ Waiting bool }
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out.Waiting
+	}
+	stop := func(hdr ...string) int {
+		return do(app, "POST", "/api/agents/stop", "{}", append(append([]string{}, page...), hdr...)...).Code
+	}
+
+	if c, w := waiting(); c != 200 || w {
+		t.Errorf("none waits: %d %v", c, w)
+	}
+	got := make(chan WaitOut)
+	go func() { got <- wait() }()
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, w := waiting(); w {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("not waiting")
+		}
+	}
+	if c, _ := waiting("X-Member", "1"); c != 403 {
+		t.Errorf("another member asked: %d", c)
+	}
+	if c := stop("X-Member", "1"); c != 403 {
+		t.Errorf("another member stopped: %d", c)
+	}
+	start := time.Now()
+	if c := stop(); c != 204 {
+		t.Errorf("stop: %d", c)
+	}
+	if out := <-got; !out.Stop || time.Since(start) > time.Second {
+		t.Errorf("the one waiting: %+v after %v", out, time.Since(start))
+	}
+	if out := wait(); !out.Stop { // calling again at once
+		t.Errorf("called again: %+v", out)
+	}
+	if _, w := waiting(); w {
+		t.Error("stopped, said waiting")
+	}
+	time.Sleep(waitGap)
+	waitMax = 200 * time.Millisecond
+	if out := wait(); out.Stop { // asked to wait again later
+		t.Errorf("later: %+v", out)
+	}
+}
