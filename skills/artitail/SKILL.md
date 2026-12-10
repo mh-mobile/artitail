@@ -1,6 +1,6 @@
 ---
 name: artitail
-description: Publish what you make for the user (HTML pages, reports, diagrams, slides, videos, PDFs, Markdown) to their ArtiTail, and revise it from their comments. Use when you made something the user should look at, when they ask to see, share or keep a result, or when they ask you to address their comments on an artifact. Needs the artitail MCP server.
+description: Publish what you make for the user (HTML pages, reports, diagrams, slides, videos, PDFs, Markdown) to their ArtiTail, and revise it from their comments. Use when you made something the user should look at, when they ask to see, share or keep a result, when they ask you to address their comments on an artifact, or when they ask you to wait for the comments they send from the app. Needs the artitail MCP server.
 ---
 
 # ArtiTail
