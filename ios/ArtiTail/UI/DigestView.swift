@@ -20,10 +20,22 @@ struct DigestView: View {
                 if let deck {
                     if let row = deck.top {
                         cards(row, behind: deck.next)
-                    } else {
+                    } else if deck.rows.isEmpty {
                         ContentUnavailableView {
                             Label("未読はありません", systemImage: "checkmark.circle")
                         } actions: {
+                            Button("閉じる") { dismiss() }
+                        }
+                    } else { // all gone through: the later ones are unread still
+                        let done = deck.past.filter { $0 }.count
+                        ContentUnavailableView {
+                            Label("最後まで見ました", systemImage: "checkmark.circle")
+                        } description: {
+                            Text("完了 \(done)・あとで \(deck.past.count - done)")
+                        } actions: {
+                            if done < deck.past.count {
+                                Button("あとでにしたものをもう一度") { Task { await load() } }.buttonStyle(.borderedProminent)
+                            }
                             Button("閉じる") { dismiss() }
                         }
                     }
@@ -59,15 +71,18 @@ struct DigestView: View {
             .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
         }
         .presentationBackground(Color(uiColor: .systemBackground)) // glass let the list show through, back from a page
-        .task {
-            do {
-                // ponytail: the 200 newest of the list's project and device, as the list's page holds at most: the
-                // unread are new versions, so newest
-                let p = try await library.api.list(Filter(project: filter.project, device: filter.device), limit: 200)
-                deck = Deck(p.artifacts.filter { $0.unread == true })
-            } catch {
-                failed = Library.say(error)
-            }
+        .task { await load() }
+    }
+
+    private func load() async {
+        deck = nil
+        do {
+            // ponytail: the 200 newest of the list's project and device, as the list's page holds at most: the
+            // unread are new versions, so newest
+            let p = try await library.api.list(Filter(project: filter.project, device: filter.device), limit: 200)
+            deck = Deck(p.artifacts.filter { $0.unread == true })
+        } catch {
+            failed = Library.say(error)
         }
     }
 

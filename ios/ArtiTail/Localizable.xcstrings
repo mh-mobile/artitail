@@ -1310,6 +1310,36 @@
         }
       }
     },
+    "最後まで見ました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You've gone through them all"
+          }
+        }
+      }
+    },
+    "完了 %lld・あとで %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done %lld · Later %lld"
+          }
+        }
+      }
+    },
+    "あとでにしたものをもう一度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go through the later ones again"
+          }
+        }
+      }
+    },
     "戻す": {
       "localizations": {
         "en": {
