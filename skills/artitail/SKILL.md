@@ -16,7 +16,7 @@ ArtiTail keeps what agents make, with every version, on the user's tailnet. They
 | `update_artifact` | title, description, tags, project or related, without a new version |
 | `wait_for_comments` | waiting for the owner to send you their comments from the app |
 
-An older ArtiTail has no `patch_artifact` nor `lines`: use `publish_artifact` with `keep_files`, and `get_artifact` without `lines`.
+An older ArtiTail has no `patch_artifact` nor `lines`: use `publish_artifact` with `keep_files`, and `get_artifact` without `lines`. One that refuses `project` in `wait_for_comments`: call it without.
 
 If the tools aren't there, the user connects you once (Settings › Connect an agent in ArtiTail shows the command with their address):
 
@@ -58,7 +58,7 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
 
 When the user asks you to wait for their comments (they send them from the app's comments with "Send to your waiting agent"):
 
-1. Call `wait_for_comments` with `start: true` (it waits up to 30 seconds; `start` lifts a stop the owner made before). Leave `start` out on the calls after.
+1. Call `wait_for_comments` with `start: true` and `project` (the repository you work in, as for `publish_artifact`; then only that project's comments come to you, and the others wait for their own agent). It waits up to 30 seconds; `start` lifts a stop the owner made before. Pass the same `project` on every call, and leave `start` out on the calls after.
 2. For each id in `ids`, address its comments as in "Answering comments" above, and tell the user what you published.
 3. Call it again. Empty `ids` means nothing came yet: keep calling, in the foreground, until the user says stop, the answer has `stop: true` (they stopped it from the app or the page), or about 30 minutes pass with nothing. Then say you stopped, and that they can ask you to wait again.
 
