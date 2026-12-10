@@ -258,7 +258,7 @@ func askTextFile(p string) bool {
 var askTextExt = map[string]bool{}
 
 func init() {
-	for _, e := range strings.Fields("tsx ts jsx js mjs cjs md mdx markdown txt json yaml yml toml py go rs swift sh srt vtt csv") {
+	for _, e := range strings.Fields("tsx ts jsx js mjs cjs md mdx markdown canvas txt json yaml yml toml py go rs swift sh srt vtt csv") {
 		askTextExt["."+e] = true
 	}
 }

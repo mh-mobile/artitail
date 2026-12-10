@@ -210,7 +210,7 @@ private struct Content: View {
         switch Kind(of: ver.entry) {
         case .html, .pdf:
             page(url) // to the screen's edges beside and below (as Kindle): under the side column's buttons
-        case .doc: // the server's script-free rendering
+        case .doc, .board: // the server's script-free rendering
             page(url.appending(queryItems: [URLQueryItem(name: "render", value: nil)]))
         case .video:
             VideoView(url: url, playhead: playhead).ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture

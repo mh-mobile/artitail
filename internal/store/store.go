@@ -570,6 +570,13 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if len(files) == 0 {
 		return nil, ErrNoFiles
 	}
+	for _, p := range files { // a board the app couldn't draw or edit is refused here, not found broken there
+		if IsBoard(p) {
+			if err := checkBoard(filepath.Join(tmp, filepath.FromSlash(p))); err != nil {
+				return nil, err
+			}
+		}
+	}
 	// On the disk before any meta lists them (synced in the order they are committed)
 	if err := syncTree(tmp); err != nil {
 		return nil, err
@@ -807,7 +814,7 @@ func pickEntry(want string, files []string) string {
 		if f == "index.html" {
 			return 0
 		}
-		for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg .heic .heif .avif"} {
+		for i, exts := range []string{".html .htm", ".canvas", ".mp4 .mov .m4v .webm", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg .heic .heif .avif"} {
 			if strings.Contains(exts+" ", strings.ToLower(path.Ext(f))+" ") && path.Ext(f) != "" {
 				return 1 + i
 			}

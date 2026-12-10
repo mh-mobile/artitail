@@ -164,7 +164,7 @@ $("#shm-link").addEventListener("click", () => {
   $("#shm").close();
   $("#sh-what").textContent = t("「{0}」", shareFor.title) + " v" + shareFor.v;
   // What a link opens: what its page shows, as the server decides (shareShows in share_public.go)
-  const { entry, files } = shareFor, page = ["HTML", "Markdown"].includes(kind(entry));
+  const { entry, files } = shareFor, page = ["HTML", "Markdown", "ボード"].includes(kind(entry));
   const reach = page ? files : kind(entry) === "画像" ? files.filter(f => kind(f) === "画像") : [entry];
   $("#sh-js").hidden = !reach.some(f => /\.(x?html?|xht|svg|xml)$/i.test(f)); // only pages that can run script
   $("#sh-reach").textContent = reach.length === 1 ? t("リンクから開けるのは {0} だけです。", entry)

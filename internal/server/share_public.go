@@ -114,7 +114,7 @@ func (a *App) ShareHandler(base string) http.Handler {
 				return
 			}
 			to := "/s/" + token + "/" + escapePath(v.Entry)
-			if isMarkdown(v.Entry) {
+			if isMarkdown(v.Entry) || store.IsBoard(v.Entry) {
 				to += "?render"
 			}
 			http.Redirect(w, r, to, http.StatusFound)
@@ -162,7 +162,7 @@ p{margin:0 0 4px}p+p{color:#6e6e73;font-size:15px}@media(prefers-color-scheme:da
 `
 
 // shareFile returns the stored name of file name of version v, and whether a link serves it: what its page
-// shows (the share dialog counts them by the same rule, ui/js). HTML and Markdown may load any file of
+// shows (the share dialog counts them by the same rule, ui/js). HTML, Markdown and boards may load any file of
 // their version, photos are shown together, anything else is its entry alone. A page's spelling of a name
 // (case, Unicode form) finds the file as the disk would, and the rule applies to the file found.
 func shareFile(v store.VersionInfo, name string) (string, bool) {
@@ -172,7 +172,7 @@ func shareFile(v store.VersionInfo, name string) (string, bool) {
 	}
 	f := v.Files[i]
 	switch ext := strings.ToLower(path.Ext(v.Entry)); {
-	case f == v.Entry, isMarkdown(v.Entry), ext == ".html", ext == ".htm":
+	case f == v.Entry, isMarkdown(v.Entry), store.IsBoard(v.Entry), ext == ".html", ext == ".htm":
 		return f, true
 	}
 	return f, isImage(v.Entry) && isImage(f)

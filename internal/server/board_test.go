@@ -1,0 +1,139 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"artitail/internal/store"
+)
+
+// A board is drawn without scripts: everything it says is text, a link only http(s), a file only one of its version
+// (an image as an image), and a color only a color. The artifact's entry is the board, not an image it shows.
+func TestBoardRender(t *testing.T) {
+	_, app, files := newTestApp(t)
+	board := `{"nodes":[
+	 {"id":"g","type":"group","x":-100,"y":-100,"width":900,"height":600,"label":"<i>grp</i>","color":"6"},
+	 {"id":"t","type":"text","x":0,"y":0,"width":250,"height":100.5,"text":"<script>alert(1)</script>\n**b**","color":"#ff0000","extra":{"kept":1}},
+	 {"id":"p","type":"file","x":300,"y":0,"width":200,"height":200,"file":"pic.png"},
+	 {"id":"up","type":"file","x":300,"y":300,"width":200,"height":50,"file":"../x.png"},
+	 {"id":"abs","type":"file","x":300,"y":400,"width":200,"height":50,"file":"/etc/passwd"},
+	 {"id":"js","type":"file","x":0,"y":400,"width":200,"height":50,"file":"javascript:alert(1)"},
+	 {"id":"l","type":"link","x":0,"y":200,"width":250,"height":60,"url":"javascript:alert(1)"},
+	 {"id":"l2","type":"link","x":0,"y":300,"width":250,"height":60,"url":"https://example.org/?a=\"><x"},
+	 {"id":"s","type":"sticky","x":600,"y":0,"width":100,"height":100}],
+	"edges":[{"id":"e","fromNode":"t","toNode":"p","label":"<b>go</b>","color":"2"},{"id":"gone","fromNode":"t","toNode":"nowhere"}]}`
+	body, ct := multipartBody(t, nil, map[string]string{"pic.png": "\x89PNG", "b.canvas": board, "sub/c.canvas": board})
+	m := publishOK(t, app, body, ct)
+	if m.Entry != "b.canvas" {
+		t.Errorf("entry %q: the board, not the image it shows", m.Entry)
+	}
+	get := func(p string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", p, nil)
+		req.Host = "example.com:8081"
+		files.ServeHTTP(rr, req)
+		return rr
+	}
+	rr := get("/" + m.ID + "/v1/b.canvas?render")
+	h, csp := rr.Body.String(), rr.Header().Get("Content-Security-Policy")
+	if rr.Code != 200 || !strings.HasPrefix(rr.Header().Get("Content-Type"), "text/html") || strings.Contains(csp, "allow-scripts") ||
+		!strings.Contains(csp, "default-src 'none'") || !strings.Contains(csp, "img-src http://example.com:8081 data:") {
+		t.Fatalf("%d %q %q", rr.Code, rr.Header().Get("Content-Type"), csp)
+	}
+	for _, want := range []string{
+		`&lt;script&gt;alert(1)&lt;/script&gt;`, `&lt;i&gt;grp&lt;/i&gt;`, `&lt;b&gt;go&lt;/b&gt;`,
+		`src="./pic.png"`, `href="./javascript:alert%281%29"`, `href="https://example.org/?a=&#34;&gt;&lt;x"`,
+		`--c:#ff0000`, `--c:#8b5cf6`, `stroke="#f76b15"`, `<main class="b"`,
+	} {
+		if !strings.Contains(h, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	for _, not := range []string{"<script", `href="javascript:`, `x.png"`, `/etc/passwd"`, "<i>", "<b>go"} {
+		if strings.Contains(h, not) {
+			t.Errorf("the page has %s", not)
+		}
+	}
+	if n := strings.Count(h, "<path d=\"M"); n != 2 { // the edge and its arrow; not the one to a node that isn't there
+		t.Errorf("%d paths", n)
+	}
+	// In a folder, its files are found from the version's top
+	if h := get("/" + m.ID + "/v1/sub/c.canvas?render").Body.String(); !strings.Contains(h, `src=".././pic.png"`) {
+		t.Errorf("a board in a folder: %s", h)
+	}
+	// As it is, without ?render: its JSON, not a page
+	if rr := get("/" + m.ID + "/v1/b.canvas"); !strings.HasPrefix(rr.Header().Get("Content-Type"), "application/json") {
+		t.Errorf("raw: %q", rr.Header().Get("Content-Type"))
+	}
+}
+
+// A color that isn't one never reaches the page, even from a board that wasn't checked on the way in
+func TestBoardPageColor(t *testing.T) {
+	h := string(boardPage(&store.Board{Nodes: []store.BoardNode{{ID: "a", Type: "text", Width: 1, Height: 1, Color: "red;background:url(//x)"}, {ID: "b", Width: 1, Height: 1}},
+		Edges: []store.BoardEdge{{ID: "e", FromNode: "a", ToNode: "b", Color: `"/><script>`}}}, "t", ""))
+	if strings.Contains(h, "url(") || strings.Contains(h, "<script") || !strings.Contains(h, `stroke="var(--edge)"`) {
+		t.Errorf("%s", h)
+	}
+}
+
+// One that can't be drawn is refused on the way in, saying why: from the page, curl, publish_artifact and
+// patch_artifact. What may change between tools (unknown keys and types, numbers with fractions, an edge to a
+// node not there) is let through.
+func TestBoardRefused(t *testing.T) {
+	a, app, files := newTestApp(t)
+	nodes := func(n int) string {
+		var s []string
+		for i := range n {
+			s = append(s, `{"id":"n`+string(rune('a'+i%26))+strings.Repeat("x", i/26)+`","type":"text","x":0,"y":0,"width":1,"height":1}`)
+		}
+		return `{"nodes":[` + strings.Join(s, ",") + `]}`
+	}
+	for _, bad := range []string{
+		`not json`, `[]`, `{"nodes":{}}`, `{"nodes":[{"type":"text","x":0,"y":0,"width":1,"height":1}]}`,
+		`{"nodes":[{"id":"a","x":0,"y":0,"width":1,"height":1},{"id":"a","x":0,"y":0,"width":1,"height":1}]}`,
+		`{"nodes":[{"id":"a","x":0,"y":0,"width":0,"height":1}]}`, `{"nodes":[{"id":"a","x":1e300,"y":0,"width":1,"height":1}]}`,
+		`{"nodes":[{"id":"a","x":0,"y":0,"width":1,"height":"1"}]}`,
+		`{"nodes":[{"id":"a","x":0,"y":0,"width":1,"height":1,"color":"red;background:url(//x)"}]}`,
+		`{"edges":[{"fromNode":"a","toNode":"b"}]}`, `{"edges":[{"id":"e","fromNode":"a","toNode":"b","color":"#12345"}]}`,
+		nodes(2001), `{` + strings.Repeat(" ", store.BoardMax) + `}`,
+	} {
+		body, ct := multipartBody(t, nil, map[string]string{"b.canvas": bad})
+		rec := post(app, body, ct, "Accept-Language", "ja")
+		if rec.Code != 400 || !strings.HasPrefix(rec.Body.String(), "ボード: ") || len(bad) > store.BoardMax && !strings.Contains(rec.Body.String(), "大きすぎます") {
+			t.Errorf("%.60s: %d %s", bad, rec.Code, rec.Body)
+		}
+	}
+	for _, ok := range []string{`{}`, `{"nodes":[],"edges":[]}`, nodes(2000),
+		`{"nodes":[{"id":"a","type":"sticky","x":0.5,"y":-3.25,"width":1.5,"height":1,"mine":[1]}],"edges":[{"id":"e","fromNode":"a","toNode":"z"}],"x":1}`} {
+		body, ct := multipartBody(t, nil, map[string]string{"b.canvas": ok})
+		publishOK(t, app, body, ct)
+	}
+
+	cs := mcpClient(t, a)
+	text, isErr := call(t, cs, "publish_artifact", map[string]any{"title": "b", "project": "", "files": []map[string]any{{"path": "b.canvas", "content": `{"nodes":[{"id":"a"}]}`}}})
+	if !isErr || !strings.Contains(text, "board: node \"a\"") {
+		t.Errorf("publish_artifact: %v %s", isErr, text)
+	}
+	text, isErr = call(t, cs, "publish_artifact", map[string]any{"title": "b", "project": "", "files": []map[string]any{{"path": "b.canvas", "content": nodes(1)}}})
+	var out PublishOut
+	if json.Unmarshal([]byte(text), &out); isErr || out.ID == "" {
+		t.Fatalf("publish_artifact: %s", text)
+	}
+	if text, isErr = call(t, cs, "patch_artifact", map[string]any{"id": out.ID, "edits": []map[string]any{{"old": `"width":1`, "new": `"width":-1`}}}); !isErr || !strings.Contains(text, "board:") {
+		t.Errorf("patch_artifact: %v %s", isErr, text)
+	}
+
+	// One kept from before boards were checked shows its source, not an error or a broken page
+	os.WriteFile(filepath.Join(a.Store.Dir(), out.ID, "v1", "b.canvas"), []byte(`{"nodes":[{"id":"<x>"}]}`), 0o600)
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/"+out.ID+"/v1/b.canvas?render", nil)
+	req.Host = "example.com:8081"
+	files.ServeHTTP(rr, req)
+	if h := rr.Body.String(); rr.Code != 200 || !strings.Contains(h, "&lt;x&gt;") || strings.Contains(h, `<main class="b"`) || !strings.Contains(rr.Header().Get("Content-Security-Policy"), "sandbox;") {
+		t.Errorf("a board that can't be drawn: %d %s", rr.Code, h)
+	}
+}

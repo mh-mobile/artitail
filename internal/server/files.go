@@ -24,7 +24,7 @@ var etagKey = func() (k [32]byte) { rand.Read(k[:]); return }()
 
 func init() {
 	// Not in Go's builtin table; without them, hosts lacking a system MIME DB serve octet-stream (nosniff => won't play/render).
-	for ext, typ := range map[string]string{".mov": "video/quicktime", ".m4v": "video/mp4", ".md": "text/markdown; charset=utf-8", ".markdown": "text/markdown; charset=utf-8"} {
+	for ext, typ := range map[string]string{".mov": "video/quicktime", ".m4v": "video/mp4", ".md": "text/markdown; charset=utf-8", ".markdown": "text/markdown; charset=utf-8", ".canvas": "application/json; charset=utf-8"} {
 		mime.AddExtensionType(ext, typ)
 	}
 }
@@ -116,7 +116,7 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 		r.URL.RawQuery = "" // not ?render or ?source: the file as it is
 	}
 	_, render := r.URL.Query()["render"]
-	render = render && isMarkdown(name)
+	render = render && (isMarkdown(name) || store.IsBoard(name))
 	_, source := r.URL.Query()["source"]
 	if (render || source) && cache != "no-store" {
 		cache = "no-cache"
@@ -128,6 +128,10 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 		n := mdMax >> 20
 		serveSource(w, strings.NewReader(words{fmt.Sprintf("このファイルは大きすぎるので（%d MB まで）、ここには表示できません。", n),
 			fmt.Sprintf("This file is too large to show here (%d MB at most).", n)}.in(r)), title)
+		return
+	}
+	if render && store.IsBoard(name) {
+		serveBoard(w, r, f, name, title, origin)
 		return
 	}
 	if render {

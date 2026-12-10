@@ -58,8 +58,8 @@ function show() {
   $("#cmt .n").hidden = !open; $("#cmt .n").textContent = open;
   $("#cmt").setAttribute("aria-label", open ? t("コメント（未対応 {0}）", open) : t("コメント"));
   if (cm && $("#ai").open) renderCm();
-  // HTML, Markdown and SVG can also be read as text. On until another artifact is opened.
-  const canSrc = ver && (["HTML", "Markdown"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
+  // HTML, Markdown, boards and SVG can also be read as text. On until another artifact is opened.
+  const canSrc = ver && (["HTML", "Markdown", "ボード"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
   const src = canSrc && srcFor === a.id;
   $("#src").hidden = !canSrc;
   $("#src").setAttribute("aria-pressed", String(!!src));
@@ -111,14 +111,14 @@ function show() {
     $("#body").replaceChildren(f);
     return;
   }
-  // Markdown is viewed through the server's script-free rendering.
-  const url = fileURL(a.id, ver.version, ver.entry) + (kind(ver.entry) === "Markdown" ? "?render" : "");
+  // Markdown and boards are viewed through the server's script-free rendering.
+  const url = fileURL(a.id, ver.version, ver.entry) + (["Markdown", "ボード"].includes(kind(ver.entry)) ? "?render" : "");
   $("#full").href = url;
   let v;
   switch (kind(ver.entry)) {
     // A link it opens in a new tab is an ordinary page there, not one in this sandbox (blank or broken). Safe: a page
     // of the files origin opened so is still sandboxed by that origin's own CSP, which also decides it for HTML.
-    case "HTML": case "Markdown": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"); break;
+    case "HTML": case "Markdown": case "ボード": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"); break;
     // #t=0.1 makes iOS paint the first frame instead of a black box before play.
     case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
     case "画像": {

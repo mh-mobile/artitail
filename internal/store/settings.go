@@ -22,7 +22,7 @@ type Settings struct {
 
 // The kinds a color may be set for (the page's icon names: ui/js KINDS), and how a color is written.
 var (
-	ColorKinds = []string{"html", "video", "pdf", "doc", "image", "file"}
+	ColorKinds = []string{"html", "video", "pdf", "doc", "board", "image", "file"}
 	reColor    = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 )
 

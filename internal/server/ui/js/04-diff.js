@@ -1,6 +1,6 @@
 // ==== Diff: the version shown against the one before it in its history ====
 // The server says which files changed; the text of a changed one is compared here, line by line
-const TEXTY = /\.(html?|css|m?js|cjs|jsx|tsx?|mdx?|markdown|txt|json|ya?ml|toml|py|go|rs|swift|sh|srt|vtt|csv|svg|xml)$/i;
+const TEXTY = /\.(html?|css|m?js|cjs|jsx|tsx?|mdx?|markdown|canvas|txt|json|ya?ml|toml|py|go|rs|swift|sh|srt|vtt|csv|svg|xml)$/i;
 // The lines of y against x: [" ", line] kept, ["-", line] gone, ["+", line] new. null: too long to compare here
 function lineDiff(x, y) {
   let p = 0, s = 0;

@@ -123,7 +123,7 @@ struct Hit: Sendable, Decodable, Hashable {
 
 /// What a file is, by its name: as the page's kind() (ui/js/01-shared.js)
 enum Kind: String, Sendable, CaseIterable {
-    case html, video, pdf, doc, image, file
+    case html, video, pdf, doc, board, image, file
 
     init(of name: String) {
         let ext = (name as NSString).pathExtension.lowercased()
@@ -132,6 +132,7 @@ enum Kind: String, Sendable, CaseIterable {
         case "mp4", "mov", "m4v", "webm": self = .video
         case "pdf": self = .pdf
         case "md", "markdown": self = .doc
+        case "canvas": self = .board
         case "png", "jpg", "jpeg", "gif", "webp", "svg", "heic", "heif", "avif": self = .image
         default: self = .file
         }
@@ -144,6 +145,7 @@ enum Kind: String, Sendable, CaseIterable {
         case .video: "#8b5cf6"
         case .pdf: "#e5484d"
         case .doc: "#3b82f6"
+        case .board: "#f59e0b"
         case .image: "#30a46c"
         case .file: "#8e8e93"
         }
@@ -155,6 +157,7 @@ enum Kind: String, Sendable, CaseIterable {
         case .video: "play.rectangle.fill"
         case .pdf: "doc.richtext"
         case .doc: "doc.text"
+        case .board: "rectangle.connected.to.line.below"
         case .image: "photo"
         case .file: "doc"
         }
@@ -166,6 +169,7 @@ enum Kind: String, Sendable, CaseIterable {
         case .video: String(localized: "動画")
         case .pdf: "PDF"
         case .doc: "Markdown"
+        case .board: String(localized: "ボード")
         case .image: String(localized: "画像")
         case .file: String(localized: "ファイル")
         }

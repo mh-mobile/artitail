@@ -12,6 +12,7 @@ const EN = {
   "ほかはすべて完了です": "Everything else is done",
   "動画": "Video",
   "画像": "Image",
+  "ボード": "Board",
   "ファイル": "File",
   "たった今": "just now",
   "今日": "Today",

@@ -18,7 +18,7 @@ struct FileDiff: Hashable, Sendable, Decodable, Identifiable {
 
     /// Text that can be compared line by line (the page's TEXTY)
     var isText: Bool {
-        ["html", "htm", "css", "js", "mjs", "cjs", "jsx", "ts", "tsx", "md", "mdx", "markdown", "txt", "json", "yml", "yaml", "toml",
+        ["html", "htm", "css", "js", "mjs", "cjs", "jsx", "ts", "tsx", "md", "mdx", "markdown", "canvas", "txt", "json", "yml", "yaml", "toml",
          "py", "go", "rs", "swift", "sh", "srt", "vtt", "csv", "svg", "xml"].contains((name as NSString).pathExtension.lowercased())
     }
 
