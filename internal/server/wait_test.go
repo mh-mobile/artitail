@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -8,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // The owner sends an artifact's open comments to their agent waiting in wait_for_comments: it gets the id, only
@@ -101,47 +104,56 @@ func TestWaitForComments(t *testing.T) {
 	}
 }
 
-// The owner's stop: the agents waiting are told to stop, and so is one calling again a moment after; then waiting
-// works again. Another member can't see or stop them.
+// The owner's stop: the agents waiting are told to stop, and so is one calling again later (done addressing
+// comments), until a new wait starts (the user asked again) or stopFor passes. Another member can't see or stop them.
 func TestStopWaiting(t *testing.T) {
 	a, app, _ := newTestApp(t)
 	a.Owner = func(r *http.Request) (bool, error) { return r.Header.Get("X-Member") == "", nil }
-	defer func(m, g time.Duration) { waitMax, waitGap = m, g }(waitMax, waitGap)
-	waitMax, waitGap = 3*time.Second, 500*time.Millisecond
+	defer func(m, g, f time.Duration) { waitMax, waitGap, stopFor = m, g, f }(waitMax, waitGap, stopFor)
+	waitMax, waitGap = 3*time.Second, 200*time.Millisecond
 	owner := mcpClient(t, a)
-	wait := func() WaitOut {
+	wait := func(args map[string]any) WaitOut {
 		t.Helper()
-		text, isErr := call(t, owner, "wait_for_comments", map[string]any{})
+		text, isErr := call(t, owner, "wait_for_comments", args)
 		var out WaitOut
 		if isErr || json.Unmarshal([]byte(text), &out) != nil {
 			t.Fatalf("wait_for_comments: %s", text)
 		}
 		return out
 	}
-	waiting := func(hdr ...string) (int, bool) {
+	var recent bool
+	status := func(hdr ...string) (code int, waiting, stopped bool) {
 		rec := do(app, "GET", "/api/agents/waiting", "", hdr...)
-		var out struct{ Waiting bool }
+		var out struct{ Waiting, Recent, Stopped bool }
 		json.Unmarshal(rec.Body.Bytes(), &out)
-		return rec.Code, out.Waiting
+		recent = out.Recent
+		return rec.Code, out.Waiting, out.Stopped
 	}
 	stop := func(hdr ...string) int {
 		return do(app, "POST", "/api/agents/stop", "{}", append(append([]string{}, page...), hdr...)...).Code
 	}
 
-	if c, w := waiting(); c != 200 || w {
-		t.Errorf("none waits: %d %v", c, w)
+	if c, w, st := status(); c != 200 || w || st || recent {
+		t.Errorf("none waits: %d %v %v %v", c, w, st, recent)
 	}
 	got := make(chan WaitOut)
-	go func() { got <- wait() }()
+	waitMax = 200 * time.Millisecond
+	wait(map[string]any{"start": true})
+	time.Sleep(2 * waitGap)
+	if _, w, _ := status(); w || !recent { // ended a while ago: addressing comments, maybe
+		t.Errorf("a while after: waiting %v, recent %v", w, recent)
+	}
+	waitMax = 3 * time.Second
+	go func() { got <- wait(nil) }()
 	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if _, w := waiting(); w {
+		if _, w, _ := status(); w {
 			break
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("not waiting")
 		}
 	}
-	if c, _ := waiting("X-Member", "1"); c != 403 {
+	if c, _, _ := status("X-Member", "1"); c != 403 {
 		t.Errorf("another member asked: %d", c)
 	}
 	if c := stop("X-Member", "1"); c != 403 {
@@ -154,15 +166,65 @@ func TestStopWaiting(t *testing.T) {
 	if out := <-got; !out.Stop || time.Since(start) > time.Second {
 		t.Errorf("the one waiting: %+v after %v", out, time.Since(start))
 	}
-	if out := wait(); !out.Stop { // calling again at once
-		t.Errorf("called again: %+v", out)
+	time.Sleep(2 * waitGap) // an agent done addressing comments, calling again
+	if out := wait(nil); !out.Stop {
+		t.Errorf("called again later: %+v", out)
 	}
-	if _, w := waiting(); w {
-		t.Error("stopped, said waiting")
+	if _, w, st := status(); w || !st || recent {
+		t.Errorf("stopped: waiting %v, stopped %v, recent %v", w, st, recent)
 	}
-	time.Sleep(waitGap)
 	waitMax = 200 * time.Millisecond
-	if out := wait(); out.Stop { // asked to wait again later
-		t.Errorf("later: %+v", out)
+	if out := wait(map[string]any{"start": true}); out.Stop { // the user asked it to wait again
+		t.Errorf("a new wait: %+v", out)
+	}
+	if _, _, st := status(); st {
+		t.Error("a new wait left the stop")
+	}
+	stop()
+	stopFor = 100 * time.Millisecond
+	time.Sleep(stopFor)
+	if out := wait(nil); out.Stop {
+		t.Errorf("after stopFor: %+v", out)
+	}
+}
+
+// An agent interrupted while it waits: its call ends then, and what is sent after is kept for the next one
+func TestWaitEndsWithTheAgent(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	a.Owner = theOwner
+	defer func(m, g time.Duration) { waitMax, waitGap = m, g }(waitMax, waitGap)
+	waitMax, waitGap = 5*time.Second, 0
+	m := publish(t, app, "", map[string]string{"a.html": "x"})
+	do(app, "POST", "/api/artifacts/"+m.ID+"/comments", `{"version":1,"text":"bigger"}`, page...)
+	owner := mcpClient(t, a)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	owner.CallTool(ctx, &mcp.CallToolParams{Name: "wait_for_comments", Arguments: map[string]any{}})
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if w, _, _ := a.sent.status(); !w {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("still waiting after the agent went")
+		}
+	}
+	do(app, "POST", "/api/artifacts/"+m.ID+"/send", "{}", page...)
+	waitMax = 300 * time.Millisecond
+	if text, _ := call(t, owner, "wait_for_comments", map[string]any{}); !strings.Contains(text, m.ID) {
+		t.Errorf("the next one: %s", text)
+	}
+}
+
+// A call whose agent is gone takes nothing: it stays for the next
+func TestGoneTakesNothing(t *testing.T) {
+	var s sent
+	s.add("a")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if ids, _ := s.take(ctx, time.Second, false, func(string) bool { return true }); len(ids) != 0 {
+		t.Errorf("gone, took %v", ids)
+	}
+	if ids, _ := s.take(context.Background(), time.Second, false, func(string) bool { return true }); !slices.Equal(ids, []string{"a"}) {
+		t.Errorf("the next: %v", ids)
 	}
 }

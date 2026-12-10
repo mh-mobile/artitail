@@ -180,10 +180,7 @@ struct API: Sendable {
     }
 
     /// Whether the owner's agent waits for comments (wait_for_comments)
-    func agentWaiting() async throws -> Bool {
-        struct Out: Decodable { let waiting: Bool }
-        return try (await get("api/agents/waiting") as Out).waiting
-    }
+    func agentWaiting() async throws -> AgentsWaiting { try await get("api/agents/waiting") }
 
     /// Every agent waiting for comments told to stop
     func stopAgents() async throws {
@@ -340,4 +337,12 @@ extension URLCache {
         try? FileManager.default.setAttributes(complete, ofItemAtPath: dir.path) // made by an earlier run: files made in it take its class
         return URLCache(memoryCapacity: 64 << 20, diskCapacity: 500 << 20, directory: dir)
     }()
+}
+
+/// waiting: an agent waits for comments; recent: or did a while ago (it may be addressing them, to wait again);
+/// stopped: the owner told them to stop
+struct AgentsWaiting: Decodable, Equatable {
+    let waiting: Bool
+    let recent: Bool
+    let stopped: Bool
 }

@@ -10,6 +10,7 @@ struct DigestView: View {
     @State private var deck: Deck?
     @State private var failed: String?
     @State private var reading: String?
+    @State private var opened: Set<String> = [] // cards whose page was read here: read on the server since
     @State private var drag = CGSize.zero
     @State private var busy = false
     @State private var error: String?
@@ -59,9 +60,17 @@ struct DigestView: View {
             .navigationDestination(item: $reading) { id in
                 ArtifactView(id: id, select: { other in
                     // a related one; this one deleted (the card's: on to the next)
-                    if let other { reading = other } else if id == deck?.top?.id { pass(done: false) } else { reading = nil }
+                    if let other {
+                        reading = other
+                    } else if id == deck?.top?.id {
+                        withAnimation(.snappy) { deck?.drop() } // gone: nothing to take back
+                        reading = nil
+                    } else {
+                        reading = nil
+                    }
                 })
                 .id(id)
+                .onAppear { opened.insert(id) }
                 .toolbar {
                     if id == deck?.top?.id {
                         ToolbarItemGroup(placement: .bottomBar) { choices }
@@ -72,6 +81,7 @@ struct DigestView: View {
         }
         .presentationBackground(Color(uiColor: .systemBackground)) // glass let the list show through, back from a page
         .task { await load() }
+        .onDisappear { Task { await library.refresh() } } // what was done, off the list: once, not on each card
     }
 
     private func load() async {
@@ -142,6 +152,11 @@ struct DigestView: View {
         withAnimation(.snappy) { deck?.pass(done: done) }
         drag = .zero
         reading = nil
+        if !done && opened.contains(row.id) { // its page made it read: later is unread still
+            Task {
+                do { try await library.setRead(row, read: false) } catch { self.error = Library.say(error) }
+            }
+        }
         guard done else { return }
         mark(row, done: true) { _ = deck?.back() }
     }
@@ -156,7 +171,7 @@ struct DigestView: View {
         busy = true
         Task {
             // Read, a newer version may have come: the latest the page showed
-            do { try await library.markDone(row.id, latest: library.details[row.id]?.version ?? row.version, done: done) } catch {
+            do { try await library.markDone(row.id, latest: library.details[row.id]?.version ?? row.version, done: done, refresh: false) } catch {
                 withAnimation(.snappy) { undo() }
                 self.error = Library.say(error)
             }

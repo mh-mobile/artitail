@@ -164,15 +164,16 @@ import Observation
         put(try await api.setDone(id, comment: comment, done: done))
     }
 
-    /// Done: off the list shown at once (a search keeps it, marked), until a new version; or back again
-    func markDone(_ id: String, latest: Int, done: Bool) async throws {
+    /// Done: off the list shown at once (a search keeps it, marked), until a new version; or back again.
+    /// refresh false: the list read again later, by the caller (the cards, when closed)
+    func markDone(_ id: String, latest: Int, done: Bool, refresh: Bool = true) async throws {
         put(try await api.markDone(id, latest: latest, done: done))
-        await refresh()
+        if refresh { await self.refresh() }
     }
 
     /// The open comments to the agent waiting for them; whether one is
     func sendToAgent(_ id: String) async throws -> Bool { try await api.sendToAgent(id) }
-    func agentWaiting() async throws -> Bool { try await api.agentWaiting() }
+    func agentWaiting() async throws -> AgentsWaiting { try await api.agentWaiting() }
     func stopAgents() async throws { try await api.stopAgents() }
 
     func deleteComment(_ id: String, comment: String) async throws {

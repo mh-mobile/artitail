@@ -81,12 +81,16 @@ type EditIn struct {
 }
 
 type WaitIn struct {
-	Timeout int `json:"timeout,omitempty" jsonschema:"seconds to wait: 30 at most, the default"`
+	Timeout int  `json:"timeout,omitempty" jsonschema:"seconds to wait: 30 at most, the default"`
+	Start   bool `json:"start,omitempty" jsonschema:"true on the first call after the user asks you to wait (it lifts a stop the owner made before); leave it out on the calls after"`
 }
+
+// requestCtx carries the HTTP request's context to wait_for_comments: it ends when the agent goes.
+type requestCtx struct{}
 
 type WaitOut struct {
 	IDs  []string `json:"ids" jsonschema:"the artifacts whose open comments the owner sent you (read them with get_artifact); empty when none came in time"`
-	Stop bool     `json:"stop,omitempty" jsonschema:"the owner asked you to stop waiting: don't call wait_for_comments again until asked"`
+	Stop bool     `json:"stop,omitempty" jsonschema:"the owner asked you to stop waiting: don't call wait_for_comments again until the user asks (then with start: true)"`
 }
 
 type DeleteVersionIn struct {
@@ -433,7 +437,7 @@ comments are the owner's open comments: what they want changed, each written whi
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "wait_for_comments",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
-		Description: `Wait for the owner to send you their comments from ArtiTail (its "send to agent" button), for up to timeout seconds (30 at most, the default). ids are the artifacts whose open comments they sent, each given to one agent only: read the comments with get_artifact, and address them as it says (a new version, with resolves). Empty ids: nothing came in time; call again to keep waiting. stop: the owner asked you to stop waiting: don't call it again, and tell the user you stopped. For the owner's agents only.`,
+		Description: `Wait for the owner to send you their comments from ArtiTail (its "send to agent" button), for up to timeout seconds (30 at most, the default). ids are the artifacts whose open comments they sent, each given to one agent only: read the comments with get_artifact, and address them as it says (a new version, with resolves). Empty ids: nothing came in time; call again to keep waiting. Pass start: true on the first call after the user asks you to wait. stop: the owner asked you to stop waiting (from the app): don't call it again until the user asks, and tell them you stopped. For the owner's agents only.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in WaitIn) (*mcp.CallToolResult, WaitOut, error) {
 		if req.Extra == nil || req.Extra.Header == nil || req.Extra.Header.Get(ownerHeader) == "" { // set by the /mcp wrapper
 			return nil, WaitOut{}, errors.New("only the owner's agents wait for their comments")
@@ -442,7 +446,14 @@ comments are the owner's open comments: what they want changed, each written whi
 		if in.Timeout > 0 && time.Duration(in.Timeout)*time.Second < d {
 			d = time.Duration(in.Timeout) * time.Second
 		}
-		ids, stop := a.sent.take(ctx, d, func(id string) bool {
+		// The call ends when the agent goes (interrupted): the SDK doesn't end a tool's ctx with its request
+		if r, ok := ctx.Value(requestCtx{}).(context.Context); ok {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithCancel(ctx)
+			defer cancel()
+			defer context.AfterFunc(r, cancel)()
+		}
+		ids, stop := a.sent.take(ctx, d, in.Start, func(id string) bool {
 			m, err := a.Store.Get(id)
 			return err == nil && len(store.OpenComments(m)) > 0 // deleted, or addressed meanwhile: nothing to do
 		})
@@ -477,7 +488,7 @@ comments are the owner's open comments: what they want changed, each written whi
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(b))
-		h.ServeHTTP(w, r)
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestCtx{}, r.Context())))
 	})
 }
 

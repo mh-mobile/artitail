@@ -18,6 +18,7 @@ function renderCm() {
       el("button", { type: "button", className: "danger", disabled: cmBusy.has(c.id), textContent: t("削除"), onclick: () => cmAct(c, "DELETE") }))))
     : [el("p", { className: "cm-empty", textContent: t("まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。") })]));
   $("#cm-grok").hidden = !grokBy(a);
+  $("#cm-send").hidden = !(a.comments || []).some(c => !c.done_in);
 }
 // A Grok bot published a version: its app (on the Mac too) opens with the request typed in, not sent (its main bot)
 const grokBy = a => a.versions.some(v => v.bot && v.created_by?.startsWith("grokbot"));
@@ -82,6 +83,26 @@ $("#cm-copy").addEventListener("click", async () => {
     if (cmSheet) await navigator.share({ text });
     else { await navigator.clipboard.writeText(text); $("#ai-st").textContent = t("コピーしました"); }
   } catch (e) { if (e.name !== "AbortError") $("#ai-st").textContent = t("コピーできませんでした"); }
+});
+// The open comments to the owner's agent waiting in wait_for_comments (nothing to paste), and the waiting stopped:
+// shown while an agent waits, or did a while ago (it may be addressing comments, to wait again)
+async function cmAgents() {
+  const r = await fetch("/api/agents/waiting").catch(() => null);
+  $("#cm-stop").hidden = !(r?.ok && (await r.json()).recent);
+}
+const cmSay = async (r, ok) => !r ? t("送れませんでした") : r.ok ? ok(r) : (await r.text()).trim() || t("エラー {0}", r.status);
+$("#cm-send").addEventListener("click", async () => {
+  const id = cur?.id;
+  if (!id) return;
+  const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+  const why = await cmSay(r, async r => t((await r.json()).waiting ? "待っているエージェントに送りました。" : "待っているエージェントはまだいません。次に待ちはじめたエージェントに渡ります。"));
+  if (cur?.id === id) $("#ai-st").textContent = why;
+  cmAgents();
+});
+$("#cm-stop").addEventListener("click", async () => {
+  const r = await fetch("/api/agents/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);
+  $("#ai-st").textContent = await cmSay(r, () => t("待つのをやめさせました"));
+  cmAgents();
 });
 
 // Done: off the owner's list (until a new version), or back on it. latest: the server refuses it if a newer version came.

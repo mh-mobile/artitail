@@ -546,4 +546,11 @@ import UniformTypeIdentifiers
     #expect(d.back() == nil)
     for _ in 0..<5 { d.pass(done: true) }
     #expect(d.top == nil && d.left == 0 && d.past.count == 3)
+
+    // One deleted on top: the next on top, and taking back skips it
+    var e = Deck(rows)
+    e.pass(done: false)
+    e.drop()
+    #expect(e.top?.id == "c" && e.left == 1 && e.past.count == 1)
+    #expect(e.back()?.row.id == "a" && e.top?.id == "a")
 }

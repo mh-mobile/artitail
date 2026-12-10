@@ -103,10 +103,11 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]bool{"waiting": a.sent.add(m.ID)})
 	})))
-	// Whether the owner's agent waits in wait_for_comments; stop: every one waiting, or calling again in a moment,
-	// is told to stop (the app's settings).
+	// Whether the owner's agent waits in wait_for_comments, and whether the owner's stop holds; stop: the agents
+	// are told to stop waiting, now or when they call again (the app's settings, the page's comments).
 	mux.HandleFunc("GET /api/agents/waiting", a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]bool{"waiting": a.sent.isWaiting()})
+		waiting, recent, stopped := a.sent.status()
+		writeJSON(w, map[string]bool{"waiting": waiting, "recent": recent, "stopped": stopped})
 	}))
 	mux.HandleFunc("POST /api/agents/stop", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		a.sent.stop()
@@ -147,36 +148,49 @@ func notResolvedWhy(m *store.Meta, not []string, may bool) map[string]string {
 
 // waitMax: the longest one wait_for_comments call waits (an MCP client gives up on a call after a minute or so).
 // waitGap: how long after one ends an agent still counts as waiting: it calls again, a model's turn later.
-var waitMax, waitGap = 30 * time.Second, 20 * time.Second
+// stopFor: how long the owner's stop holds for the calls that don't start a new wait (the skill waits 30 minutes
+// at most without anything sent).
+var waitMax, waitGap, stopFor = 30 * time.Second, 20 * time.Second, 30 * time.Minute
 
 // sent: the ids of artifacts whose comments the owner sent, oldest first, each taken by one waiting agent.
 // ponytail: in memory: a restart forgets them (the comments stay open, to send again); on disk if that matters.
 type sent struct {
 	mu      sync.Mutex
 	ids     []string
-	wake    chan struct{} // closed when an id comes
+	wake    chan struct{} // closed when an id comes, or a stop
 	waiting int           // calls waiting now
 	last    time.Time     // when the last one ended
-	// Calls until then are told to stop: those waiting, and those an agent makes after one ended (waitGap).
-	// ponytail: an agent busy longer than that (publishing) waits again after; a stop it keeps if that matters
-	stopUntil time.Time
+	// When the owner asked the agents to stop: every call is told so, one waiting and one an agent makes after
+	// addressing comments, until one starts a new wait (the user asked it again) or stopFor passes. The calls
+	// carry no agent's name (no sessions): a new wait lifts it for all.
+	stopped time.Time
 }
 
-func (s *sent) isWaiting() bool {
+// waitingNow: one waits now, or did a moment ago (it calls again), and no stop holds; the caller holds mu
+func (s *sent) waitingNow() bool {
+	return !s.stoppedNow() && (s.waiting > 0 || time.Since(s.last) < waitGap)
+}
+
+func (s *sent) stoppedNow() bool { return !s.stopped.IsZero() && time.Since(s.stopped) < stopFor }
+
+// status: whether an agent waits; recent: or did within stopFor (it may be addressing comments, to wait again);
+// stopped: the owner's stop holds
+func (s *sent) status() (waiting, recent, stopped bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.waitingNow()
-}
-
-// waitingNow: one waits now, or did a moment ago (it calls again); the caller holds mu
-func (s *sent) waitingNow() bool {
-	return time.Now().After(s.stopUntil) && (s.waiting > 0 || time.Since(s.last) < waitGap)
+	waiting, stopped = s.waitingNow(), s.stoppedNow()
+	return waiting, waiting || !stopped && !s.last.IsZero() && time.Since(s.last) < stopFor, stopped
 }
 
 func (s *sent) stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.stopUntil = time.Now().Add(waitGap)
+	s.stopped = time.Now()
+	s.wakeAll()
+}
+
+// wakeAll: every call waiting looks again; the caller holds mu
+func (s *sent) wakeAll() {
 	if s.wake != nil {
 		close(s.wake)
 		s.wake = nil
@@ -190,19 +204,19 @@ func (s *sent) add(id string) bool {
 	if !slices.Contains(s.ids, id) {
 		s.ids = append(s.ids, id)
 	}
-	if s.wake != nil {
-		close(s.wake)
-		s.wake = nil
-	}
+	s.wakeAll()
 	return s.waitingNow()
 }
 
-// take waits up to d for ids and takes them all; keep drops those with nothing left to do. stop: the owner
-// asked the agent to stop waiting.
-func (s *sent) take(ctx context.Context, d time.Duration, keep func(string) bool) (ids []string, stop bool) {
+// take waits up to d for ids and takes them all; keep drops those with nothing left to do. start: a new wait the
+// user asked for, which lifts the owner's stop. stop: the owner asked the agent to stop waiting.
+func (s *sent) take(ctx context.Context, d time.Duration, start bool, keep func(string) bool) (ids []string, stop bool) {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	s.mu.Lock()
+	if start {
+		s.stopped = time.Time{}
+	}
 	s.waiting++
 	s.mu.Unlock()
 	defer func() {
@@ -213,9 +227,13 @@ func (s *sent) take(ctx context.Context, d time.Duration, keep func(string) bool
 	}()
 	for {
 		s.mu.Lock()
-		if time.Now().Before(s.stopUntil) {
+		if s.stoppedNow() {
 			s.mu.Unlock()
 			return nil, true
+		}
+		if ctx.Err() != nil { // the agent gone: what is sent stays for the next
+			s.mu.Unlock()
+			return nil, false
 		}
 		ids = s.ids
 		s.ids = nil

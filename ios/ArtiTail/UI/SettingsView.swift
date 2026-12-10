@@ -8,7 +8,7 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var notifications: UNAuthorizationStatus?
     @State private var leaving = false
-    @State private var waiting: Bool? // an agent waits for comments: the owner's
+    @State private var waiting: AgentsWaiting? // agents waiting for comments: the owner's
     @State private var error: String?
 
     var body: some View {
@@ -50,22 +50,22 @@ struct SettingsView: View {
                 if let library = server.library, let waiting {
                     Section {
                         LabeledContent {
-                            waiting ? Text("待っています") : Text("いません")
+                            if waiting.stopped { Text("やめさせました") } else if waiting.waiting { Text("待っています") } else if waiting.recent { Text("少し前まで待っていました") } else { Text("いません") }
                         } label: {
                             Label { Text("コメントを待つエージェント") } icon: { Tile("hourglass", .teal) }
                         }
-                        if waiting {
+                        if waiting.recent {
                             Button("待つのをやめさせる", role: .destructive) {
                                 Task {
                                     do {
                                         try await library.stopAgents()
-                                        self.waiting = false
+                                        self.waiting = try await library.agentWaiting()
                                     } catch { self.error = Library.say(error) }
                                 }
                             }
                         }
                     } footer: {
-                        Text("やめさせると、待っているエージェントはすべて待つのをやめます。")
+                        Text("待っているエージェントも、コメントに対応してからまた待つエージェントも、待つのをやめます。もう一度待たせるには、エージェントに頼みます。")
                     }
                 }
                 Section {

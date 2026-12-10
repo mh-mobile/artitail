@@ -1380,12 +1380,32 @@
         }
       }
     },
-    "やめさせると、待っているエージェントはすべて待つのをやめます。": {
+    "やめさせました": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Every agent waiting stops waiting."
+            "value": "Stopped"
+          }
+        }
+      }
+    },
+    "少し前まで待っていました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was waiting a while ago"
+          }
+        }
+      }
+    },
+    "待っているエージェントも、コメントに対応してからまた待つエージェントも、待つのをやめます。もう一度待たせるには、エージェントに頼みます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents waiting, and those that would wait again after addressing comments, stop waiting. To have one wait again, ask it."
           }
         }
       }

@@ -1,6 +1,6 @@
 /// The unread, one card at a time: each passed done or kept, and taken back in turn.
 struct Deck: Sendable {
-    let rows: [Row]
+    private(set) var rows: [Row]
     private(set) var at = 0
     /// What became of the cards passed, in turn: done or kept
     private(set) var past: [Bool] = []
@@ -15,6 +15,12 @@ struct Deck: Sendable {
         guard top != nil else { return }
         past.append(done)
         at += 1
+    }
+
+    /// The card on top gone (deleted): the next on top, and nothing to take back
+    mutating func drop() {
+        guard top != nil else { return }
+        rows.remove(at: at)
     }
 
     /// The last card passed, back on top, and whether it was done (to be undone)
