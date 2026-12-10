@@ -8,7 +8,8 @@ struct Deck: Sendable {
     init(_ rows: [Row]) { self.rows = rows }
 
     var top: Row? { rows.indices.contains(at) ? rows[at] : nil }
-    var next: Row? { rows.indices.contains(at + 1) ? rows[at + 1] : nil }
+    /// The top card and the two under it, as the stack shows them
+    var upcoming: ArraySlice<Row> { rows[at..<min(at + 3, rows.count)] }
     var left: Int { rows.count - at }
 
     mutating func pass(done: Bool) {

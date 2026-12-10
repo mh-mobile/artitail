@@ -6,6 +6,7 @@ import SwiftUI
 struct ListView: View {
     @Environment(Library.self) private var library
     @Binding var selected: Row.ID?
+    let zoom: Namespace.ID
     // Remembered on this phone, as the page remembers them
     @AppStorage("filter.project") private var project = ""
     @AppStorage("filter.device") private var device = ""
@@ -16,6 +17,7 @@ struct ListView: View {
     @State private var showSettings = false
     @State private var add: AddSource?
     @State private var digesting = false
+    @State private var feel: Feel?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
 
@@ -31,7 +33,7 @@ struct ListView: View {
                 if let rs = days[day] {
                     Section(day.label) {
                         ForEach(rs) { row in
-                            RowView(row: row, hit: library.hits[row.id], showProject: project.isEmpty, showBot: device.isEmpty, showDone: library.shown?.done == false) { pick($0) }
+                            RowView(row: row, hit: library.hits[row.id], showProject: project.isEmpty, showBot: device.isEmpty, showDone: library.shown?.done == false, zoom: zoom) { pick($0) }
                                 .tag(row.id)
                                 .swipeActions(edge: .leading) {
                                     if library.isOwner {
@@ -104,19 +106,26 @@ struct ListView: View {
             selected = a.id
         }
         .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+        .feels(feel, error: error)
     }
 
     /// Read, or unread again
     private func read(_ row: Row, _ read: Bool) {
         Task {
-            do { try await library.setRead(row, read: read) } catch { self.error = Library.say(error) }
+            do {
+                try await library.setRead(row, read: read)
+                feel = Feel(.selection)
+            } catch { self.error = Library.say(error) }
         }
     }
 
     /// Done (off the list), or back
     private func mark(_ row: Row, done: Bool) {
         Task {
-            do { try await library.markDone(row.id, latest: row.version, done: done) } catch { self.error = Library.say(error) }
+            do {
+                try await library.markDone(row.id, latest: row.version, done: done)
+                feel = Feel(done ? .success : .impact(weight: .light))
+            } catch { self.error = Library.say(error) }
         }
     }
 
@@ -302,11 +311,12 @@ struct RowView: View {
     /// The 完了 mark on a done one (a search finds them among the rest): not in the done ones' list, nor in its rows
     /// still shown while the rest's first page comes
     let showDone: Bool
+    let zoom: Namespace.ID
     let onTag: (String) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Lead(row: row)
+            Lead(row: row).matchedTransitionSource(id: row.id, in: zoom)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if row.unread == true {

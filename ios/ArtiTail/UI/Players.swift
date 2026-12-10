@@ -8,6 +8,8 @@ struct WebView: UIViewRepresentable {
     let url: URL
     /// What covers the page where it runs under the bars (SwiftUI's safe area, which UIKit isn't given)
     var covered = EdgeInsets()
+    /// The page loaded, or failed to
+    var loaded: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -23,6 +25,7 @@ struct WebView: UIViewRepresentable {
         inset(v)
         v.load(URLRequest(url: url))
         context.coordinator.home = url
+        context.coordinator.loaded = loaded
         return v
     }
 
@@ -42,6 +45,11 @@ struct WebView: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var home: URL?
+        var loaded: () -> Void = {}
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded() }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { loaded() }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { loaded() }
 
         // The artifact's own pages stay here; any other site opens in Safari
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {

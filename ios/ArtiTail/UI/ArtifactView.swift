@@ -51,8 +51,14 @@ struct ArtifactView: View {
                     Button(a.versions.count > 1 ? "すべての版を削除" : "削除", role: .destructive) { run { try await library.delete(a.id, latest: a.version); select(nil) } }
                 }
                 .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+                .feels(nil, error: error)
             } else if let why = library.detailErrors[id] {
                 ContentUnavailableView(why, systemImage: "questionmark.folder")
+            } else if let row = library.rows.first(where: { $0.id == id }) { // its picture while it loads, as Content's
+                Cover(id: id, version: row.version, kind: Kind(of: row.entry), picture: row.image != nil)
+                    .overlay { ProgressView().controlSize(.large).tint(.white).offset(y: 110) }
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
             } else {
                 ProgressView()
             }
@@ -197,6 +203,7 @@ private struct Content: View {
     let title: String
     let playhead: Playhead
     @State private var covered = EdgeInsets() // the side column and the bottom, over a page that runs under them
+    @State private var drawn = false // the page loaded (or took long): its picture over it till then
 
     var body: some View {
         let url = fileURL(files, id, ver.version, ver.entry)
@@ -225,9 +232,22 @@ private struct Content: View {
 
 extension Content {
     func page(_ url: URL) -> some View {
-        WebView(url: url, covered: covered)
+        WebView(url: url, covered: covered) { withAnimation(.easeOut(duration: 0.25)) { drawn = true } }
+            .overlay {
+                // Not a black page while it loads: the picture the card or the list showed, the page fading in over it
+                if !drawn {
+                    Cover(id: id, version: ver.version, kind: Kind(of: ver.entry), picture: false)
+                        .overlay { ProgressView().controlSize(.large).tint(.white).offset(y: 110) }
+                        .transition(.opacity)
+                        .accessibilityHidden(true)
+                }
+            }
             .ignoresSafeArea(edges: [.bottom, .trailing]) // from under the bars (WebKit won't keep a page's top below them)
             .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { covered = $0 }
+            .task { // a slow page (big images): shown as it comes in, after a moment
+                try? await Task.sleep(for: .seconds(4))
+                withAnimation(.easeOut(duration: 0.25)) { drawn = true }
+            }
     }
 }
 

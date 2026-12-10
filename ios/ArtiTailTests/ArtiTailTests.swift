@@ -535,10 +535,11 @@ import UniformTypeIdentifiers
 @Test func deckPassesAndTakesBack() {
     let rows = ["a", "b", "c"].map { Row(id: $0, title: $0, entry: "index.html", version: 1, updated: .now) }
     var d = Deck(rows)
-    #expect(d.top?.id == "a" && d.next?.id == "b" && d.left == 3)
+    #expect(d.top?.id == "a" && d.upcoming.map(\.id) == ["a", "b", "c"] && d.left == 3)
+    #expect(Deck(rows + [Row(id: "d", title: "d", entry: "index.html", version: 1, updated: .now)]).upcoming.map(\.id) == ["a", "b", "c"]) // three shown at most
     d.pass(done: true)
     d.pass(done: false)
-    #expect(d.top?.id == "c" && d.next == nil && d.left == 1)
+    #expect(d.top?.id == "c" && d.upcoming.map(\.id) == ["c"] && d.left == 1)
     let b = d.back()
     #expect(b?.row.id == "b" && b?.done == false && d.top?.id == "b")
     let a = d.back()

@@ -14,13 +14,19 @@ struct DigestView: View {
     @State private var drag = CGSize.zero
     @State private var busy = false
     @State private var error: String?
+    /// The side the card going (or coming back) is on: 1 right (done), -1 left (later)
+    @State private var side: CGFloat = 1
+    @Namespace private var zoom // a card opens into its page
+    /// Passed, for the feel of it: how many, and the last done
+    @State private var passed = (count: 0, done: false)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
             Group {
                 if let deck {
-                    if let row = deck.top {
-                        cards(row, behind: deck.next)
+                    if deck.top != nil {
+                        cards(deck.upcoming)
                     } else if deck.rows.isEmpty {
                         ContentUnavailableView {
                             Label("未読はありません", systemImage: "checkmark.circle")
@@ -71,6 +77,7 @@ struct DigestView: View {
                 })
                 .id(id)
                 .onAppear { opened.insert(id) }
+                .navigationTransition(.zoom(sourceID: id, in: zoom))
                 .toolbar {
                     if id == deck?.top?.id {
                         ToolbarItemGroup(placement: .bottomBar) { choices }
@@ -78,6 +85,7 @@ struct DigestView: View {
                 }
             }
             .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+            .feels(nil, error: error)
         }
         .presentationBackground(Color(uiColor: .systemBackground)) // glass let the list show through, back from a page
         .task { await load() }
@@ -96,33 +104,49 @@ struct DigestView: View {
         }
     }
 
-    private func cards(_ row: Row, behind: Row?) -> some View {
-        VStack(spacing: 24) {
+    /// The top card over the next two, each a step smaller and lower: passed, it flies off to its side and the next
+    /// comes forward; taken back, it comes in from the side it went to
+    private func cards(_ rows: ArraySlice<Row>) -> some View {
+        let lift = min(1, abs(drag.width) / 110) // the next grows forward as the top is dragged off
+        return VStack(spacing: 24) {
             ZStack {
-                if let behind {
-                    DigestCard(row: behind).scaleEffect(0.94).offset(y: 14).opacity(0.5).allowsHitTesting(false)
+                // k: the place in the whole deck, so the one leaving (or coming back) stays over the next
+                ForEach(Array(zip(rows.indices, rows)), id: \.1.id) { k, row in
+                    let i = k - rows.startIndex
+                    let step = max(0, CGFloat(i) - (i > 0 ? lift : 0))
+                    DigestCard(row: row)
+                        .matchedTransitionSource(id: row.id, in: zoom)
+                        .overlay { // darker under, not see-through: the one under it doesn't show through
+                            RoundedRectangle(cornerRadius: 28).fill(.black.opacity(step * 0.25)).allowsHitTesting(false)
+                        }
+                        .overlay(alignment: drag.width < 0 ? .topTrailing : .topLeading) { if i == 0 { stamp } }
+                        .scaleEffect(1 - step * 0.05)
+                        .offset(y: step * 28)
+                        .offset(x: i == 0 ? drag.width : 0, y: i == 0 ? drag.height / 4 : 0)
+                        .rotationEffect(.degrees(i == 0 && !reduceMotion ? drag.width / 24 : 0))
+                        .zIndex(-Double(k))
+                        .allowsHitTesting(i == 0)
+                        .accessibilityHidden(i > 0)
+                        .transition(i == 0 && !reduceMotion ? .offset(x: side * 700) : .opacity)
+                        .onTapGesture { reading = row.id }
+                        .gesture(DragGesture(minimumDistance: 20)
+                            .onChanged { drag = $0.translation }
+                            .onEnded { v in
+                                if abs(v.translation.width) > 110 { pass(done: v.translation.width > 0) } else { withAnimation(.snappy) { drag = .zero } }
+                            })
+                        .accessibilityAction(named: Text("完了")) { pass(done: true) }
+                        .accessibilityAction(named: Text("あとで")) { pass(done: false) }
                 }
-                DigestCard(row: row)
-                    .overlay(alignment: drag.width < 0 ? .topTrailing : .topLeading) { stamp }
-                    .offset(x: drag.width, y: drag.height / 4)
-                    .rotationEffect(.degrees(drag.width / 24))
-                    .onTapGesture { reading = row.id }
-                    .gesture(DragGesture(minimumDistance: 20)
-                        .onChanged { drag = $0.translation }
-                        .onEnded { v in
-                            if abs(v.translation.width) > 110 { pass(done: v.translation.width > 0) } else { withAnimation(.snappy) { drag = .zero } }
-                        })
-                    .accessibilityAction(named: Text("完了")) { pass(done: true) }
-                    .accessibilityAction(named: Text("あとで")) { pass(done: false) }
-                    .id(row.id)
-                    .transition(.opacity)
             }
             HStack(spacing: 16) { choices }
                 .buttonStyle(.glass).controlSize(.large)
         }
         .padding(20)
         .frame(maxWidth: 560, maxHeight: .infinity)
-        .disabled(busy)
+        // no .disabled(busy): it went with the done card's flight (a fade in place); pass and undo wait for busy
+        // Past the point where letting go passes it: a tap; passed, done a success, later a tick
+        .sensoryFeedback(.impact(weight: .light), trigger: abs(drag.width) > 110) { _, armed in armed }
+        .sensoryFeedback(trigger: passed.count) { _, _ in passed.done ? .success : .selection }
     }
 
     /// What letting go of the card now does
@@ -149,8 +173,12 @@ struct DigestView: View {
     /// The card on top gone by, done or kept; done, the server's told (and it's back on top if it can't be)
     private func pass(done: Bool) {
         guard !busy, let row = deck?.top else { return }
-        withAnimation(.snappy) { deck?.pass(done: done) }
-        drag = .zero
+        side = done ? 1 : -1 // before: the card leaves to it
+        withAnimation(.snappy) {
+            deck?.pass(done: done)
+            drag = .zero
+        }
+        passed = (passed.count + 1, done)
         reading = nil
         if !done && opened.contains(row.id) { // its page made it read: later is unread still
             Task {
@@ -163,7 +191,9 @@ struct DigestView: View {
 
     /// The last card back on top; it was done: not any more. Left for later after its page was read: read again
     private func undo() {
-        guard !busy, let (row, done) = withAnimation(.snappy, { deck?.back() }) else { return }
+        guard !busy, let last = deck?.past.last else { return }
+        side = last ? 1 : -1 // it comes back from the side it went to
+        guard let (row, done) = withAnimation(.snappy, { deck?.back() }) else { return }
         if done { mark(row, done: false) { deck?.pass(done: true) } } else if opened.contains(row.id) {
             Task {
                 do { try await library.setRead(row, read: true) } catch { self.error = Library.say(error) }
@@ -192,28 +222,10 @@ private struct DigestCard: View {
     var body: some View {
         let kind = Kind(of: row.entry)
         VStack(alignment: .leading, spacing: 0) {
-            ZStack {
-                Rectangle().fill(Color(hex: library.color(kind)).gradient)
-                if row.image != nil || kind == .video || kind == .html {
-                    // The list's 176 px picture: sharp small, and its colors spread behind
-                    CachedImage(url: library.api.thumbURL(row.id, version: row.version), now: true) { phase in
-                        if let image = phase.image {
-                            ZStack {
-                                image.resizable().scaledToFill().blur(radius: 30).opacity(0.8)
-                                image.resizable().scaledToFill().frame(width: 120, height: 120).clipShape(.rect(cornerRadius: 18))
-                                    .shadow(radius: 12, y: 4)
-                            }
-                        } else {
-                            Image(systemName: kind.symbol).font(.system(size: 48)).foregroundStyle(.white)
-                        }
-                    }
-                } else {
-                    Image(systemName: kind.symbol).font(.system(size: 48)).foregroundStyle(.white)
-                }
-            }
-            .frame(height: 200)
-            .clipped()
-            .accessibilityHidden(true)
+            Cover(id: row.id, version: row.version, kind: kind, picture: row.image != nil)
+                .frame(height: 200)
+                .clipped()
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 10) {
                 Text(row.title).font(.title2.bold()).lineLimit(4)
@@ -235,11 +247,43 @@ private struct DigestCard: View {
             .padding(20)
         }
         .frame(maxWidth: .infinity, maxHeight: 520)
-        .background(.background.secondary)
+        .background(Color(uiColor: .secondarySystemBackground)) // opaque: a card under doesn't show through
         .clipShape(.rect(cornerRadius: 28))
         .shadow(color: .black.opacity(0.15), radius: 16, y: 6)
         .contentShape(.rect(cornerRadius: 28))
         .accessibilityElement(children: .combine)
         .accessibilityHint(Text("タップで開く"))
+    }
+}
+
+/// An artifact's picture over its colors: its thumbnail sharp and small, and its colors spread behind; a symbol for
+/// one without. The cards' top, and a page's while it loads (the card it opened from grows into it)
+struct Cover: View {
+    @Environment(Library.self) private var library
+    let id: String
+    let version: Int
+    let kind: Kind
+    let picture: Bool // an image in it: a thumbnail of it (pages and videos have one of their own)
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(Color(hex: library.color(kind)).gradient)
+            if picture || kind == .video || kind == .html {
+                // The list's 176 px picture: sharp small, and its colors spread behind
+                CachedImage(url: library.api.thumbURL(id, version: version), now: true) { phase in
+                    if let image = phase.image {
+                        ZStack {
+                            image.resizable().scaledToFill().blur(radius: 30).opacity(0.8)
+                            image.resizable().scaledToFill().frame(width: 120, height: 120).clipShape(.rect(cornerRadius: 18))
+                                .shadow(radius: 12, y: 4)
+                        }
+                    } else {
+                        Image(systemName: kind.symbol).font(.system(size: 48)).foregroundStyle(.white)
+                    }
+                }
+            } else {
+                Image(systemName: kind.symbol).font(.system(size: 48)).foregroundStyle(.white)
+            }
+        }
     }
 }

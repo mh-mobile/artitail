@@ -73,6 +73,7 @@ private struct AddFlow: ViewModifier {
                 UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "", onAdded: onAdded)
             }
             .alert("追加できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+            .feels(nil, error: error)
     }
 
     private func shown(_ s: AddSource) -> Binding<Bool> {
@@ -314,6 +315,7 @@ private struct UploadSheet: View {
             defer { sending = nil }
             do {
                 let a = try await library.upload(files, as: target) { p in Task { @MainActor in progress = p } }
+                UINotificationFeedbackGenerator().notificationOccurred(.success) // the sheet goes: felt now
                 dismiss()
                 onAdded(a)
             } catch is CancellationError {

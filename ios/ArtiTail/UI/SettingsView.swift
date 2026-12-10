@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(Server.self) private var server
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @State private var feel: Feel?
     @State private var notifications: UNAuthorizationStatus?
     @State private var leaving = false
     @State private var waiting: AgentsWaiting? // agents waiting for comments: the owner's
@@ -59,6 +60,7 @@ struct SettingsView: View {
                                 Task {
                                     do {
                                         try await library.stopAgents()
+                                        feel = Feel(.success)
                                         if let w = try? await library.agentWaiting() { self.waiting = w } // stopped even if this fails
                                     } catch { self.error = Library.say(error) }
                                 }
@@ -101,6 +103,7 @@ struct SettingsView: View {
             .task { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
             .task { waiting = try? await server.library?.agentWaiting() } // another member's: 403, no row
             .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+            .feels(feel, error: error)
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 Task { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
             }

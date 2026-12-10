@@ -13,6 +13,7 @@ struct CommentsView: View {
     @State private var sending = false
     @State private var error: String?
     @State private var sent: LocalizedStringKey?
+    @State private var feel: Feel?
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -27,7 +28,9 @@ struct CommentsView: View {
                         // To the owner's agent waiting in wait_for_comments: the comments, nothing to paste
                         Button {
                             run {
-                                sent = try await library.sendToAgent(id)
+                                let waiting = try await library.sendToAgent(id)
+                                feel = Feel(waiting ? .success : .warning)
+                                sent = waiting
                                     ? "待っているエージェントに送りました。"
                                     : "この成果物を受け取るエージェントは、まだ待っていません。待ちはじめたら渡ります。"
                             }
@@ -55,6 +58,7 @@ struct CommentsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { dismiss() } } }
             .alert("送りました", isPresented: Binding(get: { sent != nil }, set: { if !$0 { sent = nil } })) {} message: { Text(sent ?? "") }
             .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+            .feels(feel, error: error)
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(Color(uiColor: .systemGroupedBackground)) // glass let the page show through the comments
@@ -76,7 +80,7 @@ struct CommentsView: View {
     private func row(_ c: Comment) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             // As Reminders: the circle marks it done (and back)
-            Button { run { try await library.setDone(id, comment: c.id, done: c.isOpen) } } label: {
+            Button { toggle(c) } label: {
                 Image(systemName: c.isOpen ? "circle" : "checkmark.circle.fill")
                     .font(.title3)
                     .foregroundStyle(c.isOpen ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
@@ -97,7 +101,7 @@ struct CommentsView: View {
         }
         .padding(.vertical, 2)
         .contextMenu { // the same as the swipes, for one who doesn't know them
-            Button { run { try await library.setDone(id, comment: c.id, done: c.isOpen) } } label: {
+            Button { toggle(c) } label: {
                 c.isOpen ? Label("対応済みにする", systemImage: "checkmark") : Label("未対応に戻す", systemImage: "arrow.uturn.backward")
             }
             Button(role: .destructive) { run { try await library.deleteComment(id, comment: c.id) } } label: { Label("削除", systemImage: "trash") }
@@ -106,10 +110,18 @@ struct CommentsView: View {
             Button(role: .destructive) { run { try await library.deleteComment(id, comment: c.id) } } label: { Label("削除", systemImage: "trash") }
         }
         .swipeActions(edge: .leading) {
-            Button { run { try await library.setDone(id, comment: c.id, done: c.isOpen) } } label: {
+            Button { toggle(c) } label: {
                 c.isOpen ? Label("対応済みにする", systemImage: "checkmark") : Label("未対応に戻す", systemImage: "arrow.uturn.backward")
             }
             .tint(c.isOpen ? .green : .orange)
+        }
+    }
+
+    /// Done (felt as a success), or open again
+    private func toggle(_ c: Comment) {
+        run {
+            try await library.setDone(id, comment: c.id, done: c.isOpen)
+            feel = Feel(c.isOpen ? .success : .selection)
         }
     }
 
@@ -126,6 +138,7 @@ struct CommentsView: View {
                     defer { sending = false }
                     try await library.addComment(id, version: shown, at: playhead?.seconds, text: t)
                     text = ""
+                    feel = Feel(.impact(weight: .light))
                 }
             }
             .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

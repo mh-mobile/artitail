@@ -34,13 +34,15 @@ struct RootView: View {
     @Environment(AppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var selected: Row.ID?
+    @Namespace private var zoom // a row's picture opens into its page
 
     var body: some View {
         NavigationSplitView {
-            ListView(selected: $selected)
+            ListView(selected: $selected, zoom: zoom)
         } detail: {
             if let id = selected {
                 ArtifactView(id: id, select: { selected = $0 }).id(id)
+                    .navigationTransition(.zoom(sourceID: id, in: zoom))
             } else {
                 ContentUnavailableView("左の一覧から選んでください", systemImage: "sidebar.left")
             }
