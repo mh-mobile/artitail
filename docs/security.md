@@ -5,7 +5,7 @@
 ## Hosts
 
 - `https://artitail.<tailnet>.ts.net`: UI (two panes on wide or unfolded screens), JSON API, and MCP at `/mcp`.
-- `https://artitail-files.<tailnet>.ts.net`: artifact files on a separate origin. HTML runs sandboxed (iframe without `allow-same-origin` and a CSP `sandbox` header), so it can't reach the app. An artifact's files can be read by scripts of its own pages and by the app, not by another artifact's page nor another site's, even one that knows its id (a page sends its address to this host only, `Referrer-Policy: same-origin`, and a read is let through only from an address under the same artifact). Range requests work, so video seeks on iOS.
+- `https://artitail-files.<tailnet>.ts.net`: artifact files on a separate origin. HTML runs sandboxed (iframe without `allow-same-origin` and a CSP `sandbox` header), so it can't reach the app. Its pages load and send over TLS only (`default-src https: wss:` and its own origin, inline code, `data:` and `blob:`; forms to `https:`): a page can't reach a server on `http://localhost` or the local network of the device it's viewed on. Over TLS it can (an API, a CDN, another tailnet site), and a link or popup it opens isn't limited. An artifact's files can be read by scripts of its own pages and by the app, not by another artifact's page nor another site's, even one that knows its id (a page sends its address to this host only, `Referrer-Policy: same-origin`, and a read is let through only from an address under the same artifact). Range requests work, so video seeks on iOS.
 
 ## Who may do what
 

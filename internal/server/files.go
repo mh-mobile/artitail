@@ -167,6 +167,9 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 		csp := "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
 		if public {
 			csp += "; default-src " + origin + " 'unsafe-inline' 'unsafe-eval' data: blob:; form-action " + origin
+		} else { // anywhere over TLS, not http: (http://localhost, the Mac's or the phone's own servers, isn't mixed
+			// content to every browser). The origin named for a dev server's http
+			csp += "; default-src " + origin + " https: wss: 'unsafe-inline' 'unsafe-eval' data: blob:; form-action " + origin + " https:"
 		}
 		w.Header().Set("Content-Security-Policy", csp)
 		// Not kept for a year with its header: a later fix of this policy has to reach pages already seen (ETag).

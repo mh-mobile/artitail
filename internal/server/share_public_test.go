@@ -116,7 +116,9 @@ func TestSharedPageConnectsOnlyHome(t *testing.T) {
 	if !strings.HasPrefix(csp, "sandbox allow-scripts") || !strings.HasSuffix(csp, want) || strings.Count(csp, "-src") != 1 || strings.Contains(csp, "*") {
 		t.Errorf("shared: %q", csp)
 	}
-	if csp := do(a.FilesHandler(), "GET", "/"+m.ID+"/v1/index.html", "").Header().Get("Content-Security-Policy"); !strings.HasPrefix(csp, "sandbox allow-scripts") || strings.Contains(csp, "-src") {
-		t.Errorf("in the tailnet: %q", csp) // its pages may fetch what they like
+	// In the tailnet its pages may fetch what they like over TLS, but not http: (a server on localhost)
+	want = "; default-src " + a.FilesURL + " https: wss: 'unsafe-inline' 'unsafe-eval' data: blob:; form-action " + a.FilesURL + " https:"
+	if csp := do(a.FilesHandler(), "GET", "/"+m.ID+"/v1/index.html", "").Header().Get("Content-Security-Policy"); !strings.HasPrefix(csp, "sandbox allow-scripts") || !strings.HasSuffix(csp, want) || strings.Contains(strings.ReplaceAll(csp, a.FilesURL, ""), "http:") || strings.Contains(csp, "*") {
+		t.Errorf("in the tailnet: %q", csp)
 	}
 }
