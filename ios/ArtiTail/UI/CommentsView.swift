@@ -12,6 +12,7 @@ struct CommentsView: View {
     @State private var text = ""
     @State private var sending = false
     @State private var error: String?
+    @State private var sent: LocalizedStringKey?
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -23,6 +24,14 @@ struct CommentsView: View {
                     Text("次の版への要望を書いておけます。あなたのエージェント（Claude Code など）に頼むと、ArtiTail の MCP で読んで直し、対応した版がここに出ます。")
                         .font(.footnote).foregroundStyle(.secondary)
                     if !open.isEmpty {
+                        // To the owner's agent waiting in wait_for_comments: the comments, nothing to paste
+                        Button {
+                            run {
+                                sent = try await library.sendToAgent(id)
+                                    ? "待っているエージェントに送りました。"
+                                    : "待っているエージェントはまだいません。次に待ちはじめたエージェントに渡ります。"
+                            }
+                        } label: { Label("待っているエージェントに送る", systemImage: "paperplane") }
                         // As the page: only the id goes (the agent reads the comments itself); the sheet also copies
                         let ask = String(localized: "ArtiTail の成果物 \(id) の未対応のコメントを get_artifact で読み、反映した次の版を publish_artifact で出してください（id を付け、resolves に対応したコメントの id を入れる）。")
                         if let u = grokURL(ask) {
@@ -44,6 +53,7 @@ struct CommentsView: View {
             .navigationTitle("コメント")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { dismiss() } } }
+            .alert("送りました", isPresented: Binding(get: { sent != nil }, set: { if !$0 { sent = nil } })) {} message: { Text(sent ?? "") }
             .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
         }
         .presentationDetents([.medium, .large])

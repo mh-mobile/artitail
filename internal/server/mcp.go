@@ -80,6 +80,14 @@ type EditIn struct {
 	Related     *[]string `json:"related,omitempty" jsonschema:"ids of the artifacts about the same thing (the full new list); omit to keep, empty to clear"`
 }
 
+type WaitIn struct {
+	Timeout int `json:"timeout,omitempty" jsonschema:"seconds to wait: 30 at most, the default"`
+}
+
+type WaitOut struct {
+	IDs []string `json:"ids" jsonschema:"the artifacts whose open comments the owner sent you (read them with get_artifact); empty when none came in time"`
+}
+
 type DeleteVersionIn struct {
 	ID      string `json:"id" jsonschema:"artifact id"`
 	Version int    `json:"version" jsonschema:"the version number to delete (from artifact.versions)"`
@@ -419,6 +427,25 @@ comments are the owner's open comments: what they want changed, each written whi
 			out.Lines = fmt.Sprintf("%d-%d", from, to)
 		}
 		return nil, out, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "wait_for_comments",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
+		Description: `Wait for the owner to send you their comments from ArtiTail (its "send to agent" button), for up to timeout seconds (30 at most, the default). ids are the artifacts whose open comments they sent, each given to one agent only: read the comments with get_artifact, and address them as it says (a new version, with resolves). Empty ids: nothing came in time; call again to keep waiting. For the owner's agents only.`,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in WaitIn) (*mcp.CallToolResult, WaitOut, error) {
+		if req.Extra == nil || req.Extra.Header == nil || req.Extra.Header.Get(ownerHeader) == "" { // set by the /mcp wrapper
+			return nil, WaitOut{}, errors.New("only the owner's agents wait for their comments")
+		}
+		d := waitMax
+		if in.Timeout > 0 && time.Duration(in.Timeout)*time.Second < d {
+			d = time.Duration(in.Timeout) * time.Second
+		}
+		ids := a.sent.take(ctx, d, func(id string) bool {
+			m, err := a.Store.Get(id)
+			return err == nil && len(store.OpenComments(m)) > 0 // deleted, or addressed meanwhile: nothing to do
+		})
+		return nil, WaitOut{IDs: append([]string{}, ids...)}, nil
 	})
 
 	// Stateless: the tools need no session, so none is kept. Nothing piles up in memory, and there is no session

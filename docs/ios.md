@@ -13,7 +13,7 @@
 - Marking an artifact done: swipe its row, or ⋯ in the artifact. "Done" under the filters shows them and brings one back.
 - Marking an artifact unread again, or read: swipe its row the other way (the owner's).
 - Going through the unread (the owner's: the stacked cards button at the top of the list): one card at a time. Swipe left or tap Done to mark it done, swipe right or tap Later to leave it as it is, or tap the card to read it, with the same two buttons by the page. ↩ takes the last one back.
-- The owner's comments: tap a comment's circle to mark it addressed, swipe or long-press one to delete it, and send your agent the request to address them.
+- The owner's comments: tap a comment's circle to mark it addressed, swipe or long-press one to delete it, and send your agent the request to address them. "Send to your waiting agent" gives them straight to an agent waiting for comments (`wait_for_comments`).
 - On an unfolded iPhone Duo the artifact's buttons sit in the column at the side, and pages run under them.
 - Share links and settings are on the web page: an artifact's ⋯ → Open on the Web. The web settings show the address to type on first launch.
 

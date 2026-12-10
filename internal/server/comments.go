@@ -1,9 +1,12 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
+	"sync"
+	"time"
 
 	"artitail/internal/store"
 )
@@ -86,6 +89,20 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})))
+	// The open comments to the owner's agent waiting in wait_for_comments (mcp.go), or the next one to wait.
+	// waiting: one is waiting now, or was a moment ago (it calls again after each wait).
+	mux.HandleFunc("POST /api/artifacts/{id}/send", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
+		m, err := a.Store.Get(r.PathValue("id"))
+		if err != nil {
+			a.httpErr(w, r, err)
+			return
+		}
+		if len(store.OpenComments(m)) == 0 {
+			http.Error(w, words{"未対応のコメントがありません", "There are no open comments"}.in(r), http.StatusConflict)
+			return
+		}
+		writeJSON(w, map[string]bool{"waiting": a.sent.add(m.ID)})
+	})))
 	mux.HandleFunc("DELETE /api/artifacts/{id}/comments/{cid}", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		m, err := a.Store.DeleteComment(r.PathValue("id"), r.PathValue("cid"))
 		if err != nil {
@@ -117,4 +134,67 @@ func notResolvedWhy(m *store.Meta, not []string, may bool) map[string]string {
 		}
 	}
 	return why
+}
+
+// waitMax: the longest one wait_for_comments call waits (an MCP client gives up on a call after a minute or so).
+// waitGap: how long after one ends an agent still counts as waiting: it calls again, a model's turn later.
+var waitMax, waitGap = 30 * time.Second, 20 * time.Second
+
+// sent: the ids of artifacts whose comments the owner sent, oldest first, each taken by one waiting agent.
+// ponytail: in memory: a restart forgets them (the comments stay open, to send again); on disk if that matters.
+type sent struct {
+	mu      sync.Mutex
+	ids     []string
+	wake    chan struct{} // closed when an id comes
+	waiting int           // calls waiting now
+	last    time.Time     // when the last one ended
+}
+
+// add queues id and says whether an agent is waiting
+func (s *sent) add(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !slices.Contains(s.ids, id) {
+		s.ids = append(s.ids, id)
+	}
+	if s.wake != nil {
+		close(s.wake)
+		s.wake = nil
+	}
+	return s.waiting > 0 || time.Since(s.last) < waitGap
+}
+
+// take waits up to d for ids and takes them all; keep drops those with nothing left to do.
+func (s *sent) take(ctx context.Context, d time.Duration, keep func(string) bool) []string {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	s.mu.Lock()
+	s.waiting++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.waiting--
+		s.last = time.Now()
+		s.mu.Unlock()
+	}()
+	for {
+		s.mu.Lock()
+		ids := s.ids
+		s.ids = nil
+		if s.wake == nil {
+			s.wake = make(chan struct{})
+		}
+		wake := s.wake
+		s.mu.Unlock()
+		if ids = slices.DeleteFunc(ids, func(id string) bool { return !keep(id) }); len(ids) > 0 {
+			return ids
+		}
+		select {
+		case <-wake:
+		case <-t.C:
+			return nil
+		case <-ctx.Done():
+			return nil
+		}
+	}
 }

@@ -1270,6 +1270,46 @@
         }
       }
     },
+    "待っているエージェントに送る": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send to your waiting agent"
+          }
+        }
+      }
+    },
+    "送りました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent"
+          }
+        }
+      }
+    },
+    "待っているエージェントに送りました。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to your waiting agent."
+          }
+        }
+      }
+    },
+    "待っているエージェントはまだいません。次に待ちはじめたエージェントに渡ります。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No agent is waiting yet. The next one that waits gets them."
+          }
+        }
+      }
+    },
     "戻す": {
       "localizations": {
         "en": {

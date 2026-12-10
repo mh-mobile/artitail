@@ -35,6 +35,7 @@ type App struct {
 	Settings *store.SettingsFile
 	Ask      *asker // AI questions about an artifact; nil: off (tests)
 	Push     *Push  // the owner's iPhones told of what's published; nil: no APNs key (push.go)
+	sent     sent   // artifacts whose comments the owner sent to a waiting agent (wait_for_comments)
 	// Owner says whether a request comes from the person who owns this ArtiTail (its tailnet node); an error:
 	// the lookup failed (not "no": an import would drop the comments). nil: no one.
 	Owner func(*http.Request) (bool, error)

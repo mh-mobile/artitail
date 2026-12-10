@@ -152,8 +152,6 @@ struct API: Sendable {
         return try await write("PATCH", "api/artifacts/\(id)/comments/\(comment)", In(done: done))
     }
 
-    /// The artifact done (off the list until a new version) or back; latest: the newest version seen (a newer one
-    /// meanwhile: 409, not marked)
     /// The owner saw version `version` (the latest, shown): it is read then, on every device. unread: the latest
     /// unread again, as the owner asked
     func seen(_ id: String, version: Int, unread: Bool = false) async throws {
@@ -164,9 +162,21 @@ struct API: Sendable {
         _ = try await send(r)
     }
 
+    /// The artifact done (off the list until a new version) or back; latest: the newest version seen (a newer one
+    /// meanwhile: 409, not marked)
     func markDone(_ id: String, latest: Int, done: Bool) async throws -> Artifact {
         struct In: Encodable { let done: Bool; let latest: Int }
         return try await write("PATCH", "api/artifacts/\(id)/done", In(done: done, latest: latest))
+    }
+
+    /// The open comments to the owner's agent waiting for them (wait_for_comments), or the next one to wait;
+    /// whether one is waiting
+    func sendToAgent(_ id: String) async throws -> Bool {
+        struct Out: Decodable { let waiting: Bool }
+        var r = request("POST", url("api/artifacts/\(id)/send"))
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = Data("{}".utf8)
+        return try (decode(await send(r)) as Out).waiting
     }
 
     func deleteComment(_ id: String, comment: String) async throws -> Artifact {
