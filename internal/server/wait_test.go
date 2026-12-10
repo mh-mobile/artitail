@@ -278,6 +278,29 @@ func TestWaitByProject(t *testing.T) {
 	if ids, _ := s.take(context.Background(), time.Second, false, "repo-a", all); !slices.Equal(ids, []string{"none"}) {
 		t.Errorf("none's: %v", ids)
 	}
+	// sent again after a move: to the project it's in now; the name as the store keeps it (spaces trimmed)
+	s.add("moved", "repo-old")
+	s.add("moved", "repo-new")
+	if ids, _ := s.take(context.Background(), 10*time.Millisecond, false, "repo-old", all); len(ids) != 0 {
+		t.Errorf("the old project's took %v", ids)
+	}
+	if ids, _ := s.take(context.Background(), time.Second, false, " Repo-New\n", all); !slices.Equal(ids, []string{"moved"}) {
+		t.Errorf("the new project's: %v", ids)
+	}
+	// while its project's agent waits, one waiting for any doesn't take it; once that one's gone, it does
+	s.mu.Lock()
+	s.waiting["repo-e"] = 1
+	s.mu.Unlock()
+	s.add("e1", "repo-e")
+	if ids, _ := s.take(context.Background(), 10*time.Millisecond, false, "", all); len(ids) != 0 {
+		t.Errorf("any took its project's: %v", ids)
+	}
+	s.mu.Lock()
+	delete(s.waiting, "repo-e")
+	s.mu.Unlock()
+	if ids, _ := s.take(context.Background(), time.Second, false, "", all); !slices.Equal(ids, []string{"e1"}) {
+		t.Errorf("its project's gone, any: %v", ids)
+	}
 
 	a, app, _ := newTestApp(t)
 	a.Owner = theOwner

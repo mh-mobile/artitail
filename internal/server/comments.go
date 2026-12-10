@@ -171,7 +171,9 @@ type sent struct {
 type sentID struct{ id, project string }
 
 // takes: an agent waiting for want gets an artifact of project; one of none goes to any
-func takes(want, project string) bool { return want == "" || project == "" || want == strings.ToLower(project) }
+func takes(want, project string) bool {
+	return want == "" || project == "" || want == strings.ToLower(project)
+}
 
 // waitingFor: an agent that takes it waits now, or did a moment ago (it calls again), and no stop holds; the caller
 // holds mu
@@ -226,7 +228,9 @@ func (s *sent) wakeAll() {
 func (s *sent) add(id, project string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !slices.ContainsFunc(s.queue, func(e sentID) bool { return e.id == id }) {
+	if i := slices.IndexFunc(s.queue, func(e sentID) bool { return e.id == id }); i >= 0 {
+		s.queue[i].project = project // sent again, moved meanwhile: to its project now
+	} else {
 		s.queue = append(s.queue, sentID{id, project})
 	}
 	s.wakeAll()
@@ -237,7 +241,7 @@ func (s *sent) add(id, project string) bool {
 // agent that takes them); keep drops those with nothing left to do. start: a new wait the user asked for, which lifts
 // the owner's stop. stop: the owner asked the agent to stop waiting.
 func (s *sent) take(ctx context.Context, d time.Duration, start bool, project string, keep func(string) bool) (ids []string, stop bool) {
-	want := strings.ToLower(project)
+	want := strings.ToLower(strings.TrimSpace(project)) // as the store keeps it
 	t := time.NewTimer(d)
 	defer t.Stop()
 	s.mu.Lock()
@@ -271,7 +275,9 @@ func (s *sent) take(ctx context.Context, d time.Duration, start bool, project st
 		}
 		ids = nil
 		s.queue = slices.DeleteFunc(s.queue, func(e sentID) bool {
-			if takes(want, e.project) {
+			// one of another project (or none), while an agent of its own waits: left for that one
+			own := strings.ToLower(e.project)
+			if takes(want, e.project) && (want == own || s.waiting[own] == 0 && time.Since(s.last[own]) >= waitGap) {
 				ids = append(ids, e.id)
 				return true
 			}
