@@ -53,6 +53,19 @@ struct ListView: View {
                                         .tint(on ? .orange : .green)
                                     }
                                 }
+                                // Held: the card it'd be among the unread, and what the swipes do
+                                .contextMenu {
+                                    if library.isOwner {
+                                        Button { mark(row, done: row.done != true) } label: {
+                                            Label(row.done == true ? "戻す" : "完了", systemImage: row.done == true ? "arrow.uturn.backward" : "checkmark")
+                                        }
+                                        Button { read(row, row.unread == true) } label: {
+                                            Label(row.unread == true ? "既読にする" : "未読に戻す", systemImage: row.unread == true ? "envelope.open" : "envelope.badge")
+                                        }
+                                    }
+                                } preview: {
+                                    DigestCard(row: row).frame(width: 340, height: 440).environment(library)
+                                }
                         }
                     }
                 }

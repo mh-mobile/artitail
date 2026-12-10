@@ -25,26 +25,10 @@ struct DigestView: View {
         NavigationStack {
             Group {
                 if let deck {
-                    if deck.top != nil {
+                    // The end over the cards (none left): the last one flies off as the others did
+                    ZStack {
                         cards(deck.upcoming)
-                    } else if deck.rows.isEmpty {
-                        ContentUnavailableView {
-                            Label("未読はありません", systemImage: "checkmark.circle")
-                        } actions: {
-                            Button("閉じる") { dismiss() }
-                        }
-                    } else { // all gone through: the later ones are unread still
-                        let done = deck.past.filter { $0 }.count
-                        ContentUnavailableView {
-                            Label("最後まで見ました", systemImage: "checkmark.circle")
-                        } description: {
-                            Text("完了 \(done)・あとで \(deck.past.count - done)")
-                        } actions: {
-                            if done < deck.past.count {
-                                Button("あとでにしたものをもう一度") { Task { await load() } }.buttonStyle(.borderedProminent)
-                            }
-                            Button("閉じる") { dismiss() }
-                        }
+                        if deck.top == nil { end(deck) }
                     }
                 } else if let failed {
                     ContentUnavailableView("読み込めませんでした", systemImage: "wifi.exclamationmark", description: Text(failed))
@@ -90,6 +74,29 @@ struct DigestView: View {
         .presentationBackground(Color(uiColor: .systemBackground)) // glass let the list show through, back from a page
         .task { await load() }
         .onDisappear { Task { await library.refresh() } } // what was done, off the list: once, not on each card
+    }
+
+    @ViewBuilder
+    private func end(_ deck: Deck) -> some View {
+        if deck.rows.isEmpty {
+            ContentUnavailableView {
+                Label { Text("未読はありません") } icon: { DrawnCheck() }
+            } actions: {
+                Button("閉じる") { dismiss() }
+            }
+        } else { // all gone through: the later ones are unread still
+            let done = deck.past.filter { $0 }.count
+            ContentUnavailableView {
+                Label { Text("最後まで見ました") } icon: { DrawnCheck() }
+            } description: {
+                Text("完了 \(done)・あとで \(deck.past.count - done)")
+            } actions: {
+                if done < deck.past.count {
+                    Button("あとでにしたものをもう一度") { Task { await load() } }.buttonStyle(.borderedProminent)
+                }
+                Button("閉じる") { dismiss() }
+            }
+        }
     }
 
     private func load() async {
@@ -140,6 +147,9 @@ struct DigestView: View {
             }
             HStack(spacing: 16) { choices }
                 .buttonStyle(.glass).controlSize(.large)
+                .opacity(rows.isEmpty ? 0 : 1)
+                .accessibilityHidden(rows.isEmpty)
+                .allowsHitTesting(!rows.isEmpty)
         }
         .padding(20)
         .frame(maxWidth: 560, maxHeight: .infinity)
@@ -215,7 +225,7 @@ struct DigestView: View {
 }
 
 /// One unread artifact: its picture over its colors, its title, what it is, and where from
-private struct DigestCard: View {
+struct DigestCard: View {
     @Environment(Library.self) private var library
     let row: Row
 
@@ -285,5 +295,19 @@ struct Cover: View {
                 Image(systemName: kind.symbol).font(.system(size: 48)).foregroundStyle(.white)
             }
         }
+    }
+}
+
+/// The end's check mark, drawn as it comes in
+private struct DrawnCheck: View {
+    @State private var drawn = false
+
+    var body: some View {
+        Image(systemName: "checkmark.circle")
+            .symbolEffect(.drawOn, isActive: !drawn)
+            .task {
+                try? await Task.sleep(for: .milliseconds(200))
+                drawn = true
+            }
     }
 }
