@@ -53,7 +53,7 @@ async function board(a, ver, fresh) {
     return $("#body").replaceChildren(f);
   }
   if (!same) {
-    bd = { art: a.id, latest: a.version, want: ver.version, view: { x: 0, y: 0, k: 1 }, past: [], saved: 0, draft: bdLoad(a.id) };
+    bd = { art: a.id, latest: a.version, want: ver.version, view: { x: 0, y: 0, k: 1 }, past: [], next: [], saved: 0, draft: bdLoad(a.id) };
     bdMount();
   }
   Object.assign(bd, { v: ver.version, name: ver.entry, read });
@@ -110,6 +110,7 @@ function bdEdit(f, anyway) {
 }
 function bdCommit(before, b) {
   if (canon(b) !== before) {
+    bd.next = []; // a new change: what was undone can't be done again
     bd.past.push(before);
     if (bd.past.length > 100) bd.past.shift();
     bdKeep(b, before);
@@ -118,7 +119,16 @@ function bdCommit(before, b) {
 }
 function bdUndo() {
   if (!bd.past.length || !bdEditable()) return;
+  bd.next.push(canon(bd.data));
   bdKeep(JSON.parse(bd.past.pop()));
+  bdShow();
+}
+// What was undone, done again (⌘⇧Z): undone back to the version itself, the draft (and its undo) comes back
+function bdRedo() {
+  if (!bd.next.length || !bdEditable()) return;
+  const now = canon(bd.data);
+  bd.past.push(now);
+  bdKeep(JSON.parse(bd.next.pop()), now);
   bdShow();
 }
 // The version shown (an older one, as read) made the latest's draft, to edit and save as a new version. ponytail: its
@@ -127,13 +137,13 @@ function bdRestore() {
   if (bd.draft || bd.v !== bd.want) return;
   bd.draft = { base: bd.latest, name: bd.name, board: structuredClone(bd.read) };
   try { localStorage.setItem(bdKey(bd.art), JSON.stringify(bd.draft)); } catch {}
-  bd.past = [];
+  bd.past = []; bd.next = [];
   location.hash = bd.art;
 }
 function bdDiscard() {
   bd.draft = null;
   try { localStorage.removeItem(bdKey(bd.art)); } catch {}
-  Object.assign(bd, { past: [], sel: null, joining: null, many: new Set(), lasso: false });
+  Object.assign(bd, { past: [], next: [], sel: null, joining: null, many: new Set(), lasso: false });
   bdShow();
 }
 
@@ -292,9 +302,10 @@ function bdZoom(sx, sy, f) {
   const { x, y, k } = bd.view, k2 = Math.min(4, Math.max(0.05, k * f));
   bdView(sx - (sx - x) * k2 / k, sy - (sy - y) * k2 / k, k2);
 }
-// All of it in sight, at its own size at most
-function bdFit() {
-  const ns = [...bd.at.values()], W = bd.box.clientWidth, H = bd.box.clientHeight;
+// All of it (the nodes selected: ⇧2) in sight, at its own size at most
+function bdFit() { bdFitTo([...bd.at.values()]); }
+function bdFitTo(ns) {
+  const W = bd.box.clientWidth, H = bd.box.clientHeight;
   if (!ns.length) return bdView(W / 2, H / 2, 1);
   const x0 = Math.min(...ns.map(n => n.x)), y0 = Math.min(...ns.map(n => n.y));
   const w = Math.max(...ns.map(n => n.x + n.width)) - x0, h = Math.max(...ns.map(n => n.y + n.height)) - y0;
@@ -509,6 +520,30 @@ function bdDelete(...ids) {
   bdSelect(null);
 }
 
+// The nodes selected again, a little lower right, with the lines between them (⌘D): the copies selected
+function bdDuplicate() {
+  const ids = new Set(bd.many.size ? bd.many : [bd.sel].filter(Boolean)), copy = new Map();
+  if (!ids.size) return;
+  bdEdit(b => {
+    for (const n of [...b.nodes || []]) if (n && ids.has(n.id) && !copy.has(n.id) && isNum(n.x) && isNum(n.y)) {
+      copy.set(n.id, bdNewID());
+      b.nodes.push({ ...structuredClone(n), id: copy.get(n.id), x: n.x + 30, y: n.y + 30 });
+    }
+    for (const e of [...b.edges || []]) if (e && copy.has(e.fromNode) && copy.has(e.toNode))
+      b.edges.push({ ...structuredClone(e), id: bdNewID(), fromNode: copy.get(e.fromNode), toNode: copy.get(e.toNode) });
+  });
+  bdPick([...copy.values()]);
+}
+// The nodes selected moved by (dx, dy) (the arrow keys; a group takes what is in it), one undo step each
+function bdNudge(dx, dy) {
+  const ids = new Set(bd.many.size ? bd.many : [bd.sel]);
+  bdEdit(b => {
+    const ns = (b.nodes || []).filter(n => n && isNum(n.x) && isNum(n.y) && isNum(n.width) && isNum(n.height)), moving = new Set();
+    for (const o of ns.filter(n => ids.has(n.id))) for (const m of ns) if (m === o || o.type === "group" && bdInside(m, o)) moving.add(m);
+    for (const m of moving) { m.x += dx; m.y += dy; }
+  });
+}
+
 // Saved as a new version of the one it was made from (its other files kept); refused (409) if another came since,
 // till the owner says to save over it (over: the latest they were told of). The comments the versions saved over
 // addressed are open again.
@@ -545,7 +580,7 @@ async function bdSave(over) {
     const more = bd.draft && canon(bd.draft.board) !== canon(d.board) ? { base: m.version, name: d.name, board: bd.draft.board, was: canon(d.board) } : null;
     bd.draft = more;
     if (more) try { localStorage.setItem(bdKey(art), JSON.stringify(more)); } catch {}
-    Object.assign(bd, { v: m.version, latest: m.version, want: m.version, name: d.name, read: d.board, past: more ? bd.past : [], saved: m.version });
+    Object.assign(bd, { v: m.version, latest: m.version, want: m.version, name: d.name, read: d.board, past: more ? bd.past : [], next: more ? bd.next : [], saved: m.version });
     put(m); // the list and the viewer
     if (parseHash().id === art && parseHash().v) location.hash = art; // saved from #id/vN: the one saved, not vN
   }
@@ -572,17 +607,17 @@ function bdBars() {
     const newer = bd.latest > d.base;
     top.push(el("div", { className: "what" }, el("b", { textContent: t("下書き") }),
       el("span", { className: newer ? "newer" : "", textContent: newer ? t("新しい版 v{0} が出ています", bd.latest) : t("v{0} から", d.base) })),
-      b("↩", bdUndo, "iconbtn undo", tip(t("取り消す"))),
+      b("↩", bdUndo, "iconbtn undo", tip(t("取り消す"))), b("↪", bdRedo, "iconbtn redo", tip(t("やり直す"))),
       b(t("下書きを捨てる"), () => confirm(t("下書きを捨てますか？")) && bdDiscard(), "", { disabled: bd.busy }),
       b(t(bd.busy ? "保存中…" : "保存"), () => bdSave(), "go", { disabled: bd.busy }));
   } else if (bd.saved) {
     top.push(el("span", { className: "ok", textContent: t("v{0} を保存しました", bd.saved) }),
       b(t("コメントで伝える"), () => $("#cmt").click()), b("✕", () => { bd.saved = 0; bdBars(); }, "iconbtn", tip(t("閉じる"))));
   }
-  const n = bd.sel && bd.at.get(bd.sel), many = [...bd.many].map(id => bd.at.get(id)).filter(Boolean);
-  const colors = ns => { // one color (なし: none) for them all; on: the one they all have
+  const n = bd.sel && bd.at.get(bd.sel), many = [...bd.many].map(id => bd.at.get(id)).filter(Boolean), line = bdLine(bd.data, bd.line);
+  const colors = (ns, list = "nodes") => { // one color (なし: none) for them all (nodes, or a line); on: the one they all have
     const now = ns.every(m => m.color === ns[0].color) ? ns[0].color : undefined, ids = new Set(ns.map(m => m.id));
-    const color = c => bdEdit(x => { for (const m of x.nodes || []) if (m && ids.has(m.id)) { if (c) m.color = c; else delete m.color; } });
+    const color = c => bdEdit(x => { for (const m of x[list] || []) if (m && ids.has(m.id)) { if (c) m.color = c; else delete m.color; } });
     return el("span", { className: "colors", role: "group", ariaLabel: t("色") },
       b(t("なし"), () => color(""), now == null && ns.every(m => m.color == null) ? "on" : ""),
       ...Object.entries(BOARD_PRESETS).map(([c, hex], i) => {
@@ -598,9 +633,23 @@ function bdBars() {
   else if (bd.cutting) tools.push(el("span", { textContent: t("外す線をクリック") }), b(t("やめる"), () => { bd.cutting = false; bdBars(); }));
   else if (bd.lasso) tools.push(el("span", { textContent: t("囲むところをドラッグ") }), b(t("やめる"), () => { bd.lasso = false; bdBars(); }));
   else if (many.length) tools.push(b("✕", () => bdSelect(null), "iconbtn", tip(t("選択をやめる"))), el("span", { textContent: t("{0} 個", many.length) }),
-    colors(many), b(t("削除"), () => bdDelete(...many.map(m => m.id)), "danger"));
-  else if (bd.line != null) tools.push(b("✕", () => bdSelect(null), "iconbtn", tip(t("選択をやめる"))),
-    b(t("文字"), () => bdWrite(null, false, bd.line)), b(t("外す"), () => bdUnjoin(bd.line), "danger"));
+    colors(many), b(t("複製"), bdDuplicate, "", tip(t("複製（⌘D）"))), b(t("削除"), () => bdDelete(...many.map(m => m.id)), "danger"));
+  else if (line) {
+    // Its ends: no arrow, one (at the end it goes to), both; or the other way round
+    const ends = (from, to) => bdEdit(x => { const m = bdLine(x, bd.line); if (!m) return; if (from === "arrow") m.fromEnd = from; else delete m.fromEnd; if (to === "none") m.toEnd = to; else delete m.toEnd; });
+    const both = line.fromEnd === "arrow", none = !both && line.toEnd === "none";
+    // the other way round: the nodes at its ends swapped (its arrow then at the other one)
+    const turn = () => bdEdit(x => { const m = bdLine(x, bd.line); if (!m) return; [m.fromNode, m.toNode, m.fromSide, m.toSide] = [m.toNode, m.fromNode, m.toSide, m.fromSide];
+      for (const k of ["fromSide", "toSide"]) if (m[k] === undefined) delete m[k]; });
+    tools.push(b("✕", () => bdSelect(null), "iconbtn", tip(t("選択をやめる"))),
+      b(t("文字"), () => bdWrite(null, false, bd.line)),
+      el("span", { className: "colors", role: "group", ariaLabel: t("矢印") },
+        b("—", () => ends("none", "none"), none ? "on" : "", tip(t("矢印なし"))),
+        b("→", () => ends("none", "arrow"), !none && !both ? "on" : "", tip(t("片方に矢印"))),
+        b("↔", () => ends("arrow", "arrow"), both ? "on" : "", tip(t("両方に矢印")))),
+      ...!none && !both ? [b("⇄", turn, "", tip(t("向きを逆に")))] : [],
+      colors([line], "edges"), b(t("外す"), () => bdUnjoin(bd.line), "danger"));
+  }
   else if (n) {
     tools.push(b("✕", () => bdSelect(null), "iconbtn", tip(t("選択をやめる"))));
     if (n.type === "text" || n.type === "group") tools.push(b(t("書く"), () => bdWrite(n.id)));
@@ -608,6 +657,7 @@ function bdBars() {
     if (u) tools.push(el("a", { className: "btn", href: u, target: "_blank", rel: "noopener noreferrer", textContent: t("開く") }));
     tools.push(colors([n]));
     tools.push(b(t("つなぐ"), () => { bd.joining = n.id; bd.sel = null; bdMarks(); bdBars(); }));
+    tools.push(b(t("複製"), bdDuplicate, "", tip(t("複製（⌘D）"))));
     if ((bd.data.edges || []).some(e => e && (e.fromNode === n.id || e.toNode === n.id))) // which one: clicked on the board
       tools.push(b(t("線を外す"), () => { bd.cutting = true; bdBars(); }));
     tools.push(b(t("削除"), () => bdDelete(n.id), "danger"));
@@ -616,23 +666,31 @@ function bdBars() {
   // Put in again only when what they show changes: a menu open stays open, and a click that ends the writing of a
   // note (its blur redraws) still lands on what it was pressed on
   const k1 = JSON.stringify([d && latest && [d.base, bd.latest, !!bd.busy], bd.saved]);
-  const k2 = JSON.stringify([latest || [!!d, bd.latest, bd.v === bd.want], !!bd.busy, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), bd.line ?? null, n && [n.id, n.type, n.url, n.color],
+  const k2 = JSON.stringify([latest || [!!d, bd.latest, bd.v === bd.want], !!bd.busy, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), line && [line.id, line.fromEnd, line.toEnd, line.color], n && [n.id, n.type, n.url, n.color],
     n && (bd.data.edges || []).some(e => e && (e.fromNode === n.id || e.toNode === n.id))]);
   if (k1 !== bd.k1) { bd.k1 = k1; bd.top.replaceChildren(...top); bd.top.hidden = !top.length; }
   const undo = bd.top.querySelector(".undo"); // set in place: the first edit doesn't put the bar in again
   if (undo) undo.disabled = !bd.past.length || !!bd.busy;
+  const redo = bd.top.querySelector(".redo");
+  if (redo) redo.disabled = !bd.next.length || !!bd.busy;
   if (k2 !== bd.k2) { bd.k2 = k2; bd.tools.replaceChildren(...tools); }
 }
 
-// Keys while a board is shown (not while writing anywhere, nor over a dialog): + − 0 zoom, Delete deletes the node
-// (nodes) selected, ↩ writes it, Esc lets it go, ⌘Z undoes, ⌘S saves
+// Keys while a board is shown (not while writing anywhere, nor over a dialog): + − 0 zoom (⇧1 all, ⇧2 the nodes
+// selected), Delete deletes the node (nodes) selected, ↩ writes it, Esc lets it go, the arrows move it (⇧: 10),
+// ⌘Z undoes (⌘⇧Z, ⌘Y: again), ⌘S saves, ⌘D duplicates, ⌘A selects all
 addEventListener("keydown", e => {
   if (!bd?.box.isConnected || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
   const mid = [bd.box.clientWidth / 2, bd.box.clientHeight / 2], mod = e.metaKey || e.ctrlKey;
   const at = document.activeElement, here = at === document.body || bd.box.contains(at); // not a button elsewhere (AI に聞く)
   const del = here && bdEditable() && (bd.line != null ? () => bdUnjoin(bd.line) : bd.many.size ? () => bdDelete(...bd.many) : bd.sel && (() => bdDelete(bd.sel)));
-  const f = mod ? { z: !e.shiftKey && bd.past.length && bdUndo, s: bd.draft && bdOnLatest() && (() => bdSave()) }[e.key]
+  const sel = here && bdEditable() && (bd.sel || bd.many.size), step = e.shiftKey ? 10 : 1;
+  const f = mod ? { z: e.shiftKey ? bd.next.length && bdRedo : bd.past.length && bdUndo, y: bd.next.length && bdRedo, s: bd.draft && bdOnLatest() && (() => bdSave()),
+      d: sel && bdDuplicate, a: here && bdEditable() && bd.at.size && (() => bdPick([...bd.at.keys()])) }[e.key.toLowerCase()]
+    : e.shiftKey && e.code === "Digit1" ? bdFit
+    : e.shiftKey && e.code === "Digit2" ? (bd.sel || bd.many.size) && (() => bdFitTo([...bd.many.size ? bd.many : [bd.sel]].map(id => bd.at.get(id)).filter(Boolean)))
     : {
+      ArrowLeft: sel && (() => bdNudge(-step, 0)), ArrowRight: sel && (() => bdNudge(step, 0)), ArrowUp: sel && (() => bdNudge(0, -step)), ArrowDown: sel && (() => bdNudge(0, step)),
       "+": () => bdZoom(...mid, 1.25), "=": () => bdZoom(...mid, 1.25), "-": () => bdZoom(...mid, 1 / 1.25), "0": bdFit,
       Escape: (bd.sel || bd.many.size || bd.lasso || bd.joining || bd.line != null || bd.cutting) && (() => { bd.joining = null; bdSelect(null); }),
       Delete: del, Backspace: del,

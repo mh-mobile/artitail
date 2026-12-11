@@ -66,7 +66,7 @@ addEventListener("keydown", e => {
   if ((key === "e" || key === "u") && !e.repeat && doneKey(key)) return e.preventDefault();
   if (e.altKey) return;
   const d = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
-  if (!d || !items.length) return;
+  if (!d || !items.length || e.key.startsWith("Arrow") && bd?.box.isConnected && (bd.sel || bd.many.size)) return; // the arrows move a board's nodes
   e.preventDefault();
   const i = items.findIndex(x => x.id === parseHash().id);
   const next = items[Math.min(items.length - 1, Math.max(0, i < 0 ? 0 : i + d))];
