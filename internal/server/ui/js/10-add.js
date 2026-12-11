@@ -8,6 +8,13 @@ $("#addm-paste").addEventListener("click", () => {
   $("#pa-text").focus();
 });
 $("#pa-no").addEventListener("click", () => $("#pa").close());
+// An empty board, a new artifact (not a version of the one open), to write on at once
+$("#addm-board").addEventListener("click", () => {
+  $("#addm").close();
+  ask([{ file: new File(['{"edges":[],"nodes":[]}\n'], "board.canvas", { type: "application/json" }), name: "board.canvas" }], t("新しいボード"));
+  upTarget = null;
+  $("#up-mode").hidden = true;
+});
 // A copied code block may keep its ``` fence; the page is what is inside
 const unfence = t => t.trim().match(/^```[\w-]*\n([\s\S]*?)\n```$/)?.[1] ?? t.trim();
 const kindOf = t => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t) ? "svg" : /<!doctype html|<html[\s>]|<body[\s>]|<\/(div|p|script|style)>/i.test(t) ? "html" : "md";

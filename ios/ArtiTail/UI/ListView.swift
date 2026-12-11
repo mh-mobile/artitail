@@ -108,7 +108,7 @@ struct ListView: View {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarSpacer(.fixed, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) {
-                Menu { AddItems(source: $add) } label: { Label("追加", systemImage: "plus") }
+                Menu { AddItems(source: $add, board: true) } label: { Label("追加", systemImage: "plus") }
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }

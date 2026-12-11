@@ -2219,6 +2219,16 @@
           }
         }
       }
+    },
+    "新しいボード": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New board"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -147,6 +147,7 @@ let addFor = null;
 const addMenu = a => {
   addFor = a && { id: a.id, title: a.title };
   $("#addm-h").textContent = addFor ? t("「{0}」の新しい版", addFor.title) : t("追加");
+  $("#addm-board").hidden = !!addFor; // an empty board in place of one's files: not a version of it
   $("#addm").showModal();
 };
 $("#add").addEventListener("click", () => addMenu(null));

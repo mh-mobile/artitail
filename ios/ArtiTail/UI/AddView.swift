@@ -18,18 +18,20 @@ private struct Adding: Identifiable {
 /// Where files to add come from. A menu sets it (AddItems); the view that has .adding(…) shows the picker, then
 /// asks what they become. (A picker or sheet inside a menu would go away with the menu.)
 enum AddSource: Identifiable {
-    case photos, files, paste
+    case photos, files, paste, board
     var id: Self { self }
 }
 
 /// The menu items: photos, files, or text copied from a chat app
 struct AddItems: View {
     @Binding var source: AddSource?
+    var board = false // 新しいボード too (a new artifact: not in a version's menu)
 
     var body: some View {
         Button { source = .photos } label: { Label("写真やビデオを選ぶ", systemImage: "photo.on.rectangle") }
         Button { source = .files } label: { Label("ファイルを選ぶ", systemImage: "folder") }
         Button { source = .paste } label: { Label("コピーした HTML や画像を貼り付け", systemImage: "doc.on.clipboard") }
+        if board { Button { source = .board } label: { Label("新しいボード", systemImage: "rectangle.on.rectangle") } }
     }
 }
 
@@ -68,6 +70,11 @@ private struct AddFlow: ViewModifier {
                     nonisolated(unsafe) let ps = providers // handed over: the paste button doesn't touch them again
                     Task { await take { try await Picked.images(ps) } }
                 }
+            }
+            .onChange(of: source) { _, s in
+                guard s == .board else { return }
+                source = nil
+                Task { await take(title: String(localized: "新しいボード")) { [try Picked.text(#"{"edges":[],"nodes":[]}"# + "\n", name: "board.canvas")] } }
             }
             .sheet(item: $adding) { a in
                 UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "", onAdded: onAdded)
