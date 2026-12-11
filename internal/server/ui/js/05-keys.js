@@ -35,7 +35,7 @@ function listen() { // the owner's (aiStatus() calls it once it knows)
 listen();
 document.addEventListener("visibilitychange", listen);
 // And now and then without it (one small GET), as before it was there
-setInterval(() => { listen(); const id = parseHash().id; if (id && id !== gone && document.visibilityState === "visible") fetchOne(id); }, 30000);
+setInterval(() => { if (aiSt === false) aiStatus(); else listen(); const id = parseHash().id; if (id && id !== gone && document.visibilityState === "visible") fetchOne(id); }, 30000);
 addEventListener("hashchange", show);
 addEventListener("focus", () => { if (cur?.unread) show(); }); // looked at again: read (markSeen)
 // ↑/↓ or j/k move through the list (not while typing).
@@ -58,7 +58,7 @@ async function fetchOne(id) {
   const r = await fetch("/api/artifacts/" + encodeURIComponent(id)).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null, m = j?.artifact;
   if (fetching === id) fetching = "";
-  if (fetchAgain && fetching === "") { fetchAgain = false; setTimeout(() => fetchOne(id)); } // after this one is shown
+  if (fetchAgain && fetching === "") { fetchAgain = false; setTimeout(() => parseHash().id === id && fetchOne(id)); } // after this one is shown
   // A read started later answers for it (A → B → A: the first A's answer may come last, and be older)
   if (seq !== fetchSeq || parseHash().id !== id) return;
   if (r?.status === 404) { gone = id; cur = null; show(); return; } // deleted elsewhere

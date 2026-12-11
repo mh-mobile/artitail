@@ -222,7 +222,7 @@ struct BoardView: View {
                     if moving == nil { moving = current }
                     guard var d = moving, let o = d.board.nodes.first(where: { $0.id == n.id }) else { return }
                     d.board.resize(n.id, to: CGSize(width: o.frame.width + v.translation.width / scale, height: o.frame.height + v.translation.height / scale))
-                    put(d)
+                    put(d, was: moving?.board)
                 })
             .position(x: n.frame.maxX * scale + offset.x, y: n.frame.maxY * scale + offset.y)
             .accessibilityHidden(true)
@@ -283,7 +283,7 @@ struct BoardView: View {
                 if moving == nil { moving = current }
                 guard var d = moving else { return }
                 d.board.move(n.id, by: CGSize(width: v.translation.width / scale, height: v.translation.height / scale))
-                put(d)
+                put(d, was: moving?.board)
             }
     }
 

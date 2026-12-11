@@ -274,7 +274,7 @@ import Observation
     /// images it sent there, not here)
     func settle(_ id: String, _ d: BoardDraft, saved v: Int) {
         if let now = drafts[id] {
-            drafts[id] = now == d ? nil : BoardDraft(base: v, name: d.name, board: now.board, files: now.files.filter { d.files[$0.key] == nil || !d.board.shows($0.key) })
+            drafts[id] = now == d ? nil : BoardDraft(base: v, name: d.name, board: now.board, files: now.files.filter { d.files[$0.key] == nil || !d.board.shows($0.key) }, was: d.board)
         }
         keepDrafts()
     }

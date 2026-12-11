@@ -27,7 +27,7 @@ const bdKey = art => "artitail.board." + art;
 
 // Called by show() each time with the board's artifact and version; fresh: asked to read it again (更新)
 async function board(a, ver, fresh) {
-  const same = bd?.box.isConnected && bd.art === a.id; // the same board: where it was looked at stays
+  const same = bd?.box.isConnected && bd.art === a.id, known = bd?.latest; // the same board: where it was looked at stays
   if (same) bd.latest = a.version;
   if (same && !fresh && bd.v === ver.version) { bdSeq++; bdMarks(); return bdBars(); } // not a read asked for before
   if (!same) bd?.writing?.(true); // another board: a note being written on this one is kept first
@@ -39,7 +39,10 @@ async function board(a, ver, fresh) {
     if (r.ok) { const s = await r.text(); came = true; read = boardRead(s); }
   } catch {}
   if (seq !== bdSeq || shown !== a.id + "/board") return; // another was asked for meanwhile
-  if (!came && same) return bdBars(); // not read (offline): the board as it is, its draft and a note being written; read at the next show()
+  if (!came && same) { // not read (offline): the board as it is, its draft (a note written meanwhile, too) and one being written; read at the next show()
+    bd.latest = known;
+    return bd.writing || bd.drag ? bdBars() : bdShow();
+  }
   if (!read) { // one this page can't draw: the server's page of it, as before
     bd?.writing?.(true);
     bd = null;
@@ -48,7 +51,7 @@ async function board(a, ver, fresh) {
     return $("#body").replaceChildren(f);
   }
   if (!same) {
-    bd = { art: a.id, latest: a.version, view: { x: 0, y: 0, k: 1 }, past: [], draft: bdLoad(a.id) };
+    bd = { art: a.id, latest: a.version, view: { x: 0, y: 0, k: 1 }, past: [], saved: 0, draft: bdLoad(a.id) };
     bdMount();
   }
   Object.assign(bd, { v: ver.version, name: ver.entry, read });
@@ -442,10 +445,13 @@ async function bdSave(over) {
   bd.busy = false;
   if (m) { // the version saved is the draft as sent: drawn at once, not read again (nor one asked for before)
     bdSeq++;
-    bd.draft = null;
-    Object.assign(bd, { v: m.version, latest: m.version, name: d.name, read: d.board, past: [], saved: m.version });
+    // Edited meanwhile (the board shown again while it was sent): that goes on from the version saved
+    const more = bd.draft && canon(bd.draft.board) !== canon(d.board) ? { base: m.version, name: d.name, board: bd.draft.board, was: canon(d.board) } : null;
+    bd.draft = more;
+    if (more) try { localStorage.setItem(bdKey(art), JSON.stringify(more)); } catch {}
+    Object.assign(bd, { v: m.version, latest: m.version, name: d.name, read: d.board, past: more ? bd.past : [], saved: m.version });
     put(m); // the list and the viewer
-    if (parseHash().v) location.hash = art; // saved from #id/vN: the one saved, not vN
+    if (parseHash().id === art && parseHash().v) location.hash = art; // saved from #id/vN: the one saved, not vN
   }
   bdShow();
   if (conflict) { fetchOne(art); bdConflict(); }
@@ -470,7 +476,7 @@ function bdBars() {
     const newer = bd.latest > d.base;
     top.push(el("div", { className: "what" }, el("b", { textContent: t("下書き") }),
       el("span", { className: newer ? "newer" : "", textContent: newer ? t("新しい版 v{0} が出ています", bd.latest) : t("v{0} から", d.base) })),
-      b("↩", bdUndo, "iconbtn", { disabled: !bd.past.length || bd.busy, ...tip(t("取り消す")) }),
+      b("↩", bdUndo, "iconbtn undo", tip(t("取り消す"))),
       b(t("下書きを捨てる"), () => confirm(t("下書きを捨てますか？")) && bdDiscard(), "", { disabled: bd.busy }),
       b(t(bd.busy ? "保存中…" : "保存"), () => bdSave(), "go", { disabled: bd.busy }));
   } else if (bd.saved) {
@@ -515,10 +521,12 @@ function bdBars() {
   } else tools.push(el("button", { type: "button", className: "go", onclick: bdAdd }, icon("add"), t("メモを追加")));
   // Put in again only when what they show changes: a menu open stays open, and a click that ends the writing of a
   // note (its blur redraws) still lands on what it was pressed on
-  const k1 = JSON.stringify([d && latest && [d.base, bd.latest, !!bd.past.length, !!bd.busy], bd.saved]);
+  const k1 = JSON.stringify([d && latest && [d.base, bd.latest, !!bd.busy], bd.saved]);
   const k2 = JSON.stringify([latest || [!!d, bd.latest], !!bd.busy, bd.joining, n && [n.id, n.type, n.url, n.color],
     n && (bd.data.edges || []).filter(e => e && (e.fromNode === n.id || e.toNode === n.id)).map(e => [e.id, e.fromNode, e.toNode, bdWords(bd.at.get(e.fromNode === n.id ? e.toNode : e.fromNode))])]);
   if (k1 !== bd.k1) { bd.k1 = k1; bd.top.replaceChildren(...top); bd.top.hidden = !top.length; }
+  const undo = bd.top.querySelector(".undo"); // set in place: the first edit doesn't put the bar in again
+  if (undo) undo.disabled = !bd.past.length || !!bd.busy;
   if (k2 !== bd.k2) { bd.k2 = k2; bd.tools.replaceChildren(...tools); }
 }
 
