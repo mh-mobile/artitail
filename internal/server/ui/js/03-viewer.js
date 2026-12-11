@@ -35,8 +35,13 @@ function show() {
     if (want > a.version && pinTried !== location.hash) { pinTried = location.hash; fetchOne(a.id); return; }
     history.replaceState(null, "", "#" + a.id); return show();
   }
-  // The latest, shown to someone: a tab left open on a screen, not looked at, doesn't make it read
-  if (a?.unread && ver?.version === a.version && document.visibilityState === "visible" && document.hasFocus()) markSeen(a);
+  // The latest, shown to someone for 3 s: a tab left open on a screen, not looked at, doesn't make it read, nor one
+  // passed on the way (j/k, the next after ⌥E / ⌥U)
+  if (a?.unread && ver?.version === a.version && document.visibilityState === "visible" && document.hasFocus()) {
+    const k = a.id + "/" + a.version;
+    if (seenAt.k !== k) { seenAt = { k, t: Date.now() }; setTimeout(show, 3000); }
+    else if (Date.now() - seenAt.t >= 2900) markSeen(a);
+  } else seenAt.k = "";
   const moved = location.hash !== seenHash; // not a refresh: another artifact or version was picked
   seenHash = location.hash;
   $("#more").hidden = $("#share").hidden = !ver;

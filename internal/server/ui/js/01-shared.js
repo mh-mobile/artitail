@@ -85,6 +85,7 @@ function group(iso) {
 
 let filesURL = "", items = [], shown = "", srcFor = "", pinTried = "";
 let rel = { id: "", rows: [] }; // the open artifact's related ones, as the server said (fetchOne)
+let seenAt = { k: "", t: 0 }; // the unread one being looked at (id/version), since when
 let seenHash = ""; // the hash show() last saw: a version that changes under the same one came with a refresh
 // The artifact being viewed, whole (versions, files, comments: fetchOne). The list holds only rows of them.
 let cur = null;
