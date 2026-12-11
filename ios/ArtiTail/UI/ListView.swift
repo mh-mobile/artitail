@@ -17,6 +17,7 @@ struct ListView: View {
     @State private var showSettings = false
     @State private var add: AddSource?
     @State private var digesting = false
+    @State private var showSaved = false
     @State private var feel: Feel?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
@@ -101,6 +102,11 @@ struct ListView: View {
                     Button { digesting = true } label: { Label("未読をさばく", systemImage: "rectangle.stack") }
                 }
             }
+            if !library.saved.items.isEmpty { // watched away from the Mac
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showSaved = true } label: { Label("保存した動画", systemImage: "arrow.down.circle") }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showSettings = true } label: { Label("設定", systemImage: "gearshape") }
             }
@@ -112,6 +118,7 @@ struct ListView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $showSaved) { SavedView() }
         .fullScreenCover(isPresented: $digesting) { DigestView(filter: filter) }
         .onChange(of: selected) { digesting = false } // a notification or a widget opened one: shown, not under the cards
         .adding($add, project: project.isEmpty || project == Filter.noProject ? nil : library.facets.spelled(project)) { a in
@@ -271,6 +278,7 @@ struct ListView: View {
                     Label("読み込めませんでした", systemImage: "wifi.exclamationmark")
                 } description: { Text(why) } actions: {
                     Button("もう一度") { Task { await library.refresh() } }
+                    if !library.saved.items.isEmpty { Button("保存した動画を見る") { showSaved = true } }
                 }
             case .loaded:
                 if library.shown != filter {

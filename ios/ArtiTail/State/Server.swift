@@ -28,11 +28,11 @@ import WidgetKit
         use(u)
     }
 
-    /// Leaves the server, and what this phone kept of it: the list's filters, board drafts, the images read, and
+    /// Leaves the server, and what this phone kept of it: the list's filters, board drafts, videos saved, the images read, and
     /// the widget's last artifacts (it drops them when it finds no address)
     func forget() {
         for k in [Server.key, "filter.project", "filter.device"] { defaults.removeObject(forKey: k) }
-        if let url { try? FileManager.default.removeItem(at: Server.drafts(url)) }
+        if let url { for f in [Server.drafts(url), Server.saved(url)] { try? FileManager.default.removeItem(at: f) } }
         share(nil)
         URLCache.artifacts.removeAllCachedResponses()
         URLCache.shared.removeAllCachedResponses()
@@ -44,12 +44,17 @@ import WidgetKit
     private func use(_ u: URL) {
         share(u)
         url = u
-        library = Library(api: API(base: u), drafts: Server.drafts(u))
+        library = Library(api: API(base: u), drafts: Server.drafts(u), saved: Server.saved(u))
     }
 
     /// Where a server's board drafts are kept on this phone
     private static func drafts(_ u: URL) -> URL {
         URL.applicationSupportDirectory.appending(path: "drafts/\(u.host() ?? "server").json")
+    }
+
+    /// Where a server's videos saved for offline are kept on this phone
+    private static func saved(_ u: URL) -> URL {
+        URL.applicationSupportDirectory.appending(path: "saved/\(u.host() ?? "server")")
     }
 
     /// "artitail.example.ts.net" or a full URL; only the scheme and host (and a port) are kept

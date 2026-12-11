@@ -34,6 +34,15 @@ struct ArtifactView: View {
                     }
                 .navigationSubtitle(subtitle(a, ver)) // under the title, as Mail's: the page gets the rest
                 .toolbar { toolbar(a, ver) }
+                .overlay(alignment: .bottom) {
+                    if let p = library.saved.saving["\(a.id)/v\(ver.version)"] {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("オフライン用に保存中").font(.footnote)
+                            ProgressView(p)
+                        }
+                        .padding().frame(maxWidth: 360).glassEffect(in: .rect(cornerRadius: 16)).padding()
+                    }
+                }
                 .sheet(isPresented: $showComments) { CommentsView(id: a.id, shown: ver.version, playhead: Kind(of: ver.entry) == .video ? playhead : nil) }
                 .sheet(isPresented: $asking, onDismiss: { talk.stop() }) { // as the page's panel: closed, claude stops
                     AskView(talk: talk, id: a.id, version: ver.version, playhead: Kind(of: ver.entry) == .video ? playhead : nil)
@@ -52,6 +61,9 @@ struct ArtifactView: View {
                 }
                 .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
                 .feels(nil, error: error)
+            } else if let i = library.saved.items.first(where: { $0.artifact == id }), library.detailErrors[id] != nil,
+                      let url = library.saved.local(id, i.version) { // away from the Mac: the one saved here
+                VideoView(url: url, playhead: playhead).ignoresSafeArea(edges: .bottom)
             } else if let why = library.detailErrors[id] {
                 ContentUnavailableView(why, systemImage: "questionmark.folder")
             } else if let row = library.rows.first(where: { $0.id == id }) { // its picture while it loads, as Content's
@@ -65,7 +77,7 @@ struct ArtifactView: View {
                 ProgressView()
             }
         }
-        .navigationTitle(library.details[id]?.title ?? library.rows.first { $0.id == id }?.title ?? "")
+        .navigationTitle(library.details[id]?.title ?? library.rows.first { $0.id == id }?.title ?? library.saved.items.first { $0.artifact == id }?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .task { await library.open(id) }
         .onDisappear { talk.stop() } // another artifact, or back to the list: no one reads the answer
@@ -124,6 +136,18 @@ struct ArtifactView: View {
                 if let u = server.url {
                     Button { openURL(URL(string: "#\(a.id)" + (version.map { "/v\($0)" } ?? ""), relativeTo: u) ?? u) } label: {
                         Label("Web で開く", systemImage: "safari")
+                    }
+                }
+                if Kind(of: ver.entry) == .video, let files = library.filesURL { // to watch away from the Mac
+                    let saved = library.saved
+                    if let item = saved.items.first(where: { $0.artifact == a.id && $0.version == ver.version }) {
+                        Button(role: .destructive) { saved.remove(item) } label: { Label("オフライン用の保存を削除", systemImage: "arrow.down.circle.dotted") }
+                    } else if saved.saving["\(a.id)/v\(ver.version)"] != nil {
+                        Button { saved.cancel(a.id, ver.version) } label: { Label("保存をやめる", systemImage: "xmark.circle") }
+                    } else {
+                        Button {
+                            saved.save(a.id, version: ver.version, title: a.title, entry: ver.entry, from: fileURL(files, a.id, ver.version, ver.entry)) { error = $0 }
+                        } label: { Label("オフライン用に保存", systemImage: "arrow.down.circle") }
                     }
                 }
                 if library.isOwner { // off the list until a new version (the list's 完了 shows it), or back
@@ -199,6 +223,7 @@ private struct Header: View {
 /// The version's entry, shown as its kind is: a page or notes in a web view (the files host's own sandbox),
 /// a video in the system player (picture in picture), photos one under another.
 private struct Content: View {
+    @Environment(Library.self) private var library
     let id: String
     let ver: VersionInfo
     let latest: Int
@@ -219,7 +244,7 @@ private struct Content: View {
         case .board:
             BoardView(id: id, ver: ver, latest: latest, files: files, toLatest: toLatest)
         case .video:
-            VideoView(url: url, playhead: playhead).ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture
+            VideoView(url: library.saved.local(id, ver.version) ?? url, playhead: playhead) // saved here: from the phone.ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture
         case .image where ver.entry.lowercased().hasSuffix(".svg"):
             page(url)
         case .image:

@@ -43,9 +43,13 @@ import Observation
     @ObservationIgnored private var seenHere: [String: Int] = [:]
     @ObservationIgnored private var reading = false
 
-    init(api: API, drafts file: URL? = nil) {
+    /// Videos kept on this phone to watch away from the Mac
+    let saved: Saved
+
+    init(api: API, drafts file: URL? = nil, saved dir: URL? = nil) {
         self.api = api
         draftsFile = file
+        saved = Saved(dir: dir)
         // one that can't be read (an older app's) is left behind, not the app with it
         if let file, let d = try? Data(contentsOf: file), let kept = try? JSONDecoder().decode([String: BoardDraft].self, from: d) {
             drafts = kept

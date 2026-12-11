@@ -756,3 +756,20 @@ import UniformTypeIdentifiers
         #expect(server.lists == lists && server.events.count == 1, "\(status)")
     }
 }
+
+/// Videos saved for offline: found again in a folder whose path has a space (Application Support), under a name
+/// that keeps the extension's digits (mp4: AVPlayer goes by it), and one whose file is gone isn't listed
+@MainActor @Test func savedVideosAreFoundAgain() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "saved test \(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let kept = [Saved.Item(artifact: "a1", version: 2, title: "T", entry: "clip.MP4", bytes: 3),
+                Saved.Item(artifact: "b2", version: 1, title: "U", entry: "../x.mov", bytes: 3)]
+    #expect(kept.map(\.file) == ["a1-v2.MP4", "b2-v1.mov"])
+    try Data("abc".utf8).write(to: dir.appending(path: kept[0].file))
+    try JSONEncoder().encode(kept).write(to: dir.appending(path: "saved.json"))
+    let s = Saved(dir: dir)
+    #expect(s.items.map(\.id) == ["a1/v2"])
+    #expect(s.local("a1", 2)?.lastPathComponent == "a1-v2.MP4")
+    #expect(s.local("b2", 1) == nil)
+}

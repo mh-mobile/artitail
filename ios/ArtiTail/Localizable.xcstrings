@@ -2229,6 +2229,106 @@
           }
         }
       }
+    },
+    "保存できませんでした": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save"
+          }
+        }
+      }
+    },
+    "オフライン用の保存を削除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove offline copy"
+          }
+        }
+      }
+    },
+    "保存をやめる": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop saving"
+          }
+        }
+      }
+    },
+    "オフライン用に保存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save for offline"
+          }
+        }
+      }
+    },
+    "オフライン用に保存中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving for offline"
+          }
+        }
+      }
+    },
+    "保存した動画": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved videos"
+          }
+        }
+      }
+    },
+    "保存した動画を見る": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch saved videos"
+          }
+        }
+      }
+    },
+    "保存した動画はありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No saved videos"
+          }
+        }
+      }
+    },
+    "動画の「その他」から「オフライン用に保存」で保存できます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save one from a video's More menu with Save for offline."
+          }
+        }
+      }
+    },
+    "v%lld・%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v%1$lld · %2$@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
