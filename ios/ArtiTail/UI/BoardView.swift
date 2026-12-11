@@ -94,7 +94,10 @@ struct BoardView: View {
         .onChange(of: draft == nil) { _, gone in if gone { past = [] } } // saved or thrown away: nothing to undo to
         .onChange(of: editable) { _, on in if !on { selected = nil; joining = nil } } // an older version picked
         .sheet(item: $writing) { w in
-            BoardText(text: w.text) { t in edit { $0.setText(w.id, t) } } cancelled: { if w.new { unadd(w.id) } }
+            // cancelled: as it was (written as the app went to the background, too)
+            BoardText(text: w.text) { t in edit { $0.setText(w.id, t) } } cancelled: {
+                if w.new { unadd(w.id) } else { edit { $0.setText(w.id, w.text) } }
+            }
         }
         .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil) }
         .alert("保存する間に新しい版が出ました", isPresented: $conflict) {
