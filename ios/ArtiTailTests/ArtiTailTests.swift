@@ -614,6 +614,16 @@ import UniformTypeIdentifiers
     #expect(b.edges.count == 1 && b.edges[0].from == "in" && b.edges[0].to == n && b.edges[0].id != n)
     b.setText("g", "枠")
     #expect(b.nodes[0].label == "枠" && b.nodes[0].raw["text"] == nil)
+    // A line's words; a tap a finger's width from it picks it, past that nothing
+    let e = b.edges[0].id
+    b.setLabel(e, "次")
+    #expect(b.edges[0].label == "次")
+    b.setLabel(e, "  ")
+    #expect(b.edges[0].raw["label"] == nil)
+    var two = try Board(Data(#"{"nodes":[{"id":"a","x":0,"y":0,"width":100,"height":50},{"id":"b","x":300,"y":0,"width":100,"height":50}],"edges":[{"id":"ab","fromNode":"a","toNode":"b"}]}"#.utf8))
+    #expect(two.edge(at: CGPoint(x: 200, y: 30), within: 22) == "ab" && two.edge(at: CGPoint(x: 200, y: 60), within: 22) == nil)
+    two.edges[0].raw["id"] = .string("")
+    #expect(two.edge(at: CGPoint(x: 200, y: 25), within: 22) == nil) // no id: can't be named to change
     b.delete(n)
     #expect(b.edges.isEmpty && !b.nodes.contains { $0.id == n })
     // Sides that face each other, as the server's page draws them

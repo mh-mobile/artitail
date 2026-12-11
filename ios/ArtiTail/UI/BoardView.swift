@@ -38,6 +38,8 @@ struct BoardView: View {
     @State private var joining: String? // the node an arrow goes from, till the one it goes to is tapped
     @State private var writing: Writing?
     @State private var inking = false
+    @State private var line: String? // an edge selected (its words written, or taken off)
+    @State private var cutting = false // 線を外す: a line to tap asked for
     @State private var busy = false
     @State private var conflict = false
     @State private var saved: Int?
@@ -72,7 +74,7 @@ struct BoardView: View {
             .gesture(pan)
             .simultaneousGesture(pinch)
             .onTapGesture(count: 2) { fit(animated: true) }
-            .onTapGesture { selected = nil; joining = nil }
+            .onTapGesture { p in tapped(p) }
         }
         .ignoresSafeArea(edges: [.bottom, .trailing]) // as a page: under the side column and the bottom
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { inset = $0; if !fitted { fit() } }
@@ -94,11 +96,13 @@ struct BoardView: View {
         .onChange(of: pinching) { _, on in if !on { pinchStart = nil; panStart = nil } } // a finger left on: the pan goes on from here
         .onChange(of: panning) { _, on in if !on { panStart = nil } }
         .onChange(of: draft == nil) { _, gone in if gone { past = [] } } // saved or thrown away: nothing to undo to
-        .onChange(of: editable) { _, on in if !on { selected = nil; joining = nil } } // an older version picked
+        .onChange(of: editable) { _, on in if !on { selected = nil; joining = nil; line = nil; cutting = false } } // an older version picked
+        .onChange(of: selected) { _, s in if s != nil { line = nil; cutting = false } }
+        .onChange(of: current?.board.edges.contains { $0.id == line } ?? false) { _, there in if !there { line = nil } } // taken off, or undone
         .sheet(item: $writing) { w in
             // cancelled: as it was (written as the app went to the background, too)
-            BoardText(text: w.text) { t in written(w, t) } cancelled: { kept in
-                if w.new { unadd(w.id) } else if kept { edit { $0.setText(w.id, w.text) } } // else nothing to put back (a version come meanwhile may have changed it)
+            BoardText(text: w.text, title: w.line ? "線の文字" : "メモ") { t in written(w, t) } cancelled: { kept in
+                if w.new { unadd(w.id) } else if kept { edit(w.put(w.text)) } // else nothing to put back (a version come meanwhile may have changed it)
                 if let from = w.from, draft?.board == from.board { library.keep(id, draft: nil) } // written as the app went away, on the one read
             }
         }
@@ -122,8 +126,9 @@ struct BoardView: View {
         let seen = CGRect(x: -offset.x / scale, y: -offset.y / scale, width: size.width / scale, height: size.height / scale)
             .insetBy(dx: -200 / scale, dy: -200 / scale)
         let near = voiceOver ? b.nodes : b.nodes.filter { $0.frame.intersects(seen) } // VoiceOver goes through all of them
+        let on = line
         ForEach(near.filter { $0.type == "group" }) { node($0) }
-        Canvas { ctx, _ in edges(ctx, b) }.allowsHitTesting(false).accessibilityHidden(true)
+        Canvas { ctx, _ in edges(ctx, b, on) }.allowsHitTesting(false).accessibilityHidden(true)
         // the one selected over the others while it is (its place in the file stays)
         ForEach(near.filter { $0.type != "group" && $0.id != selected } + near.filter { $0.type != "group" && $0.id == selected }) { node($0) }
         if editable, joining == nil, let s = selected, let n = b.nodes.first(where: { $0.id == s }) { handle(n) }
@@ -150,6 +155,10 @@ struct BoardView: View {
                 if editable {
                     if n.type == "text" || n.type == "group" { Button("書く") { write(n) } }
                     Button("つなぐ") { joining = n.id; selected = nil }
+                    ForEach(current?.board.edges.filter { $0.from == n.id || $0.to == n.id } ?? []) { e in // its lines: not tapped with VoiceOver
+                        Button("線の文字：\(other(e, n.id))") { writing = Writing(id: e.id, text: e.label ?? "", from: draft == nil ? stored : nil, line: true) }
+                        Button("線を外す：\(other(e, n.id))") { edit { $0.disconnect(e.id) } }
+                    }
                     Button("削除") { delete(n) }
                 }
             }
@@ -170,7 +179,7 @@ struct BoardView: View {
         return BoardInks.of(f, png)
     }
 
-    private func edges(_ ctx: GraphicsContext, _ b: Board) {
+    private func edges(_ ctx: GraphicsContext, _ b: Board, _ on: String?) {
         var at: [String: CGRect] = [:]
         for n in b.nodes where at[n.id] == nil { at[n.id] = n.frame }
         let s = { (p: CGPoint) in CGPoint(x: p.x * scale + offset.x, y: p.y * scale + offset.y) }
@@ -183,8 +192,8 @@ struct BoardView: View {
             var path = Path()
             path.move(to: s(c.p0))
             path.addCurve(to: s(c.p3), control1: s(c.c1), control2: s(c.c2))
-            let shade: GraphicsContext.Shading = Board.hex(e.color).map { .color(Color(hex: $0)) } ?? .style(.secondary)
-            ctx.stroke(path, with: shade, lineWidth: max(1, 2.5 * scale))
+            let shade: GraphicsContext.Shading = e.id == on ? .color(.accentColor) : Board.hex(e.color).map { .color(Color(hex: $0)) } ?? .style(.secondary)
+            ctx.stroke(path, with: shade, lineWidth: e.id == on ? max(3, 5 * scale) : max(1, 2.5 * scale))
             if e.toArrow { arrow(ctx, s(c.p3), from: s(c.c2), shade) }
             if e.fromArrow { arrow(ctx, s(c.p0), from: s(c.c1), shade) }
             if let l = e.label, !l.isEmpty, 14 * scale >= 3 {
@@ -311,6 +320,24 @@ struct BoardView: View {
         }
     }
 
+    /// The words of the node at a line's other end (its arrow: which way)
+    private func other(_ e: Board.Edge, _ id: String) -> String {
+        (e.from == id ? "→ " : "← ") + String((current?.board.nodes.first { $0.id == (e.from == id ? e.to : e.from) }?.words ?? "").prefix(30))
+    }
+
+    /// A tap on the board, not on a node: a line near it is selected (a finger's width), else nothing is
+    private func tapped(_ p: CGPoint) {
+        let at = CGPoint(x: (p.x - offset.x) / scale, y: (p.y - offset.y) / scale)
+        if editable, joining == nil, let e = current?.board.edge(at: at, within: 22 / scale) {
+            selected = nil
+            line = e
+            cutting = false
+            feel = Feel(.selection)
+        } else {
+            selected = nil; joining = nil; line = nil; cutting = false
+        }
+    }
+
     private func write(_ n: Board.Node) {
         writing = Writing(id: n.id, text: n.type == "group" ? n.label ?? "" : n.text, from: draft == nil ? stored : nil)
     }
@@ -319,9 +346,9 @@ struct BoardView: View {
     /// shown) doesn't take it (it may have deleted that note). The draft is made on the one read, and says the
     /// other is there; saving asks first
     private func written(_ w: Writing, _ text: String) {
-        guard draft == nil, var d = w.from, d.base != latest else { return edit { $0.setText(w.id, text) } } // latest: before it is read, too
+        guard draft == nil, var d = w.from, d.base != latest else { return edit(w.put(text)) } // latest: before it is read, too
         d.was = d.board
-        d.board.setText(w.id, text)
+        w.put(text)(&d.board)
         if d.board != d.was { library.keep(id, draft: d); saved = nil }
     }
 
@@ -473,6 +500,13 @@ struct BoardView: View {
                 } else if joining != nil {
                     Text("つなぐ先をタップ").font(.subheadline).padding(.horizontal, 12)
                     Button("やめる") { joining = nil }.buttonStyle(.glass)
+                } else if cutting {
+                    Text("外す線をタップ").font(.subheadline).padding(.horizontal, 12)
+                    Button("やめる") { cutting = false }.buttonStyle(.glass)
+                } else if let l = line, let e = b.edges.first(where: { $0.id == l }) {
+                    Button { line = nil } label: { Label("選択をやめる", systemImage: "xmark") }
+                    Button { writing = Writing(id: e.id, text: e.label ?? "", from: draft == nil ? stored : nil, line: true) } label: { Label("文字", systemImage: "character.cursor.ibeam") }
+                    Button(role: .destructive) { edit { $0.disconnect(e.id) }; line = nil } label: { Label("外す", systemImage: "scissors") }
                 } else if let s = selected, let n = b.nodes.first(where: { $0.id == s }) {
                     picked(n, b)
                 } else {
@@ -509,16 +543,8 @@ struct BoardView: View {
             }
         } label: { Label("色", systemImage: "paintpalette") }
         Button { joining = n.id; selected = nil } label: { Label("つなぐ", systemImage: "arrow.right") }
-        let mine = b.edges.filter { $0.from == n.id || $0.to == n.id }
-        if !mine.isEmpty {
-            Menu {
-                ForEach(mine) { e in
-                    let other = b.nodes.first { $0.id == (e.from == n.id ? e.to : e.from) }?.words ?? ""
-                    Button(role: .destructive) { edit { $0.disconnect(e.id) } } label: {
-                        Text((e.from == n.id ? "→ " : "← ") + String(other.prefix(30)))
-                    }
-                }
-            } label: { Label("線を外す", systemImage: "scissors") }
+        if b.edges.contains(where: { $0.from == n.id || $0.to == n.id }) { // which one: tapped on the board
+            Button { cutting = true } label: { Label("線を外す", systemImage: "scissors") }
         }
         Button(role: .destructive) { delete(n) } label: { Label("削除", systemImage: "trash") }
     }
@@ -536,12 +562,19 @@ private struct Writing: Identifiable {
     let text: String
     var new = false // a note just added
     var from: BoardDraft? // the version read, when it was written with no draft
+    var line = false // an edge's words, not a node's text
+
+    /// The text put on a board: the node's, or the edge's words
+    func put(_ text: String) -> (inout Board) -> Void {
+        { line ? $0.setLabel(id, text) : $0.setText(id, text) }
+    }
 }
 
 /// A node's text, written in a sheet. Kept when the sheet is swiped away, as with 完了, and as the app goes to
 /// the background (iOS may close it there); not with キャンセル.
 private struct BoardText: View {
     @State var text: String
+    var title: LocalizedStringKey = "メモ"
     let done: (String) -> Void
     let cancelled: (_ kept: Bool) -> Void // kept: written as the app went to the background
     @Environment(Library.self) private var library
@@ -557,7 +590,7 @@ private struct BoardText: View {
             TextEditor(text: $text)
                 .focused($focused)
                 .padding(.horizontal)
-                .navigationTitle("メモ")
+                .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { cancel = true; dismiss() } }

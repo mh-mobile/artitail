@@ -218,6 +218,35 @@ struct Board: Sendable, Equatable {
 
     mutating func disconnect(_ edge: String) { edges.removeAll { $0.id == edge } }
 
+    /// An edge's words (none: no words)
+    mutating func setLabel(_ edge: String, _ text: String) {
+        guard let i = edges.firstIndex(where: { $0.id == edge }) else { return }
+        edges[i].raw["label"] = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : .string(text)
+    }
+
+    /// The edge whose line passes nearest p, within d (in the board's units); nil past it
+    func edge(at p: CGPoint, within d: CGFloat) -> String? {
+        var at: [String: CGRect] = [:]
+        for n in nodes where at[n.id] == nil { at[n.id] = n.frame }
+        var best: (id: String, d: CGFloat)?
+        for e in edges where !e.id.isEmpty {
+            guard let f = at[e.from], let t = at[e.to] else { continue }
+            let c = Board.curve(f, e.fromSide, t, e.toSide)
+            var a = c.p0
+            for i in 1...32 { // the curve as 32 straight pieces
+                let s = CGFloat(i) / 32, u = 1 - s
+                let b = CGPoint(x: u * u * u * c.p0.x + 3 * u * u * s * c.c1.x + 3 * u * s * s * c.c2.x + s * s * s * c.p3.x,
+                                y: u * u * u * c.p0.y + 3 * u * u * s * c.c1.y + 3 * u * s * s * c.c2.y + s * s * s * c.p3.y)
+                let v = CGVector(dx: b.x - a.x, dy: b.y - a.y), l = v.dx * v.dx + v.dy * v.dy
+                let k = l == 0 ? 0 : min(1, max(0, ((p.x - a.x) * v.dx + (p.y - a.y) * v.dy) / l))
+                let near = hypot(p.x - a.x - k * v.dx, p.y - a.y - k * v.dy)
+                if near <= d, near < best?.d ?? .infinity { best = (e.id, near) }
+                a = b
+            }
+        }
+        return best?.id
+    }
+
     static func newID() -> String { String((0..<16).map { _ in "0123456789abcdef".randomElement()! }) }
 
     // MARK: drawing (as the server's page, internal/server/board.go)
