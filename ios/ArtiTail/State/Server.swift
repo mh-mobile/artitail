@@ -28,10 +28,11 @@ import WidgetKit
         use(u)
     }
 
-    /// Leaves the server, and what this phone kept of it: the list's filters, the images read, and the widget's
-    /// last artifacts (it drops them when it finds no address)
+    /// Leaves the server, and what this phone kept of it: the list's filters, board drafts, the images read, and
+    /// the widget's last artifacts (it drops them when it finds no address)
     func forget() {
         for k in [Server.key, "filter.project", "filter.device"] { defaults.removeObject(forKey: k) }
+        if let url { try? FileManager.default.removeItem(at: Server.drafts(url)) }
         share(nil)
         URLCache.artifacts.removeAllCachedResponses()
         URLCache.shared.removeAllCachedResponses()
@@ -43,7 +44,12 @@ import WidgetKit
     private func use(_ u: URL) {
         share(u)
         url = u
-        library = Library(api: API(base: u))
+        library = Library(api: API(base: u), drafts: Server.drafts(u))
+    }
+
+    /// Where a server's board drafts are kept on this phone
+    private static func drafts(_ u: URL) -> URL {
+        URL.applicationSupportDirectory.appending(path: "drafts/\(u.host() ?? "server").json")
     }
 
     /// "artitail.example.ts.net" or a full URL; only the scheme and host (and a port) are kept

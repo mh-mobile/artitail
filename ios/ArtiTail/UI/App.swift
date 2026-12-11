@@ -57,7 +57,10 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, now in
             if now == .active { Task { await library.refresh() } }
-            if now == .background { WidgetCenter.shared.reloadAllTimelines() } // what was added or done here, on the home screen
+            if now == .background {
+                WidgetCenter.shared.reloadAllTimelines() // what was added or done here, on the home screen
+                library.keepDrafts() // iOS may close the app now: its board drafts stay
+            }
         }
         // Notifications: asked of the owner only (the server tells no one else); a tapped one opens its artifact
         .onChange(of: library.isOwner, initial: true) { _, owner in

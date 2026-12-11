@@ -93,10 +93,12 @@ struct BoardView: View {
         .onChange(of: panning) { _, on in if !on { panStart = nil } }
         .onChange(of: draft == nil) { _, gone in if gone { past = [] } } // saved or thrown away: nothing to undo to
         .onChange(of: editable) { _, on in if !on { selected = nil; joining = nil } } // an older version picked
-        .sheet(item: $writing) { w in BoardText(text: w.text) { t in edit { $0.setText(w.id, t) } } }
+        .sheet(item: $writing) { w in
+            BoardText(text: w.text) { t in edit { $0.setText(w.id, t) } } cancelled: { if w.new { unadd(w.id) } }
+        }
         .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil) }
         .alert("保存する間に新しい版が出ました", isPresented: $conflict) {
-            Button("上書きして保存") { save(over: true) }
+            Button("上書きして保存") { save(over: latest) }
             Button("下書きを捨てる", role: .destructive) { discard() }
             Button("キャンセル", role: .cancel) {}
         } message: {
@@ -311,8 +313,14 @@ struct BoardView: View {
         var n = ""
         edit { n = $0.addNote(at: c) }
         selected = n
-        writing = Writing(id: n, text: "")
+        writing = Writing(id: n, text: "", new: true)
         feel = Feel(.impact(weight: .light))
+    }
+
+    /// A note added, then its writing cancelled: not left empty (taken back, or deleted if written meanwhile)
+    private func unadd(_ id: String) {
+        if past.last?.nodes.contains(where: { $0.id == id }) == false { undo() } else { edit { $0.delete(id) } }
+        selected = nil
     }
 
     /// One change, as one undo step
@@ -348,7 +356,8 @@ struct BoardView: View {
         joining = nil
     }
 
-    private func save(over: Bool = false) {
+    /// over: the latest version the owner was told of, to save over
+    private func save(over: Int? = nil) {
         guard let d = draft else { return }
         busy = true
         selected = nil
@@ -412,7 +421,7 @@ struct BoardView: View {
     @ViewBuilder private var tools: some View {
         if let b = current?.board {
             HStack(spacing: 4) {
-                if let failed, stored?.base != ver.version { // the one shown is another version's
+                if let failed, !showsDraft, stored?.base != ver.version { // the one shown is another version's
                     Text(failed).font(.footnote).foregroundStyle(.secondary).padding(.leading, 12)
                     Button("もう一度") { attempt += 1 }.buttonStyle(.glass)
                 } else if !editable {
@@ -425,9 +434,10 @@ struct BoardView: View {
                     picked(n, b)
                 } else {
                     Button { add() } label: { Label("メモを追加", systemImage: "plus") }.buttonStyle(.glassProminent)
+                        .labelStyle(.iconOnly) // its own shape is large enough
                 }
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(BoardTool())
             .controlSize(.large)
             .padding(6)
             .glassEffect(.regular, in: .capsule)
@@ -437,6 +447,7 @@ struct BoardView: View {
 
     /// What can be done to the node selected
     @ViewBuilder private func picked(_ n: Board.Node, _ b: Board) -> some View {
+        Button { selected = nil } label: { Label("選択をやめる", systemImage: "xmark") } // away from 削除, at the other end
         if n.type == "text" || n.type == "group" {
             Button { write(n) } label: { Label("書く", systemImage: "pencil") }
         }
@@ -465,22 +476,33 @@ struct BoardView: View {
             } label: { Label("線を外す", systemImage: "scissors") }
         }
         Button(role: .destructive) { delete(n) } label: { Label("削除", systemImage: "trash") }
-        Button { selected = nil } label: { Label("選択をやめる", systemImage: "xmark") }
+    }
+}
+
+/// A tool's icon in a 44-point square, its name for VoiceOver (a bare icon button is the icon's size)
+private struct BoardTool: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Label(configuration).labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
     }
 }
 
 private struct Writing: Identifiable {
     let id: String
     let text: String
+    var new = false // a note just added
 }
 
-/// A node's text, written in a sheet. Kept when the sheet is swiped away, as with 完了; not with キャンセル.
+/// A node's text, written in a sheet. Kept when the sheet is swiped away, as with 完了, and as the app goes to
+/// the background (iOS may close it there); not with キャンセル.
 private struct BoardText: View {
     @State var text: String
     let done: (String) -> Void
+    let cancelled: () -> Void
+    @Environment(Library.self) private var library
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
-    @State private var cancelled = false
+    @State private var cancel = false
 
     var body: some View {
         NavigationStack {
@@ -490,13 +512,16 @@ private struct BoardText: View {
                 .navigationTitle("メモ")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { cancelled = true; dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { cancel = true; dismiss() } }
                     ToolbarItem(placement: .confirmationAction) { Button("完了") { dismiss() } }
                 }
         }
         .presentationDetents([.medium, .large])
         .onAppear { focused = true }
-        .onDisappear { if !cancelled { done(text) } }
+        .onDisappear { if cancel { cancelled() } else { done(text) } }
+        .onChange(of: scenePhase) { _, now in
+            if now == .background { done(text); library.keepDrafts() } // after the app's own keepDrafts, maybe
+        }
     }
 }
 
@@ -569,6 +594,7 @@ func boardText(_ s: String) -> AttributedString {
             l.replaceSubrange(r, with: "• ")
         }
         var a = (try? AttributedString(markdown: l, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(l)
+        a.link = nil // a board is anyone's on the tailnet: its links (tel:, shortcuts:, this app's) aren't taps here
         if heading { a.inlinePresentationIntent = .stronglyEmphasized }
         out += a
     }

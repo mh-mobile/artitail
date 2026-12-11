@@ -616,3 +616,51 @@ import UniformTypeIdentifiers
     #expect(!UploadTarget.board(of: "a", entry: "b.canvas", base: nil).fields.contains { $0.0 == "base_version" })
     #expect(Board.hex("6") == "#8b5cf6" && Board.hex("#AbCdEf") == "#AbCdEf" && Board.hex("#abc") == nil && Board.hex("red") == nil)
 }
+
+/// Saved over the version the owner was told of: that one sent as its base (another since: refused again), and
+/// the comments the versions after the draft's addressed open again (what addressed them isn't in it); not one
+/// addressed before the draft, nor one open
+@MainActor @Test func boardSavedOver() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var bodies: [String] = []
+        var reopened: [String] = []
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            func c(_ id: String, _ done: Int) -> String { #"{"id":"\#(id)","version":1,"text":"x","by":"o","created":"2026-12-07T00:00:00Z","done_in":\#(done)}"# }
+            var comments = [c("c0", 0), c("c1", 1), c("c2", 2), c("c3", 3)]
+            if r.httpMethod == "PATCH" {
+                reopened.append(r.url!.lastPathComponent)
+                comments = [c("c0", 0)]
+            } else if r.httpMethod == "POST" { // not the list read again after a save
+                bodies.append(String(decoding: r.httpBody ?? Data(), as: UTF8.self))
+            }
+            let body = #"{"artifact":{"id":"a","title":"a","entry":"b.canvas","version":4,"versions":[],"comments":[\#(comments.joined(separator: ","))]}}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let server = Server()
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
+    let d = BoardDraft(base: 1, name: "b.canvas", board: try Board(Data(#"{"nodes":[]}"#.utf8)))
+    _ = try await lib.save("a", d) // not over: its own base, nothing opened again
+    #expect(server.bodies.last?.contains("name=\"base_version\"\r\n\r\n1\r\n") == true && server.reopened.isEmpty)
+    let a = try await lib.save("a", d, over: 3)
+    #expect(server.bodies.last?.contains("name=\"base_version\"\r\n\r\n3\r\n") == true)
+    #expect(server.reopened == ["c2", "c3"] && a.comments?.count == 1)
+}
+
+/// Drafts outlive the app: written to the phone and read back by the next Library of the server; one saved or
+/// thrown away is gone from there at once; a file that can't be read is no draft
+@MainActor @Test func boardDraftsKept() throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "drafts-\(UUID().uuidString)/a.json")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let api = API(base: URL(string: "https://a.example")!)
+    let d = BoardDraft(base: 2, name: "sub/b.canvas", board: try Board(Data(#"{"nodes":[{"id":"n","type":"text","x":1,"y":2,"width":3,"height":4,"text":"é\n","mine":[1,{"k":null}]}],"x":true}"#.utf8)))
+    let lib = Library(api: api, drafts: file)
+    lib.keep("a", draft: d)
+    #expect(Library(api: api, drafts: file).drafts.isEmpty) // a move, many times a second: not written each time
+    lib.keepDrafts()
+    #expect(Library(api: api, drafts: file).drafts == ["a": d])
+    lib.keep("a", draft: nil)
+    #expect(Library(api: api, drafts: file).drafts.isEmpty)
+    try Data("{".utf8).write(to: file)
+    #expect(Library(api: api, drafts: file).drafts.isEmpty)
+}

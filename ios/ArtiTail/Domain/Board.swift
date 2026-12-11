@@ -39,6 +39,24 @@ struct BoardDraft: Sendable, Equatable {
     var board: Board
 }
 
+/// Kept on the phone as the board's own JSON (base64): a draft outlives the app being closed
+extension BoardDraft: Codable {
+    private enum Keys: String, CodingKey { case base, name, board }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(base: try c.decode(Int.self, forKey: .base), name: try c.decode(String.self, forKey: .name),
+                  board: try Board(c.decode(Data.self, forKey: .board)))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(base, forKey: .base)
+        try c.encode(name, forKey: .name)
+        try c.encode(board.data(), forKey: .board)
+    }
+}
+
 /// A board (.canvas, JSON Canvas 1.0, as internal/store/board.go reads it): nodes back to front, edges between
 /// them. Each keeps its own JSON; only what is edited changes, always as the server accepts it (whole pixels, a
 /// size, the plane's bounds, a preset color).

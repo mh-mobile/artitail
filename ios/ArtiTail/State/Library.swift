@@ -28,9 +28,11 @@ import Observation
     private(set) var related: [String: [Related]] = [:]
     /// Ones that couldn't be read, and why (deleted elsewhere: not found)
     private(set) var detailErrors: [String: String] = [:]
-    /// Boards being edited, by artifact, until saved or thrown away (kept while the app runs: another artifact
-    /// opened and this one again, the draft is there)
+    /// Boards being edited, by artifact, until saved or thrown away: another artifact opened and this one again,
+    /// or the app closed and opened again, the draft is there
     private(set) var drafts: [String: BoardDraft] = [:]
+    /// Where this server's drafts are kept on the phone (nil: not kept)
+    @ObservationIgnored private let draftsFile: URL?
 
     @ObservationIgnored let api: API
     /// The newest read of the list: an older one's answer (another filter, or overtaken) is dropped
@@ -41,7 +43,14 @@ import Observation
     @ObservationIgnored private var seenHere: [String: Int] = [:]
     @ObservationIgnored private var reading = false
 
-    init(api: API) { self.api = api }
+    init(api: API, drafts file: URL? = nil) {
+        self.api = api
+        draftsFile = file
+        // one that can't be read (an older app's) is left behind, not the app with it
+        if let file, let d = try? Data(contentsOf: file), let kept = try? JSONDecoder().decode([String: BoardDraft].self, from: d) {
+            drafts = kept
+        }
+    }
 
     /// Each project once, whatever its case (of the status shown)
     var projects: [String] { facets.projects.map(\.name) }
@@ -197,16 +206,39 @@ import Observation
         return try Board(Data(try await api.text(fileURL(files, id, ver.version, ver.entry)).utf8))
     }
 
-    func keep(_ id: String, draft: BoardDraft?) { drafts[id] = draft }
+    /// The draft as it is now (a move: many times a second). Written to the phone as the app goes to the
+    /// background (keepDrafts); one saved or thrown away, at once, so it doesn't come back.
+    func keep(_ id: String, draft: BoardDraft?) {
+        drafts[id] = draft
+        if draft == nil { keepDrafts() }
+    }
+
+    /// The drafts written to the phone, in the app's own files
+    func keepDrafts() {
+        guard let draftsFile else { return }
+        guard !drafts.isEmpty, let d = try? JSONEncoder().encode(drafts) else {
+            try? FileManager.default.removeItem(at: draftsFile)
+            return
+        }
+        try? FileManager.default.createDirectory(at: draftsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? d.write(to: draftsFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
 
     /// A draft as a new version, its other files kept and it their entry. Not if a version came after the one it
-    /// was read from (409), unless over: then the draft is the latest, and the other one stays among the versions.
-    /// The draft stays till the caller settles it.
-    func save(_ id: String, _ d: BoardDraft, over: Bool = false) async throws -> Artifact {
+    /// was read from (409), unless saved over latest, the version the owner was told of (409 again if another came
+    /// since): then the draft is the latest, that one stays among the versions, and the comments the versions
+    /// after the draft's addressed are open again (what addressed them isn't in it). The draft stays till the
+    /// caller settles it.
+    func save(_ id: String, _ d: BoardDraft, over latest: Int? = nil) async throws -> Artifact {
         let tmp = FileManager.default.temporaryDirectory.appending(path: "board-\(UUID().uuidString)")
         try d.board.data().write(to: tmp)
         defer { try? FileManager.default.removeItem(at: tmp) }
-        let a = try await api.upload([UploadFile(url: tmp, name: d.name)], as: .board(of: id, entry: d.name, base: over ? nil : d.base)) { _ in }
+        var a = try await api.upload([UploadFile(url: tmp, name: d.name)], as: .board(of: id, entry: d.name, base: latest ?? d.base)) { _ in }
+        if let latest { // saved: one not opened again stays as it was, and is still open in the app to undo
+            for c in a.comments ?? [] where (c.doneIn ?? 0) > d.base && (c.doneIn ?? 0) <= latest {
+                if let b = try? await api.setDone(id, comment: c.id, done: false) { a = b }
+            }
+        }
         details[a.id] = a
         Task { await refresh() }
         return a
@@ -215,6 +247,7 @@ import Observation
     /// After d was saved as version v: the draft gone, or, edited while it was sent, building on v
     func settle(_ id: String, _ d: BoardDraft, saved v: Int) {
         if let now = drafts[id] { drafts[id] = now == d ? nil : BoardDraft(base: v, name: d.name, board: now.board) }
+        keepDrafts()
     }
 
     func edit(_ id: String, title: String?, description: String?, tags: [String]?, project: String?) async throws {
