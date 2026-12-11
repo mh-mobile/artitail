@@ -1,7 +1,7 @@
 package store
 
 import (
-	"cmp"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -53,6 +54,8 @@ const (
 	boardMaxNodes = 2000
 	boardMaxEdges = 4000
 	boardMaxCoord = 1e6 // |x|, |y|, width and height: drawing works out a plane from them
+	boardMaxDepth = 64  // JSON nesting (the app's decoder stops at 512)
+	boardMaxKeys  = 256 // keys of one object: a node's own and those another app keeps in it
 )
 
 var boardColor = regexp.MustCompile(`^(#[0-9a-fA-F]{6}|[1-6])$`)
@@ -68,9 +71,9 @@ func BoardColor(c string) string {
 	return ""
 }
 
-// ParseBoard reads a board, refusing one that can't be drawn: not a JSON object in UTF-8, a key spelled in
-// another case, ids missing or taken twice, more nodes or edges than a page shows, a node with no size or past
-// the plane, a color that isn't one. Ids in its words are cut to 40 characters (they go to the log too).
+// ParseBoard reads a board, refusing one that can't be drawn, or that the app would read otherwise (see
+// scanBoard): ids missing or taken twice, a node with no size or past the plane, a color that isn't one. Ids in
+// its words are cut to 40 characters (they go to the log too).
 func ParseBoard(b []byte) (*Board, error) {
 	bad := func(ja, en string, a ...any) error {
 		return Words{"ボード: " + fmt.Sprintf(ja, a...), "board: " + fmt.Sprintf(en, a...)}
@@ -81,44 +84,15 @@ func ParseBoard(b []byte) (*Board, error) {
 	if !utf8.Valid(b) { // Go would read it with U+FFFD in place; the app wouldn't read it at all
 		return nil, bad("UTF-8 ではありません", "not UTF-8")
 	}
-	// Go matches keys in any case ("ID" as id); JSON Canvas and the app don't: such a key is refused, not drawn
-	var keys struct {
-		Nodes []map[string]json.RawMessage `json:"nodes"`
-		Edges []map[string]json.RawMessage `json:"edges"`
+	if loneSurrogate(b) {
+		return nil, bad("対になっていない \\u エスケープ（サロゲート）があります", "a \\u escape is half a surrogate pair")
 	}
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(b, &top); err != nil || top == nil {
-		return nil, bad("JSON Canvas として読めません（JSON のオブジェクトではありません）", "not JSON Canvas (not a JSON object)")
-	}
-	var d Board
-	if err := cmp.Or(json.Unmarshal(b, &keys), json.Unmarshal(b, &d)); err != nil {
-		return nil, bad("JSON Canvas として読めません（%v）", "not JSON Canvas (%v)", err)
-	}
-	spelled := func(m map[string]json.RawMessage, names string) error {
-		for k := range m {
-			for _, n := range strings.Fields(names) {
-				if k != n && strings.EqualFold(k, n) {
-					return bad("キー %.40q は %q と書きます", "key %.40q is written %q", k, n)
-				}
-			}
-		}
-		return nil
-	}
-	if err := spelled(top, "nodes edges"); err != nil {
+	if err := scanBoard(b, bad); err != nil {
 		return nil, err
 	}
-	for _, m := range keys.Nodes {
-		if err := spelled(m, "id type x y width height color text file url label background"); err != nil {
-			return nil, err
-		}
-	}
-	for _, m := range keys.Edges {
-		if err := spelled(m, "id fromNode fromSide fromEnd toNode toSide toEnd color label"); err != nil {
-			return nil, err
-		}
-	}
-	if len(d.Nodes) > boardMaxNodes || len(d.Edges) > boardMaxEdges {
-		return nil, bad("ノードは %d 個、線は %d 本までです", "%d nodes and %d edges at most", boardMaxNodes, boardMaxEdges)
+	var d Board
+	if err := json.Unmarshal(b, &d); err != nil {
+		return nil, bad("JSON Canvas として読めません（%v）", "not JSON Canvas (%v)", err)
 	}
 	ids := map[string]bool{}
 	for i, n := range d.Nodes {
@@ -144,6 +118,127 @@ func ParseBoard(b []byte) (*Board, error) {
 		}
 	}
 	return &d, nil
+}
+
+// scanBoard walks b once, building nothing, so that what can't be a board costs little (it is drawn on every
+// request): a JSON object; each object's keys once (Go reads a key given twice by its last value, the app by its
+// first: they would draw two boards) and those JSON Canvas names spelled as it spells them (Go would take "ID"
+// as id); numbers a float64 holds (the app can't read 1e400); nesting and an object's keys bounded; no more
+// nodes or edges than a page shows, counted as they come.
+func scanBoard(b []byte, bad func(ja, en string, a ...any) error) error {
+	names := map[string][]string{
+		"top":  strings.Fields("nodes edges"),
+		"node": strings.Fields("id type x y width height color text file url label background"),
+		"edge": strings.Fields("id fromNode fromSide fromEnd toNode toSide toEnd color label"),
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	// in: what the value is: the board ("top"), its nodes or edges (an array), one of them, or anything else ("")
+	var value func(depth int, in string) error
+	value = func(depth int, in string) error {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		switch t := t.(type) {
+		case json.Number:
+			if _, err := strconv.ParseFloat(string(t), 64); err != nil {
+				return bad("数 %.40s は大きすぎます", "number %.40s out of range", string(t))
+			}
+			return nil
+		case json.Delim:
+			if depth > boardMaxDepth {
+				return bad("入れ子が深すぎます（%d 段まで）", "nested too deep (%d levels at most)", boardMaxDepth)
+			}
+			if t == '[' {
+				for n := 1; dec.More(); n++ {
+					if in == "nodes" && n > boardMaxNodes || in == "edges" && n > boardMaxEdges {
+						return bad("ノードは %d 個、線は %d 本までです", "%d nodes and %d edges at most", boardMaxNodes, boardMaxEdges)
+					}
+					if err := value(depth+1, strings.TrimSuffix(in, "s")); err != nil {
+						return err
+					}
+				}
+			} else {
+				keys := map[string]bool{}
+				for dec.More() {
+					k, err := dec.Token()
+					if err != nil {
+						return err
+					}
+					key, _ := k.(string)
+					if keys[key] {
+						return bad("キー %.40q が 2 回あります", "key %.40q is given twice", key)
+					}
+					if len(keys) == boardMaxKeys {
+						return bad("1 つのオブジェクトのキーは %d 個までです", "%d keys in an object at most", boardMaxKeys)
+					}
+					keys[key] = true
+					for _, n := range names[in] {
+						if key != n && strings.EqualFold(key, n) {
+							return bad("キー %.40q は %q と書きます", "key %.40q is written %q", key, n)
+						}
+					}
+					child := ""
+					if in == "top" && (key == "nodes" || key == "edges") {
+						child = key
+					}
+					if err := value(depth+1, child); err != nil {
+						return err
+					}
+				}
+			}
+			_, err := dec.Token() // the ] or } that closes it
+			return err
+		}
+		return nil
+	}
+	if !bytes.HasPrefix(bytes.TrimLeft(b, " \t\r\n"), []byte("{")) {
+		return bad("JSON Canvas として読めません（JSON のオブジェクトではありません）", "not JSON Canvas (not a JSON object)")
+	}
+	if err := value(1, "top"); err != nil {
+		if _, ok := err.(Words); ok {
+			return err
+		}
+		return bad("JSON Canvas として読めません（%v）", "not JSON Canvas (%v)", err)
+	}
+	return nil
+}
+
+// loneSurrogate: a \uD800–\uDFFF escape that isn't half of a pair. Go reads it as U+FFFD; the app can't read the
+// file at all.
+func loneSurrogate(b []byte) bool {
+	hex4 := func(i int) rune {
+		if i+4 > len(b) {
+			return -1
+		}
+		r, err := strconv.ParseUint(string(b[i:i+4]), 16, 32)
+		if err != nil {
+			return -1
+		}
+		return rune(r)
+	}
+	for i := 0; i < len(b); i++ {
+		if b[i] != '\\' {
+			continue
+		}
+		if i++; i >= len(b) || b[i] != 'u' { // what is escaped: \\ is a backslash, not another escape's start
+			continue
+		}
+		switch r := hex4(i + 1); {
+		case r >= 0xDC00 && r <= 0xDFFF:
+			return true
+		case r >= 0xD800 && r < 0xDC00:
+			if i+6 >= len(b) || b[i+5] != '\\' || b[i+6] != 'u' {
+				return true
+			}
+			if lo := hex4(i + 7); lo < 0xDC00 || lo > 0xDFFF {
+				return true
+			}
+			i += 10 // past the low half: not read again as one alone
+		}
+	}
+	return false
 }
 
 // checkBoard reads the board at p (at most one byte past BoardMax) and says why it can't be drawn.

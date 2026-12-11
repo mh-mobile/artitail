@@ -2,11 +2,13 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"artitail/internal/store"
 )
@@ -79,6 +81,34 @@ func TestBoardRender(t *testing.T) {
 }
 
 // A color that isn't one never reaches the page, even from a board that wasn't checked on the way in
+// While boards are drawn for mdWait, one more shows its source: each drawing reads up to 2 MB.
+func TestBoardSlot(t *testing.T) {
+	_, app, files := newTestApp(t)
+	body, ct := multipartBody(t, nil, map[string]string{"b.canvas": `{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":9,"height":9,"text":"hi"}]}`})
+	m := publishOK(t, app, body, ct)
+	get := func() string {
+		rr := httptest.NewRecorder()
+		files.ServeHTTP(rr, httptest.NewRequest("GET", "/"+m.ID+"/v1/b.canvas?render", nil))
+		return rr.Body.String()
+	}
+	if b := get(); !strings.Contains(b, `<main class="b"`) {
+		t.Fatalf("not drawn: %.200s", b)
+	}
+	for range cap(boardSlot) {
+		boardSlot <- struct{}{}
+	}
+	defer func() {
+		for range cap(boardSlot) {
+			<-boardSlot
+		}
+	}()
+	defer func(w time.Duration) { mdWait = w }(mdWait)
+	mdWait = 50 * time.Millisecond
+	if b := get(); !strings.Contains(b, "<pre>{&#34;nodes&#34;") || strings.Contains(b, `<main class="b"`) {
+		t.Errorf("no slot, yet drawn: %.200s", b)
+	}
+}
+
 func TestBoardPageColor(t *testing.T) {
 	h := string(boardPage(&store.Board{Nodes: []store.BoardNode{{ID: "a", Type: "text", Width: 1, Height: 1, Color: "red;background:url(//x)"}, {ID: "b", Width: 1, Height: 1}},
 		Edges: []store.BoardEdge{{ID: "e", FromNode: "a", ToNode: "b", Color: `"/><script>`}}}, "t", ""))
@@ -111,6 +141,21 @@ func TestBoardRefused(t *testing.T) {
 		`{"edges":[{"fromNode":"a","toNode":"b"}]}`, `{"edges":[{"id":"e","fromNode":"a","toNode":"b","color":"#12345"}]}`,
 		nodes(2001), `{` + strings.Repeat(" ", store.BoardMax) + `}`,
 		`{"nodes":[{"id":"` + strings.Repeat("x", 5000) + `","x":0,"y":0,"width":1,"height":1,"color":"red"}]}`,
+		// read otherwise by the app (a key's first value, not its last), or not at all
+		`{"nodes":[],"nodes":[{"id":"a","x":0,"y":0,"width":1,"height":1}]}`,
+		`{"nodes":[{"id":"a","id":"b","x":0,"y":0,"width":1,"height":1}]}`,
+		`{"nodes":[{"id":"a","x":0,"y":0,"width":1,"height":1,"mine":{"k":1,"\u006b":2}}]}`,
+		`{"nodes":[{"id":"a","x":0,"y":0,"width":1,"height":1,"text":"\ud83d"}]}`,
+		`{"nodes":[{"id":"a","x":0,"y":0,"width":1,"height":1,"text":"\ude00"}]}`,
+		`{"nodes":[{"id":"a","x":0,"y":0,"width":1,"height":1,"text":"\ud83d\u0041"}]}`,
+		`{"nodes":[{"id":"a","x":0,"y":0,"width":1,"height":1,"mine":1e400}]}`,
+		`{"x":` + strings.Repeat("[", 65) + strings.Repeat("]", 65) + `}`,
+		`{"nodes":[{"id":"a","x":0,"y":0,"width":1,"height":1` + func() (s string) {
+			for i := range 300 {
+				s += fmt.Sprintf(`,"k%d":0`, i)
+			}
+			return
+		}() + `}]}`,
 	} {
 		body, ct := multipartBody(t, nil, map[string]string{"b.canvas": bad})
 		rec := post(app, body, ct, "Accept-Language", "ja")
@@ -119,7 +164,8 @@ func TestBoardRefused(t *testing.T) {
 			t.Errorf("%.60s: %d %s", bad, rec.Code, rec.Body)
 		}
 	}
-	for _, ok := range []string{`{}`, `{"nodes":[],"edges":[]}`, nodes(2000),
+	for _, ok := range []string{`{}`, `{"nodes":[],"edges":[]}`, nodes(2000), `{"x":` + strings.Repeat("[", 63) + strings.Repeat("]", 63) + `}`,
+		`{"nodes":[{"id":"a","x":0,"y":0,"width":1,"height":1,"text":"\\ud83d \ud83d\ude00"}]}`, // a backslash, then a pair
 		`{"nodes":[{"id":"a","type":"sticky","x":0.5,"y":-3.25,"width":1.5,"height":1,"mine":[1]}],"edges":[{"id":"e","fromNode":"a","toNode":"z"}],"x":1}`} {
 		body, ct := multipartBody(t, nil, map[string]string{"b.canvas": ok})
 		publishOK(t, app, body, ct)
