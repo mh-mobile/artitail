@@ -1,41 +1,55 @@
-// ==== Boards (.canvas): drawn here, moved around and zoomed ====
+// ==== Boards (.canvas): drawn here, moved around and zoomed; on the latest version, edited and saved ====
 // A board is anyone's on the tailnet, and this is the trusted origin: its text goes in as text, its ids and keys
 // stay in Maps (never an element's id, a selector or markup), a color is a color, a picture a file of its version,
 // a link http(s) only. Nothing here makes markup from a string (ui_test.go looks).
-const BOARD_PRESETS = { 1: "#e5484d", 2: "#f76b15", 3: "#e2a336", 4: "#30a46c", 5: "#0ea5b7", 6: "#8b5cf6" }; // red … purple
+const BOARD_PRESETS = { 1: "#e5484d", 2: "#f76b15", 3: "#e2a336", 4: "#30a46c", 5: "#0ea5b7", 6: "#8b5cf6" };
+const BOARD_NAMES = ["赤", "オレンジ", "黄", "緑", "水色", "紫"];
 const boardColor = c => typeof c === "string" ? BOARD_PRESETS[c] || (/^#[0-9a-f]{6}$/i.test(c) ? c : "") : "";
 const isNum = v => typeof v === "number" && Number.isFinite(v);
 // A file node's picture: an image of the version, by its path from the version's top (as the app's picture())
 const boardPic = f => typeof f === "string" && !!f && !f.startsWith("/") && !f.split("/").includes("..") && kind(f) === "画像" && !/\.svg$/i.test(f);
 const httpURL = s => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) && u.host ? u.href : ""; } catch { return ""; } };
 const svgEl = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+// Keys in order, two spaces: one text for one board (compared, kept and saved; as edit_board writes it)
+const canon = v => JSON.stringify(v, (_, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, x[k]])) : x, 2);
+const bdNewID = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, "0")).join("");
+const bdNode = (b, nid) => (b.nodes || []).find(n => n?.id === nid);
+const bdWords = n => String((n?.type === "group" ? n.label : n?.text ?? n?.file ?? n?.url) ?? "").trim();
 
-let bd = null, bdSeq = 0; // the board shown: its artifact, version, data, elements and view
+// The board shown: art (its artifact), name (its path), v (the version shown), latest, read (that version as
+// read), draft ({base, name, board}: the owner's edits, kept in this browser till saved or thrown away), data
+// (what is drawn: the draft on the latest version, else read; dataV: the version it was made from), at and els
+// (its nodes and their elements by id), view, sel, joining, past (undo), saved (a version just saved), writing
+// (a note being written), busy (being saved), later (a version came while a note was written or moved)
+let bd = null, bdSeq = 0;
+const bdKey = art => "artitail.board." + art;
 
 // Called by show() each time with the board's artifact and version; fresh: asked to read it again (更新)
 async function board(a, ver, fresh) {
   const same = bd?.box.isConnected && bd.art === a.id; // the same board: where it was looked at stays
-  if (same && !fresh && bd.v === ver.version) return;
+  if (same) bd.latest = a.version;
+  if (same && !fresh && bd.v === ver.version) { bdMarks(); return bdBars(); }
   const seq = ++bdSeq, url = fileURL(a.id, ver.version, ver.entry);
   if (!same) $("#body").replaceChildren(el("div", { className: "empty", textContent: t("読み込み中…") }));
-  let data = null;
+  let read = null;
   try {
     const r = await fetch(url);
-    if (r.ok) data = boardRead(await r.text());
+    if (r.ok) read = boardRead(await r.text());
   } catch {}
   if (seq !== bdSeq || shown !== a.id + "/board") return; // another was asked for meanwhile
-  if (!data) { // one this page can't draw: the server's page of it, as before
+  if (!read) { // one this page can't draw: the server's page of it, as before
     bd = null;
     const f = el("iframe", { src: url + "?render", title: a.title });
     f.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
     return $("#body").replaceChildren(f);
   }
   if (!same) {
-    bd = { art: a.id, view: { x: 0, y: 0, k: 1 } };
+    bd = { art: a.id, latest: a.version, view: { x: 0, y: 0, k: 1 }, past: [], draft: bdLoad(a.id) };
     bdMount();
   }
-  Object.assign(bd, { v: ver.version, data });
-  bdDraw();
+  Object.assign(bd, { v: ver.version, name: ver.entry, read });
+  if (bd.writing || bd.drag) { bd.later = true; return bdBars(); } // drawn once it's done: it goes on what it was begun on
+  bdShow();
   if (!same) bdFit();
 }
 
@@ -48,36 +62,132 @@ function boardRead(text) {
     return d;
   } catch { return null; }
 }
+function bdLoad(art) {
+  try {
+    const d = JSON.parse(localStorage.getItem(bdKey(art)));
+    return d && Number.isInteger(d.base) && typeof d.name === "string" && boardRead(JSON.stringify(d.board)) ? d : null;
+  } catch { return null; }
+}
+
+// What is drawn: the draft on the latest version, else the version as read
+function bdShow() {
+  const d = bd.v === bd.latest && bd.draft;
+  bd.data = d ? d.board : bd.read;
+  bd.dataV = d ? d.base : bd.v;
+  bdDraw();
+  bdBars();
+}
+const bdEditable = () => bd.v === bd.latest && !bd.busy;
+
+// The draft as it is now: none when it is the version it was made from again
+function bdKeep(b) {
+  const base = bd.draft?.base ?? bd.dataV;
+  bd.draft = base === bd.v && canon(b) === canon(bd.read) ? null : { base, name: bd.draft?.name ?? bd.name, board: b };
+  bd.saved = 0;
+  if (!bd.draft) bd.past = [];
+  try { bd.draft ? localStorage.setItem(bdKey(bd.art), JSON.stringify(bd.draft)) : localStorage.removeItem(bdKey(bd.art)); } catch {} // full or off: kept while the page is
+}
+// One change, as one undo step
+function bdEdit(f) {
+  if (!bdEditable()) return;
+  const before = canon(bd.data), b = structuredClone(bd.data);
+  f(b);
+  bdCommit(before, b);
+}
+function bdCommit(before, b) {
+  if (canon(b) !== before) {
+    bd.past.push(before);
+    if (bd.past.length > 100) bd.past.shift();
+    bdKeep(b);
+  }
+  bdShow();
+}
+function bdUndo() {
+  if (!bd.past.length || !bdEditable()) return;
+  bdKeep(JSON.parse(bd.past.pop()));
+  bdShow();
+}
+function bdDiscard() {
+  bd.draft = null;
+  try { localStorage.removeItem(bdKey(bd.art)); } catch {}
+  Object.assign(bd, { past: [], sel: null, joining: null });
+  bdShow();
+}
 
 function bdMount() {
   const box = el("div", { className: "board", tabIndex: 0 }), plane = el("div", { className: "plane" });
-  const zb = (label, text, f) => el("button", { type: "button", className: "iconbtn", title: label, ariaLabel: label, onclick: f }, text);
+  const zb = (label, kid, f) => el("button", { type: "button", className: "iconbtn", title: label, ariaLabel: label, onclick: f }, kid);
   const mid = () => [box.clientWidth / 2, box.clientHeight / 2];
-  box.append(plane, el("div", { className: "zoom" },
-    zb(t("縮小"), "−", () => bdZoom(...mid(), 1 / 1.25)), zb(t("全体を表示"), icon("fit"), bdFit), zb(t("拡大"), "+", () => bdZoom(...mid(), 1.25))));
-  Object.assign(bd, { box, plane });
+  const top = el("div", { className: "bar", hidden: true }), tools = el("div", { className: "tools" });
+  box.append(plane, top, tools, el("div", { className: "zoom" },
+    zb(t("拡大"), "+", () => bdZoom(...mid(), 1.25)), zb(t("全体を表示"), icon("fit"), bdFit), zb(t("縮小"), "−", () => bdZoom(...mid(), 1 / 1.25))));
+  Object.assign(bd, { box, plane, top, tools, ids: new WeakMap() });
   $("#body").replaceChildren(box);
-  // Moving around: a drag (one finger), the wheel or two fingers on a trackpad; zoom: a pinch, ⌘ or ctrl with the
-  // wheel; a double click fits it
+  // Moving around: a drag on the board (one finger), the wheel or two fingers on a trackpad; zoom: a pinch, ⌘ or ctrl
+  // with the wheel; a double click fits it. On the latest version a node is selected, moved (its corner: resized)
+  // and written (a double click)
   const at = e => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const down = new Map(); // pointers down: where each is
   let pan = null, pinch = null;
   box.addEventListener("pointerdown", e => {
-    if (e.button !== 0 || e.target.closest(".zoom")) return;
+    if (e.button !== 0 || e.target.closest(".zoom, .bar, .tools, textarea")) return;
     down.set(e.pointerId, at(e));
-    if (down.size === 2) { const [p, q] = [...down.values()]; pinch = { d: Math.hypot(p[0] - q[0], p[1] - q[1]), m: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] }; pan = null; }
-    else pan = { pointer: e.pointerId, from: at(e), view: { ...bd.view }, moved: false };
+    if (down.size === 2) { // a second finger: a pinch (a move under way is taken back)
+      const [p, q] = [...down.values()];
+      pinch = { d: Math.hypot(p[0] - q[0], p[1] - q[1]), m: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] };
+      if (bd.drag?.moved) { bd.data = JSON.parse(bd.drag.before); bd.drag = null; bdShow(); }
+      pan = bd.drag = null;
+      return;
+    }
+    const nid = bd.ids.get(e.target.closest(".n"));
+    if (nid !== undefined && bdEditable()) {
+      if (bd.joining) { // つなぐ: this is the other end
+        const from = bd.joining;
+        bd.joining = null;
+        if (from !== nid) bdEdit(b => { if (!(b.edges || []).some(x => x?.fromNode === from && x?.toNode === nid)) (b.edges ||= []).push({ id: bdNewID(), fromNode: from, toNode: nid }); });
+        return bdSelect(nid);
+      }
+      if (bd.sel !== nid) bdSelect(nid);
+      bd.drag = { pointer: e.pointerId, from: at(e), size: !!e.target.closest(".handle"), nid, moved: false };
+      return;
+    }
+    pan = { pointer: e.pointerId, from: at(e), view: { ...bd.view }, moved: false };
   });
   box.addEventListener("pointermove", e => {
     if (!down.has(e.pointerId)) return;
     down.set(e.pointerId, at(e));
+    const [x, y] = at(e);
     if (pinch && down.size === 2) {
       const [p, q] = [...down.values()], d = Math.hypot(p[0] - q[0], p[1] - q[1]), m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
       bdView(bd.view.x + m[0] - pinch.m[0], bd.view.y + m[1] - pinch.m[1], bd.view.k);
       bdZoom(...m, d / (pinch.d || d));
       pinch = { d, m };
+    } else if (bd.drag?.pointer === e.pointerId) {
+      const g = bd.drag, dx = (x - g.from[0]) / bd.view.k, dy = (y - g.from[1]) / bd.view.k;
+      if (!g.moved) {
+        if (Math.hypot(x - g.from[0], y - g.from[1]) <= 3) return;
+        g.moved = true;
+        g.before = canon(bd.data);
+        bd.data = structuredClone(bd.data); // moved in place till it ends: one undo step
+        bdIndex();
+        box.setPointerCapture(e.pointerId);
+        const n = bd.at.get(g.nid);
+        if (!n) return void (bd.drag = null);
+        const inside = m => m.x >= n.x && m.y >= n.y && m.x + m.width <= n.x + n.width && m.y + m.height <= n.y + n.height;
+        g.start = [n.width, n.height];
+        g.moving = [...bd.at.values()].filter(m => m === n || n.type === "group" && inside(m)).map(m => [m, m.x, m.y]); // a group takes what is in it
+      }
+      if (g.size) {
+        const n = bd.at.get(g.nid);
+        Object.assign(n, { width: Math.max(60, Math.round(g.start[0] + dx)), height: Math.max(40, Math.round(g.start[1] + dy)) });
+        bdPlace(bd.els.get(n.id), n);
+      } else for (const [m, x0, y0] of g.moving) {
+        Object.assign(m, { x: Math.round(x0 + dx), y: Math.round(y0 + dy) });
+        bdPlace(bd.els.get(m.id), m);
+      }
+      bdEdges();
     } else if (pan?.pointer === e.pointerId) {
-      const [x, y] = at(e), dx = x - pan.from[0], dy = y - pan.from[1];
+      const dx = x - pan.from[0], dy = y - pan.from[1];
       // Captured only once it moves: a click on a link in a node still opens it
       if (!pan.moved && Math.hypot(dx, dy) > 3) { pan.moved = true; box.setPointerCapture(e.pointerId); box.classList.add("panning"); }
       if (pan.moved) bdView(pan.view.x + dx, pan.view.y + dy, pan.view.k);
@@ -86,11 +196,22 @@ function bdMount() {
   const up = e => {
     down.delete(e.pointerId);
     if (down.size < 2) pinch = null;
-    if (pan?.pointer === e.pointerId) { pan = null; box.classList.remove("panning"); }
+    if (bd.drag?.pointer === e.pointerId) {
+      const g = bd.drag;
+      bd.drag = null;
+      if (g.moved) bdCommit(g.before, bd.data);
+      if (bd.later) { bd.later = false; bdShow(); }
+    }
+    if (pan?.pointer === e.pointerId) {
+      if (!pan.moved && e.type === "pointerup" && (bd.sel || bd.joining)) { bd.joining = null; bdSelect(null); } // a click on the board: nothing selected
+      pan = null;
+      box.classList.remove("panning");
+    }
   };
   box.addEventListener("pointerup", up);
   box.addEventListener("pointercancel", up);
   box.addEventListener("wheel", e => {
+    if (e.target.closest("textarea")) return;
     e.preventDefault();
     const px = e.deltaMode === 1 ? 16 : 1; // lines (Firefox)
     // A trackpad's pinch comes as ctrl + wheel, a little at a time; a mouse's notch (100) as a quarter
@@ -100,13 +221,18 @@ function bdMount() {
   let gs = 1; // Safari's own pinch
   box.addEventListener("gesturestart", e => { e.preventDefault(); gs = 1; });
   box.addEventListener("gesturechange", e => { e.preventDefault(); bdZoom(...at(e), e.scale / gs); gs = e.scale; });
-  box.addEventListener("dblclick", e => { if (!e.target.closest(".n, .zoom")) bdFit(); });
+  box.addEventListener("dblclick", e => {
+    const nid = bd.ids.get(e.target.closest(".n"));
+    if (nid !== undefined) { if (bdEditable()) bdWrite(nid); }
+    else if (!e.target.closest(".zoom, .bar, .tools, textarea")) bdFit();
+  });
 }
 
 // The view: a board's point p is at p × k + (x, y) in the box
 function bdView(x, y, k) {
   Object.assign(bd.view, { x, y, k });
   bd.plane.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+  bd.plane.style.setProperty("--k", k); // outlines and the corner to resize keep their size on the screen
 }
 function bdZoom(sx, sy, f) {
   const { x, y, k } = bd.view, k2 = Math.min(4, Math.max(0.05, k * f));
@@ -122,17 +248,24 @@ function bdFit() {
   bdView((W - w * k) / 2 - x0 * k, (H - h * k) / 2 - y0 * k, Math.max(0.05, k));
 }
 
+// The nodes that can be drawn, by id (the first of two with one)
+function bdIndex() {
+  const ok = n => n && typeof n === "object" && typeof n.id === "string" && isNum(n.x) && isNum(n.y) && isNum(n.width) && isNum(n.height) && n.width > 0 && n.height > 0;
+  bd.at = new Map();
+  for (const n of bd.data.nodes || []) if (ok(n) && !bd.at.has(n.id)) bd.at.set(n.id, n);
+}
 // The nodes (groups under the edges, the others over them, each in the file's order: back to front) and the edges
 function bdDraw() {
-  const d = bd.data, ok = n => n && typeof n === "object" && typeof n.id === "string" && isNum(n.x) && isNum(n.y) && isNum(n.width) && isNum(n.height) && n.width > 0 && n.height > 0;
-  const nodes = (d.nodes || []).filter(ok);
-  bd.at = new Map();
-  for (const n of nodes) if (!bd.at.has(n.id)) bd.at.set(n.id, n);
+  bdIndex();
+  const nodes = [...bd.at.values()];
   bd.els = new Map();
   bd.svg = svgEl("svg", { class: "edges", "aria-hidden": "true" });
   bd.plane.replaceChildren(...nodes.filter(n => n.type === "group").map(bdFace), bd.svg, ...nodes.filter(n => n.type !== "group").map(bdFace));
   bdEdges();
   bdView(bd.view.x, bd.view.y, bd.view.k);
+  if (!bd.at.has(bd.sel)) bd.sel = null;
+  if (!bd.at.has(bd.joining)) bd.joining = null;
+  bdMarks();
 }
 
 function bdFace(n) {
@@ -140,7 +273,7 @@ function bdFace(n) {
   bdPlace(e, n);
   const c = boardColor(n.color);
   if (c) e.style.setProperty("--c", c);
-  const pic = f => el("img", { src: fileURL(bd.art, bd.v, f), alt: "", loading: "lazy", draggable: false });
+  const pic = f => el("img", { src: fileURL(bd.art, bd.dataV, f), alt: "", loading: "lazy", draggable: false });
   switch (n.type) {
     case "group":
       if (boardPic(n.background)) e.append(Object.assign(pic(n.background), { className: "bg" }));
@@ -155,6 +288,7 @@ function bdFace(n) {
     default: e.append(...bdText(n.text)); // a note, and a kind this page doesn't know (its box)
   }
   bd.els.set(n.id, e);
+  bd.ids.set(e, n.id);
   return e;
 }
 const bdPlace = (e, n) => Object.assign(e.style, { left: n.x + "px", top: n.y + "px", width: n.width + "px", height: n.height + "px" });
@@ -200,10 +334,189 @@ function bdEdges() {
   bd.svg.replaceChildren(...out);
 }
 
-// +, − and 0 zoom while a board is shown (not while writing anywhere, nor over a dialog)
+// The node selected (its corner to resize it), and the one an arrow goes from
+function bdSelect(nid) {
+  bd.sel = nid;
+  bdMarks();
+  bdBars();
+}
+function bdMarks() {
+  bd.box.classList.toggle("edit", bd.v === bd.latest);
+  bd.plane.querySelector(".handle")?.remove();
+  for (const [nid, e] of bd.els) {
+    e.classList.toggle("sel", nid === bd.sel);
+    e.classList.toggle("join", nid === bd.joining);
+  }
+  if (bd.sel && bdEditable()) bd.els.get(bd.sel)?.append(el("div", { className: "handle", title: t("大きさを変える") }));
+}
+
+// A note's text (a group's label) written over it: ⌘↩ or a click elsewhere keeps it, Esc puts it back. It goes on
+// the board as it was when the writing began: a version come meanwhile (with no draft) doesn't take it, and the
+// draft says the other is there. added: a note just added, taken back if nothing is written in it.
+function bdWrite(nid, added) {
+  const n = bd.at.get(nid);
+  if (!n || !bdEditable() || bd.writing || !["text", "group"].includes(n.type)) return;
+  const key = n.type === "group" ? "label" : "text", was = typeof n[key] === "string" ? n[key] : "";
+  const ta = el("textarea", { className: "write", value: was, ariaLabel: t("メモ"), spellcheck: false });
+  bdPlace(ta, n);
+  bd.writing = ta;
+  bd.plane.append(ta);
+  ta.focus();
+  const end = keep => {
+    if (bd.writing !== ta) return;
+    bd.writing = null;
+    ta.remove();
+    if (added && !ta.value.trim()) { // nothing written in it: not left empty
+      const top = bd.past.at(-1);
+      if (top && !bdNode(JSON.parse(top), nid)) bdUndo();
+      else bdEdit(b => { b.nodes = (b.nodes || []).filter(x => x?.id !== nid); });
+      bd.sel = null;
+    } else if (keep && ta.value !== was) bdEdit(b => { const m = bdNode(b, nid); if (m) m[key] = ta.value; });
+    if (bd.later) { bd.later = false; bdShow(); }
+    else bdBars();
+    bd.box.focus({ preventScroll: true });
+  };
+  ta.addEventListener("keydown", e => {
+    e.stopPropagation(); // the page's keys are for the page, not for what is written
+    if (e.key === "Escape") { e.preventDefault(); end(false); }
+    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); end(true); }
+  });
+  ta.addEventListener("blur", () => end(true));
+}
+
+// A note in the middle of what is seen, to write at once
+function bdAdd() {
+  const nid = bdNewID(), k = bd.view.k;
+  const cx = (bd.box.clientWidth / 2 - bd.view.x) / k, cy = (bd.box.clientHeight / 2 - bd.view.y) / k;
+  bdEdit(b => { (b.nodes ||= []).push({ id: nid, type: "text", text: "", x: Math.round(cx - 130), y: Math.round(cy - 60), width: 260, height: 120 }); });
+  bdSelect(nid);
+  bdWrite(nid, true);
+}
+function bdDelete(nid) {
+  bdEdit(b => {
+    b.nodes = (b.nodes || []).filter(n => n?.id !== nid);
+    if (b.edges) b.edges = b.edges.filter(e => e?.fromNode !== nid && e?.toNode !== nid);
+  });
+  bdSelect(null);
+}
+
+// Saved as a new version of the one it was made from (its other files kept); refused (409) if another came since,
+// till the owner says to save over it (over: the latest they were told of). The comments the versions saved over
+// addressed are open again.
+async function bdSave(over) {
+  const d = bd?.draft, art = bd?.art;
+  if (!d || bd.busy || bd.v !== bd.latest) return;
+  bd.busy = true;
+  bd.sel = null;
+  bdMarks();
+  bdBars();
+  const fd = new FormData();
+  for (const [k, v] of [["id", art], ["entry", d.name], ["keep_files", "true"], ["base_version", String(over || d.base)]]) fd.append(k, v);
+  fd.append("file", new Blob([canon(d.board) + "\n"], { type: "application/json" }), d.name);
+  let m = null, conflict = false;
+  try {
+    const r = await fetch("/api/artifacts", { method: "POST", body: fd });
+    conflict = r.status === 409;
+    if (!r.ok && !conflict) throw new Error((await r.text()).trim() || r.status);
+    if (!conflict) m = (await r.json()).artifact;
+    for (const c of over && m?.comments || []) if (c.done_in > d.base && c.done_in <= over) {
+      const x = await fetch(`/api/artifacts/${encodeURIComponent(art)}/comments/${encodeURIComponent(c.id)}`,
+        { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: false }) }).catch(() => null);
+      m = (x?.ok && (await x.json().catch(() => null))?.artifact) || m;
+    }
+  } catch (e) {
+    alert(t("保存できませんでした：{0}", e.message));
+  }
+  if (bd?.art !== art) return;
+  bd.busy = false;
+  if (m) { // the version saved is the draft as sent: drawn at once, not read again
+    bd.draft = null;
+    try { localStorage.removeItem(bdKey(art)); } catch {}
+    Object.assign(bd, { v: m.version, latest: m.version, name: d.name, read: d.board, past: [], saved: m.version });
+    put(m); // the list and the viewer
+  }
+  bdShow();
+  if (conflict) { fetchOne(art); bdConflict(); }
+}
+function bdConflict() {
+  const b = (text, f, cls = "") => el("button", { type: "button", className: cls, textContent: t(text), onclick: () => { d.close(); f(); } });
+  const d = el("dialog", { className: "dlg" }, el("h2", { textContent: t("保存する間に新しい版が出ました") }),
+    el("p", { className: "files", textContent: t("下書きはそのままです。上書きしても、出た版は版の一覧に残ります。") }),
+    el("div", { className: "row" }, b("キャンセル", () => {}), b("下書きを捨てる", () => bd && bdDiscard(), "go danger"), b("上書きして保存", () => bd && bdSave(bd.latest), "go")));
+  d.addEventListener("close", () => d.remove());
+  document.body.append(d);
+  d.showModal();
+}
+
+// The draft (from which version, whether another came since, its save) or the version just saved; under it, what can
+// be done: to the node selected, or a note added
+function bdBars() {
+  const b = (text, f, cls = "", more = {}) => el("button", { type: "button", className: cls, textContent: text, onclick: f, ...more });
+  const tip = text => ({ title: text, ariaLabel: text });
+  const d = bd.draft, latest = bd.v === bd.latest, top = [], tools = [];
+  if (d && latest) {
+    const newer = bd.latest > d.base;
+    top.push(el("div", { className: "what" }, el("b", { textContent: t("下書き") }),
+      el("span", { className: newer ? "newer" : "", textContent: newer ? t("新しい版 v{0} が出ています", bd.latest) : t("v{0} から", d.base) })),
+      b("↩", bdUndo, "iconbtn", { disabled: !bd.past.length || bd.busy, ...tip(t("取り消す")) }),
+      b(t("下書きを捨てる"), () => confirm(t("下書きを捨てますか？")) && bdDiscard(), "", { disabled: bd.busy }),
+      b(t(bd.busy ? "保存中…" : "保存"), () => bdSave(), "go", { disabled: bd.busy }));
+  } else if (bd.saved) {
+    top.push(el("span", { className: "ok", textContent: t("v{0} を保存しました", bd.saved) }),
+      b(t("コメントで伝える"), () => $("#cmt").click()), b("✕", () => { bd.saved = 0; bdBars(); }, "iconbtn", tip(t("閉じる"))));
+  }
+  const n = bd.sel && bd.at.get(bd.sel);
+  if (!latest) tools.push(el("span", { textContent: d ? t("下書きは最新の版（v{0}）にあります", bd.latest) : t("最新の版（v{0}）で編集できます", bd.latest) }));
+  else if (bd.busy) tools.push(el("span", { textContent: t("保存中…") }));
+  else if (bd.joining) tools.push(el("span", { textContent: t("つなぐ先をクリック") }), b(t("やめる"), () => { bd.joining = null; bdMarks(); bdBars(); }));
+  else if (n) {
+    tools.push(b("✕", () => bdSelect(null), "iconbtn", tip(t("選択をやめる"))));
+    if (n.type === "text" || n.type === "group") tools.push(b(t("書く"), () => bdWrite(n.id)));
+    const u = n.type === "link" && httpURL(n.url);
+    if (u) tools.push(el("a", { className: "btn", href: u, target: "_blank", rel: "noopener noreferrer", textContent: t("開く") }));
+    const color = c => bdEdit(x => { const m = bdNode(x, n.id); if (!m) return; if (c) m.color = c; else delete m.color; });
+    tools.push(el("span", { className: "colors", role: "group", ariaLabel: t("色") },
+      b(t("なし"), () => color(""), n.color ? "" : "on"),
+      ...Object.entries(BOARD_PRESETS).map(([c, hex], i) => {
+        const s = b("", () => color(c), "sw" + (n.color === c ? " on" : ""), tip(t(BOARD_NAMES[i])));
+        s.style.setProperty("--sw", hex);
+        return s;
+      })));
+    tools.push(b(t("つなぐ"), () => { bd.joining = n.id; bd.sel = null; bdMarks(); bdBars(); }));
+    const mine = (bd.data.edges || []).filter(e => e && (e.fromNode === n.id || e.toNode === n.id));
+    if (mine.length) {
+      const menu = el("div", { className: "bmenu", popover: "auto" }, ...mine.map(e => {
+        const out = e.fromNode === n.id, other = bd.at.get(out ? e.toNode : e.fromNode);
+        return b((out ? "→ " : "← ") + (bdWords(other).slice(0, 30) || t("空のメモ")), () => {
+          menu.hidePopover();
+          bdEdit(x => { x.edges = (x.edges || []).filter(y => y !== null && !(y.id === e.id && y.fromNode === e.fromNode && y.toNode === e.toNode)); });
+        }, "danger");
+      }));
+      const open = b(t("線を外す"), () => {
+        const r = open.getBoundingClientRect();
+        Object.assign(menu.style, { left: r.left + "px", bottom: innerHeight - r.top + 6 + "px" });
+        menu.togglePopover();
+      });
+      tools.push(open, menu);
+    }
+    tools.push(b(t("削除"), () => bdDelete(n.id), "danger"));
+  } else tools.push(el("button", { type: "button", className: "go", onclick: bdAdd }, icon("add"), t("メモを追加")));
+  bd.top.replaceChildren(...top);
+  bd.top.hidden = !top.length;
+  bd.tools.replaceChildren(...tools);
+}
+
+// Keys while a board is shown (not while writing anywhere, nor over a dialog): + − 0 zoom, Delete deletes the node
+// selected, ↩ writes it, Esc lets it go, ⌘Z undoes, ⌘S saves
 addEventListener("keydown", e => {
-  if (!bd?.box.isConnected || e.metaKey || e.ctrlKey || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
-  const mid = [bd.box.clientWidth / 2, bd.box.clientHeight / 2];
-  const f = { "+": () => bdZoom(...mid, 1.25), "=": () => bdZoom(...mid, 1.25), "-": () => bdZoom(...mid, 1 / 1.25), "0": bdFit }[e.key];
+  if (!bd?.box.isConnected || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
+  const mid = [bd.box.clientWidth / 2, bd.box.clientHeight / 2], mod = e.metaKey || e.ctrlKey;
+  const f = mod ? { z: !e.shiftKey && bd.past.length && bdUndo, s: bd.draft && bd.v === bd.latest && (() => bdSave()) }[e.key]
+    : {
+      "+": () => bdZoom(...mid, 1.25), "=": () => bdZoom(...mid, 1.25), "-": () => bdZoom(...mid, 1 / 1.25), "0": bdFit,
+      Escape: (bd.sel || bd.joining) && (() => { bd.joining = null; bdSelect(null); }),
+      Delete: bd.sel && bdEditable() && (() => bdDelete(bd.sel)), Backspace: bd.sel && bdEditable() && (() => bdDelete(bd.sel)),
+      Enter: bd.sel && (() => bdWrite(bd.sel)),
+    }[e.key];
   if (f) { e.preventDefault(); f(); }
 });

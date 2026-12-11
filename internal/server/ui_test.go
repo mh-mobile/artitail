@@ -186,7 +186,7 @@ func TestBoardScriptMakesNoMarkup(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, w := range []string{`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document\.write`, `createContextualFragment`, `DOMParser`,
-		`\.id\s*=[^=]`, `\bid:`, "querySelector\\w*\\(`", `\beval\(`, `new Function`, `javascript:`, `setAttribute\("on`, `srcdoc`} {
+		`\.id\s*=[^=]`, `el\("\w+", \{[^}]*\bid:`, `setAttribute\("id"`, "querySelector\\w*\\(`", `\beval\(`, `new Function`, `javascript:`, `setAttribute\("on`, `srcdoc`} {
 		if regexp.MustCompile(w).Match(b) {
 			t.Errorf("14-board.js has %s", w)
 		}
