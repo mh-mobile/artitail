@@ -174,6 +174,12 @@ function bdMount() {
       pan = bd.drag = null;
       return;
     }
+    const dot = e.target.closest(".dot");
+    if (dot && bd.sel && bdEditable()) { // a line drawn from the node selected: to another, or to a new note where it ends
+      bd.link = { pointer: e.pointerId, from: bd.sel, side: dot.dataset.side, start: at(e), path: svgEl("path", { class: "draft", fill: "none" }) };
+      bd.svg.append(bd.link.path);
+      return void box.setPointerCapture(e.pointerId);
+    }
     const nid = bd.ids.get(e.target.closest(".n"));
     if (bdEditable() && (bd.lasso || e.shiftKey && nid === undefined)) { // around nodes: they are selected
       pan = { pointer: e.pointerId, from: at(e), moved: false, add: e.shiftKey, lasso: el("div", { className: "lasso", hidden: true }) };
@@ -207,6 +213,11 @@ function bdMount() {
       bdView(bd.view.x + m[0] - pinch.m[0], bd.view.y + m[1] - pinch.m[1], bd.view.k);
       bdZoom(...m, d / (pinch.d || d));
       pinch = { d, m };
+    } else if (bd.link?.pointer === e.pointerId) {
+      const l = bd.link, n = bd.at.get(l.from), { x: vx, y: vy, k } = bd.view;
+      if (!n) return;
+      const [px, py] = bdSidePoint(n, l.side), qx = (x - vx) / k, qy = (y - vy) / k;
+      l.path.setAttribute("d", `M${px} ${py}L${qx.toFixed(1)} ${qy.toFixed(1)}`);
     } else if (bd.drag?.pointer === e.pointerId) {
       const g = bd.drag, dx = (x - g.from[0]) / bd.view.k, dy = (y - g.from[1]) / bd.view.k;
       if (!g.moved) {
@@ -215,6 +226,7 @@ function bdMount() {
         g.before = canon(bd.data);
         bd.data = structuredClone(bd.data); // moved in place till it ends: one undo step
         bdIndex();
+        for (const d of bd.plane.querySelectorAll(".dot")) d.remove(); // where it was: back when it ends
         box.setPointerCapture(e.pointerId);
         const n = bd.at.get(g.nid);
         if (!n) return void (bd.drag = null);
@@ -246,6 +258,17 @@ function bdMount() {
   const up = e => {
     down.delete(e.pointerId);
     if (down.size < 2) pinch = null;
+    if (bd.link?.pointer === e.pointerId) {
+      const l = bd.link;
+      bd.link = null;
+      l.path.remove();
+      if (e.type !== "pointerup" || !bd.at.has(l.from)) return;
+      const to = bd.ids.get(document.elementFromPoint(e.clientX, e.clientY)?.closest(".n"));
+      const [x, y] = at(e);
+      if (to !== undefined && to !== l.from) bdJoin(l.from, to, l.side);
+      else if (to === undefined && Math.hypot(x - l.start[0], y - l.start[1]) > 8) bdJoinNew(l.from, l.side, (x - bd.view.x) / bd.view.k, (y - bd.view.y) / bd.view.k); // not a click on it
+      return;
+    }
     if (bd.drag?.pointer === e.pointerId) {
       const g = bd.drag;
       bd.drag = null;
@@ -439,6 +462,14 @@ function bdPickLine(lid) {
 function bdMarks() {
   bd.box.classList.toggle("edit", bdOnLatest());
   bd.plane.querySelector(".handle")?.remove();
+  for (const d of bd.plane.querySelectorAll(".dot")) d.remove();
+  const n = bd.sel && bdEditable() && bd.at.get(bd.sel);
+  if (n) for (const side of ["top", "right", "bottom", "left"]) { // drawn from: a line to another node, or a new note
+    const [x, y] = bdSidePoint(n, side), d = el("div", { className: "dot " + side, title: t("ドラッグしてつなぐ") });
+    Object.assign(d.style, { left: x + "px", top: y + "px" });
+    d.dataset.side = side;
+    bd.plane.append(d);
+  }
   for (const [nid, e] of bd.els) {
     e.classList.toggle("sel", nid === bd.sel || bd.many.has(nid));
     e.classList.toggle("join", nid === bd.joining);
@@ -504,6 +535,27 @@ function bdAdd() {
   const nid = bdNewID(), k = bd.view.k;
   const cx = (bd.box.clientWidth / 2 - bd.view.x) / k, cy = (bd.box.clientHeight / 2 - bd.view.y) / k;
   bdEdit(b => { (b.nodes ||= []).push({ id: nid, type: "text", text: "", x: Math.round(cx - 130), y: Math.round(cy - 60), width: 260, height: 120 }); });
+  bdSelect(nid);
+  bdWrite(nid, true);
+}
+// The middle of a node's side
+const bdSidePoint = (n, side) => side === "top" ? [n.x + n.width / 2, n.y] : side === "bottom" ? [n.x + n.width / 2, n.y + n.height]
+  : side === "left" ? [n.x, n.y + n.height / 2] : [n.x + n.width, n.y + n.height / 2];
+const bdOpposite = { top: "bottom", bottom: "top", left: "right", right: "left" };
+// A line from a node's side to another node (not again, the same way)
+function bdJoin(from, to, side) {
+  bdEdit(b => { if (!(b.edges || []).some(x => x?.fromNode === from && x?.toNode === to)) (b.edges ||= []).push({ id: bdNewID(), fromNode: from, fromSide: side, toNode: to }); });
+  bdSelect(to);
+}
+// A new note where a line from a node's side ended (its near side there), joined to it, being written: taken back
+// with its line if nothing is written
+function bdJoinNew(from, side, x, y) {
+  const nid = bdNewID(), w = 260, h = 120;
+  const [nx, ny] = side === "right" ? [x, y - h / 2] : side === "left" ? [x - w, y - h / 2] : side === "top" ? [x - w / 2, y - h] : [x - w / 2, y];
+  bdEdit(b => {
+    (b.nodes ||= []).push({ id: nid, type: "text", text: "", x: Math.round(nx), y: Math.round(ny), width: w, height: h });
+    (b.edges ||= []).push({ id: bdNewID(), fromNode: from, fromSide: side, toNode: nid, toSide: bdOpposite[side] });
+  });
   bdSelect(nid);
   bdWrite(nid, true);
 }

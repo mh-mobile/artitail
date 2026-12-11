@@ -214,6 +214,7 @@ const EN = {
   "ソース": "Source",
   "全画面で開く": "Open full screen",
   "やり直す": "Redo",
+  "ドラッグしてつなぐ": "Drag to connect",
   "複製": "Duplicate",
   "複製（⌘D）": "Duplicate (⌘D)",
   "矢印": "Arrows",

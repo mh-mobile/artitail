@@ -413,6 +413,9 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #body .board .n.join { outline:calc(3px / var(--k, 1)) dashed var(--accent); outline-offset:calc(2px / var(--k, 1)); }
 #body .board .handle { position:absolute; right:0; bottom:0; width:calc(22px / var(--k, 1)); height:calc(22px / var(--k, 1)); cursor:nwse-resize;
   background:linear-gradient(135deg, transparent 55%, var(--accent) 55%); }
+#body .board .dot { position:absolute; z-index:1; width:calc(16px / var(--k, 1)); height:calc(16px / var(--k, 1)); margin:calc(-8px / var(--k, 1)) 0 0 calc(-8px / var(--k, 1));
+  box-sizing:border-box; border-radius:50%; background:var(--accent); border:calc(3px / var(--k, 1)) solid var(--stage); cursor:crosshair; touch-action:none; } /* drawn from: a line */
+#body .board svg.edges path.draft { stroke:var(--accent); stroke-width:calc(2.5px / var(--k, 1)); stroke-dasharray:calc(6px / var(--k, 1)); }
 #body .board textarea.write { position:absolute; box-sizing:border-box; z-index:2; margin:0; resize:none; font:15px/1.45 -apple-system, system-ui, sans-serif; padding:10px 12px;
   border:2px solid var(--accent); border-radius:10px; background:var(--card); color:var(--fg); outline:none; user-select:text; -webkit-user-select:text; cursor:text; }
 #body .board svg.edges { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; }
