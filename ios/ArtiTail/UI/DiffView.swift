@@ -93,7 +93,10 @@ struct DiffView: View {
                 async let x = library.api.text(fileURL(files, id, d.from, f.was ?? f.name))
                 async let y = library.api.text(fileURL(files, id, d.to, f.name))
                 let (old, new) = try await (x, y)
-                let ops = await Task.detached { lineDiff(textLines(old), textLines(new)) }.value // a long file: off the main thread
+                let board = f.name.lowercased().hasSuffix(".canvas")
+                let ops = await Task.detached { // a long file: off the main thread
+                    board ? lineDiff(textLines(boardWritten(old)), textLines(boardWritten(new))) : lineDiff(textLines(old), textLines(new))
+                }.value
                 lines[f.name] = ops.map { .success(diffRows($0)) } ?? .failure(LineError(why: String(localized: "長すぎて、ここでは比べられません")))
             } catch {
                 lines[f.name] = .failure(LineError(why: String(localized: "読み込めませんでした")))

@@ -35,6 +35,11 @@ struct DiffResponse: Sendable, Decodable {
 /// A file's lines, as the page splits them (a last empty line kept)
 func textLines(_ s: String) -> [String] { s.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) }
 
+/// A board written one way, as the others write it (keys in order), so the apps' ways of writing one don't show as changed lines
+func boardWritten(_ s: String) -> String {
+    (try? Board(Data(s.utf8)).data()).map { String(decoding: $0, as: UTF8.self) } ?? s
+}
+
 /// One line of a line diff: kept, gone or new
 struct DiffLine: Hashable, Sendable {
     enum Op: Character, Sendable { case same = " ", gone = "-", new = "+" }

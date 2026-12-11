@@ -195,6 +195,14 @@ import UniformTypeIdentifiers
     #expect(rows.count == 1 + 3 + 2 + 3 + 1)
 }
 
+/// A board the server wrote and the same board as the app writes it read alike; what isn't a board stays as it is
+@Test func boardsDiffAsOneWriting() {
+    let server = "{\n  \"edges\": [],\n  \"nodes\": [\n    {\n      \"height\": 120,\n      \"id\": \"a\",\n      \"text\": \"x\",\n      \"type\": \"text\",\n      \"width\": 260,\n      \"x\": 0,\n      \"y\": 0\n    }\n  ]\n}"
+    let app = #"{"nodes":[{"type":"text","id":"a","x":0,"y":0,"width":260,"height":120,"text":"x"}],"edges":[]}"#
+    #expect(boardWritten(server) == boardWritten(app))
+    #expect(boardWritten("not { json") == "not { json")
+}
+
 @Test func diffFiles() throws {
     let d = try API.decoder.decode(DiffResponse.self, from: Data(#"{"from":1,"to":3,"files":[{"name":"a.html","status":"changed","size":10,"was_size":2000000},{"name":"b.md","status":"changed","size":5,"was_size":4},{"name":"c.png","status":"changed"},{"name":"n.txt","was":"o.txt","status":"same"}]}"#.utf8))
     #expect(d.files.map(\.comparable) == [false, true, false, false])
