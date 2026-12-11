@@ -11,12 +11,13 @@ ArtiTail keeps what agents make, with every version, on the user's tailnet. They
 |---|---|
 | `publish_artifact` | a new artifact, or a new version of one (`id`) |
 | `patch_artifact` | a new version that changes a few strings in one text file: the rest of it, and the other files, stay |
+| `edit_board` | a new version of a board (`.canvas`) changed by operations on its notes and lines: the rest of it stays |
 | `get_artifact` | an artifact's details, a file's text (or some of its lines, `lines`), and the owner's open comments |
 | `list_artifacts` | finding earlier work; `open_comments` counts what waits for a new version |
 | `update_artifact` | title, description, tags, project or related, without a new version |
 | `wait_for_comments` | waiting for the owner to send you their comments from the app |
 
-An older ArtiTail has no `patch_artifact` nor `lines`: use `publish_artifact` with `keep_files`, and `get_artifact` without `lines`. One that refuses `project` in `wait_for_comments`: call it without.
+An older ArtiTail has no `edit_board` (revise a board with `publish_artifact`, its `version` as `base_version`, `keep_files`, and the ids of the nodes that stay), nor `patch_artifact` nor `lines`: use `publish_artifact` with `keep_files`, and `get_artifact` without `lines`. One that refuses `project` in `wait_for_comments`: call it without.
 
 If the tools aren't there, the user connects you once (Settings › Connect an agent in ArtiTail shows the command with their address):
 
@@ -41,7 +42,7 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
 - It is read on phones (about 390 px wide), a 7.6" foldable and desktops: responsive, no horizontal scrolling, readable text.
 - Light and dark: colors as CSS variables, with `@media (prefers-color-scheme: dark)`.
 - For prose, Markdown (`.md`) is often better than HTML: it is shown rendered, with mermaid diagrams.
-- For a plan, a map of ideas or anything to work out together with the owner, a board (`.canvas`, JSON Canvas 1.0; `publish_artifact` gives the format): they move, write, color and join its notes on their phone and save them as new versions. Revising one, read the latest first (it may hold their edits), publish with its `version` as `base_version` (they may save one meanwhile) and `keep_files` (or `patch_artifact`), and keep the ids of the nodes that stay. An image under `handwriting/` is their handwriting: fetch it and look at it.
+- For a plan, a map of ideas or anything to work out together with the owner, a board (`.canvas`, JSON Canvas 1.0; `publish_artifact` gives the format): they move, write, color and join its notes on their phone or in the browser and save them as new versions. Revising one, read the latest first (it may hold their edits, and the ids the operations name) and change it with `edit_board`: all the changes in one call, with its `version` as `base_version` (they may save one meanwhile; if refused, read again). Its operations name only what changes, so their notes, positions and handwriting stay as they are. An image under `handwriting/` is their handwriting: fetch it and look at it.
 - For a video or an image, also publish what it was made from (source, script or narration as `.md`, subtitles `.vtt`): the owner's Ask AI reads a version's text files.
 - Put what matters first: the conclusion, then the detail.
 
