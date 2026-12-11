@@ -622,6 +622,11 @@ import UniformTypeIdentifiers
     #expect(b.edges[0].raw["label"] == nil)
     var two = try Board(Data(#"{"nodes":[{"id":"a","x":0,"y":0,"width":100,"height":50},{"id":"b","x":300,"y":0,"width":100,"height":50}],"edges":[{"id":"ab","fromNode":"a","toNode":"b"}]}"#.utf8))
     #expect(two.edge(at: CGPoint(x: 200, y: 30), within: 22) == "ab" && two.edge(at: CGPoint(x: 200, y: 60), within: 22) == nil)
+    // Moved together, each once (one in a group moved with it, too); 囲む: a note touched, a group wholly in it
+    var g = try Board(Data(#"{"nodes":[{"id":"g","type":"group","x":0,"y":0,"width":300,"height":300},{"id":"in","type":"text","x":10,"y":10,"width":50,"height":50},{"id":"o","type":"text","x":400,"y":0,"width":50,"height":50},{"id":"x","type":"text","x":900,"y":0,"width":50,"height":50}]}"#.utf8))
+    g.move(["g", "in", "o"], by: CGSize(width: 5, height: 7))
+    #expect(g.nodes.map(\.frame.origin) == [CGPoint(x: 5, y: 7), CGPoint(x: 15, y: 17), CGPoint(x: 405, y: 7), CGPoint(x: 900, y: 0)])
+    #expect(g.around(CGRect(x: 0, y: 0, width: 420, height: 30)) == ["in", "o"] && g.around(CGRect(x: -10, y: -10, width: 500, height: 400)) == ["g", "in", "o"])
     two.edges[0].raw["id"] = .string("")
     #expect(two.edge(at: CGPoint(x: 200, y: 25), within: 22) == nil) // no id: can't be named to change
     b.delete(n)

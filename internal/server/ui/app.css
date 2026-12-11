@@ -418,6 +418,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #body .board svg.edges { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; }
 #body .board.edit svg.edges .hit { fill:none; stroke:transparent; stroke-width:calc(18px / var(--k, 1)); pointer-events:stroke; cursor:pointer; } /* a line, to click */
 #body .board svg.edges path.on { stroke:var(--accent) !important; stroke-width:calc(4px / var(--k, 1)); }
+#body .board .lasso { position:absolute; border:1.5px dashed var(--accent); background:color-mix(in srgb, var(--accent) 10%, transparent); pointer-events:none; } /* 囲む: the nodes it goes around are selected */
 #body .board svg text { font:15px -apple-system, system-ui, sans-serif; fill:var(--fg); text-anchor:middle; dominant-baseline:middle; paint-order:stroke; stroke:var(--stage); stroke-width:5px; stroke-linejoin:round; }
 #body .board .bar, #body .board .tools { position:absolute; left:50%; transform:translateX(-50%); z-index:3; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px;
   max-width:calc(100% - 120px); width:max-content; padding:6px 8px; border-radius:14px; background:var(--card); box-shadow:var(--card-shadow); font-size:13px; cursor:default; }

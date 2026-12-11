@@ -1,5 +1,5 @@
 // ==== Keys, sidebar, refresh ====
-addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]:modal") && !(bd?.box.isConnected && (bd.sel || bd.joining || bd.line != null || bd.cutting) && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName))) clearTags(); }); // a board's Esc lets its node (line) go
+addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]:modal") && !(bd?.box.isConnected && (bd.sel || bd.many.size || bd.lasso || bd.joining || bd.line != null || bd.cutting) && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName))) clearTags(); }); // a board's Esc lets its node (line) go
 $("#q").addEventListener("input", typed);
 // Enter takes the top suggestion (a tag, or with "@" a device).
 $("#q").addEventListener("keydown", e => { if (enter(e) && sugs.length) { e.preventDefault(); pickSug(sugs[0]); } });

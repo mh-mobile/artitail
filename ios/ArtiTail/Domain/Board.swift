@@ -155,13 +155,19 @@ struct Board: Sendable, Equatable {
 
     // MARK: editing
 
-    /// Moves a node by d. A group takes the nodes inside it along, as on the Mac.
-    mutating func move(_ id: String, by d: CGSize) {
-        guard let i = nodes.firstIndex(where: { $0.id == id }) else { return }
-        let g = nodes[i].frame
-        for k in nodes.indices where k == i || nodes[i].type == "group" && g.contains(nodes[k].frame) {
+    /// Moves nodes by d, each once. A group takes the nodes inside it along, as on the Mac.
+    mutating func move(_ ids: Set<String>, by d: CGSize) {
+        let groups = nodes.filter { $0.type == "group" && ids.contains($0.id) }.map(\.frame)
+        for k in nodes.indices where ids.contains(nodes[k].id) || groups.contains(where: { $0.contains(nodes[k].frame) }) {
             nodes[k].put(nodes[k].frame.offsetBy(dx: d.width, dy: d.height))
         }
+    }
+
+    mutating func move(_ id: String, by d: CGSize) { move([id], by: d) }
+
+    /// The nodes a rectangle goes around: a note it touches, a group wholly in it (not the one it is drawn in)
+    func around(_ r: CGRect) -> [String] {
+        nodes.filter { $0.type == "group" ? r.contains($0.frame) : r.intersects($0.frame) }.map(\.id)
     }
 
     mutating func resize(_ id: String, to size: CGSize) {

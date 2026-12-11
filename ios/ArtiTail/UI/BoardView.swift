@@ -35,6 +35,9 @@ struct BoardView: View {
     @GestureState private var panning = false
     @State private var past: [Board] = []
     @State private var selected: String?
+    @State private var many: Set<String> = [] // nodes selected together (more than one): moved, colored or deleted as one
+    @State private var lassoing = false // 囲む: a drag around nodes asked for
+    @State private var lasso: (from: CGPoint, to: CGPoint)? // that drag, on the screen
     @State private var joining: String? // the node an arrow goes from, till the one it goes to is tapped
     @State private var writing: Writing?
     @State private var inking = false
@@ -59,6 +62,11 @@ struct BoardView: View {
                 Color(uiColor: .systemGroupedBackground)
                 if let b = current?.board {
                     plane(b)
+                    if let l = lasso {
+                        let r = CGRect(x: min(l.from.x, l.to.x), y: min(l.from.y, l.to.y), width: abs(l.to.x - l.from.x), height: abs(l.to.y - l.from.y))
+                        Rectangle().fill(Color.accentColor.opacity(0.1)).stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                            .frame(width: r.width, height: r.height).position(x: r.midX, y: r.midY).allowsHitTesting(false)
+                    }
                 } else if let failed {
                     ContentUnavailableView {
                         Label(failed, systemImage: "rectangle.on.rectangle.slash")
@@ -94,10 +102,10 @@ struct BoardView: View {
         }
         .onChange(of: dragging) { _, on in if !on { ended() } }
         .onChange(of: pinching) { _, on in if !on { pinchStart = nil; panStart = nil } } // a finger left on: the pan goes on from here
-        .onChange(of: panning) { _, on in if !on { panStart = nil } }
+        .onChange(of: panning) { _, on in if !on { panStart = nil; if let l = lasso { around(l) } } }
         .onChange(of: draft == nil) { _, gone in if gone { past = [] } } // saved or thrown away: nothing to undo to
-        .onChange(of: editable) { _, on in if !on { selected = nil; joining = nil; line = nil; cutting = false } } // an older version picked
-        .onChange(of: selected) { _, s in if s != nil { line = nil; cutting = false } }
+        .onChange(of: editable) { _, on in if !on { selected = nil; joining = nil; line = nil; cutting = false; many = []; lassoing = false } } // an older version picked
+        .onChange(of: selected) { _, s in if s != nil { line = nil; cutting = false; many = []; lassoing = false } }
         .onChange(of: current?.board.edges.contains { $0.id == line } ?? false) { _, there in if !there { line = nil } } // taken off, or undone
         .sheet(item: $writing) { w in
             // cancelled: as it was (written as the app went to the background, too)
@@ -135,7 +143,7 @@ struct BoardView: View {
     }
 
     private func node(_ n: Board.Node) -> some View {
-        let r = n.frame, on = selected == n.id || joining == n.id
+        let r = n.frame, on = selected == n.id || joining == n.id || many.contains(n.id)
         return NodeFace(node: n, scale: scale, picture: picture(n), drawn: drawn(n))
             .frame(width: r.width * scale, height: r.height * scale)
             .overlay {
@@ -146,8 +154,8 @@ struct BoardView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { tap(n) }
-            // Only the one selected moves: a drag elsewhere, on notes or groups, moves the board
-            .gesture(move(n), including: editable && selected == n.id ? .all : .subviews)
+            // Only the one selected moves (those selected together, all of them): a drag elsewhere, on notes or groups, moves the board
+            .gesture(move(n), including: editable && (selected == n.id || many.contains(n.id)) ? .all : .subviews)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(n.words.isEmpty ? String(localized: "空のメモ") : n.words))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -244,6 +252,7 @@ struct BoardView: View {
             .updating($panning) { _, on, _ in on = true }
             .onChanged { v in
                 guard pinchStart == nil else { return } // two fingers: the pinch moves it
+                if lassoing, editable { return lasso = (v.startLocation, v.location) } // 囲む: around nodes, not the board moved
                 let s = panStart ?? (offset, v.translation)
                 panStart = s
                 offset = CGPoint(x: s.offset.x + v.translation.width - s.at.width, y: s.offset.y + v.translation.height - s.at.height)
@@ -255,6 +264,7 @@ struct BoardView: View {
         MagnifyGesture()
             .updating($pinching) { _, on, _ in on = true }
             .onChanged { v in
+                lasso = nil // a second finger: not a drag around nodes
                 if pinchStart == nil, let m = moving { // a finger on a node first: it isn't moved
                     put(m)
                     moving = nil
@@ -293,7 +303,7 @@ struct BoardView: View {
                 guard pinchStart == nil, !pinched else { return }
                 if moving == nil { moving = current }
                 guard var d = moving else { return }
-                d.board.move(n.id, by: CGSize(width: v.translation.width / scale, height: v.translation.height / scale))
+                d.board.move(many.contains(n.id) ? many : [n.id], by: CGSize(width: v.translation.width / scale, height: v.translation.height / scale))
                 put(d, was: moving?.board)
             }
     }
@@ -312,6 +322,10 @@ struct BoardView: View {
             }
             joining = nil
             selected = n.id
+        } else if !many.isEmpty { // one more, or one fewer
+            var s = many
+            if s.remove(n.id) == nil { s.insert(n.id) }
+            pick(s)
         } else if selected == n.id, editable, n.type == "text" || n.type == "group" {
             write(n) // tapped again: write it
         } else {
@@ -328,14 +342,29 @@ struct BoardView: View {
     /// A tap on the board, not on a node: a line near it is selected (a finger's width), else nothing is
     private func tapped(_ p: CGPoint) {
         let at = CGPoint(x: (p.x - offset.x) / scale, y: (p.y - offset.y) / scale)
-        if editable, joining == nil, let e = current?.board.edge(at: at, within: 22 / scale) {
+        if editable, joining == nil, !lassoing, let e = current?.board.edge(at: at, within: 22 / scale) {
             selected = nil
+            many = []
             line = e
             cutting = false
             feel = Feel(.selection)
         } else {
-            selected = nil; joining = nil; line = nil; cutting = false
+            selected = nil; joining = nil; line = nil; cutting = false; many = []; lassoing = false
         }
+    }
+
+    /// A drag after 囲む ended: the nodes it went around are selected
+    private func around(_ l: (from: CGPoint, to: CGPoint)) {
+        lasso = nil
+        lassoing = false
+        let a = CGPoint(x: (min(l.from.x, l.to.x) - offset.x) / scale, y: (min(l.from.y, l.to.y) - offset.y) / scale)
+        pick(Set(current?.board.around(CGRect(origin: a, size: CGSize(width: abs(l.to.x - l.from.x) / scale, height: abs(l.to.y - l.from.y) / scale))) ?? []))
+    }
+
+    /// Nodes selected together; one alone is the node selected
+    private func pick(_ ids: Set<String>) {
+        if ids.count == 1 { selected = ids.first } else { selected = nil; many = ids }
+        if !ids.isEmpty { feel = Feel(.selection) }
     }
 
     private func write(_ n: Board.Node) {
@@ -417,6 +446,7 @@ struct BoardView: View {
         d.board = b
         put(d)
         selected = nil
+        many = []
     }
 
     private func discard() {
@@ -424,6 +454,7 @@ struct BoardView: View {
         past = []
         selected = nil
         joining = nil
+        many = []
     }
 
     /// over: the latest version the owner was told of, to save over
@@ -431,6 +462,7 @@ struct BoardView: View {
         guard let d = draft else { return }
         busy = true
         selected = nil
+        many = []
         Task {
             defer { busy = false }
             do {
@@ -490,6 +522,7 @@ struct BoardView: View {
 
     @ViewBuilder private var tools: some View {
         if let b = current?.board {
+            let several = b.nodes.filter { many.contains($0.id) }
             HStack(spacing: 4) {
                 if let failed, !showsDraft, stored?.base != ver.version { // the one shown is another version's
                     Text(failed).font(.footnote).foregroundStyle(.secondary).padding(.leading, 12)
@@ -503,6 +536,18 @@ struct BoardView: View {
                 } else if cutting {
                     Text("外す線をタップ").font(.subheadline).padding(.horizontal, 12)
                     Button("やめる") { cutting = false }.buttonStyle(.glass)
+                } else if lassoing {
+                    Text("囲むところをドラッグ").font(.subheadline).padding(.horizontal, 12)
+                    Button("やめる") { lassoing = false }.buttonStyle(.glass)
+                } else if several.count > 1 {
+                    Button { many = [] } label: { Label("選択をやめる", systemImage: "xmark") }
+                    Text("\(several.count) 個").font(.subheadline).monospacedDigit().padding(.horizontal, 6)
+                    colors(several)
+                    Button(role: .destructive) {
+                        edit { b in for n in several { b.delete(n.id) } }
+                        many = []
+                        feel = Feel(.impact(weight: .medium))
+                    } label: { Label("削除", systemImage: "trash") }
                 } else if let l = line, let e = b.edges.first(where: { $0.id == l }) {
                     Button { line = nil } label: { Label("選択をやめる", systemImage: "xmark") }
                     Button { writing = Writing(id: e.id, text: e.label ?? "", from: draft == nil ? stored : nil, line: true) } label: { Label("文字", systemImage: "character.cursor.ibeam") }
@@ -512,6 +557,7 @@ struct BoardView: View {
                 } else {
                     Button { inking = true } label: { Label("手書き", systemImage: "scribble.variable") }
                         .labelStyle(.titleAndIcon).padding(.horizontal, 8) // a squiggle alone wasn't found
+                    if !b.nodes.isEmpty { Button { lassoing = true } label: { Label("囲む", systemImage: "rectangle.dashed") } }
                     Button { add() } label: { Label("メモを追加", systemImage: "plus") }.buttonStyle(.glassProminent)
                         .labelStyle(.iconOnly) // its own shape is large enough
                 }
@@ -524,6 +570,20 @@ struct BoardView: View {
         }
     }
 
+    /// One color for them all (なし: none); checked, the one they all have
+    private func colors(_ ns: [Board.Node]) -> some View {
+        let now = Set(ns.map(\.color)).count == 1 ? ns.first?.color : nil
+        return Menu {
+            Button("なし") { edit { b in for n in ns { b.setColor(n.id, nil) } } }
+            ForEach(Array(zip(Board.presets, [String(localized: "赤"), String(localized: "オレンジ"), String(localized: "黄"),
+                                                 String(localized: "緑"), String(localized: "水色"), String(localized: "紫")])), id: \.0) { c, name in
+                Button { edit { b in for n in ns { b.setColor(n.id, c) } } } label: {
+                    Label { Text(name) } icon: { Image(systemName: now == c ? "checkmark.circle.fill" : "circle.fill").foregroundStyle(Color(hex: Board.hex(c) ?? "")) }
+                }
+            }
+        } label: { Label("色", systemImage: "paintpalette") }
+    }
+
     /// What can be done to the node selected
     @ViewBuilder private func picked(_ n: Board.Node, _ b: Board) -> some View {
         Button { selected = nil } label: { Label("選択をやめる", systemImage: "xmark") } // away from 削除, at the other end
@@ -533,15 +593,7 @@ struct BoardView: View {
         if n.type == "link", let u = n.url.flatMap(URL.init(string:)), ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
             Button { openURL(u) } label: { Label("開く", systemImage: "safari") }
         }
-        Menu {
-            Button("なし") { edit { $0.setColor(n.id, nil) } }
-            ForEach(Array(zip(Board.presets, [String(localized: "赤"), String(localized: "オレンジ"), String(localized: "黄"),
-                                                 String(localized: "緑"), String(localized: "水色"), String(localized: "紫")])), id: \.0) { c, name in
-                Button { edit { $0.setColor(n.id, c) } } label: {
-                    Label { Text(name) } icon: { Image(systemName: n.color == c ? "checkmark.circle.fill" : "circle.fill").foregroundStyle(Color(hex: Board.hex(c) ?? "")) }
-                }
-            }
-        } label: { Label("色", systemImage: "paintpalette") }
+        colors([n])
         Button { joining = n.id; selected = nil } label: { Label("つなぐ", systemImage: "arrow.right") }
         if b.edges.contains(where: { $0.from == n.id || $0.to == n.id }) { // which one: tapped on the board
             Button { cutting = true } label: { Label("線を外す", systemImage: "scissors") }

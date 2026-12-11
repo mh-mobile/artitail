@@ -2179,6 +2179,36 @@
           }
         }
       }
+    },
+    "囲む": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select area"
+          }
+        }
+      }
+    },
+    "囲むところをドラッグ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag around the nodes"
+          }
+        }
+      }
+    },
+    "%lld 個": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld selected"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
