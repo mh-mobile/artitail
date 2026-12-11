@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -215,5 +216,144 @@ func TestShareBoard(t *testing.T) {
 		if rec := do(sh, "GET", p+f, ""); rec.Code != want {
 			t.Errorf("%s: %d, want %d", f, rec.Code, want)
 		}
+	}
+}
+
+// edit_board publishes a version with its board changed by ops, all or none: what it isn't told to change stays
+// (keys no app here knows, the order, the other files), "<" stays "<", and ParseBoard's refusals still hold.
+func TestEditBoard(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	board := `{"nodes":[
+{"id":"a","type":"text","text":"hi","label":"L","extra":{"k":1},"x":0,"y":0,"width":100,"height":50},
+{"id":"b","type":"file","file":"handwriting/x.png","x":200,"y":0,"width":100,"height":50}],
+"edges":[{"id":"e1","fromNode":"a","toNode":"b"}],"meta":"keep"}`
+	m := publish(t, app, "", map[string]string{"b.canvas": board, "handwriting/x.png": "\x89PNG\x00", "other.txt": "o"})
+	cs := mcpClient(t, a)
+	edit := func(args map[string]any) (PublishOut, string) {
+		t.Helper()
+		if args["id"] == nil {
+			args["id"] = m.ID
+		}
+		text, isErr := call(t, cs, "edit_board", args)
+		var out PublishOut
+		if isErr {
+			return out, text
+		}
+		json.Unmarshal([]byte(text), &out)
+		return out, ""
+	}
+	read := func(v int, name string) string {
+		t.Helper()
+		f, err := a.Store.Open(m.ID, v, name)
+		if err != nil {
+			t.Fatalf("v%d %s: %v", v, name, err)
+		}
+		defer f.Close()
+		b, _ := io.ReadAll(f)
+		return string(b)
+	}
+	ops := func(o ...map[string]any) []map[string]any { return o }
+	out, e := edit(map[string]any{"base_version": 1, "request_id": "r1", "ops": ops(
+		map[string]any{"op": "add_node", "node": map[string]any{"id": "c", "type": "text", "text": "c<d", "x": 10.4, "y": 20.6}},
+		map[string]any{"op": "update_node", "id": "a", "set": map[string]any{"text": "new", "label": nil, "x": 5.5}},
+		map[string]any{"op": "add_edge", "edge": map[string]any{"fromNode": "c", "toNode": "a", "label": "l"}},
+		map[string]any{"op": "delete_node", "id": "b"},
+	)})
+	if e != "" || out.Version != 2 {
+		t.Fatalf("edit: %+v %s", out, e)
+	}
+	raw := read(2, "b.canvas")
+	if !strings.Contains(raw, `"c<d"`) {
+		t.Errorf("< escaped: %s", raw)
+	}
+	var got struct {
+		Nodes []map[string]any
+		Edges []map[string]any
+		Meta  string
+	}
+	json.Unmarshal([]byte(raw), &got)
+	if len(got.Nodes) != 2 || got.Nodes[0]["id"] != "a" || got.Nodes[1]["id"] != "c" || got.Meta != "keep" {
+		t.Fatalf("v2: %s", raw)
+	}
+	na, nc := got.Nodes[0], got.Nodes[1]
+	if na["text"] != "new" || na["label"] != nil || na["x"] != 6.0 || fmt.Sprint(na["extra"]) != "map[k:1]" || na["width"] != 100.0 {
+		t.Errorf("a: %v", na)
+	}
+	if nc["x"] != 10.0 || nc["y"] != 21.0 || nc["width"] != 260.0 || nc["height"] != 120.0 {
+		t.Errorf("c: %v", nc)
+	}
+	if len(got.Edges) != 1 || got.Edges[0]["fromNode"] != "c" || got.Edges[0]["label"] != "l" || len(got.Edges[0]["id"].(string)) != 16 {
+		t.Errorf("edges (e1 goes with b): %v", got.Edges)
+	}
+	if read(2, "handwriting/x.png") != "\x89PNG\x00" || read(2, "other.txt") != "o" || read(1, "b.canvas") != board {
+		t.Error("the other files, or v1, changed")
+	}
+	if again, e := edit(map[string]any{"base_version": 1, "request_id": "r1", "ops": ops(map[string]any{"op": "delete_node", "id": "b"})}); e != "" || again.Version != 2 {
+		t.Errorf("retry: %+v %s", again, e)
+	}
+	for _, c := range []struct {
+		ops  []map[string]any
+		args map[string]any
+		want string
+	}{
+		{ops(map[string]any{"op": "update_node", "id": "nope", "set": map[string]any{"text": "x"}}), nil, `no node "nope"`},
+		{ops(map[string]any{"op": "update_node", "id": "a", "set": map[string]any{"text": "zzz"}}, map[string]any{"op": "delete_edge", "id": "nope"}), nil, `op 2 (delete_edge): no edge`}, // all or none
+		{ops(map[string]any{"op": "add_node", "node": map[string]any{"id": "a", "type": "text", "x": 0, "y": 0}}), nil, "taken"},
+		{ops(map[string]any{"op": "add_node", "node": map[string]any{"type": "text", "x": 0}}), nil, "type, x and y"},
+		{ops(map[string]any{"op": "add_edge", "edge": map[string]any{"fromNode": "a", "toNode": "b"}}), nil, `toNode: no node "b"`},
+		{ops(map[string]any{"op": "update_node", "id": "a", "set": map[string]any{"id": "z"}}), nil, "can't change"},
+		{ops(map[string]any{"op": "update_node", "id": "a", "set": map[string]any{"x": "1"}}), nil, "x: a number"},
+		{ops(map[string]any{"op": "update_node", "id": "a", "set": map[string]any{"width": nil}}), nil, "can't be removed"},
+		{ops(map[string]any{"op": "update_node", "id": "a", "set": map[string]any{"color": "red"}}), nil, "color"},    // ParseBoard's
+		{ops(map[string]any{"op": "update_node", "id": "a", "set": map[string]any{"width": 0}}), nil, "out of range"}, // ParseBoard's
+		{ops(map[string]any{"op": "move"}), nil, "op: add_node"},
+		{ops(), nil, "1 to 200"},
+		{ops(map[string]any{"op": "delete_node", "id": "a"}), map[string]any{"base_version": 1}, "the latest is v2"},
+		{ops(map[string]any{"op": "delete_node", "id": "a"}), map[string]any{"path": "other.txt"}, "not a board"},
+	} {
+		args := map[string]any{"ops": c.ops}
+		for k, v := range c.args {
+			args[k] = v
+		}
+		if _, e := edit(args); !strings.Contains(e, c.want) {
+			t.Errorf("%v: %q, want %q", c.ops, e, c.want)
+		}
+	}
+	if m, _ := a.Store.Get(m.ID); m.Version != 2 || !strings.Contains(read(2, "b.canvas"), `"new"`) {
+		t.Errorf("a refused edit published v%d", m.Version)
+	}
+	// Which board: the entry if it is one, else the only one; with two, path says
+	body, ct := multipartBody(t, map[string]string{"entry": "index.html"}, map[string]string{"index.html": "x", "a.canvas": `{"nodes":[]}`, "b.canvas": `{"nodes":[]}`})
+	var pub struct{ Artifact struct{ ID string } }
+	json.Unmarshal(post(app, body, ct).Body.Bytes(), &pub)
+	two := pub.Artifact
+	add := ops(map[string]any{"op": "add_node", "node": map[string]any{"type": "text", "text": "t", "x": 0, "y": 0}})
+	if _, e := edit(map[string]any{"id": two.ID, "ops": add}); !strings.Contains(e, "give path") {
+		t.Errorf("two boards: %q", e)
+	}
+	if out, e := edit(map[string]any{"id": two.ID, "ops": add, "path": "B.canvas"}); e != "" || out.Version != 2 {
+		t.Errorf("path: %+v %s", out, e)
+	}
+}
+
+// A bot edits the boards it made, never another's.
+func TestBotEditsItsBoards(t *testing.T) {
+	a, app := botApp(t)
+	theirs := publish(t, app, "", map[string]string{"b.canvas": `{"nodes":[]}`})
+	bot := mcpClient(t, a, bot1...)
+	text, isErr := call(t, bot, "publish_artifact", map[string]any{"title": "t", "project": "", "files": []map[string]any{{"path": "b.canvas", "content": `{"nodes":[]}`}}})
+	var mine PublishOut
+	if isErr || json.Unmarshal([]byte(text), &mine) != nil {
+		t.Fatalf("publish: %s", text)
+	}
+	add := []map[string]any{{"op": "add_node", "node": map[string]any{"type": "text", "text": "t", "x": 0, "y": 0}}}
+	if _, isErr := call(t, bot, "edit_board", map[string]any{"id": mine.ID, "ops": add}); isErr {
+		t.Error("its own board refused")
+	}
+	if _, isErr := call(t, bot, "edit_board", map[string]any{"id": theirs.ID, "ops": add}); !isErr {
+		t.Error("another's board edited")
+	}
+	if m, _ := a.Store.Get(theirs.ID); m.Version != 1 {
+		t.Errorf("another's board: v%d", m.Version)
 	}
 }

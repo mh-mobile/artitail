@@ -71,6 +71,25 @@ type PatchIn struct {
 // A patched file is read into memory, edited, and written as the new version's: this much at most.
 const patchMax, patchMaxEdits = 8 << 20, 50
 
+type BoardIn struct {
+	ID          string    `json:"id" jsonschema:"artifact id"`
+	Path        string    `json:"path,omitempty" jsonschema:"the .canvas file to change; defaults to the entry if it is one, else the version's only .canvas"`
+	Ops         []BoardOp `json:"ops" jsonschema:"the changes, made in order, all or none"`
+	BaseVersion int       `json:"base_version,omitempty" jsonschema:"the version you read (artifact.version from get_artifact); defaults to the latest. If a newer one was published since, nothing is published: read it again"`
+	Resolves    []string  `json:"resolves,omitempty" jsonschema:"the ids of the open comments (get_artifact's comments) this version addresses"`
+	RequestID   string    `json:"request_id,omitempty" jsonschema:"a new unique string (a UUID) for each call. Sent again in a retry, it gets the first one's result instead of publishing twice"`
+}
+
+type BoardOp struct {
+	Op   string         `json:"op" jsonschema:"add_node, update_node, delete_node, add_edge or delete_edge"`
+	ID   string         `json:"id,omitempty" jsonschema:"update_node, delete_node, delete_edge: the node's or edge's id"`
+	Node map[string]any `json:"node,omitempty" jsonschema:"add_node: the node, in JSON Canvas keys: type, x and y required; width and height default to 260 and 120; an id of your own (unique among the nodes) to join it in the same call, else one is made"`
+	Edge map[string]any `json:"edge,omitempty" jsonschema:"add_edge: fromNode and toNode (nodes there), optional id (unique among the edges), label, fromSide, toSide, fromEnd, toEnd, color"`
+	Set  map[string]any `json:"set,omitempty" jsonschema:"update_node: the keys to change (text, label, color, x, y, width, height, url, file…); null removes one (a color: none). Not id"`
+}
+
+const boardMaxOps = 200
+
 type EditIn struct {
 	ID          string    `json:"id" jsonschema:"artifact id (from list_artifacts)"`
 	Title       *string   `json:"title,omitempty" jsonschema:"new title; omit to keep"`
@@ -208,7 +227,7 @@ project groups artifacts by the repository they came from. Pass the main checkou
   d=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && basename "$(dirname "$d")"
 Copy it exactly. In a monorepo, the repository, not the package. Empty string when not in a git repository. A new version (id given) never changes the project; move an artifact with update_artifact.
 Markdown (.md) is shown rendered (GitHub-flavored; raw HTML is dropped; relative images work; mermaid code fences become diagrams).
-A board (a whiteboard: notes, images and links on a plane, joined by arrows) is a .canvas file in JSON Canvas 1.0: {"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":260,"height":120,"text":"Markdown"}],"edges":[{"id":"e1","fromNode":"a","toNode":"b","label":"…"}]}. Node types: text (text), file (file: a file of the same version, by its path from the version's top; an image shows), link (url), group (label; drawn behind). Optional: color ("1"–"6" or "#RRGGBB"), fromSide/toSide (top, right, bottom, left), fromEnd/toEnd (none, arrow). Integers in pixels; ids unique. Revising one, keep the ids of what stays. An image under handwriting/ is the owner's handwriting: fetch it (files_url + its path) and look at it. A version that leaves out a file of the last one that the board still shows is refused: send the board with keep_files (or patch_artifact). One that can't be drawn is refused, saying why.
+A board (a whiteboard: notes, images and links on a plane, joined by arrows) is a .canvas file in JSON Canvas 1.0: {"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":260,"height":120,"text":"Markdown"}],"edges":[{"id":"e1","fromNode":"a","toNode":"b","label":"…"}]}. Node types: text (text), file (file: a file of the same version, by its path from the version's top; an image shows), link (url), group (label; drawn behind). Optional: color ("1"–"6" or "#RRGGBB"), fromSide/toSide (top, right, bottom, left), fromEnd/toEnd (none, arrow). Integers in pixels; ids unique. To change one, edit_board (by operations) is safer than sending it again; sending it again, keep the ids of what stays. An image under handwriting/ is the owner's handwriting: fetch it (files_url + its path) and look at it. A version that leaves out a file of the last one that the board still shows is refused: send the board with keep_files (or patch_artifact). One that can't be drawn is refused, saying why.
 For a video or image, also include the files it was made from (e.g. Remotion .tsx), a script or narration (.md) or subtitles (.vtt/.srt): the owner's "Ask AI" reads a version's text files, and of a video only the frame being looked at.
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
 One call carries about 3 MB of files at most, base64 included (a request over 4 MB is refused). For more (videos, big PDFs), upload with HTTP POST /api/artifacts instead:
@@ -256,6 +275,48 @@ Pass base_version (the version you read): if a newer one was published since, no
 		pub := PublishIn{ID: in.ID, KeepFiles: true, Resolves: in.Resolves, RequestID: in.RequestID, BaseVersion: in.BaseVersion}
 		out, err := a.mcpPublish(req, pub, patchMax+size, func(meta *store.Meta, put func(string, io.Reader) error) error {
 			return a.patch(req, in, meta, put)
+		})
+		return nil, out, err
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "edit_board",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
+		Description: `Publish a new version of an artifact with its board (.canvas) changed by operations, made in order on the latest version, all or none; its other files stay. Safer than rewriting the JSON: the ids, the keys and node types you don't touch, and the owner's handwriting stay as they are. Make all of a change in one call: each call is a version, and the owner's screens show each.
+Read the board first (get_artifact) for the ids. Ops: {"op":"add_node","node":{"type":"text","text":"…","x":0,"y":0}} (width and height default to 260 and 120; give "id" to join it in the same call), {"op":"update_node","id":"…","set":{"text":"…","color":"4","x":100}} (null removes a key), {"op":"delete_node","id":"…"} (its edges go too), {"op":"add_edge","edge":{"fromNode":"…","toNode":"…","label":"…"}}, {"op":"delete_edge","id":"…"}. Positions and sizes are whole pixels.
+Pass base_version (the version you read): if a newer one was published since (the owner may have saved theirs), nothing is published: read it again. resolves and request_id are as for publish_artifact.`,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in BoardIn) (*mcp.CallToolResult, PublishOut, error) {
+		if len(in.Ops) == 0 || len(in.Ops) > boardMaxOps {
+			return nil, PublishOut{}, fmt.Errorf("ops: 1 to %d of them", boardMaxOps)
+		}
+		pub := PublishIn{ID: in.ID, KeepFiles: true, Resolves: in.Resolves, RequestID: in.RequestID, BaseVersion: in.BaseVersion}
+		out, err := a.mcpPublish(req, pub, 2*store.BoardMax, func(meta *store.Meta, put func(string, io.Reader) error) error {
+			path, b, err := a.latestFile(req, in.ID, in.Path, meta, store.BoardMax, func(v store.VersionInfo) string {
+				if store.IsBoard(v.Entry) {
+					return v.Entry
+				}
+				var boards []string
+				for _, f := range v.Files {
+					if store.IsBoard(f) {
+						boards = append(boards, f)
+					}
+				}
+				if len(boards) == 1 {
+					return boards[0]
+				}
+				return ""
+			})
+			if err != nil {
+				return err
+			}
+			if !store.IsBoard(path) {
+				return fmt.Errorf("%s: not a board (.canvas)", path)
+			}
+			b, err = editBoard(b, in.Ops)
+			if err != nil {
+				return err
+			}
+			return put(path, bytes.NewReader(b))
 		})
 		return nil, out, err
 	})
@@ -361,7 +422,7 @@ Pass base_version (the version you read): if a newer one was published since, no
 		Name:        "get_artifact",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 		Description: `Get an artifact's metadata and the text of one file (the entry by default), e.g. to revise it and publish a new version. Earlier versions are listed in artifact.versions, with the files of only the version read; pass version to read one (e.g. to restore it, publish its files again as a new version).
-comments are the owner's open comments: what they want changed, each written while looking at a version (and, for a video, at a time in seconds). They are about the artifact's content. To address them, publish a new version with patch_artifact (a few strings changed) or publish_artifact (id, and resolves: the ids you addressed); comments you leave open stay for later.`,
+comments are the owner's open comments: what they want changed, each written while looking at a version (and, for a video, at a time in seconds). They are about the artifact's content. To address them, publish a new version with patch_artifact (a few strings changed), edit_board (a board changed) or publish_artifact (id, and resolves: the ids you addressed); comments you leave open stay for later.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in GetIn) (*mcp.CallToolResult, GetOut, error) {
 		node, bot := caller(req)
 		m, err := a.mayTouch(in.ID, node, bot)
@@ -510,7 +571,7 @@ var botMCPSem = make(chan struct{}, 2)
 var botBusy = words{"ボットからのほかの呼び出しが終わっていません。少し待ってから、もう一度呼んでください", "Other calls from bots haven't finished. Wait a little, then call again"}
 
 // botTools are all a bot may call; the tools keep it to what it made. Any other, added later too, is refused.
-var botTools = []string{"publish_artifact", "patch_artifact", "update_artifact", "list_artifacts", "get_artifact"}
+var botTools = []string{"publish_artifact", "patch_artifact", "edit_board", "update_artifact", "list_artifacts", "get_artifact"}
 
 // toolGuard runs every MCP request. A panic in a tool becomes its error: the SDK runs tools on goroutines of
 // its own, where net/http doesn't recover it, and it would stop every host. Disk errors (they name paths on
@@ -603,7 +664,7 @@ func dropped(m *store.Meta) (out []string) {
 	return out
 }
 
-// mcpPublish publishes what add puts as a version, for publish_artifact and patch_artifact; size is about how
+// mcpPublish publishes what add puts as a version, for publish_artifact, patch_artifact and edit_board; size is about how
 // many bytes it puts. add may change meta (it runs after Publish's request_id check, before the version is made).
 func (a *App) mcpPublish(req *mcp.CallToolRequest, in PublishIn, size int64, add func(meta *store.Meta, put func(string, io.Reader) error) error) (PublishOut, error) {
 	if in.BaseVersion < 0 {
@@ -639,39 +700,9 @@ func (a *App) mcpPublish(req *mcp.CallToolRequest, in PublishIn, size int64, add
 // patch puts in.Path (the entry by default) of the version read, with in.Edits made, and pins meta.BaseVersion
 // to that version: one published meanwhile is refused, not overwritten with an older text.
 func (a *App) patch(req *mcp.CallToolRequest, in PatchIn, meta *store.Meta, put func(string, io.Reader) error) error {
-	node, bot := caller(req)
-	m, err := a.mayTouch(in.ID, node, bot)
+	path, b, err := a.latestFile(req, in.ID, in.Path, meta, patchMax, func(v store.VersionInfo) string { return v.Entry })
 	if err != nil {
 		return err
-	}
-	if meta.BaseVersion == 0 {
-		meta.BaseVersion = m.Version
-	}
-	v, ok := m.At(meta.BaseVersion)
-	if !ok || meta.BaseVersion != m.Version {
-		return fmt.Errorf("%w (the latest is v%d)", store.ErrBehind, m.Version)
-	}
-	path := in.Path
-	if path == "" {
-		path = v.Entry
-	}
-	// The version's own name for it (Index.html for index.html), and only a file it lists
-	i := slices.IndexFunc(v.Files, func(f string) bool { return store.FoldName(f) == store.FoldName(path) })
-	if i < 0 {
-		return fmt.Errorf("%s: no such file in v%d", path, v.Version)
-	}
-	path = v.Files[i]
-	f, err := a.Store.Open(m.ID, v.Version, path)
-	if err != nil {
-		return err
-	}
-	b, err := io.ReadAll(io.LimitReader(f, patchMax+1))
-	f.Close()
-	if err != nil {
-		return err
-	}
-	if len(b) > patchMax || !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
-		return fmt.Errorf("%s: not UTF-8 text of %d MB at most: publish it with publish_artifact", path, patchMax>>20)
 	}
 	text, err := applyEdits(string(b), in.Edits)
 	if err != nil {
@@ -681,6 +712,47 @@ func (a *App) patch(req *mcp.CallToolRequest, in PatchIn, meta *store.Meta, put 
 		return fmt.Errorf("%s: over %d MB with the edits", path, patchMax>>20)
 	}
 	return put(path, strings.NewReader(text))
+}
+
+// latestFile reads a text file of the latest version (path, else pick's of it) for a new version made from it:
+// the caller's to touch, and meta's base the version read (Publish refuses it if another came meanwhile).
+func (a *App) latestFile(req *mcp.CallToolRequest, id, path string, meta *store.Meta, max int, pick func(store.VersionInfo) string) (string, []byte, error) {
+	node, bot := caller(req)
+	m, err := a.mayTouch(id, node, bot)
+	if err != nil {
+		return "", nil, err
+	}
+	if meta.BaseVersion == 0 {
+		meta.BaseVersion = m.Version
+	}
+	v, ok := m.At(meta.BaseVersion)
+	if !ok || meta.BaseVersion != m.Version {
+		return "", nil, fmt.Errorf("%w (the latest is v%d)", store.ErrBehind, m.Version)
+	}
+	if path == "" {
+		if path = pick(v); path == "" {
+			return "", nil, fmt.Errorf("v%d: which file? give path", v.Version)
+		}
+	}
+	// The version's own name for it (Index.html for index.html), and only a file it lists
+	i := slices.IndexFunc(v.Files, func(f string) bool { return store.FoldName(f) == store.FoldName(path) })
+	if i < 0 {
+		return "", nil, fmt.Errorf("%s: no such file in v%d", path, v.Version)
+	}
+	path = v.Files[i]
+	f, err := a.Store.Open(m.ID, v.Version, path)
+	if err != nil {
+		return "", nil, err
+	}
+	b, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
+	f.Close()
+	if err != nil {
+		return "", nil, err
+	}
+	if len(b) > max || !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
+		return "", nil, fmt.Errorf("%s: not UTF-8 text of %d MB at most: publish it with publish_artifact", path, max>>20)
+	}
+	return path, b, nil
 }
 
 // applyEdits makes each edit in turn; each old must be in the text exactly once, as the edits before left it.

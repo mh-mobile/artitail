@@ -3,6 +3,9 @@ package server
 import (
 	"bytes"
 	"cmp"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -10,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -224,3 +228,159 @@ body { margin:0; overflow:auto; }
 .n img.bg { position:absolute; inset:0; object-fit:cover; opacity:.5; }
 a { color:var(--link); }
 `
+
+// editBoard makes ops on board b in turn and writes it again (Publish checks what it makes). Keys and values it
+// isn't told to change stay, those no app here knows too; nodes and edges keep their order. Positions and sizes
+// set are whole pixels. Each object's keys come out in name order (a map's): a diff of .canvas files is read
+// with its keys in order anyway.
+func editBoard(b []byte, ops []BoardOp) ([]byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var d map[string]any
+	if err := dec.Decode(&d); err != nil || d == nil {
+		return nil, fmt.Errorf("the board isn't a JSON object: publish it again whole")
+	}
+	list := func(key string) ([]map[string]any, error) {
+		var out []map[string]any
+		a, ok := d[key].([]any)
+		if d[key] != nil && !ok {
+			return nil, fmt.Errorf("the board's %s isn't a list", key)
+		}
+		for _, v := range a {
+			m, ok := v.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("one of the board's %s isn't an object", key)
+			}
+			out = append(out, m)
+		}
+		return out, nil
+	}
+	nodes, err := list("nodes")
+	if err != nil {
+		return nil, err
+	}
+	edges, err := list("edges")
+	if err != nil {
+		return nil, err
+	}
+	find := func(in []map[string]any, id string) int {
+		for i, m := range in {
+			if m["id"] == id {
+				return i
+			}
+		}
+		return -1
+	}
+	// An id given is kept (Publish refuses one taken), else one is made
+	newID := func(m map[string]any) {
+		if m["id"] == nil {
+			r := make([]byte, 8)
+			rand.Read(r)
+			m["id"] = hex.EncodeToString(r)
+		}
+	}
+	// put sets k to v in m: nil removes it, a position or size is rounded to a whole pixel
+	put := func(m map[string]any, k string, v any) error {
+		switch k {
+		case "x", "y", "width", "height":
+			f, ok := v.(float64)
+			if n, isNum := v.(json.Number); isNum {
+				g, err := n.Float64()
+				f, ok = g, err == nil
+			}
+			if !ok || math.IsNaN(f) || math.IsInf(f, 0) {
+				return fmt.Errorf("%s: a number", k)
+			}
+			v = math.Round(f)
+		case "type":
+			if v == nil {
+				return fmt.Errorf("type can't be removed")
+			}
+		}
+		if v == nil {
+			delete(m, k)
+		} else {
+			m[k] = v
+		}
+		return nil
+	}
+	for i, op := range ops {
+		fail := func(err error) ([]byte, error) { return nil, fmt.Errorf("op %d (%s): %w", i+1, op.Op, err) }
+		switch op.Op {
+		case "add_node":
+			if op.Node["type"] == nil || op.Node["x"] == nil || op.Node["y"] == nil {
+				return fail(fmt.Errorf("node: type, x and y"))
+			}
+			n := map[string]any{"width": 260.0, "height": 120.0}
+			for k, v := range op.Node {
+				if err := put(n, k, v); err != nil {
+					return fail(err)
+				}
+			}
+			newID(n)
+			nodes = append(nodes, n)
+		case "update_node":
+			j := find(nodes, op.ID)
+			if j < 0 {
+				return fail(fmt.Errorf("no node %.40q", op.ID))
+			}
+			if len(op.Set) == 0 {
+				return fail(fmt.Errorf("set: the keys to change"))
+			}
+			for k, v := range op.Set {
+				if k == "id" {
+					return fail(fmt.Errorf("a node's id can't change: delete it and add another"))
+				}
+				if v == nil && (k == "x" || k == "y" || k == "width" || k == "height") {
+					return fail(fmt.Errorf("%s can't be removed", k))
+				}
+				if err := put(nodes[j], k, v); err != nil {
+					return fail(err)
+				}
+			}
+		case "delete_node":
+			if find(nodes, op.ID) < 0 {
+				return fail(fmt.Errorf("no node %.40q", op.ID))
+			}
+			nodes = slices.DeleteFunc(nodes, func(m map[string]any) bool { return m["id"] == op.ID })
+			edges = slices.DeleteFunc(edges, func(m map[string]any) bool { return m["fromNode"] == op.ID || m["toNode"] == op.ID })
+		case "add_edge":
+			for _, k := range []string{"fromNode", "toNode"} {
+				id, _ := op.Edge[k].(string)
+				if find(nodes, id) < 0 {
+					return fail(fmt.Errorf("%s: no node %.40q", k, id))
+				}
+			}
+			e := map[string]any{}
+			for k, v := range op.Edge {
+				if v != nil {
+					e[k] = v
+				}
+			}
+			newID(e)
+			edges = append(edges, e)
+		case "delete_edge":
+			if find(edges, op.ID) < 0 {
+				return fail(fmt.Errorf("no edge %.40q", op.ID))
+			}
+			edges = slices.DeleteFunc(edges, func(m map[string]any) bool { return m["id"] == op.ID })
+		default:
+			return fail(fmt.Errorf("op: add_node, update_node, delete_node, add_edge or delete_edge"))
+		}
+	}
+	d["nodes"], d["edges"] = nodes, edges
+	if nodes == nil {
+		d["nodes"] = []any{}
+	}
+	if edges == nil {
+		d["edges"] = []any{}
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false) // a note's "<" stays "<"
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(d); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
