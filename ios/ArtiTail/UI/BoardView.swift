@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// A board (.canvas), drawn here: moved with a finger, zoomed with two, a double tap to see all of it. On the
-/// latest version it is edited (a note added, moved, resized, written, colored, joined or deleted) and saved as a
+/// latest version it is edited (a note added, handwriting put on it, a node moved, resized, written, colored, joined
+/// or deleted) and saved as a
 /// new version of the version it was read from. The draft stays (Library.drafts) until saved or thrown away: a
 /// version an agent publishes meanwhile is said to be there, never put in its place, and the save is refused
 /// (409) until the owner says to save over it.
@@ -36,6 +37,7 @@ struct BoardView: View {
     @State private var selected: String?
     @State private var joining: String? // the node an arrow goes from, till the one it goes to is tapped
     @State private var writing: Writing?
+    @State private var inking = false
     @State private var busy = false
     @State private var conflict = false
     @State private var saved: Int?
@@ -99,6 +101,7 @@ struct BoardView: View {
                 if w.new { unadd(w.id) } else { edit { $0.setText(w.id, w.text) } }
             }
         }
+        .fullScreenCover(isPresented: $inking) { BoardInk { png, size in ink(png, size) } }
         .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil) }
         .alert("保存する間に新しい版が出ました", isPresented: $conflict) {
             Button("上書きして保存") { save(over: latest) }
@@ -127,7 +130,7 @@ struct BoardView: View {
 
     private func node(_ n: Board.Node) -> some View {
         let r = n.frame, on = selected == n.id || joining == n.id
-        return NodeFace(node: n, scale: scale, picture: picture(n))
+        return NodeFace(node: n, scale: scale, picture: picture(n), drawn: drawn(n))
             .frame(width: r.width * scale, height: r.height * scale)
             .overlay {
                 if on {
@@ -158,6 +161,12 @@ struct BoardView: View {
         guard n.type == "file", let f = n.file, let v = current?.base, !f.hasPrefix("/"),
               !f.split(separator: "/").contains(".."), Kind(of: f) == .image, !f.lowercased().hasSuffix(".svg") else { return nil }
         return fileURL(files, id, v, f)
+    }
+
+    /// Handwriting not saved yet: the draft's own picture
+    private func drawn(_ n: Board.Node) -> UIImage? {
+        guard n.type == "file", let f = n.file, let png = current?.files[f] else { return nil }
+        return BoardInks.of(f, png)
     }
 
     private func edges(_ ctx: GraphicsContext, _ b: Board) {
@@ -309,14 +318,28 @@ struct BoardView: View {
         feel = Feel(.impact(weight: .medium))
     }
 
+    /// The middle of what is seen, on the board
+    private var middle: CGPoint {
+        CGPoint(x: (inset.leading + (size.width - inset.leading - inset.trailing) / 2 - offset.x) / scale,
+                y: (inset.top + (size.height - inset.top - inset.bottom) / 2 - offset.y) / scale)
+    }
+
     /// A note in the middle of what is seen, to write at once
     private func add() {
-        let c = CGPoint(x: (inset.leading + (size.width - inset.leading - inset.trailing) / 2 - offset.x) / scale,
-                        y: (inset.top + (size.height - inset.top - inset.bottom) / 2 - offset.y) / scale)
         var n = ""
-        edit { n = $0.addNote(at: c) }
+        edit { n = $0.addNote(at: middle) }
         selected = n
         writing = Writing(id: n, text: "", new: true)
+        feel = Feel(.impact(weight: .light))
+    }
+
+    /// Handwriting (a PNG, its size in points) in the middle of what is seen, as written, its long side 480 at
+    /// most; selected, to move. Saved with the board, in handwriting/.
+    private func ink(_ png: Data, _ size: CGSize) {
+        let k = min(1, 480 / max(size.width, size.height)), name = Board.handwriting + Board.newID() + ".png"
+        var n = ""
+        edit({ n = $0.addFile(name, size: CGSize(width: size.width * k, height: size.height * k), at: middle) }, files: [name: png])
+        selected = n
         feel = Feel(.impact(weight: .light))
     }
 
@@ -326,22 +349,24 @@ struct BoardView: View {
         selected = nil
     }
 
-    /// One change, as one undo step
-    private func edit(_ f: (inout Board) -> Void) {
+    /// One change, as one undo step; files: images it shows, made here
+    private func edit(_ f: (inout Board) -> Void, files: [String: Data] = [:]) {
         guard editable, var d = current else { return }
         let before = d.board
         f(&d.board)
         guard d.board != before else { return }
+        d.files.merge(files) { $1 }
         past.append(before)
         if past.count > 100 { past.removeFirst() }
         put(d)
     }
 
-    /// The draft as it is now; none when it is the version it was read from again. It builds on the draft's
-    /// version, or the one shown: a move begun before a save ended goes on from the version saved
+    /// The draft as it is now; none when its board is the version it was read from again (images it no longer
+    /// shows go too). It builds on the draft's version, or the one shown: a move begun before a save ended goes
+    /// on from the version saved
     private func put(_ d: BoardDraft) {
-        let next = BoardDraft(base: draft?.base ?? stored?.base ?? d.base, name: d.name, board: d.board)
-        library.keep(id, draft: next == stored ? nil : next)
+        let next = BoardDraft(base: draft?.base ?? stored?.base ?? d.base, name: d.name, board: d.board, files: d.files)
+        library.keep(id, draft: next.board == stored?.board ? nil : next)
         saved = nil
     }
 
@@ -436,6 +461,7 @@ struct BoardView: View {
                 } else if let s = selected, let n = b.nodes.first(where: { $0.id == s }) {
                     picked(n, b)
                 } else {
+                    Button { inking = true } label: { Label("手書き", systemImage: "scribble.variable") }
                     Button { add() } label: { Label("メモを追加", systemImage: "plus") }.buttonStyle(.glassProminent)
                         .labelStyle(.iconOnly) // its own shape is large enough
                 }
@@ -529,11 +555,12 @@ private struct BoardText: View {
 }
 
 /// A node as the server's page draws it: a note's text (its headings bold, its lists with bullets), a group's
-/// label over its tint, a file's picture or name, a link
+/// label over its tint, a file's picture (drawn here and not saved yet, or the version's) or name, a link
 private struct NodeFace: View {
     let node: Board.Node
     let scale: CGFloat
     let picture: URL?
+    let drawn: UIImage?
 
     var body: some View {
         let s = scale, tint = Board.hex(node.color).map { Color(hex: $0) }
@@ -550,7 +577,9 @@ private struct NodeFace: View {
                 case "group":
                     Text(node.label ?? "").font(.system(size: 17 * s, weight: .semibold)).padding(10 * s)
                 case "file":
-                    if let picture {
+                    if let drawn {
+                        Image(uiImage: drawn).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let picture {
                         CachedImage(url: picture) { p in
                             if let i = p.image { i.resizable().scaledToFit() } else if p.error == nil { ProgressView() }
                         }
@@ -568,6 +597,18 @@ private struct NodeFace: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipShape(shape)
         .overlay { shape.strokeBorder(tint ?? Color(uiColor: .separator), lineWidth: max(1, 2 * s)) }
+    }
+}
+
+/// Handwriting not saved yet, read once (a pinch draws each node again at every step); a name is one picture
+@MainActor private enum BoardInks {
+    private static let kept = NSCache<NSString, UIImage>()
+
+    static func of(_ name: String, _ png: Data) -> UIImage? {
+        if let i = kept.object(forKey: name as NSString) { return i }
+        guard let i = UIImage(data: png) else { return nil }
+        kept.setObject(i, forKey: name as NSString)
+        return i
     }
 }
 

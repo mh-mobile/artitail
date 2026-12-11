@@ -37,16 +37,19 @@ struct BoardDraft: Sendable, Equatable {
     let base: Int
     let name: String
     var board: Board
+    /// Images made here (handwriting, as PNG), by name, till saved with the board: those it shows go with it
+    var files: [String: Data] = [:]
 }
 
-/// Kept on the phone as the board's own JSON (base64): a draft outlives the app being closed
+/// Kept on the phone as the board's own JSON and its images (base64): a draft outlives the app being closed
 extension BoardDraft: Codable {
-    private enum Keys: String, CodingKey { case base, name, board }
+    private enum Keys: String, CodingKey { case base, name, board, files }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         self.init(base: try c.decode(Int.self, forKey: .base), name: try c.decode(String.self, forKey: .name),
-                  board: try Board(c.decode(Data.self, forKey: .board)))
+                  board: try Board(c.decode(Data.self, forKey: .board)),
+                  files: try c.decodeIfPresent([String: Data].self, forKey: .files) ?? [:])
     }
 
     func encode(to encoder: Encoder) throws {
@@ -54,6 +57,7 @@ extension BoardDraft: Codable {
         try c.encode(base, forKey: .base)
         try c.encode(name, forKey: .name)
         try c.encode(board.data(), forKey: .board)
+        try c.encode(files, forKey: .files)
     }
 }
 
@@ -66,6 +70,8 @@ struct Board: Sendable, Equatable {
     var rest: [String: JSON] // the file's other keys
 
     static let presets = ["1", "2", "3", "4", "5", "6"] // red, orange, yellow, green, cyan, purple
+    /// Where the owner's handwriting goes in a version (the skill tells agents to look at it)
+    static let handwriting = "handwriting/"
     static let minSize = CGSize(width: 60, height: 40)
     private static let plane = 1_000_000.0
 
@@ -81,8 +87,9 @@ struct Board: Sendable, Equatable {
         var frame: CGRect {
             CGRect(x: raw["x"]?.number ?? 0, y: raw["y"]?.number ?? 0, width: raw["width"]?.number ?? 0, height: raw["height"]?.number ?? 0)
         }
-        /// What it says, for a list or VoiceOver
+        /// What it says, for a list or VoiceOver (handwriting: that it is, not its file's name)
         var words: String {
+            if type == "file", file?.hasPrefix(Board.handwriting) == true { return String(localized: "手書き") }
             let s = [text, label ?? "", url ?? "", file ?? ""].first { !$0.isEmpty } ?? ""
             return s.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -179,6 +186,19 @@ struct Board: Sendable, Equatable {
         return id
     }
 
+    /// A node showing a file of the version (path from its top), its middle at center, on top; its id
+    @discardableResult
+    mutating func addFile(_ file: String, size: CGSize, at center: CGPoint) -> String {
+        let id = Board.newID()
+        var n = Node(raw: ["id": .string(id), "type": .string("file"), "file": .string(file)])
+        n.put(CGRect(origin: CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2), size: size), least: Board.minSize)
+        nodes.append(n)
+        return id
+    }
+
+    /// Whether a node shows the file
+    func shows(_ file: String) -> Bool { nodes.contains { $0.file == file } }
+
     /// A node and the edges to and from it
     mutating func delete(_ id: String) {
         nodes.removeAll { $0.id == id }
@@ -194,7 +214,7 @@ struct Board: Sendable, Equatable {
 
     mutating func disconnect(_ edge: String) { edges.removeAll { $0.id == edge } }
 
-    private static func newID() -> String { String((0..<16).map { _ in "0123456789abcdef".randomElement()! }) }
+    static func newID() -> String { String((0..<16).map { _ in "0123456789abcdef".randomElement()! }) }
 
     // MARK: drawing (as the server's page, internal/server/board.go)
 

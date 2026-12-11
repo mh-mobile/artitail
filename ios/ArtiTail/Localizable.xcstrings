@@ -2079,6 +2079,36 @@
           }
         }
       }
+    },
+    "手書き": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handwriting"
+          }
+        }
+      }
+    },
+    "手書きを捨てますか？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard the handwriting?"
+          }
+        }
+      }
+    },
+    "捨てる": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

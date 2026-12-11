@@ -665,3 +665,35 @@ import UniformTypeIdentifiers
     try Data("{".utf8).write(to: file)
     #expect(Library(api: api, drafts: file).drafts.isEmpty)
 }
+
+/// Handwriting is a file node with its PNG in the draft: kept on the phone with it, sent with the board when the
+/// board shows it (one drawn, then deleted, isn't), and after the save the draft keeps only what wasn't sent
+@MainActor @Test func boardSavesItsHandwriting() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var body = ""
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            if r.httpMethod == "POST" { body = String(decoding: r.httpBody ?? Data(), as: UTF8.self) }
+            let a = #"{"artifact":{"id":"a","title":"a","entry":"b.canvas","version":2,"versions":[]}}"#
+            return (Data(a.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    var b = try Board(Data(#"{"nodes":[]}"#.utf8))
+    let shown = Board.handwriting + "s.png", gone = Board.handwriting + "g.png"
+    let n = b.addFile(shown, size: CGSize(width: 10, height: 900), at: .zero)
+    #expect(b.nodes[0].id == n && b.nodes[0].type == "file" && b.shows(shown) && !b.shows(gone))
+    #expect(b.nodes[0].frame.width == Board.minSize.width && b.nodes[0].words == "手書き") // a size the server takes
+    let d = BoardDraft(base: 1, name: "b.canvas", board: b, files: [shown: Data("PNG1".utf8), gone: Data("PNG2".utf8)])
+    #expect(try JSONDecoder().decode(BoardDraft.self, from: JSONEncoder().encode(d)) == d)
+    #expect(try JSONDecoder().decode(BoardDraft.self, from: Data(#"{"base":1,"name":"b.canvas","board":"eyJub2RlcyI6W119"}"#.utf8)).files.isEmpty) // an older app's
+    let server = Server()
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
+    lib.keep("a", draft: d)
+    _ = try await lib.save("a", d)
+    #expect(server.body.contains("filename=\"b.canvas\"") && server.body.contains("filename=\"\(shown)\"\r\nContent-Type: application/octet-stream\r\n\r\nPNG1\r\n"))
+    #expect(!server.body.contains(gone) && !server.body.contains("PNG2"))
+    var later = d
+    later.board.setColor(n, "1") // edited while it was sent
+    lib.keep("a", draft: later)
+    lib.settle("a", d, saved: 2)
+    #expect(lib.drafts["a"]?.base == 2 && lib.drafts["a"]?.files == [gone: Data("PNG2".utf8)])
+}

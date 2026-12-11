@@ -241,19 +241,31 @@ func loneSurrogate(b []byte) bool {
 	return false
 }
 
-// checkBoard reads the board at p (at most one byte past BoardMax) and says why it can't be drawn.
-func checkBoard(p string) error {
+// checkBoard reads the board at p (at most one byte past BoardMax) and says why it can't be drawn; else the
+// files of its version it shows (file nodes, groups' backgrounds).
+func checkBoard(p string) ([]string, error) {
 	f, err := os.Open(p)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, BoardMax+1))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = ParseBoard(b)
-	return err
+	d, err := ParseBoard(b)
+	if err != nil {
+		return nil, err
+	}
+	var shows []string
+	for _, n := range d.Nodes {
+		for _, x := range []string{n.File, n.Background} {
+			if p := BoardFile(x); p != "" {
+				shows = append(shows, p)
+			}
+		}
+	}
+	return shows, nil
 }
 
 // BoardFile is a file node's path as a name in its version ("" for one that would leave it: /x, ../x).

@@ -1,7 +1,9 @@
 package store
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"runtime"
 	"strings"
 	"testing"
@@ -47,6 +49,61 @@ func TestParseBoardCost(t *testing.T) {
 		a := alloc([]byte(c.b))
 		if a > c.max {
 			t.Errorf("%s (%d bytes): %d KB read, %d KB at most", name, len(c.b), a>>10, c.max>>10)
+		}
+	}
+}
+
+// A board's handwriting (a PNG the app saved beside it) isn't lost to an agent sending the board alone: that
+// version is refused, and one that keeps the files, sends the image again or no longer shows it lands. A file the
+// last version didn't have may be shown (a vault's), and a group's background counts as a file node does.
+func TestBoardKeepsWhatItShows(t *testing.T) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	board := func(nodes ...string) string {
+		var ns []string
+		for i, n := range nodes {
+			ns = append(ns, fmt.Sprintf(`{"id":"n%d","x":0,"y":0,"width":10,"height":10,%s}`, i, n))
+		}
+		return `{"nodes":[` + strings.Join(ns, ",") + `]}`
+	}
+	ink, bg := `"type":"file","file":"handwriting/a.png"`, `"type":"group","background":"Bg.png"`
+	pub := func(id string, keep bool, files map[string]string) (*Meta, error) {
+		return s.Publish(&Meta{ID: id, Title: "t", Entry: "b.canvas", KeepFiles: keep}, func(put func(string, io.Reader) error) error {
+			for name, body := range files {
+				if err := put(name, strings.NewReader(body)); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	m, err := pub("", false, map[string]string{"b.canvas": board(ink, bg), "handwriting/a.png": "png", "bg.png": "png"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w Words
+	for _, sent := range []map[string]string{
+		{"b.canvas": board(ink, bg)},                // both dropped
+		{"b.canvas": board(ink), "bg.png": "png"},   // the handwriting dropped
+		{"b.canvas": board(ink, bg), "BG.PNG": "x"}, // the background sent again, in another case; the handwriting dropped
+	} {
+		if _, err := pub(m.ID, false, sent); !errors.As(err, &w) || !strings.Contains(w.Ja, "handwriting/a.png") && !strings.Contains(w.Ja, "bg.png") {
+			t.Errorf("%v: %v, want refused", sent, err)
+		}
+	}
+	for i, ok := range []struct {
+		keep bool
+		sent map[string]string
+	}{
+		{true, map[string]string{"b.canvas": board(ink, bg)}},                                                  // kept
+		{false, map[string]string{"b.canvas": board(ink, bg), "handwriting/a.png": "png", "bg.png": "p"}},      // sent again
+		{false, map[string]string{"b.canvas": board(`"type":"file","file":"vault/x.png"`, bg), "bg.png": "p"}}, // not shown; another never there
+		{false, map[string]string{"b.canvas": board(), "index.html": "x"}},                                     // none shown
+	} {
+		if _, err := pub(m.ID, ok.keep, ok.sent); err != nil {
+			t.Errorf("%d: %v", i, err)
 		}
 	}
 }

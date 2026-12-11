@@ -570,10 +570,17 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if len(files) == 0 {
 		return nil, ErrNoFiles
 	}
-	for _, p := range files { // a board the app couldn't draw or edit is refused here, not found broken there
+	// a board the app couldn't draw or edit is refused here, not found broken there; shows: a file a board sent
+	// shows (folded), and that board
+	shows := map[string]string{}
+	for _, p := range files {
 		if IsBoard(p) {
-			if err := checkBoard(filepath.Join(tmp, filepath.FromSlash(p))); err != nil {
+			s, err := checkBoard(filepath.Join(tmp, filepath.FromSlash(p)))
+			if err != nil {
 				return nil, err
+			}
+			for _, f := range s {
+				shows[FoldName(f)] = p
 			}
 		}
 	}
@@ -631,6 +638,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 			if i := slices.IndexFunc(files, func(f string) bool { return FoldName(f) == FoldName(m.Entry) }); in.Entry == "" && i >= 0 {
 				in.Entry = files[i] // the entry stays: kept, or sent again (Index.html for index.html)
 			}
+		}
+		if err := dropsShown(m.Files, files, shows); err != nil {
+			return nil, err
 		}
 	} else {
 		b := make([]byte, 6)
@@ -777,6 +787,26 @@ func (s *Store) keep(m *Meta, tmp string, seen map[string]bool, files *[]string)
 	}
 	sort.Strings(*files)
 	return syncTree(tmp) // the new names, before a meta lists them
+}
+
+// dropsShown refuses a version that leaves out a file of the last one (before) that a board sent still shows:
+// the owner's handwriting, say, which an agent sending the board alone would drop (gone for good: keep_files
+// keeps what the latest version has). A file the last version didn't have may be shown (Obsidian's vault).
+func dropsShown(before, files []string, shows map[string]string) error {
+	if len(shows) == 0 {
+		return nil
+	}
+	has := map[string]bool{}
+	for _, f := range files {
+		has[FoldName(f)] = true
+	}
+	for _, f := range before {
+		if b, ok := shows[FoldName(f)]; ok && !has[FoldName(f)] {
+			return Words{fmt.Sprintf("ボード %.60s が表示する %.60s がこの版にありません。keep_files で前の版のファイルを残すか、そのファイルも送ってください", b, f),
+				fmt.Sprintf("board %.60s shows %.60s, which this version leaves out: keep the last version's files (keep_files) or send it too", b, f)}
+		}
+	}
+	return nil
 }
 
 // copyNew copies file src to a new file dst, never over another.

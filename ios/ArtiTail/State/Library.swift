@@ -235,9 +235,16 @@ import Observation
     /// caller settles it.
     func save(_ id: String, _ d: BoardDraft, over latest: Int? = nil) async throws -> Artifact {
         let tmp = FileManager.default.temporaryDirectory.appending(path: "board-\(UUID().uuidString)")
-        try d.board.data().write(to: tmp)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
-        var a = try await api.upload([UploadFile(url: tmp, name: d.name)], as: .board(of: id, entry: d.name, base: latest ?? d.base)) { _ in }
+        var files = [UploadFile(url: tmp.appending(path: "board"), name: d.name)]
+        try d.board.data().write(to: files[0].url)
+        for (name, png) in d.files where d.board.shows(name) { // one drawn, then deleted: not sent
+            let f = tmp.appending(path: "\(files.count)")
+            try png.write(to: f)
+            files.append(UploadFile(url: f, name: name))
+        }
+        var a = try await api.upload(files, as: .board(of: id, entry: d.name, base: latest ?? d.base)) { _ in }
         if let latest { // saved: one not opened again stays as it was, and is still open in the app to undo
             for c in a.comments ?? [] where (c.doneIn ?? 0) > d.base && (c.doneIn ?? 0) <= latest {
                 if let b = try? await api.setDone(id, comment: c.id, done: false) { a = b }
@@ -248,9 +255,12 @@ import Observation
         return a
     }
 
-    /// After d was saved as version v: the draft gone, or, edited while it was sent, building on v
+    /// After d was saved as version v: the draft gone, or, edited while it was sent, building on v (with the
+    /// images it sent there, not here)
     func settle(_ id: String, _ d: BoardDraft, saved v: Int) {
-        if let now = drafts[id] { drafts[id] = now == d ? nil : BoardDraft(base: v, name: d.name, board: now.board) }
+        if let now = drafts[id] {
+            drafts[id] = now == d ? nil : BoardDraft(base: v, name: d.name, board: now.board, files: now.files.filter { d.files[$0.key] == nil || !d.board.shows($0.key) })
+        }
         keepDrafts()
     }
 
