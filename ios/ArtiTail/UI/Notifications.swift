@@ -12,6 +12,12 @@ import UserNotifications
         return true
     }
 
+    /// Woken for videos being saved for offline that ended while the app was closed: told to Downloads (made with
+    /// its session), which calls this once it has kept them
+    func application(_: UIApplication, handleEventsForBackgroundURLSession _: String, completionHandler: @escaping () -> Void) {
+        Downloads.shared.whenDone = completionHandler
+    }
+
     func application(_: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         token = deviceToken
     }

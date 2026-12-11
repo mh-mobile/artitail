@@ -792,6 +792,23 @@ import UniformTypeIdentifiers
     #expect(s.local("b2", 1) == nil)
 }
 
+/// A save that ended (the system's download): its file moved into its server's folder and put first in its list;
+/// an answer but 200 (its body) is not kept
+@MainActor @Test func savedVideoKeptWhenItEnds() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "saved root \(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let tmp = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data("video".utf8).write(to: tmp)
+    let note = Downloads.Note(item: Saved.Item(artifact: "a1", version: 3, title: "T", entry: "c.mp4", bytes: 0), dir: "host")
+    let back = try #require(Downloads.Note(String(decoding: JSONEncoder().encode(note), as: UTF8.self))) // as the task's description
+    #expect(!Downloads.keep(tmp, status: 404, back, root: root))
+    #expect(Downloads.keep(tmp, status: 200, back, root: root))
+    let s = Saved(dir: root.appending(path: "host"))
+    #expect(s.items.map(\.id) == ["a1/v3"] && s.items.first?.bytes == 5)
+    #expect(try String(contentsOf: try #require(s.local("a1", 3)), encoding: .utf8) == "video")
+    #expect(!FileManager.default.fileExists(atPath: tmp.path(percentEncoded: false)))
+}
+
 /// A board's copies, a line's arrows, its other way round and its color, as the file says them
 @Test func boardDuplicatesAndLineEnds() throws {
     var b = try Board(Data(#"""

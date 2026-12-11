@@ -2,7 +2,8 @@ import Foundation
 import Observation
 
 /// Videos kept on this phone to watch away from the Mac (no Tailscale, a plane): a version's file in the app's own
-/// files, listed in saved.json beside them. One server's, as its drafts are (Server.forget takes them away).
+/// files, listed in saved.json beside them. One server's, as its drafts are (Server.forget takes them away). Saved by
+/// the system (Downloads): on with the app in the background or closed.
 @MainActor @Observable final class Saved {
     struct Item: Codable, Identifiable, Hashable, Sendable {
         let artifact: String
@@ -15,19 +16,24 @@ import Observation
         var file: String { "\(artifact)-v\(version).\(URL(filePath: entry).pathExtension.filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(8))" }
     }
 
+    /// Where each server's folder is
+    nonisolated static let root = URL.applicationSupportDirectory.appending(path: "saved")
+
     /// Newest saved first
     private(set) var items: [Item] = []
     /// Being saved, by Item.id: how far (0 to 1)
     private(set) var saving: [String: Double] = [:]
-    @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private let dir: URL?
+    /// Begun here, till they end: what to do if one can't be saved
+    @ObservationIgnored private var failed: [String: (String) -> Void] = [:]
+    @ObservationIgnored private var watching: Task<Void, Never>?
+    @ObservationIgnored let dir: URL?
 
     init(dir: URL?) {
         self.dir = dir
-        if let dir, let d = try? Data(contentsOf: dir.appending(path: "saved.json")),
-           let kept = try? JSONDecoder().decode([Item].self, from: d) {
-            items = kept.filter { FileManager.default.fileExists(atPath: dir.appending(path: $0.file).path(percentEncoded: false)) }
-        }
+        guard let dir else { return }
+        items = Saved.update(dir) { _ in }
+        Downloads.shared.saved = self
+        watch() // one begun before the app was closed: how far it is
     }
 
     /// The file of a version saved here, to play from
@@ -36,63 +42,71 @@ import Observation
         return dir.appending(path: i.file)
     }
 
-    /// Saves a version's file (url) here; the error, if it couldn't
+    /// Saves a version's file (url) here; the error, if it couldn't (told while the app is open)
     func save(_ artifact: String, version: Int, title: String, entry: String, from url: URL, failed: @escaping (String) -> Void) {
         let item = Item(artifact: artifact, version: version, title: title, entry: entry, bytes: 0)
         guard let dir, saving[item.id] == nil, local(artifact, version) == nil else { return }
-        let watch = Watch()
         saving[item.id] = 0
-        // Read here, twice a second: a ProgressView given the Progress itself locked up the app with the download
-        // (SwiftUI's watching of it and the download's updating of it, each waiting on the other)
-        let ticks = Task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(500))
-                if saving[item.id] != nil { saving[item.id] = watch.progress.fractionCompleted }
-            }
-        }
-        tasks[item.id] = Task {
-            defer { ticks.cancel(); saving[item.id] = nil; tasks[item.id] = nil }
-            do {
-                // ponytail: a foreground download, the app open till it's done; a background URLSession if long ones need it
-                let (tmp, response) = try await URLSession.shared.download(from: url, delegate: watch)
-                guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                    try? FileManager.default.removeItem(at: tmp)
-                    throw APIError(status: (response as? HTTPURLResponse)?.statusCode ?? 0, message: String(localized: "保存できませんでした"))
-                }
-                try prepare(dir)
-                let to = dir.appending(path: item.file)
-                try? FileManager.default.removeItem(at: to)
-                try FileManager.default.moveItem(at: tmp, to: to)
-                try (to as NSURL).setResourceValue(URLFileProtection.completeUntilFirstUserAuthentication, forKey: .fileProtectionKey)
-                let bytes = (try? to.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
-                items.removeAll { $0.id == item.id }
-                items.insert(Item(artifact: artifact, version: version, title: title, entry: entry, bytes: bytes), at: 0)
-                write()
-            } catch is CancellationError {
-            } catch let e as URLError where e.code == .cancelled {
-            } catch {
-                failed(Library.say(error))
-            }
-        }
+        self.failed[item.id] = failed
+        Downloads.shared.start(url, Downloads.Note(item: item, dir: dir.lastPathComponent))
+        watch()
     }
 
     /// Stops a save on its way
-    func cancel(_ artifact: String, _ version: Int) { tasks["\(artifact)/v\(version)"]?.cancel() }
+    func cancel(_ artifact: String, _ version: Int) {
+        guard let dir else { return }
+        Downloads.shared.cancel(in: dir.lastPathComponent, "\(artifact)/v\(version)")
+    }
 
     func remove(_ item: Item) {
-        if let dir { try? FileManager.default.removeItem(at: dir.appending(path: item.file)) }
-        items.removeAll { $0.id == item.id }
-        write()
+        guard let dir else { return }
+        try? FileManager.default.removeItem(at: dir.appending(path: item.file))
+        items = Saved.update(dir) { $0.removeAll { $0.id == item.id } }
     }
 
-    private func write() {
-        guard let dir, let d = try? JSONEncoder().encode(items) else { return }
-        try? prepare(dir)
-        try? d.write(to: dir.appending(path: "saved.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    /// A save of this server's ended: kept (its list read again), or not (why; none: stopped)
+    func ended(_ id: String, failure: String?) {
+        guard let dir else { return }
+        items = Saved.update(dir) { _ in }
+        if let failure { failed[id]?(failure) }
+        failed[id] = nil
+        saving[id] = nil
     }
+
+    /// How far the saves on their way are, read twice a second while there are any (a ProgressView given the
+    /// download's Progress locked up the app: its watching and the download's updating each waited on the other)
+    private func watch() {
+        guard watching == nil, let dir else { return }
+        watching = Task {
+            repeat {
+                let now = await Downloads.shared.running(in: dir.lastPathComponent)
+                for id in saving.keys where now[id] == nil && failed[id] == nil { saving[id] = nil } // ended while away
+                saving.merge(now) { $1 }
+                try? await Task.sleep(for: .milliseconds(500))
+            } while !saving.isEmpty && !Task.isCancelled
+            watching = nil
+        }
+    }
+
+    /// The list in a server's folder (those in it whose file is there), changed by f and written back; one at a
+    /// time, as a save that ends writes it from the system's thread
+    nonisolated static func update(_ dir: URL, _ f: (inout [Item]) -> Void) -> [Item] {
+        disk.lock()
+        defer { disk.unlock() }
+        let file = dir.appending(path: "saved.json")
+        let read = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Item].self, from: $0) } ?? []
+        var items = read.filter { FileManager.default.fileExists(atPath: dir.appending(path: $0.file).path(percentEncoded: false)) }
+        f(&items)
+        if items != read, let d = try? JSONEncoder().encode(items) {
+            try? prepare(dir)
+            try? d.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        return items
+    }
+    private nonisolated static let disk = NSLock()
 
     /// Its folder, made, and off backups (what is on the Mac stays off them, as drafts are)
-    private func prepare(_ dir: URL) throws {
+    nonisolated static func prepare(_ dir: URL) throws {
         var dir = dir
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var off = URLResourceValues()
@@ -101,10 +115,103 @@ import Observation
     }
 }
 
-/// A download's progress, as its task tells it
-private final class Watch: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    let progress = Progress(totalUnitCount: 1)
-    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        progress.addChild(task.progress, withPendingUnitCount: 1)
+/// The saves, made by the system: on while the app is in the background or closed (it is woken for the end). What
+/// each is for is in its task's description (an app opened again has nothing else of it).
+final class Downloads: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    static let shared = Downloads()
+
+    /// A save: what (its list entry) and where (its server's folder in Saved.root)
+    struct Note: Codable {
+        let item: Saved.Item
+        let dir: String
+        init(item: Saved.Item, dir: String) { (self.item, self.dir) = (item, dir) }
+        init?(_ s: String?) {
+            guard let s, let n = try? JSONDecoder().decode(Note.self, from: Data(s.utf8)) else { return nil }
+            self = n
+        }
+    }
+
+    /// This server's list, told when one ends
+    @MainActor weak var saved: Saved?
+    /// The system's, to call once it has told all that ended while the app was closed
+    @MainActor var whenDone: (() -> Void)?
+    private var session: URLSession!
+
+    override private init() {
+        super.init()
+        let c = URLSessionConfiguration.background(withIdentifier: "io.github.mh-mobile.artitail.saved")
+        c.sessionSendsLaunchEvents = true
+        c.isDiscretionary = false
+        session = URLSession(configuration: c, delegate: self, delegateQueue: nil)
+    }
+
+    func start(_ url: URL, _ note: Note) {
+        let t = session.downloadTask(with: url)
+        t.taskDescription = (try? JSONEncoder().encode(note)).map { String(decoding: $0, as: UTF8.self) }
+        t.resume()
+    }
+
+    /// How far a folder's saves on their way are, by Item.id
+    func running(in dir: String) async -> [String: Double] {
+        var out: [String: Double] = [:]
+        for t in await session.allTasks where t.state != .completed {
+            guard let n = Note(t.taskDescription), n.dir == dir else { continue }
+            out[n.item.id] = t.countOfBytesExpectedToReceive > 0 ? Double(t.countOfBytesReceived) / Double(t.countOfBytesExpectedToReceive) : 0
+        }
+        return out
+    }
+
+    /// Stops a folder's save (id), or all of them (nil: its server forgotten)
+    func cancel(in dir: String, _ id: String? = nil) {
+        session.getAllTasks { tasks in
+            for t in tasks { if let n = Note(t.taskDescription), n.dir == dir, id == nil || n.item.id == id { t.cancel() } }
+        }
+    }
+
+    /// The file of a save that ended, moved into its folder (in root) and put in its list; false if it isn't the
+    /// file (an answer but 200: its body) or couldn't be kept
+    static func keep(_ tmp: URL, status: Int?, _ note: Note, root: URL) -> Bool {
+        guard status == 200 else { return false }
+        let dir = root.appending(path: note.dir), to = dir.appending(path: note.item.file)
+        do {
+            try Saved.prepare(dir)
+            try? FileManager.default.removeItem(at: to)
+            try FileManager.default.moveItem(at: tmp, to: to)
+            try (to as NSURL).setResourceValue(URLFileProtection.completeUntilFirstUserAuthentication, forKey: .fileProtectionKey)
+        } catch { return false }
+        let i = note.item, bytes = (try? to.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        _ = Saved.update(dir) { items in
+            items.removeAll { $0.id == i.id }
+            items.insert(Saved.Item(artifact: i.artifact, version: i.version, title: i.title, entry: i.entry, bytes: bytes), at: 0)
+        }
+        return true
+    }
+
+    /// Tells this server's list, if it is the one open, that a save ended
+    private func ended(_ n: Note, failure: String?) {
+        Task { @MainActor in
+            guard let s = Downloads.shared.saved, s.dir?.lastPathComponent == n.dir else { return }
+            s.ended(n.item.id, failure: failure)
+        }
+    }
+
+    // The file is taken away once this returns: kept before
+    func urlSession(_: URLSession, downloadTask t: URLSessionDownloadTask, didFinishDownloadingTo tmp: URL) {
+        guard let n = Note(t.taskDescription) else { return }
+        let ok = Downloads.keep(tmp, status: (t.response as? HTTPURLResponse)?.statusCode, n, root: Saved.root)
+        ended(n, failure: ok ? nil : String(localized: "保存できませんでした"))
+    }
+
+    func urlSession(_: URLSession, task t: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        guard let error, let n = Note(t.taskDescription) else { return } // ended well: told above
+        ended(n, failure: (error as NSError).code == NSURLErrorCancelled ? nil : say(error))
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession _: URLSession) {
+        Task { @MainActor in
+            let done = Downloads.shared.whenDone
+            Downloads.shared.whenDone = nil
+            done?()
+        }
     }
 }

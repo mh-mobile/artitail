@@ -32,7 +32,10 @@ import WidgetKit
     /// the widget's last artifacts (it drops them when it finds no address)
     func forget() {
         for k in [Server.key, "filter.project", "filter.device"] { defaults.removeObject(forKey: k) }
-        if let url { for f in [Server.drafts(url), Server.saved(url)] { try? FileManager.default.removeItem(at: f) } }
+        if let url {
+            Downloads.shared.cancel(in: Server.saved(url).lastPathComponent) // the videos on their way too
+            for f in [Server.drafts(url), Server.saved(url)] { try? FileManager.default.removeItem(at: f) }
+        }
         share(nil)
         URLCache.artifacts.removeAllCachedResponses()
         URLCache.shared.removeAllCachedResponses()
@@ -54,7 +57,7 @@ import WidgetKit
 
     /// Where a server's videos saved for offline are kept on this phone
     private static func saved(_ u: URL) -> URL {
-        URL.applicationSupportDirectory.appending(path: "saved/\(u.host() ?? "server")")
+        Saved.root.appending(path: u.host() ?? "server")
     }
 
     /// "artitail.example.ts.net" or a full URL; only the scheme and host (and a port) are kept
