@@ -462,6 +462,7 @@ struct BoardView: View {
                     picked(n, b)
                 } else {
                     Button { inking = true } label: { Label("手書き", systemImage: "scribble.variable") }
+                        .labelStyle(.titleAndIcon).padding(.horizontal, 8) // a squiggle alone wasn't found
                     Button { add() } label: { Label("メモを追加", systemImage: "plus") }.buttonStyle(.glassProminent)
                         .labelStyle(.iconOnly) // its own shape is large enough
                 }
