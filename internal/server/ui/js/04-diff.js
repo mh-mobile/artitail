@@ -60,7 +60,7 @@ async function openDiff() {
           const [x, y] = await Promise.all([get(j.from, f.was || f.name), get(j.to, f.name)]);
           const norm = s => { try { return /\.canvas$/i.test(f.name) ? canon(JSON.parse(s)) : s; } catch { return s; } }; // apps write a board each their own way
           const ops = lineDiff(norm(x).split("\n"), norm(y).split("\n"));
-          b.replaceWith(ops ? diffView(ops) : el("p", { className: "files", textContent: t("長すぎて、ここでは比べられません") }));
+          b.replaceWith(ops?.some(o => o[0] !== " ") ? diffView(ops) : el("p", { className: "files", textContent: t(ops ? "行の違いはありません" : "長すぎて、ここでは比べられません") })); // none: written another way
         } catch { b.replaceWith(el("p", { className: "files", textContent: t("読み込めませんでした") })); }
       };
       li.append(b);

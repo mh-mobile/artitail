@@ -305,6 +305,7 @@ const EN = {
   "なくなった": "Removed",
   "行の差分": "Line changes",
   "長すぎて、ここでは比べられません": "Too long to compare here",
+  "行の違いはありません": "No line differs",
   "{0} 行": "{0} lines",
   "アイコンの色": "Icon colors",
   "この ArtiTail の持ち主だけが変えられます。": "Only the owner of this ArtiTail can change them.",

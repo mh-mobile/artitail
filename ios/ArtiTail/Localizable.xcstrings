@@ -844,6 +844,16 @@
         }
       }
     },
+    "行の違いはありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No line differs"
+          }
+        }
+      }
+    },
     "長すぎて、ここでは比べられません": {
       "localizations": {
         "en": {

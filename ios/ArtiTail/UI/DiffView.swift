@@ -97,7 +97,11 @@ struct DiffView: View {
                 let ops = await Task.detached { // a long file: off the main thread
                     board ? lineDiff(textLines(boardWritten(old)), textLines(boardWritten(new))) : lineDiff(textLines(old), textLines(new))
                 }.value
-                lines[f.name] = ops.map { .success(diffRows($0)) } ?? .failure(LineError(why: String(localized: "長すぎて、ここでは比べられません")))
+                lines[f.name] = switch ops {
+                case nil: .failure(LineError(why: String(localized: "長すぎて、ここでは比べられません")))
+                case let ops? where ops.allSatisfy({ $0.op == .same }): .failure(LineError(why: String(localized: "行の違いはありません"))) // written another way
+                case let ops?: .success(diffRows(ops))
+                }
             } catch {
                 lines[f.name] = .failure(LineError(why: String(localized: "読み込めませんでした")))
             }

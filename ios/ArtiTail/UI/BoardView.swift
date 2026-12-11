@@ -548,6 +548,7 @@ private struct BoardText: View {
     @FocusState private var focused: Bool
     @State private var cancel = false
     @State private var kept = false
+    @State private var opened: String?
 
     var body: some View {
         NavigationStack {
@@ -562,10 +563,10 @@ private struct BoardText: View {
                 }
         }
         .presentationDetents([.medium, .large])
-        .onAppear { focused = true }
+        .onAppear { focused = true; opened = opened ?? text }
         .onDisappear { if cancel { cancelled(kept) } else { done(text) } }
         .onChange(of: scenePhase) { _, now in
-            if now == .background { done(text); kept = true; library.keepDrafts() } // after the app's own keepDrafts, maybe
+            if now == .background { if text != opened { kept = true }; done(text); library.keepDrafts() } // after the app's own keepDrafts, maybe
         }
     }
 }

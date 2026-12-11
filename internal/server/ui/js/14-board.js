@@ -27,8 +27,8 @@ const bdKey = art => "artitail.board." + art;
 
 // Called by show() each time with the board's artifact and version; fresh: asked to read it again (更新)
 async function board(a, ver, fresh) {
-  const same = bd?.box.isConnected && bd.art === a.id, known = bd?.latest; // the same board: where it was looked at stays
-  if (same) bd.latest = a.version;
+  const same = bd?.box.isConnected && bd.art === a.id; // the same board: where it was looked at stays
+  if (same) Object.assign(bd, { latest: a.version, want: ver.version });
   if (same && !fresh && bd.v === ver.version) { bdSeq++; bdMarks(); return bdBars(); } // not a read asked for before
   if (!same) bd?.writing?.(true); // another board: a note being written on this one is kept first
   const seq = ++bdSeq, url = fileURL(a.id, ver.version, ver.entry);
@@ -40,7 +40,6 @@ async function board(a, ver, fresh) {
   } catch {}
   if (seq !== bdSeq || shown !== a.id + "/board") return; // another was asked for meanwhile
   if (!came && same) { // not read (offline): the board as it is, its draft (a note written meanwhile, too) and one being written; read at the next show()
-    bd.latest = known;
     return bd.writing || bd.drag ? bdBars() : bdShow();
   }
   if (!read) { // one this page can't draw: the server's page of it, as before
@@ -51,7 +50,7 @@ async function board(a, ver, fresh) {
     return $("#body").replaceChildren(f);
   }
   if (!same) {
-    bd = { art: a.id, latest: a.version, view: { x: 0, y: 0, k: 1 }, past: [], saved: 0, draft: bdLoad(a.id) };
+    bd = { art: a.id, latest: a.version, want: ver.version, view: { x: 0, y: 0, k: 1 }, past: [], saved: 0, draft: bdLoad(a.id) };
     bdMount();
   }
   Object.assign(bd, { v: ver.version, name: ver.entry, read });
@@ -76,15 +75,18 @@ function bdLoad(art) {
   } catch { return null; }
 }
 
+// On the latest version: the one asked for (while it is read, or can't be, what is shown is edited as the draft it is,
+// on the version it was made from)
+const bdOnLatest = () => bd.want === bd.latest;
 // What is drawn: the draft on the latest version, else the version as read
 function bdShow() {
-  const d = bd.v === bd.latest && bd.draft;
+  const d = bdOnLatest() && bd.draft;
   bd.data = d ? d.board : bd.read;
   bd.dataV = d ? d.base : bd.v;
   bdDraw();
   bdBars();
 }
-const bdEditable = () => bd.v === bd.latest && !bd.busy;
+const bdEditable = () => bdOnLatest() && !bd.busy;
 
 // The draft as it is now (before: the board before this change, when there is none): none when it is the board it
 // was made from again, or the version shown (one that came meanwhile, too: nothing to save)
@@ -95,8 +97,8 @@ function bdKeep(b, before) {
   if (!bd.draft) bd.past = [];
   try { bd.draft ? localStorage.setItem(bdKey(bd.art), JSON.stringify(bd.draft)) : localStorage.removeItem(bdKey(bd.art)); } catch {} // full or off: kept while the page is
 }
-// One change, as one undo step (anyway: a note written, kept on the board it was begun on while a version that came
-// is read)
+// One change, as one undo step (anyway: a note written, kept on the board it was begun on though another version
+// was asked for meanwhile, in the address)
 function bdEdit(f, anyway) {
   if (!anyway && !bdEditable()) return;
   const before = canon(bd.data), b = structuredClone(bd.data);
@@ -350,7 +352,7 @@ function bdSelect(nid) {
   bdBars();
 }
 function bdMarks() {
-  bd.box.classList.toggle("edit", bd.v === bd.latest);
+  bd.box.classList.toggle("edit", bdOnLatest());
   bd.plane.querySelector(".handle")?.remove();
   for (const [nid, e] of bd.els) {
     e.classList.toggle("sel", nid === bd.sel);
@@ -370,7 +372,7 @@ function bdWrite(nid, added) {
   bdPlace(ta, n);
   bd.plane.append(ta);
   ta.focus();
-  // Kept on what is drawn, even while a version that came is read (then editing waits for it)
+  // Kept on what is drawn, though another version was asked for meanwhile
   const end = keep => {
     if (bd.writing !== end) return;
     bd.writing = null;
@@ -418,7 +420,7 @@ function bdDelete(nid) {
 // addressed are open again.
 async function bdSave(over) {
   const d = bd?.draft, art = bd?.art;
-  if (!d || bd.busy || !over && bd.v !== bd.latest) return; // over: from the dialog, maybe before the version that came is read
+  if (!d || bd.busy || !over && !bdOnLatest()) return; // over: from the dialog
   bd.busy = true;
   bd.sel = null;
   bdMarks();
@@ -449,7 +451,7 @@ async function bdSave(over) {
     const more = bd.draft && canon(bd.draft.board) !== canon(d.board) ? { base: m.version, name: d.name, board: bd.draft.board, was: canon(d.board) } : null;
     bd.draft = more;
     if (more) try { localStorage.setItem(bdKey(art), JSON.stringify(more)); } catch {}
-    Object.assign(bd, { v: m.version, latest: m.version, name: d.name, read: d.board, past: more ? bd.past : [], saved: m.version });
+    Object.assign(bd, { v: m.version, latest: m.version, want: m.version, name: d.name, read: d.board, past: more ? bd.past : [], saved: m.version });
     put(m); // the list and the viewer
     if (parseHash().id === art && parseHash().v) location.hash = art; // saved from #id/vN: the one saved, not vN
   }
@@ -471,7 +473,7 @@ function bdConflict() {
 function bdBars() {
   const b = (text, f, cls = "", more = {}) => el("button", { type: "button", className: cls, textContent: text, onclick: f, ...more });
   const tip = text => ({ title: text, ariaLabel: text });
-  const d = bd.draft, latest = bd.v === bd.latest, top = [], tools = [];
+  const d = bd.draft, latest = bdOnLatest(), top = [], tools = [];
   if (d && latest) {
     const newer = bd.latest > d.base;
     top.push(el("div", { className: "what" }, el("b", { textContent: t("下書き") }),
@@ -536,7 +538,7 @@ addEventListener("keydown", e => {
   if (!bd?.box.isConnected || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
   const mid = [bd.box.clientWidth / 2, bd.box.clientHeight / 2], mod = e.metaKey || e.ctrlKey;
   const at = document.activeElement, here = at === document.body || bd.box.contains(at); // not a button elsewhere (AI に聞く)
-  const f = mod ? { z: !e.shiftKey && bd.past.length && bdUndo, s: bd.draft && bd.v === bd.latest && (() => bdSave()) }[e.key]
+  const f = mod ? { z: !e.shiftKey && bd.past.length && bdUndo, s: bd.draft && bdOnLatest() && (() => bdSave()) }[e.key]
     : {
       "+": () => bdZoom(...mid, 1.25), "=": () => bdZoom(...mid, 1.25), "-": () => bdZoom(...mid, 1 / 1.25), "0": bdFit,
       Escape: (bd.sel || bd.joining) && (() => { bd.joining = null; bdSelect(null); }),
