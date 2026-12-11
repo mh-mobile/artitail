@@ -134,9 +134,9 @@ struct BoardView: View {
         let seen = CGRect(x: -offset.x / scale, y: -offset.y / scale, width: size.width / scale, height: size.height / scale)
             .insetBy(dx: -200 / scale, dy: -200 / scale)
         let near = voiceOver ? b.nodes : b.nodes.filter { $0.frame.intersects(seen) } // VoiceOver goes through all of them
-        let on = line
+        let on = line, together = many
         ForEach(near.filter { $0.type == "group" }) { node($0) }
-        Canvas { ctx, _ in edges(ctx, b, on) }.allowsHitTesting(false).accessibilityHidden(true)
+        Canvas { ctx, _ in edges(ctx, b, on, together) }.allowsHitTesting(false).accessibilityHidden(true)
         // the one selected over the others while it is (its place in the file stays)
         ForEach(near.filter { $0.type != "group" && $0.id != selected } + near.filter { $0.type != "group" && $0.id == selected }) { node($0) }
         if editable, joining == nil, let s = selected, let n = b.nodes.first(where: { $0.id == s }) { handle(n) }
@@ -187,7 +187,8 @@ struct BoardView: View {
         return BoardInks.of(f, png)
     }
 
-    private func edges(_ ctx: GraphicsContext, _ b: Board, _ on: String?) {
+    /// on: the line selected; together: nodes selected together (a line between them goes with them, drawn as selected)
+    private func edges(_ ctx: GraphicsContext, _ b: Board, _ on: String?, _ together: Set<String>) {
         var at: [String: CGRect] = [:]
         for n in b.nodes where at[n.id] == nil { at[n.id] = n.frame }
         let s = { (p: CGPoint) in CGPoint(x: p.x * scale + offset.x, y: p.y * scale + offset.y) }
@@ -200,8 +201,9 @@ struct BoardView: View {
             var path = Path()
             path.move(to: s(c.p0))
             path.addCurve(to: s(c.p3), control1: s(c.c1), control2: s(c.c2))
-            let shade: GraphicsContext.Shading = e.id == on ? .color(.accentColor) : Board.hex(e.color).map { .color(Color(hex: $0)) } ?? .style(.secondary)
-            ctx.stroke(path, with: shade, lineWidth: e.id == on ? max(3, 5 * scale) : max(1, 2.5 * scale))
+            let lit = e.id == on || together.contains(e.from) && together.contains(e.to)
+            let shade: GraphicsContext.Shading = lit ? .color(.accentColor) : Board.hex(e.color).map { .color(Color(hex: $0)) } ?? .style(.secondary)
+            ctx.stroke(path, with: shade, lineWidth: lit ? max(3, 5 * scale) : max(1, 2.5 * scale))
             if e.toArrow { arrow(ctx, s(c.p3), from: s(c.c2), shade) }
             if e.fromArrow { arrow(ctx, s(c.p0), from: s(c.c1), shade) }
             if let l = e.label, !l.isEmpty, 14 * scale >= 3 {

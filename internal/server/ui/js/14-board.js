@@ -375,7 +375,7 @@ function bdEdges() {
     const c = bdCurve(a, e.fromSide, b, e.toSide), col = boardColor(e.color) || "var(--edge)";
     const p = svgEl("path", { d: `M${f(c.px)} ${f(c.py)}C${f(c.c1x)} ${f(c.c1y)} ${f(c.c2x)} ${f(c.c2y)} ${f(c.qx)} ${f(c.qy)}`, fill: "none", "stroke-width": "2.5" });
     p.style.stroke = col;
-    if (e.id === bd.line && bd.line != null) p.classList.add("on");
+    if (e.id === bd.line && bd.line != null || bd.many.has(e.fromNode) && bd.many.has(e.toNode)) p.classList.add("on"); // between nodes selected together: it goes with them
     const hit = svgEl("path", { d: p.getAttribute("d"), class: "hit" }); // wider than it, to click
     bd.lines.set(hit, e.id);
     out.push(p, hit);
@@ -395,7 +395,7 @@ const bdAround = r => [...bd.at.values()].filter(n => n.type === "group" ? bdIns
 // The node selected (its corner to resize it), and the one an arrow goes from
 function bdSelect(nid) {
   bd.sel = nid;
-  bd.many = new Set();
+  if (bd.many.size) { bd.many = new Set(); bdEdges(); }
   bd.lasso = false;
   bd.cutting = false;
   if (bd.line != null) { bd.line = null; bdEdges(); }
@@ -407,7 +407,7 @@ function bdSelect(nid) {
 function bdPick(ids) {
   const s = [...new Set(ids)].filter(id => bd.at.has(id));
   bdSelect(s.length === 1 ? s[0] : null);
-  if (s.length > 1) { bd.many = new Set(s); bdMarks(); bdBars(); }
+  if (s.length > 1) { bd.many = new Set(s); bdMarks(); bdEdges(); bdBars(); }
 }
 function bdPickLine(lid) {
   const again = bd.line === lid; // not drawn again: a double click's second goes to the same line
