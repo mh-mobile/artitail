@@ -215,7 +215,7 @@ struct BoardView: View {
         Circle().fill(Color(uiColor: .systemBackground)).stroke(Color.accentColor, lineWidth: 2.5).frame(width: 20, height: 20)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 1)
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global) // the corner moves with it: not its own space
                 .updating($dragging) { _, on, _ in on = true }
                 .onChanged { v in
                     guard pinchStart == nil, !pinched else { return }
@@ -276,7 +276,9 @@ struct BoardView: View {
     // MARK: editing
 
     private func move(_ n: Board.Node) -> some Gesture {
-        DragGesture(minimumDistance: 6) // a tap that wobbles a little isn't a move
+        // A tap that wobbles a little isn't a move. Measured on the screen: in the node's own space, which moves with it,
+        // each step took back the one before (it shook between two places, and lagged behind the finger)
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
             .updating($dragging) { _, on, _ in on = true }
             .onChanged { v in
                 guard pinchStart == nil, !pinched else { return }
