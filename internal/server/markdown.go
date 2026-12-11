@@ -279,6 +279,19 @@ var mermaidGz []byte
 //go:embed ui/mermaid-init.js
 var mermaidInit []byte
 
+// keysJS: ⌥E / ⌥U in an artifact's page told to the viewer around it, on pages it asks for with ?keys (keysTag).
+//
+//go:embed ui/keys.js
+var keysJS []byte
+
+// keysTag is the script tag of keysJS, on a page of the owner's viewer (?keys), not a share link's.
+func keysTag(r *http.Request, origin string, public bool) string {
+	if _, ok := r.URL.Query()["keys"]; !ok || public || origin == "" {
+		return ""
+	}
+	return `<script src="` + origin + `/_/keys.js"></script>`
+}
+
 // mdPage makes the page of a render's HTML, and says whether it loads the mermaid scripts.
 // assets is the files-origin URL prefix for them, ending in "/_/".
 func mdPage(body []byte, title, assets string) ([]byte, bool) {
@@ -333,10 +346,11 @@ func serveMarkdown(w http.ResponseWriter, r *http.Request, f *os.File, title, or
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// No scripts, except our own mermaid files when the page has a diagram.
+	// No scripts, except our own: mermaid's when the page has a diagram, keys.js on the owner's viewer (keysTag).
 	// Origins named explicitly ('self' may not match from a sandboxed, opaque origin).
 	sandbox, scripts := "sandbox allow-popups allow-popups-to-escape-sandbox", ""
-	if diagram {
+	if tag := keysTag(r, origin, public); diagram || tag != "" {
+		out = append(out, tag...)
 		sandbox, scripts = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox", "; script-src "+origin+"/_/"
 	}
 	// Images from other sites too, but not on a share link's page: each image's site would learn who opened
@@ -358,10 +372,10 @@ func serveAsset(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		w.Header().Set("Content-Encoding", "gzip") // every browser accepts gzip; ~1.5MB instead of 5.5MB
 		w.Write(mermaidGz)
-	case "mermaid-init.js":
+	case "mermaid-init.js", "keys.js":
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		w.Write(mermaidInit)
+		w.Write(map[string][]byte{"mermaid-init.js": mermaidInit, "keys.js": keysJS}[strings.TrimPrefix(r.URL.Path, "/_/")])
 	default:
 		http.NotFound(w, r)
 	}

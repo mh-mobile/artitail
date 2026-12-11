@@ -189,7 +189,32 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 	// doesn't learn the inode (a restart only makes browsers fetch each file once more).
 	sum := sha256.Sum256(fmt.Appendf(etagKey[:], "%x-%x-%x", st.Sys().(*syscall.Stat_t).Ino, st.ModTime().UnixNano(), st.Size()))
 	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sum[:12]))
+	if b := withKeys(r, f, st.Size(), ct, origin, public); b != nil {
+		w.Header().Set("ETag", fmt.Sprintf(`"%xk"`, sum[:12]))
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(b))
+		return
+	}
 	http.ServeContent(w, r, name, time.Time{}, f) // handles Range (needed for AVPlayer seeking)
+}
+
+// withKeys is an HTML page with keysTag in it (after its doctype: before it, the page would lose its standards
+// mode), or nil: not asked for, not HTML, too large to hold, UTF-16 (the tag is ASCII), or unread.
+func withKeys(r *http.Request, f io.Reader, size int64, ct, origin string, public bool) []byte {
+	tag := keysTag(r, origin, public)
+	if tag == "" || !strings.HasPrefix(ct, "text/html") || size > 16<<20 {
+		return nil
+	}
+	b, err := io.ReadAll(f)
+	if err != nil || bytes.HasPrefix(b, []byte{0xFE, 0xFF}) || bytes.HasPrefix(b, []byte{0xFF, 0xFE}) {
+		return nil
+	}
+	at := 0
+	if rest := bytes.TrimLeft(bytes.TrimPrefix(b, []byte("\xEF\xBB\xBF")), " \t\r\n"); len(rest) >= 9 && strings.EqualFold(string(rest[:9]), "<!doctype") {
+		if end := bytes.IndexByte(rest, '>'); end >= 0 {
+			at = len(b) - len(rest) + end + 1
+		}
+	}
+	return append(b[:at:at], append([]byte(tag), b[at:]...)...)
 }
 
 // serveSource shows a text file's source as a script-free page (the text escaped, never run).

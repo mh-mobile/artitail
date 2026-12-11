@@ -396,3 +396,42 @@ func TestMarkdownSlowForgets(t *testing.T) {
 		t.Error("an entry past mdRetry stays")
 	}
 }
+
+// ?keys (the owner's viewer) puts keys.js in an HTML page, after its doctype (before it, the page would lose its
+// standards mode), and in a rendered Markdown page; not without it, not on a share link, not a download.
+func TestKeysRelay(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "\ufeff<!DOCTYPE html>\n<html><p>hi</p>", "bare.html": "<p>no doctype</p>",
+		"a.md": "# hi", "u16.html": "\xff\xfe<\x00p\x00>\x00"})
+	get := func(p string) *httptest.ResponseRecorder {
+		rr, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/"+m.ID+"/v1/"+p, nil)
+		req.Host = "example.com:8081"
+		a.FilesHandler().ServeHTTP(rr, req)
+		return rr
+	}
+	tag := `<script src="http://example.com:8081/_/keys.js"></script>`
+	if b := get("index.html?keys").Body.String(); b != "\ufeff<!DOCTYPE html>"+tag+"\n<html><p>hi</p>" {
+		t.Errorf("html: %q", b)
+	}
+	if b := get("bare.html?keys").Body.String(); b != tag+"<p>no doctype</p>" {
+		t.Errorf("no doctype: %q", b)
+	}
+	if rr := get("index.html?keys"); rr.Header().Get("ETag") == get("index.html").Header().Get("ETag") {
+		t.Errorf("same ETag with and without the tag")
+	}
+	for _, p := range []string{"index.html", "index.html?keys&download", "u16.html?keys"} {
+		if b := get(p).Body.String(); strings.Contains(b, "keys.js") {
+			t.Errorf("%s: %q", p, b)
+		}
+	}
+	rr := get("a.md?render&keys")
+	if csp := rr.Header().Get("Content-Security-Policy"); !strings.Contains(rr.Body.String(), tag) || !strings.Contains(csp, "allow-scripts") || !strings.Contains(csp, "script-src http://example.com:8081/_/;") {
+		t.Errorf("markdown: %s\n%s", csp, rr.Body)
+	}
+	o := makeShare(t, app, m.ID, `{"version":1,"days":1}`)
+	for _, p := range []string{"index.html?keys", "a.md?render&keys"} {
+		if b := do(sh, "GET", "/s/"+o.Token+"/"+p, "").Body.String(); strings.Contains(b, "keys.js") {
+			t.Errorf("share link %s: %q", p, b)
+		}
+	}
+}

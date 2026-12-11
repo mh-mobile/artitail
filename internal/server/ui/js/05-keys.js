@@ -38,18 +38,30 @@ document.addEventListener("visibilitychange", listen);
 setInterval(() => { if (aiSt === false) aiStatus(); else listen(); const id = parseHash().id; if (id && id !== gone && document.visibilityState === "visible") fetchOne(id); }, 30000);
 addEventListener("hashchange", show);
 addEventListener("focus", () => { if (cur?.unread) show(); }); // looked at again: read (markSeen)
+// e 完了 (or back) / u 未読に戻す (あとで), on the one open, as the owner: then the next in the list (or none), so it
+// isn't read again. False: not now
+function doneKey(key) {
+  if (cur?.id !== parseHash().id || !aiSt?.owner) return false;
+  const a = cur, i = items.findIndex(x => x.id === a.id), on = key === "u" || !a.done;
+  if (on) location.hash = (i < 0 ? null : items[i + 1] ?? items[i - 1])?.id ?? "";
+  key === "e" ? setDoneOf(a) : markUnread(a);
+  return true;
+}
+// ⌥E / ⌥U typed in the page shown (keys.js). Its own scripts could send this too: not from a bot's page, which
+// mustn't hide itself (the server keeps done the owner's), and only just after a key or a click (in it or here).
+// ponytail: a page the owner pressed something in may send it then; a nonce per frame if that ever matters
+addEventListener("message", e => {
+  const k = e.data?.artitailKey;
+  if ((k === "e" || k === "u") && e.source && e.source === $("#body iframe")?.contentWindow && !cur?.versions.some(v => v.bot)
+    && navigator.userActivation?.isActive && !$("dialog[open]:modal")) doneKey(k);
+});
 // ↑/↓ or j/k move through the list (not while typing).
 addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA|VIDEO)$/.test(document.activeElement?.tagName)) return;
   // e 完了 / u 未読に戻す (あとで), on the one open, as the owner: then the next in the list (or none), so it isn't read again.
   // ⌥ too, which Vimium leaves alone (it takes u): by the key's place, ⌥ on a Mac types ´ ¨
   const key = e.altKey ? { KeyE: "e", KeyU: "u" }[e.code] : e.key;
-  if ((key === "e" || key === "u") && cur?.id === parseHash().id && aiSt?.owner && !e.repeat) {
-    e.preventDefault();
-    const a = cur, i = items.findIndex(x => x.id === a.id), on = key === "u" || !a.done;
-    if (on) location.hash = (i < 0 ? null : items[i + 1] ?? items[i - 1])?.id ?? "";
-    return key === "e" ? setDoneOf(a) : markUnread(a);
-  }
+  if ((key === "e" || key === "u") && !e.repeat && doneKey(key)) return e.preventDefault();
   if (e.altKey) return;
   const d = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
   if (!d || !items.length) return;
