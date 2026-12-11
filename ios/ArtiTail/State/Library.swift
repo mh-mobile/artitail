@@ -220,7 +220,11 @@ import Observation
             try? FileManager.default.removeItem(at: draftsFile)
             return
         }
-        try? FileManager.default.createDirectory(at: draftsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var dir = draftsFile.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var off = URLResourceValues()
+        off.isExcludedFromBackup = true // what is on the server stays off backups, as the rest (in Caches) does
+        try? dir.setResourceValues(off)
         try? d.write(to: draftsFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 

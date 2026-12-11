@@ -659,6 +659,7 @@ import UniformTypeIdentifiers
     #expect(Library(api: api, drafts: file).drafts.isEmpty) // a move, many times a second: not written each time
     lib.keepDrafts()
     #expect(Library(api: api, drafts: file).drafts == ["a": d])
+    #expect(try file.deletingLastPathComponent().resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
     lib.keep("a", draft: nil)
     #expect(Library(api: api, drafts: file).drafts.isEmpty)
     try Data("{".utf8).write(to: file)
