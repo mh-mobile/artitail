@@ -23,8 +23,19 @@ for (const b of ["#reload", "#vreload"]) $(b).addEventListener("click", async ()
 });
 // Standalone PWAs have no reload button; refresh whenever the app comes back to the foreground.
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
-// A version published while the viewer stays open shows up: the open artifact is read again now and then (one small GET)
-setInterval(() => { const id = parseHash().id; if (id && id !== gone && document.visibilityState === "visible") fetchOne(id); }, 30000);
+// A version published (here, on a phone, by an agent) shows at once: while the page is seen, the server says so
+// (/api/events, a signal with nothing in it) and the list and the one open are read again
+let events = null, eventsWait = 0;
+function listen() {
+  if (document.visibilityState !== "visible") { events?.close(); events = null; return; }
+  if (events && events.readyState !== EventSource.CLOSED) return; // refused (503), EventSource gives up: open another
+  events = new EventSource("/api/events");
+  events.onmessage = () => { clearTimeout(eventsWait); eventsWait = setTimeout(load, 300); };
+}
+listen();
+document.addEventListener("visibilitychange", listen);
+// And now and then without it (one small GET), as before it was there
+setInterval(() => { listen(); const id = parseHash().id; if (id && id !== gone && document.visibilityState === "visible") fetchOne(id); }, 30000);
 addEventListener("hashchange", show);
 addEventListener("focus", () => { if (cur?.unread) show(); }); // looked at again: read (markSeen)
 // ↑/↓ or j/k move through the list (not while typing).
@@ -39,14 +50,15 @@ addEventListener("keydown", e => {
   document.querySelector(`#items a[href="#${next.id}"]`)?.scrollIntoView({ block: "nearest" });
 });
 // The artifact open, whole. show() runs on every keystroke in the search: one request at a time.
-let fetching = "", fetchSeq = 0;
+let fetching = "", fetchSeq = 0, fetchAgain = false;
 async function fetchOne(id) {
-  if (fetching === id) return;
-  fetching = id;
+  if (fetching === id) { fetchAgain = true; return; } // after this read: what it brings may be older
+  fetching = id; fetchAgain = false;
   const seen = puts, seq = ++fetchSeq;
   const r = await fetch("/api/artifacts/" + encodeURIComponent(id)).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null, m = j?.artifact;
   if (fetching === id) fetching = "";
+  if (fetchAgain && fetching === "") { fetchAgain = false; fetchOne(id); return; }
   // A read started later answers for it (A → B → A: the first A's answer may come last, and be older)
   if (seq !== fetchSeq || parseHash().id !== id) return;
   if (r?.status === 404) { gone = id; cur = null; show(); return; } // deleted elsewhere

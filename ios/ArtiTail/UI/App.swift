@@ -55,6 +55,9 @@ struct RootView: View {
                 try? await Task.sleep(for: .seconds(30))
             }
         }
+        .task(id: scenePhase == .active && library.isOwner) { // and at once: what's published (the owner's)
+            if scenePhase == .active && library.isOwner { await library.listen() }
+        }
         .onChange(of: scenePhase) { _, now in
             if now == .active { Task { await library.refresh() } }
             if now == .background {

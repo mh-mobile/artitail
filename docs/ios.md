@@ -36,7 +36,7 @@ The home screen widget "Recent artifacts" (small, medium, large) shows the newes
 
 ## Notifications
 
-The owner's iPhone is told of each new artifact and new version (not of what it published itself), through Apple's push service.
+While the app is open on the owner's iPhone, a version published (on the Mac, by an agent, on another phone) appears at once: the list and the artifact open are read again. The owner's iPhone is told of each new artifact and new version (not of what it published itself), through Apple's push service.
 
 - Apple is given only the artifact's id, the version and "New artifact" or "New version". The phone reads the title and the thumbnail over the tailnet before the notification shows (with Tailscale off it shows without them), and tapping it opens the artifact.
 - To turn them on, make an APNs key on the Apple developer site (Keys → Apple Push Notifications service), put the `AuthKey_<key id>.p8` it gives you in the state folder (`~/Library/Application Support/artitail`, `chmod 600`) and restart the service. The app asks once whether to allow notifications.

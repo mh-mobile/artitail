@@ -93,6 +93,16 @@ struct API: Sendable {
 
     func artifact(_ id: String) async throws -> ArtifactResponse { try await get("api/artifacts/\(id)") }
 
+    /// The server's word, a line "data: …", each time a version is published (and once at once), till it ends the
+    /// stream (after 5 minutes); the owner's only
+    func events() async throws -> AsyncThrowingStream<String, any Error> {
+        var r = request("GET", url("api/events"))
+        r.timeoutInterval = 60 // the server says it is there every 15 s
+        let (http, lines) = try await transport.lines(r)
+        guard http.statusCode == 200 else { throw APIError(status: http.statusCode, message: "") }
+        return lines
+    }
+
     /// Whether this phone is the owner's (only the owner comments and asks AI), and Ask AI is on
     func askStatus() async throws -> AskStatus { try await get("api/ask") }
 

@@ -94,10 +94,8 @@ func main() {
 		if app.Push, err = server.LoadPush(*stateDir, filepath.Join(*dataDir, ".push.json")); err != nil {
 			log.Fatal(err)
 		}
-		if app.Push != nil {
-			st.Published = app.Push.Published
-		}
 	}
+	st.Published = app.Published
 	go func() { // claude runs in a process group of its own: stop it with the service, which then exits as the signal would
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)

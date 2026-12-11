@@ -77,6 +77,21 @@ import Observation
         _ = try? await api.registerPush(token: token.map { String(format: "%02x", $0) }.joined(), team: team, env: env)
     }
 
+    /// While the app is in use: the list, and an artifact open, read again as soon as a version is published (on this
+    /// phone, the Mac or by an agent), as the server says (api.events)
+    func listen() async {
+        while !Task.isCancelled {
+            var heard = false
+            do {
+                for try await l in try await api.events() where l.hasPrefix("data:") {
+                    heard = true
+                    await refresh()
+                }
+            } catch {}
+            try? await Task.sleep(for: .seconds(heard ? 1 : 30)) // ended: another; refused or offline: later
+        }
+    }
+
     /// The list again, as far as it was read; an opened artifact with a new version, read again
     func refresh() async {
         await read()

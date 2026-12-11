@@ -697,3 +697,34 @@ import UniformTypeIdentifiers
     lib.settle("a", d, saved: 2)
     #expect(lib.drafts["a"]?.base == 2 && lib.drafts["a"]?.files == [gone: Data("PNG2".utf8)])
 }
+
+/// The server's word that a version was published reads the list again, each time; a stream it refuses (not the
+/// owner's) reads nothing, and isn't asked again at once
+@MainActor @Test func listening() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        let status: Int
+        var events: [URLRequest] = [], lists = 0
+        init(_ status: Int) { self.status = status }
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let list = r.url?.path() == "/api/artifacts"
+            if list { lists += 1 }
+            let body = list ? #"{"files_url":"https://f.example","artifacts":[]}"# : "{}"
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        func lines(_ r: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<String, any Error>) {
+            events.append(r)
+            let all = [":", "data: published", "", ":", "data: published"]
+            return (HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, AsyncThrowingStream { c in all.forEach { c.yield($0) }; c.finish() })
+        }
+    }
+    for (status, lists) in [(200, 2), (403, 0)] {
+        let server = Server(status)
+        let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
+        let t = Task { await lib.listen() }
+        try await Task.sleep(for: .milliseconds(300))
+        t.cancel()
+        let r = try #require(server.events.first)
+        #expect(r.url?.path() == "/api/events" && r.timeoutInterval == 60 && r.value(forHTTPHeaderField: "Artitail-App") == "1")
+        #expect(server.lists == lists && server.events.count == 1, "\(status)")
+    }
+}
