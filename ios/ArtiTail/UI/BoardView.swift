@@ -529,6 +529,15 @@ struct BoardView: View {
         pick(Set(made))
     }
 
+    /// The next note from it, to write at once (taken back with its line if nothing is written)
+    private func next(_ from: String) {
+        var n: String?
+        edit { n = $0.addNext(from) }
+        guard let n else { return }
+        selected = n
+        writing = Writing(id: n, text: "", new: true)
+    }
+
     /// A group around them, its name to write at once
     private func group(_ ids: Set<String>) {
         var g: String?
@@ -727,6 +736,7 @@ struct BoardView: View {
         }
         colors([n])
         Button { joining = n.id; selected = nil } label: { Label("つなぐ", systemImage: "arrow.right") }
+        Button { next(n.id) } label: { Label("次のメモ", systemImage: "arrow.turn.down.right") }
         Button { duplicate([n.id]) } label: { Label("複製", systemImage: "plus.square.on.square") }
         if b.edges.contains(where: { $0.from == n.id || $0.to == n.id }) { // which one: tapped on the board
             Button { cutting = true } label: { Label("線を外す", systemImage: "scissors") }

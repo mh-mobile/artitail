@@ -837,6 +837,17 @@ import UniformTypeIdentifiers
     #expect(b.nodes.map { $0.frame.minX } == [0, 300, 500, 280])
 }
 
+@Test func boardAddsTheNextNote() throws {
+    var b = try Board(Data(#"{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":100,"height":50},{"id":"l","type":"text","x":-400,"y":0,"width":100,"height":50}],"edges":[{"id":"e","fromNode":"a","toNode":"l"}]}"#.utf8))
+    let first = b.addNext("a"), second = b.addNext("a")
+    let f1 = try #require(b.nodes.first { $0.id == first }).frame, f2 = try #require(b.nodes.first { $0.id == second }).frame
+    #expect(f1 == CGRect(x: 180, y: -35, width: 260, height: 120)) // right of it, its middle level (one on the left not counted)
+    #expect(f2.minX == 180 && f2.minY == f1.maxY + 40) // below the first
+    #expect(b.edges.last?.fromSide == "right" && b.edges.last?.toSide == "left" && b.edges.last?.to == second)
+    let none = b.addNext("gone")
+    #expect(none == nil)
+}
+
 @Test func boardJoinsNotItsOwnGroup() throws {
     let b = try Board(Data(#"{"nodes":[{"id":"g","type":"group","x":0,"y":0,"width":500,"height":300},{"id":"a","type":"text","x":20,"y":20,"width":100,"height":50},{"id":"b","type":"text","x":300,"y":20,"width":100,"height":50},{"id":"h","type":"group","x":600,"y":0,"width":300,"height":300}],"edges":[]}"#.utf8))
     #expect(b.joinable(from: "a", at: CGPoint(x: 350, y: 40))?.id == "b") // a note in it

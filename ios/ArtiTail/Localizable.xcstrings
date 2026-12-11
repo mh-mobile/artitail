@@ -2509,6 +2509,16 @@
           }
         }
       }
+    },
+    "次のメモ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next Note"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

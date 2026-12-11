@@ -234,6 +234,16 @@ struct Board: Sendable, Equatable {
         return under.last { $0.type != "group" } ?? under.last { !$0.frame.contains(source) }
     }
 
+    /// The next note from a node (as Tab on the page): to its right, joined from its right side, below the ones
+    /// already joined there; its id
+    mutating func addNext(_ from: String) -> String? {
+        guard let f = nodes.first(where: { $0.id == from })?.frame else { return nil }
+        let after = edges.filter { $0.from == from }.compactMap { e in nodes.first { $0.id == e.to } }.map(\.frame).filter { $0.minX >= f.maxX }
+        let id = addNote(at: CGPoint(x: f.maxX + 80 + 130, y: after.map(\.maxY).max().map { $0 + 40 + 60 } ?? f.midY))
+        connect(from, id, fromSide: "right", toSide: "left")
+        return id
+    }
+
     /// The middle of a side of a node's frame (top, right, bottom, left)
     static func side(_ r: CGRect, _ s: String) -> CGPoint {
         switch s {
