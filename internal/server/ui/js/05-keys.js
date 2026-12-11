@@ -47,6 +47,7 @@ function doneKey(key) {
   key === "e" ? setDoneOf(a) : markUnread(a);
   return true;
 }
+$("#unr").addEventListener("click", () => { $("#morem").hidePopover(); doneKey("u"); });
 // ⌥E / ⌥U typed in the page shown (keys.js). Its own scripts could send this too: not from a bot's page, which
 // mustn't hide itself (the server keeps done the owner's), and only just after a key or a click (in it or here).
 // ponytail: a page the owner pressed something in may send it then; a nonce per frame if that ever matters
@@ -57,7 +58,8 @@ addEventListener("message", e => {
 });
 // ↑/↓ or j/k move through the list (not while typing).
 addEventListener("keydown", e => {
-  if (e.metaKey || e.ctrlKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA|VIDEO)$/.test(document.activeElement?.tagName)) return;
+  if (e.metaKey || e.ctrlKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)
+    || document.activeElement?.tagName === "VIDEO" && !e.altKey) return; // a video's own keys, but ⌥E / ⌥U
   // e 完了 / u 未読に戻す (あとで), on the one open, as the owner: then the next in the list (or none), so it isn't read again.
   // ⌥ too, which Vimium leaves alone (it takes u): by the key's place, ⌥ on a Mac types ´ ¨
   const key = e.altKey ? { KeyE: "e", KeyU: "u" }[e.code] : e.key;

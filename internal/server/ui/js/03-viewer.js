@@ -57,7 +57,7 @@ function show() {
   }
   $("#ask").hidden = !ver || !(aiSt?.on && aiSt.available && aiSt.owner);
   $("#cmt").hidden = !ver || !aiSt?.owner; // only the owner's comments reach their agent
-  $("#vdone").hidden = !ver || !aiSt?.owner; // the owner's list
+  $("#vdone").hidden = $("#unr").hidden = !ver || !aiSt?.owner; // the owner's list
   if ($(cm ? "#cmt" : "#ask").hidden && $("#ai").open) $("#ai").close();
   const open = (a?.comments || []).filter(c => !c.done_in).length;
   $("#cmt .n").hidden = !open; $("#cmt .n").textContent = open;

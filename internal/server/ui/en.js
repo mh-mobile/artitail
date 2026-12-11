@@ -213,6 +213,8 @@ const EN = {
   "中身のテキストを表示": "Show the text inside",
   "ソース": "Source",
   "全画面で開く": "Open full screen",
+  "未読に戻す": "Mark as unread",
+  "未読に戻して次へ（U、⌥U）": "Mark as unread and go to the next (U, ⌥U)",
   "AI に聞く（この Mac の Claude Code が答えます）": "Ask AI (Claude Code on this Mac answers)",
   "コメント（次の版への要望。エージェントに頼むと読みます）": "Comments (what you want in the next version; your agent reads them when asked)",
   "共有": "Share",
