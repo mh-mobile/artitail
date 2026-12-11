@@ -15,6 +15,7 @@ struct BoardView: View {
     let ver: VersionInfo
     let latest: Int
     let files: URL
+    let toLatest: () -> Void
 
     @State private var stored: BoardDraft? // the version shown, as read (base: its number)
     @State private var failed: String?
@@ -451,6 +452,15 @@ struct BoardView: View {
         many = []
     }
 
+    /// An older version (as read) made the latest's draft, to edit and save as a new version. ponytail: its
+    /// pictures are the latest's (a file the latest left out isn't brought back; it never drops one a board shows)
+    private func restore(_ s: BoardDraft) {
+        library.keep(id, draft: BoardDraft(base: latest, name: s.name, board: s.board))
+        past = []
+        toLatest()
+        feel = Feel(.success)
+    }
+
     private func discard() {
         library.keep(id, draft: nil)
         past = []
@@ -532,6 +542,9 @@ struct BoardView: View {
                 } else if !editable {
                     Text(draft != nil ? "下書きは最新の版（v\(latest)）にあります" : "最新の版（v\(latest)）で編集できます")
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12)
+                    if draft == nil, let s = stored, s.base == ver.version { // this one, as the latest's draft: saved, it is the latest
+                        Button("この版に戻す") { restore(s) }.buttonStyle(.glass)
+                    }
                 } else if joining != nil {
                     Text("つなぐ先をタップ").font(.subheadline).padding(.horizontal, 12)
                     Button("やめる") { joining = nil }.buttonStyle(.glass)

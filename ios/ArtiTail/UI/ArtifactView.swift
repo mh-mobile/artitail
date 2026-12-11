@@ -24,7 +24,7 @@ struct ArtifactView: View {
         Group {
             if let a = library.details[id], let files = library.filesURL, let ver = a.at(version) {
                 // The description over the page, as a bar the page scrolls under
-                Content(id: a.id, ver: ver, latest: a.version, files: files, title: a.title, playhead: playhead)
+                Content(id: a.id, ver: ver, latest: a.version, files: files, title: a.title, playhead: playhead) { version = nil }
                     .safeAreaBar(edge: .top) { Header(artifact: a, ver: ver, select: select) }
                     .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
                     // the latest, shown: read. Not while the app isn't looked at (a video playing, locked): the
@@ -203,6 +203,7 @@ private struct Content: View {
     let files: URL
     let title: String
     let playhead: Playhead
+    let toLatest: () -> Void // the latest version picked (a board's older one restored, as its draft)
     @State private var covered = EdgeInsets() // the side column and the bottom, over a page that runs under them
     @State private var drawn = false // the page loaded (or took long): its picture over it till then
 
@@ -214,7 +215,7 @@ private struct Content: View {
         case .doc: // the server's script-free rendering
             page(url.appending(queryItems: [URLQueryItem(name: "render", value: nil)]))
         case .board:
-            BoardView(id: id, ver: ver, latest: latest, files: files)
+            BoardView(id: id, ver: ver, latest: latest, files: files, toLatest: toLatest)
         case .video:
             VideoView(url: url, playhead: playhead).ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture
         case .image where ver.entry.lowercased().hasSuffix(".svg"):

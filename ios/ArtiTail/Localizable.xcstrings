@@ -2209,6 +2209,16 @@
           }
         }
       }
+    },
+    "この版に戻す": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore this version"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

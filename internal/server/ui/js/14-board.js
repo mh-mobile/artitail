@@ -121,6 +121,15 @@ function bdUndo() {
   bdKeep(JSON.parse(bd.past.pop()));
   bdShow();
 }
+// The version shown (an older one, as read) made the latest's draft, to edit and save as a new version. ponytail: its
+// pictures are the latest's (a file the latest left out isn't brought back; it never drops one a board shows)
+function bdRestore() {
+  if (bd.draft || bd.v !== bd.want) return;
+  bd.draft = { base: bd.latest, name: bd.name, board: structuredClone(bd.read) };
+  try { localStorage.setItem(bdKey(bd.art), JSON.stringify(bd.draft)); } catch {}
+  bd.past = [];
+  location.hash = bd.art;
+}
 function bdDiscard() {
   bd.draft = null;
   try { localStorage.removeItem(bdKey(bd.art)); } catch {}
@@ -582,7 +591,8 @@ function bdBars() {
         return s;
       }));
   };
-  if (!latest) tools.push(el("span", { textContent: d ? t("下書きは最新の版（v{0}）にあります", bd.latest) : t("最新の版（v{0}）で編集できます", bd.latest) }));
+  if (!latest) tools.push(el("span", { textContent: d ? t("下書きは最新の版（v{0}）にあります", bd.latest) : t("最新の版（v{0}）で編集できます", bd.latest) }),
+    ...!d && bd.v === bd.want ? [b(t("この版に戻す"), bdRestore)] : []);
   else if (bd.busy) tools.push(el("span", { textContent: t("保存中…") }));
   else if (bd.joining) tools.push(el("span", { textContent: t("つなぐ先をクリック") }), b(t("やめる"), () => { bd.joining = null; bdMarks(); bdBars(); }));
   else if (bd.cutting) tools.push(el("span", { textContent: t("外す線をクリック") }), b(t("やめる"), () => { bd.cutting = false; bdBars(); }));
@@ -606,7 +616,7 @@ function bdBars() {
   // Put in again only when what they show changes: a menu open stays open, and a click that ends the writing of a
   // note (its blur redraws) still lands on what it was pressed on
   const k1 = JSON.stringify([d && latest && [d.base, bd.latest, !!bd.busy], bd.saved]);
-  const k2 = JSON.stringify([latest || [!!d, bd.latest], !!bd.busy, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), bd.line ?? null, n && [n.id, n.type, n.url, n.color],
+  const k2 = JSON.stringify([latest || [!!d, bd.latest, bd.v === bd.want], !!bd.busy, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), bd.line ?? null, n && [n.id, n.type, n.url, n.color],
     n && (bd.data.edges || []).some(e => e && (e.fromNode === n.id || e.toNode === n.id))]);
   if (k1 !== bd.k1) { bd.k1 = k1; bd.top.replaceChildren(...top); bd.top.hidden = !top.length; }
   const undo = bd.top.querySelector(".undo"); // set in place: the first edit doesn't put the bar in again

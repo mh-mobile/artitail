@@ -309,6 +309,7 @@ const EN = {
   "文字": "Words",
   "外す": "Take off",
   "囲む": "Select area",
+  "この版に戻す": "Restore this version",
   "囲んで選ぶ（Shift＋ドラッグでも）": "Drag around nodes to select them (or Shift-drag)",
   "囲むところをドラッグ": "Drag around the nodes",
   "{0} 個": "{0} selected",
