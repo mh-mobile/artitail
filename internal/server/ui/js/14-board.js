@@ -528,6 +528,7 @@ function bdWrite(nid, added, lid) {
     if (e.key === "Escape") { e.preventDefault(); end(false); }
     else if (e.key === "Enter" && mod) { e.preventDefault(); end(true); }
     else if (e.key === "s" && mod) { e.preventDefault(); end(true); bdSave(); }
+    else if (e.key === "Tab" && !e.shiftKey && !mod && lid === undefined) { e.preventDefault(); end(true); if (bd.at.has(nid)) bdNext(nid); } // left empty: taken back, none after it
   });
   ta.addEventListener("blur", () => end(true));
 }
@@ -561,6 +562,13 @@ function bdJoinNew(from, side, x, y) {
   bdSelect(nid);
   bdWrite(nid, true);
 }
+// The next note from a node (Tab): to its right, joined, being written; below the ones already joined on that side
+function bdNext(from) {
+  const n = bd.at.get(from);
+  if (!n || !bdEditable()) return;
+  const right = n.x + n.width, after = (bd.data.edges || []).filter(e => e?.fromNode === from).map(e => bd.at.get(e.toNode)).filter(m => m && m.x >= right);
+  bdJoinNew(from, "right", right + 80, after.length ? Math.max(...after.map(m => m.y + m.height)) + 40 + 60 : n.y + n.height / 2);
+}
 function bdUnjoin(lid) {
   bdEdit(b => { b.edges = (b.edges || []).filter(e => e?.id !== lid); });
   bdSelect(null);
@@ -587,6 +595,17 @@ function bdDuplicate() {
       b.edges.push({ ...structuredClone(e), id: bdNewID(), fromNode: copy.get(e.fromNode), toNode: copy.get(e.toNode) });
   });
   bdPick([...copy.values()]);
+}
+// A group around the nodes selected (20 out from them: a node that close is taken in too), under them all (first:
+// under a group it goes around too), its name being written
+function bdGroup() {
+  const ns = [...bd.many.size ? bd.many : [bd.sel]].map(id => bd.at.get(id)).filter(Boolean), gid = bdNewID();
+  if (!ns.length) return;
+  const x = Math.min(...ns.map(n => n.x)) - 20, y = Math.min(...ns.map(n => n.y)) - 20;
+  const w = Math.max(...ns.map(n => n.x + n.width)) + 20 - x, h = Math.max(...ns.map(n => n.y + n.height)) + 20 - y;
+  bdEdit(b => { (b.nodes ||= []).unshift({ id: gid, type: "group", label: "", x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) }); });
+  bdSelect(gid);
+  bdWrite(gid);
 }
 // The nodes selected moved by (dx, dy) (the arrow keys; a group takes what is in it), one undo step each
 function bdNudge(dx, dy) {
@@ -688,7 +707,7 @@ function bdBars() {
   else if (bd.cutting) tools.push(el("span", { textContent: t("外す線をクリック") }), b(t("やめる"), () => { bd.cutting = false; bdBars(); }));
   else if (bd.lasso) tools.push(el("span", { textContent: t("囲むところをドラッグ") }), b(t("やめる"), () => { bd.lasso = false; bdBars(); }));
   else if (many.length) tools.push(b("✕", () => bdSelect(null), "iconbtn", tip(t("選択をやめる"))), el("span", { textContent: t("{0} 個", many.length) }),
-    colors(many), b(t("複製"), bdDuplicate, "", tip(t("複製（⌘D）"))), b(t("削除"), () => bdDelete(...many.map(m => m.id)), "danger"));
+    colors(many), b(t("複製"), bdDuplicate, "", tip(t("複製（⌘D）"))), b(t("グループにする"), bdGroup, "", tip(t("グループにする（⌘G）"))), b(t("削除"), () => bdDelete(...many.map(m => m.id)), "danger"));
   else if (line) {
     // Its ends: no arrow, one (at the end it goes to), both; or the other way round
     const ends = (from, to) => bdEdit(x => { const m = bdLine(x, bd.line); if (!m) return; if (from === "arrow") m.fromEnd = from; else delete m.fromEnd; if (to === "none") m.toEnd = to; else delete m.toEnd; });
@@ -733,7 +752,8 @@ function bdBars() {
 
 // Keys while a board is shown (not while writing anywhere, nor over a dialog): + − 0 zoom (⇧1 all, ⇧2 the nodes
 // selected), Delete deletes the node (nodes) selected, ↩ writes it, Esc lets it go, the arrows move it (⇧: 10),
-// ⌘Z undoes (⌘⇧Z, ⌘Y: again), ⌘S saves, ⌘D duplicates, ⌘A selects all
+// ⌘Z undoes (⌘⇧Z, ⌘Y: again), ⌘S saves, ⌘D duplicates, ⌘G groups, ⌘A selects all, Tab adds the next note (as
+// it does while one is written)
 addEventListener("keydown", e => {
   if (!bd?.box.isConnected || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
   const mid = [bd.box.clientWidth / 2, bd.box.clientHeight / 2], mod = e.metaKey || e.ctrlKey;
@@ -741,7 +761,7 @@ addEventListener("keydown", e => {
   const del = here && bdEditable() && (bd.line != null ? () => bdUnjoin(bd.line) : bd.many.size ? () => bdDelete(...bd.many) : bd.sel && (() => bdDelete(bd.sel)));
   const sel = here && bdEditable() && (bd.sel || bd.many.size), step = e.shiftKey ? 10 : 1;
   const f = mod ? { z: e.shiftKey ? bd.next.length && bdRedo : bd.past.length && bdUndo, y: bd.next.length && bdRedo, s: bd.draft && bdOnLatest() && (() => bdSave()),
-      d: sel && bdDuplicate, a: here && bdEditable() && bd.at.size && (() => bdPick([...bd.at.keys()])) }[e.key.toLowerCase()]
+      d: sel && bdDuplicate, g: sel && bdGroup, a: here && bdEditable() && bd.at.size && (() => bdPick([...bd.at.keys()])) }[e.key.toLowerCase()]
     : e.shiftKey && e.code === "Digit1" ? bdFit
     : e.shiftKey && e.code === "Digit2" ? (bd.sel || bd.many.size) && (() => bdFitTo([...bd.many.size ? bd.many : [bd.sel]].map(id => bd.at.get(id)).filter(Boolean)))
     : {
@@ -749,9 +769,22 @@ addEventListener("keydown", e => {
       "+": () => bdZoom(...mid, 1.25), "=": () => bdZoom(...mid, 1.25), "-": () => bdZoom(...mid, 1 / 1.25), "0": bdFit,
       Escape: (bd.sel || bd.many.size || bd.lasso || bd.joining || bd.line != null || bd.cutting) && (() => { bd.joining = null; bdSelect(null); }),
       Delete: del, Backspace: del,
+      Tab: !e.shiftKey && (at === document.body || at === bd.box) && bdEditable() && bd.sel && (() => bdNext(bd.sel)), // not on a button: Tab goes on to the next
       Enter: here && !/^(BUTTON|A)$/.test(at?.tagName) && (bd.line != null ? () => bdWrite(null, false, bd.line) : bd.sel && (() => bdWrite(bd.sel))), // a button's ↩ is its own
     }[e.key];
   if (f) { e.preventDefault(); f(); }
+});
+// Text pasted on a board (nothing being written, no dialog): a note of it in the middle of what is seen; one web
+// address alone, a link to it. ponytail: no pictures (a draft keeps no files: added from the iOS app)
+addEventListener("paste", e => {
+  const at = document.activeElement;
+  if (!bd?.box.isConnected || bd.writing || !bdEditable() || $("dialog[open]:modal") || !(at === document.body || bd.box.contains(at)) || /^(INPUT|SELECT|TEXTAREA)$/.test(at?.tagName)) return;
+  const s = e.clipboardData?.getData("text/plain")?.trim(), u = s && !/\s/.test(s) && httpURL(s);
+  if (!s) return;
+  e.preventDefault();
+  const nid = bdNewID(), k = bd.view.k, cx = (bd.box.clientWidth / 2 - bd.view.x) / k, cy = (bd.box.clientHeight / 2 - bd.view.y) / k;
+  bdEdit(b => { (b.nodes ||= []).push({ id: nid, ...u ? { type: "link", url: u } : { type: "text", text: s }, x: Math.round(cx - 130), y: Math.round(cy - 60), width: 260, height: 120 }); });
+  bdSelect(nid);
 });
 // Leaving (reload, closed, another artifact) with a note being written: kept in the draft
 for (const ev of ["pagehide", "hashchange"]) addEventListener(ev, () => bd?.writing?.(true));

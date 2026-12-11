@@ -809,6 +809,16 @@ import UniformTypeIdentifiers
     #expect(Board.side(b.nodes[0].frame, "right") == CGPoint(x: 100, y: 25) && Board.opposite["left"] == "right")
 }
 
+@Test func boardGroupsTheNodesSelected() throws {
+    var b = try Board(Data(#"{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":100,"height":50},{"id":"b","type":"text","x":300,"y":200,"width":100,"height":50},{"id":"c","type":"text","x":900,"y":900,"width":10,"height":10}],"edges":[]}"#.utf8))
+    let made = b.group(["a", "b"])
+    let g = try #require(made)
+    #expect(b.nodes.first?.id == g && b.nodes.first?.type == "group") // under them
+    #expect(b.nodes.first?.frame == CGRect(x: -20, y: -20, width: 440, height: 290))
+    let none = b.group(["gone"])
+    #expect(none == nil && b.nodes.count == 4)
+}
+
 @Test func boardJoinsNotItsOwnGroup() throws {
     let b = try Board(Data(#"{"nodes":[{"id":"g","type":"group","x":0,"y":0,"width":500,"height":300},{"id":"a","type":"text","x":20,"y":20,"width":100,"height":50},{"id":"b","type":"text","x":300,"y":20,"width":100,"height":50},{"id":"h","type":"group","x":600,"y":0,"width":300,"height":300}],"edges":[]}"#.utf8))
     #expect(b.joinable(from: "a", at: CGPoint(x: 350, y: 40))?.id == "b") // a note in it

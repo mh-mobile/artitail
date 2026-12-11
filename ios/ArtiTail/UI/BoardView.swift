@@ -529,6 +529,16 @@ struct BoardView: View {
         pick(Set(made))
     }
 
+    /// A group around them, its name to write at once
+    private func group(_ ids: Set<String>) {
+        var g: String?
+        edit { g = $0.group(ids) }
+        guard let g else { return }
+        many = []
+        selected = g
+        writing = Writing(id: g, text: "")
+    }
+
     /// An older version (as read) made the latest's draft, to edit and save as a new version. ponytail: its
     /// pictures are the latest's (a file the latest left out isn't brought back; it never drops one a board shows)
     private func restore(_ s: BoardDraft) {
@@ -644,6 +654,7 @@ struct BoardView: View {
                     Text("\(several.count) 個").font(.subheadline).monospacedDigit().padding(.horizontal, 6)
                     colors(several)
                     Button { duplicate(Set(several.map(\.id))) } label: { Label("複製", systemImage: "plus.square.on.square") }
+                    Button { group(Set(several.map(\.id))) } label: { Label("グループにする", systemImage: "rectangle.3.group") }
                     Button(role: .destructive) {
                         edit { b in for n in several { b.delete(n.id) } }
                         many = []

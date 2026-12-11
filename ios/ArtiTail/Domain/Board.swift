@@ -288,6 +288,17 @@ struct Board: Sendable, Equatable {
         return nodes.compactMap { n in copy.values.contains(n.id) ? n.id : nil }
     }
 
+    /// A group around the nodes (20 out from them: a node that close is taken in too), under them all; its id
+    mutating func group(_ ids: Set<String>) -> String? {
+        let r = nodes.filter { ids.contains($0.id) }.reduce(CGRect.null) { $0.union($1.frame) }
+        guard !r.isNull else { return nil }
+        let id = Board.newID()
+        var g = Node(raw: ["id": .string(id), "type": .string("group")])
+        g.put(r.insetBy(dx: -20, dy: -20))
+        nodes.insert(g, at: 0) // drawn first: under a group it goes around too
+        return id
+    }
+
     /// An edge's words (none: no words)
     mutating func setLabel(_ edge: String, _ text: String) {
         guard let i = edges.firstIndex(where: { $0.id == edge }) else { return }

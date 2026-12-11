@@ -217,6 +217,8 @@ const EN = {
   "ドラッグしてつなぐ": "Drag to connect",
   "複製": "Duplicate",
   "複製（⌘D）": "Duplicate (⌘D)",
+  "グループにする": "Group",
+  "グループにする（⌘G）": "Group (⌘G)",
   "矢印": "Arrows",
   "矢印なし": "No arrow",
   "片方に矢印": "Arrow at one end",

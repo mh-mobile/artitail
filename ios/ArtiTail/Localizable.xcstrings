@@ -2399,6 +2399,16 @@
           }
         }
       }
+    },
+    "グループにする": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
