@@ -359,13 +359,36 @@ func editBoard(b []byte, ops []BoardOp) ([]byte, error) {
 			}
 			newID(e)
 			edges = append(edges, e)
+		case "update_edge":
+			j := find(edges, op.ID)
+			if j < 0 {
+				return fail(fmt.Errorf("no edge %.40q", op.ID))
+			}
+			if len(op.Set) == 0 {
+				return fail(fmt.Errorf("set: the keys to change"))
+			}
+			for k, v := range op.Set {
+				switch k {
+				case "id":
+					return fail(fmt.Errorf("an edge's id can't change: delete it and add another"))
+				case "fromNode", "toNode":
+					if id, _ := v.(string); find(nodes, id) < 0 {
+						return fail(fmt.Errorf("%s: no node %.40q", k, id))
+					}
+				}
+				if v == nil {
+					delete(edges[j], k)
+				} else {
+					edges[j][k] = v
+				}
+			}
 		case "delete_edge":
 			if find(edges, op.ID) < 0 {
 				return fail(fmt.Errorf("no edge %.40q", op.ID))
 			}
 			edges = slices.DeleteFunc(edges, func(m map[string]any) bool { return m["id"] == op.ID })
 		default:
-			return fail(fmt.Errorf("op: add_node, update_node, delete_node, add_edge or delete_edge"))
+			return fail(fmt.Errorf("op: add_node, update_node, delete_node, add_edge, update_edge or delete_edge"))
 		}
 	}
 	d["nodes"], d["edges"] = nodes, edges

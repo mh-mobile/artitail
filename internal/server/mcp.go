@@ -81,11 +81,11 @@ type BoardIn struct {
 }
 
 type BoardOp struct {
-	Op   string         `json:"op" jsonschema:"add_node, update_node, delete_node, add_edge or delete_edge"`
-	ID   string         `json:"id,omitempty" jsonschema:"update_node, delete_node, delete_edge: the node's or edge's id"`
+	Op   string         `json:"op" jsonschema:"add_node, update_node, delete_node, add_edge, update_edge or delete_edge"`
+	ID   string         `json:"id,omitempty" jsonschema:"update_node, delete_node, update_edge, delete_edge: the node's or edge's id"`
 	Node map[string]any `json:"node,omitempty" jsonschema:"add_node: the node, in JSON Canvas keys: type, x and y required; width and height default to 260 and 120; an id of your own (unique among the nodes) to join it in the same call, else one is made"`
 	Edge map[string]any `json:"edge,omitempty" jsonschema:"add_edge: fromNode and toNode (nodes there), optional id (unique among the edges), label, fromSide, toSide, fromEnd, toEnd, color"`
-	Set  map[string]any `json:"set,omitempty" jsonschema:"update_node: the keys to change (text, label, color, x, y, width, height, url, file…); null removes one (a color: none). Not id"`
+	Set  map[string]any `json:"set,omitempty" jsonschema:"update_node: the keys to change (text, label, color, x, y, width, height, url, file…); update_edge: (label, color, fromEnd, toEnd, fromSide, toSide, fromNode, toNode). null removes one (a color: none). Not id"`
 }
 
 const boardMaxOps = 200
@@ -283,7 +283,7 @@ Pass base_version (the version you read): if a newer one was published since, no
 		Name:        "edit_board",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 		Description: `Publish a new version of an artifact with its board (.canvas) changed by operations, made in order on the latest version, all or none; its other files stay. Safer than rewriting the JSON: the ids, the keys and node types you don't touch, and the owner's handwriting stay as they are. Make all of a change in one call: each call is a version, and the owner's screens show each.
-Read the board first (get_artifact) for the ids. Ops: {"op":"add_node","node":{"type":"text","text":"…","x":0,"y":0}} (width and height default to 260 and 120; give "id" to join it in the same call), {"op":"update_node","id":"…","set":{"text":"…","color":"4","x":100}} (null removes a key), {"op":"delete_node","id":"…"} (its edges go too), {"op":"add_edge","edge":{"fromNode":"…","toNode":"…","label":"…"}}, {"op":"delete_edge","id":"…"}. Positions and sizes are whole pixels.
+Read the board first (get_artifact) for the ids. Ops: {"op":"add_node","node":{"type":"text","text":"…","x":0,"y":0}} (width and height default to 260 and 120; give "id" to join it in the same call), {"op":"update_node","id":"…","set":{"text":"…","color":"4","x":100}} (null removes a key), {"op":"delete_node","id":"…"} (its edges go too), {"op":"add_edge","edge":{"fromNode":"…","toNode":"…","label":"…"}}, {"op":"update_edge","id":"…","set":{"label":"…","toEnd":"none","color":"1"}} (its id stays), {"op":"delete_edge","id":"…"}. Positions and sizes are whole pixels.
 Pass base_version (the version you read): if a newer one was published since (the owner may have saved theirs), nothing is published: read it again. resolves and request_id are as for publish_artifact.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in BoardIn) (*mcp.CallToolResult, PublishOut, error) {
 		if len(in.Ops) == 0 || len(in.Ops) > boardMaxOps {

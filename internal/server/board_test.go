@@ -291,6 +291,7 @@ func TestEditBoard(t *testing.T) {
 	if again, e := edit(map[string]any{"base_version": 1, "request_id": "r1", "ops": ops(map[string]any{"op": "delete_node", "id": "b"})}); e != "" || again.Version != 2 {
 		t.Errorf("retry: %+v %s", again, e)
 	}
+	eid := got.Edges[0]["id"].(string)
 	for _, c := range []struct {
 		ops  []map[string]any
 		args map[string]any
@@ -306,6 +307,9 @@ func TestEditBoard(t *testing.T) {
 		{ops(map[string]any{"op": "update_node", "id": "a", "set": map[string]any{"width": nil}}), nil, "can't be removed"},
 		{ops(map[string]any{"op": "update_node", "id": "a", "set": map[string]any{"color": "red"}}), nil, "color"},    // ParseBoard's
 		{ops(map[string]any{"op": "update_node", "id": "a", "set": map[string]any{"width": 0}}), nil, "out of range"}, // ParseBoard's
+		{ops(map[string]any{"op": "update_edge", "id": "nope", "set": map[string]any{"label": "x"}}), nil, `no edge "nope"`},
+		{ops(map[string]any{"op": "update_edge", "id": eid, "set": map[string]any{"toNode": "zz"}}), nil, `toNode: no node "zz"`},
+		{ops(map[string]any{"op": "update_edge", "id": eid, "set": map[string]any{"id": "x"}}), nil, "can't change"},
 		{ops(map[string]any{"op": "move"}), nil, "op: add_node"},
 		{ops(), nil, "1 to 200"},
 		{ops(map[string]any{"op": "delete_node", "id": "a"}), map[string]any{"base_version": 1}, "the latest is v2"},
@@ -321,6 +325,16 @@ func TestEditBoard(t *testing.T) {
 	}
 	if m, _ := a.Store.Get(m.ID); m.Version != 2 || !strings.Contains(read(2, "b.canvas"), `"new"`) {
 		t.Errorf("a refused edit published v%d", m.Version)
+	}
+	// A line changed in place: its id stays
+	if out, e := edit(map[string]any{"base_version": 2, "request_id": "r2", "ops": ops(map[string]any{"op": "update_edge", "id": eid,
+		"set": map[string]any{"label": nil, "toEnd": "none", "color": "4", "toNode": "c"}})}); e != "" || out.Version != 3 {
+		t.Fatalf("update_edge: %+v %s", out, e)
+	}
+	var v3 struct{ Edges []map[string]any }
+	json.Unmarshal([]byte(read(3, "b.canvas")), &v3)
+	if e3 := v3.Edges[0]; len(v3.Edges) != 1 || e3["id"] != eid || e3["label"] != nil || e3["toEnd"] != "none" || e3["color"] != "4" || e3["toNode"] != "c" {
+		t.Errorf("v3's edge: %v", v3.Edges)
 	}
 	// Which board: the entry if it is one, else the only one; with two, path says
 	body, ct := multipartBody(t, map[string]string{"entry": "index.html"}, map[string]string{"index.html": "x", "a.canvas": `{"nodes":[]}`, "b.canvas": `{"nodes":[]}`})
