@@ -41,7 +41,7 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
 - It is read on phones (about 390 px wide), a 7.6" foldable and desktops: responsive, no horizontal scrolling, readable text.
 - Light and dark: colors as CSS variables, with `@media (prefers-color-scheme: dark)`.
 - For prose, Markdown (`.md`) is often better than HTML: it is shown rendered, with mermaid diagrams.
-- For a plan, a map of ideas or anything to work out together with the owner, a board (`.canvas`, JSON Canvas 1.0; `publish_artifact` gives the format): they move, write, color and join its notes on their phone and save them as new versions. Revising one, read the latest first (it may hold their edits) and keep the ids of the nodes that stay.
+- For a plan, a map of ideas or anything to work out together with the owner, a board (`.canvas`, JSON Canvas 1.0; `publish_artifact` gives the format): they move, write, color and join its notes on their phone and save them as new versions. Revising one, read the latest first (it may hold their edits), publish with its `version` as `base_version` (they may save one meanwhile), and keep the ids of the nodes that stay.
 - For a video or an image, also publish what it was made from (source, script or narration as `.md`, subtitles `.vtt`): the owner's Ask AI reads a version's text files.
 - Put what matters first: the conclusion, then the detail.
 
