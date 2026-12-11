@@ -97,8 +97,9 @@ struct BoardView: View {
         .onChange(of: editable) { _, on in if !on { selected = nil; joining = nil } } // an older version picked
         .sheet(item: $writing) { w in
             // cancelled: as it was (written as the app went to the background, too)
-            BoardText(text: w.text) { t in edit { $0.setText(w.id, t) } } cancelled: {
+            BoardText(text: w.text) { t in written(w, t) } cancelled: {
                 if w.new { unadd(w.id) } else { edit { $0.setText(w.id, w.text) } }
+                if let from = w.from, draft?.board == from.board { library.keep(id, draft: nil) } // written as the app went away, on the one read
             }
         }
         .fullScreenCover(isPresented: $inking) { BoardInk { png, size in ink(png, size) } }
@@ -309,7 +310,16 @@ struct BoardView: View {
     }
 
     private func write(_ n: Board.Node) {
-        writing = Writing(id: n.id, text: n.type == "group" ? n.label ?? "" : n.text)
+        writing = Writing(id: n.id, text: n.type == "group" ? n.label ?? "" : n.text, from: draft == nil ? stored : nil)
+    }
+
+    /// The text written goes on the board it was read from: a version come meanwhile (with no draft, the one
+    /// shown) doesn't take it (it may have deleted that note). The draft is made on the one read, and says the
+    /// other is there; saving asks first
+    private func written(_ w: Writing, _ text: String) {
+        guard draft == nil, var d = w.from, d.base != stored?.base else { return edit { $0.setText(w.id, text) } }
+        d.board.setText(w.id, text)
+        if d.board != w.from?.board { library.keep(id, draft: d); saved = nil }
     }
 
     private func delete(_ n: Board.Node) {
@@ -520,6 +530,7 @@ private struct Writing: Identifiable {
     let id: String
     let text: String
     var new = false // a note just added
+    var from: BoardDraft? // the version read, when it was written with no draft
 }
 
 /// A node's text, written in a sheet. Kept when the sheet is swiped away, as with 完了, and as the app goes to

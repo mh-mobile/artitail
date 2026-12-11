@@ -353,6 +353,10 @@ func TestBotEditsItsBoards(t *testing.T) {
 	if _, isErr := call(t, bot, "edit_board", map[string]any{"id": theirs.ID, "ops": add}); !isErr {
 		t.Error("another's board edited")
 	}
+	// Refused before it is read (Publish would refuse it after): its errors would tell what it holds
+	if text, _ := call(t, bot, "edit_board", map[string]any{"id": theirs.ID, "ops": []map[string]any{{"op": "delete_node", "id": "x"}}}); !strings.Contains(text, "no artifact") || strings.Contains(text, "no node") {
+		t.Errorf("another's board read: %s", text)
+	}
 	if m, _ := a.Store.Get(theirs.ID); m.Version != 1 {
 		t.Errorf("another's board: v%d", m.Version)
 	}
