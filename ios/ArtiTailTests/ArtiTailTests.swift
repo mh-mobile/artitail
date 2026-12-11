@@ -668,6 +668,11 @@ import UniformTypeIdentifiers
     lib.keepDrafts()
     #expect(Library(api: api, drafts: file).drafts == ["a": d])
     #expect(try file.deletingLastPathComponent().resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    var w = d
+    w.was = Board(nodes: [], edges: [], rest: ["x": .bool(false)])
+    lib.keep("a", draft: w)
+    lib.keepDrafts()
+    #expect(Library(api: api, drafts: file).drafts == ["a": w]) // with the board it was made from (one kept without it reads too)
     lib.keep("a", draft: nil)
     #expect(Library(api: api, drafts: file).drafts.isEmpty)
     try Data("{".utf8).write(to: file)

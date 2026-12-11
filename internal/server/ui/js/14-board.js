@@ -4,7 +4,7 @@
 // a link http(s) only. Nothing here makes markup from a string (ui_test.go looks).
 const BOARD_PRESETS = { 1: "#e5484d", 2: "#f76b15", 3: "#e2a336", 4: "#30a46c", 5: "#0ea5b7", 6: "#8b5cf6" };
 const BOARD_NAMES = ["赤", "オレンジ", "黄", "緑", "水色", "紫"];
-const boardColor = c => typeof c === "string" ? BOARD_PRESETS[c] || (/^#[0-9a-f]{6}$/i.test(c) ? c : "") : "";
+const boardColor = c => typeof c !== "string" ? "" : Object.hasOwn(BOARD_PRESETS, c) ? BOARD_PRESETS[c] : /^#[0-9a-f]{6}$/i.test(c) ? c : "";
 const isNum = v => typeof v === "number" && Number.isFinite(v);
 // A file node's picture: an image of the version, by its path from the version's top (as the app's picture())
 const boardPic = f => typeof f === "string" && !!f && !f.startsWith("/") && !f.split("/").includes("..") && kind(f) === "画像" && !/\.svg$/i.test(f);
@@ -20,7 +20,8 @@ const bdWords = n => String((n?.type === "group" ? n.label : n?.text ?? n?.file 
 // read), draft ({base, name, board}: the owner's edits, kept in this browser till saved or thrown away), data
 // (what is drawn: the draft on the latest version, else read; dataV: the version it was made from), at and els
 // (its nodes and their elements by id), view, sel, joining, past (undo), saved (a version just saved), writing
-// (a note being written), busy (being saved), later (a version came while a note was written or moved)
+// (a note being written: ends it, keep or not), busy (being saved), later (a version came while a note was written
+// or moved). A draft's was: the board it was made from, as text (none in one kept before it was there).
 let bd = null, bdSeq = 0;
 const bdKey = art => "artitail.board." + art;
 
@@ -28,16 +29,19 @@ const bdKey = art => "artitail.board." + art;
 async function board(a, ver, fresh) {
   const same = bd?.box.isConnected && bd.art === a.id; // the same board: where it was looked at stays
   if (same) bd.latest = a.version;
-  if (same && !fresh && bd.v === ver.version) { bdMarks(); return bdBars(); }
+  if (same && !fresh && bd.v === ver.version) { bdSeq++; bdMarks(); return bdBars(); } // not a read asked for before
+  if (!same) bd?.writing?.(true); // another board: a note being written on this one is kept first
   const seq = ++bdSeq, url = fileURL(a.id, ver.version, ver.entry);
   if (!same) $("#body").replaceChildren(el("div", { className: "empty", textContent: t("読み込み中…") }));
-  let read = null;
+  let read = null, came = false;
   try {
     const r = await fetch(url);
-    if (r.ok) read = boardRead(await r.text());
+    if (r.ok) { const s = await r.text(); came = true; read = boardRead(s); }
   } catch {}
   if (seq !== bdSeq || shown !== a.id + "/board") return; // another was asked for meanwhile
+  if (!came && same) return bdBars(); // not read (offline): the board as it is, its draft and a note being written; read at the next show()
   if (!read) { // one this page can't draw: the server's page of it, as before
+    bd?.writing?.(true);
     bd = null;
     const f = el("iframe", { src: url + "?render", title: a.title });
     f.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
@@ -58,14 +62,14 @@ function boardRead(text) {
   try {
     const d = JSON.parse(text);
     if (!d || typeof d !== "object" || Array.isArray(d)) return null;
-    for (const k of ["nodes", "edges"]) if (d[k] !== undefined && !Array.isArray(d[k])) return null;
+    for (const k of ["nodes", "edges"]) if (d[k] != null && !Array.isArray(d[k])) return null; // null: none, as the server reads it
     return d;
   } catch { return null; }
 }
 function bdLoad(art) {
   try {
     const d = JSON.parse(localStorage.getItem(bdKey(art)));
-    return d && Number.isInteger(d.base) && typeof d.name === "string" && boardRead(JSON.stringify(d.board)) ? d : null;
+    return d && Number.isInteger(d.base) && typeof d.name === "string" && ["undefined", "string"].includes(typeof d.was) && boardRead(JSON.stringify(d.board)) ? d : null;
   } catch { return null; }
 }
 
@@ -79,17 +83,19 @@ function bdShow() {
 }
 const bdEditable = () => bd.v === bd.latest && !bd.busy;
 
-// The draft as it is now: none when it is the version it was made from again
-function bdKeep(b) {
-  const base = bd.draft?.base ?? bd.dataV;
-  bd.draft = base === bd.v && canon(b) === canon(bd.read) ? null : { base, name: bd.draft?.name ?? bd.name, board: b };
+// The draft as it is now (before: the board before this change, when there is none): none when it is the board it
+// was made from again, or the version shown (one that came meanwhile, too: nothing to save)
+function bdKeep(b, before) {
+  const base = bd.draft?.base ?? bd.dataV, was = bd.draft ? bd.draft.was : before, c = canon(b);
+  bd.draft = c === was || c === canon(bd.read) ? null : { base, name: bd.draft?.name ?? bd.name, board: b, was };
   bd.saved = 0;
   if (!bd.draft) bd.past = [];
   try { bd.draft ? localStorage.setItem(bdKey(bd.art), JSON.stringify(bd.draft)) : localStorage.removeItem(bdKey(bd.art)); } catch {} // full or off: kept while the page is
 }
-// One change, as one undo step
-function bdEdit(f) {
-  if (!bdEditable()) return;
+// One change, as one undo step (anyway: a note written, kept on the board it was begun on while a version that came
+// is read)
+function bdEdit(f, anyway) {
+  if (!anyway && !bdEditable()) return;
   const before = canon(bd.data), b = structuredClone(bd.data);
   f(b);
   bdCommit(before, b);
@@ -98,7 +104,7 @@ function bdCommit(before, b) {
   if (canon(b) !== before) {
     bd.past.push(before);
     if (bd.past.length > 100) bd.past.shift();
-    bdKeep(b);
+    bdKeep(b, before);
   }
   bdShow();
 }
@@ -220,7 +226,7 @@ function bdMount() {
   }, { passive: false });
   let gs = 1; // Safari's own pinch
   box.addEventListener("gesturestart", e => { e.preventDefault(); gs = 1; });
-  box.addEventListener("gesturechange", e => { e.preventDefault(); bdZoom(...at(e), e.scale / gs); gs = e.scale; });
+  box.addEventListener("gesturechange", e => { e.preventDefault(); if (!pinch) bdZoom(...at(e), e.scale / gs); gs = e.scale; }); // on a phone, with the pointers' pinch: once
   box.addEventListener("dblclick", e => {
     const nid = bd.ids.get(e.target.closest(".n"));
     if (nid !== undefined) { if (bdEditable()) bdWrite(nid); }
@@ -359,27 +365,31 @@ function bdWrite(nid, added) {
   const key = n.type === "group" ? "label" : "text", was = typeof n[key] === "string" ? n[key] : "";
   const ta = el("textarea", { className: "write", value: was, ariaLabel: t("メモ"), spellcheck: false });
   bdPlace(ta, n);
-  bd.writing = ta;
   bd.plane.append(ta);
   ta.focus();
+  // Kept on what is drawn, even while a version that came is read (then editing waits for it)
   const end = keep => {
-    if (bd.writing !== ta) return;
+    if (bd.writing !== end) return;
     bd.writing = null;
     ta.remove();
     if (added && !ta.value.trim()) { // nothing written in it: not left empty
       const top = bd.past.at(-1);
-      if (top && !bdNode(JSON.parse(top), nid)) bdUndo();
-      else bdEdit(b => { b.nodes = (b.nodes || []).filter(x => x?.id !== nid); });
+      if (top && !bdNode(JSON.parse(top), nid)) bdKeep(JSON.parse(bd.past.pop()));
+      else bdEdit(b => { b.nodes = (b.nodes || []).filter(x => x?.id !== nid); }, true);
       bd.sel = null;
-    } else if (keep && ta.value !== was) bdEdit(b => { const m = bdNode(b, nid); if (m) m[key] = ta.value; });
-    if (bd.later) { bd.later = false; bdShow(); }
-    else bdBars();
+    } else if (keep && ta.value !== was) bdEdit(b => { const m = bdNode(b, nid); if (m) m[key] = ta.value; }, true);
+    bd.later = false;
+    bdShow();
     bd.box.focus({ preventScroll: true });
   };
+  bd.writing = end;
   ta.addEventListener("keydown", e => {
     e.stopPropagation(); // the page's keys are for the page, not for what is written
+    if (e.isComposing || e.keyCode === 229) return; // a word being converted (IME): its Esc and ↩ are its own
+    const mod = e.metaKey || e.ctrlKey;
     if (e.key === "Escape") { e.preventDefault(); end(false); }
-    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); end(true); }
+    else if (e.key === "Enter" && mod) { e.preventDefault(); end(true); }
+    else if (e.key === "s" && mod) { e.preventDefault(); end(true); bdSave(); }
   });
   ta.addEventListener("blur", () => end(true));
 }
@@ -405,7 +415,7 @@ function bdDelete(nid) {
 // addressed are open again.
 async function bdSave(over) {
   const d = bd?.draft, art = bd?.art;
-  if (!d || bd.busy || bd.v !== bd.latest) return;
+  if (!d || bd.busy || !over && bd.v !== bd.latest) return; // over: from the dialog, maybe before the version that came is read
   bd.busy = true;
   bd.sel = null;
   bdMarks();
@@ -427,13 +437,15 @@ async function bdSave(over) {
   } catch (e) {
     alert(t("保存できませんでした：{0}", e.message));
   }
+  if (m) try { localStorage.removeItem(bdKey(art)); } catch {} // another board shown meanwhile, too
   if (bd?.art !== art) return;
   bd.busy = false;
-  if (m) { // the version saved is the draft as sent: drawn at once, not read again
+  if (m) { // the version saved is the draft as sent: drawn at once, not read again (nor one asked for before)
+    bdSeq++;
     bd.draft = null;
-    try { localStorage.removeItem(bdKey(art)); } catch {}
     Object.assign(bd, { v: m.version, latest: m.version, name: d.name, read: d.board, past: [], saved: m.version });
     put(m); // the list and the viewer
+    if (parseHash().v) location.hash = art; // saved from #id/vN: the one saved, not vN
   }
   bdShow();
   if (conflict) { fetchOne(art); bdConflict(); }
@@ -501,9 +513,13 @@ function bdBars() {
     }
     tools.push(b(t("削除"), () => bdDelete(n.id), "danger"));
   } else tools.push(el("button", { type: "button", className: "go", onclick: bdAdd }, icon("add"), t("メモを追加")));
-  bd.top.replaceChildren(...top);
-  bd.top.hidden = !top.length;
-  bd.tools.replaceChildren(...tools);
+  // Put in again only when what they show changes: a menu open stays open, and a click that ends the writing of a
+  // note (its blur redraws) still lands on what it was pressed on
+  const k1 = JSON.stringify([d && latest && [d.base, bd.latest, !!bd.past.length, !!bd.busy], bd.saved]);
+  const k2 = JSON.stringify([latest || [!!d, bd.latest], !!bd.busy, bd.joining, n && [n.id, n.type, n.url, n.color],
+    n && (bd.data.edges || []).filter(e => e && (e.fromNode === n.id || e.toNode === n.id)).map(e => [e.id, e.fromNode, e.toNode, bdWords(bd.at.get(e.fromNode === n.id ? e.toNode : e.fromNode))])]);
+  if (k1 !== bd.k1) { bd.k1 = k1; bd.top.replaceChildren(...top); bd.top.hidden = !top.length; }
+  if (k2 !== bd.k2) { bd.k2 = k2; bd.tools.replaceChildren(...tools); }
 }
 
 // Keys while a board is shown (not while writing anywhere, nor over a dialog): + − 0 zoom, Delete deletes the node
@@ -511,12 +527,15 @@ function bdBars() {
 addEventListener("keydown", e => {
   if (!bd?.box.isConnected || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
   const mid = [bd.box.clientWidth / 2, bd.box.clientHeight / 2], mod = e.metaKey || e.ctrlKey;
+  const at = document.activeElement, here = at === document.body || bd.box.contains(at); // not a button elsewhere (AI に聞く)
   const f = mod ? { z: !e.shiftKey && bd.past.length && bdUndo, s: bd.draft && bd.v === bd.latest && (() => bdSave()) }[e.key]
     : {
       "+": () => bdZoom(...mid, 1.25), "=": () => bdZoom(...mid, 1.25), "-": () => bdZoom(...mid, 1 / 1.25), "0": bdFit,
       Escape: (bd.sel || bd.joining) && (() => { bd.joining = null; bdSelect(null); }),
-      Delete: bd.sel && bdEditable() && (() => bdDelete(bd.sel)), Backspace: bd.sel && bdEditable() && (() => bdDelete(bd.sel)),
-      Enter: bd.sel && (() => bdWrite(bd.sel)),
+      Delete: here && bd.sel && bdEditable() && (() => bdDelete(bd.sel)), Backspace: here && bd.sel && bdEditable() && (() => bdDelete(bd.sel)),
+      Enter: here && !/^(BUTTON|A)$/.test(at?.tagName) && bd.sel && (() => bdWrite(bd.sel)), // a button's ↩ is its own
     }[e.key];
   if (f) { e.preventDefault(); f(); }
 });
+// Leaving (reload, closed, another artifact) with a note being written: kept in the draft
+for (const ev of ["pagehide", "hashchange"]) addEventListener(ev, () => bd?.writing?.(true));

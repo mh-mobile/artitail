@@ -39,17 +39,20 @@ struct BoardDraft: Sendable, Equatable {
     var board: Board
     /// Images made here (handwriting, as PNG), by name, till saved with the board: those it shows go with it
     var files: [String: Data] = [:]
+    /// The board it was made from (none in one kept before it was there): back to it, it is no draft
+    var was: Board?
 }
 
 /// Kept on the phone as the board's own JSON and its images (base64): a draft outlives the app being closed
 extension BoardDraft: Codable {
-    private enum Keys: String, CodingKey { case base, name, board, files }
+    private enum Keys: String, CodingKey { case base, name, board, files, was }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         self.init(base: try c.decode(Int.self, forKey: .base), name: try c.decode(String.self, forKey: .name),
                   board: try Board(c.decode(Data.self, forKey: .board)),
-                  files: try c.decodeIfPresent([String: Data].self, forKey: .files) ?? [:])
+                  files: try c.decodeIfPresent([String: Data].self, forKey: .files) ?? [:],
+                  was: try c.decodeIfPresent(Data.self, forKey: .was).map(Board.init))
     }
 
     func encode(to encoder: Encoder) throws {
@@ -58,6 +61,7 @@ extension BoardDraft: Codable {
         try c.encode(name, forKey: .name)
         try c.encode(board.data(), forKey: .board)
         try c.encode(files, forKey: .files)
+        try c.encodeIfPresent(was?.data(), forKey: .was)
     }
 }
 

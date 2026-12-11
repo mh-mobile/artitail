@@ -1,5 +1,5 @@
 // ==== Keys, sidebar, refresh ====
-addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]:modal")) clearTags(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]:modal") && !(bd?.box.isConnected && (bd.sel || bd.joining))) clearTags(); }); // a board's Esc lets its node go
 $("#q").addEventListener("input", typed);
 // Enter takes the top suggestion (a tag, or with "@" a device).
 $("#q").addEventListener("keydown", e => { if (enter(e) && sugs.length) { e.preventDefault(); pickSug(sugs[0]); } });
@@ -26,8 +26,8 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // A version published (here, on a phone, by an agent) shows at once: while the page is seen, the server says so
 // (/api/events, a signal with nothing in it) and the list and the one open are read again
 let events = null, eventsWait = 0;
-function listen() {
-  if (document.visibilityState !== "visible") { events?.close(); events = null; return; }
+function listen() { // the owner's (aiStatus() calls it once it knows)
+  if (document.visibilityState !== "visible" || !aiSt?.owner) { events?.close(); events = null; return; }
   if (events && events.readyState !== EventSource.CLOSED) return; // refused (503), EventSource gives up: open another
   events = new EventSource("/api/events");
   events.onmessage = () => { clearTimeout(eventsWait); eventsWait = setTimeout(load, 300); };
@@ -58,7 +58,7 @@ async function fetchOne(id) {
   const r = await fetch("/api/artifacts/" + encodeURIComponent(id)).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null, m = j?.artifact;
   if (fetching === id) fetching = "";
-  if (fetchAgain && fetching === "") { fetchAgain = false; fetchOne(id); return; }
+  if (fetchAgain && fetching === "") { fetchAgain = false; setTimeout(() => fetchOne(id)); } // after this one is shown
   // A read started later answers for it (A → B → A: the first A's answer may come last, and be older)
   if (seq !== fetchSeq || parseHash().id !== id) return;
   if (r?.status === 404) { gone = id; cur = null; show(); return; } // deleted elsewhere
