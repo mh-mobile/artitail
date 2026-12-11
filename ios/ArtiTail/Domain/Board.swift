@@ -226,6 +226,14 @@ struct Board: Sendable, Equatable {
         edges.append(e)
     }
 
+    /// What a line drawn from a node joins when let go at p: a note there before a group under it, and not a group
+    /// that has the node in it (that is room in its own group, for a new note)
+    func joinable(from: String, at p: CGPoint) -> Node? {
+        let source = nodes.first { $0.id == from }?.frame ?? .null
+        let under = nodes.filter { $0.id != from && $0.frame.contains(p) }
+        return under.last { $0.type != "group" } ?? under.last { !$0.frame.contains(source) }
+    }
+
     /// The middle of a side of a node's frame (top, right, bottom, left)
     static func side(_ r: CGRect, _ s: String) -> CGPoint {
         switch s {

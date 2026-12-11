@@ -290,8 +290,7 @@ struct BoardView: View {
         linking = nil
         guard pinchStart == nil, let b = current?.board else { return }
         let p = CGPoint(x: (at.x - offset.x) / scale, y: (at.y - offset.y) / scale)
-        let under = b.nodes.filter { $0.id != from && $0.frame.contains(p) }
-        if let to = under.last(where: { $0.type != "group" }) ?? under.last { // a note over a group: the note
+        if let to = b.joinable(from: from, at: p) {
             edit { $0.connect(from, to.id, fromSide: side) }
             selected = to.id
             feel = Feel(.selection)

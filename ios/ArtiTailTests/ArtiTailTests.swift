@@ -808,3 +808,10 @@ import UniformTypeIdentifiers
     #expect(b.edges[1].raw["fromSide"] == nil && b.edges[1].raw["toSide"] == nil)
     #expect(Board.side(b.nodes[0].frame, "right") == CGPoint(x: 100, y: 25) && Board.opposite["left"] == "right")
 }
+
+@Test func boardJoinsNotItsOwnGroup() throws {
+    let b = try Board(Data(#"{"nodes":[{"id":"g","type":"group","x":0,"y":0,"width":500,"height":300},{"id":"a","type":"text","x":20,"y":20,"width":100,"height":50},{"id":"b","type":"text","x":300,"y":20,"width":100,"height":50},{"id":"h","type":"group","x":600,"y":0,"width":300,"height":300}],"edges":[]}"#.utf8))
+    #expect(b.joinable(from: "a", at: CGPoint(x: 350, y: 40))?.id == "b") // a note in it
+    #expect(b.joinable(from: "a", at: CGPoint(x: 250, y: 200)) == nil) // room in its own group: a new note
+    #expect(b.joinable(from: "a", at: CGPoint(x: 700, y: 100))?.id == "h") // another group
+}

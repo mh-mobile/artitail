@@ -263,7 +263,9 @@ function bdMount() {
       bd.link = null;
       l.path.remove();
       if (e.type !== "pointerup" || !bd.at.has(l.from)) return;
-      const to = bd.ids.get(document.elementFromPoint(e.clientX, e.clientY)?.closest(".n"));
+      let to = bd.ids.get(document.elementFromPoint(e.clientX, e.clientY)?.closest(".n"));
+      const g = bd.at.get(to);
+      if (g?.type === "group" && bdInside(bd.at.get(l.from), g)) to = undefined; // room in its own group: a new note there
       const [x, y] = at(e);
       if (to !== undefined && to !== l.from) bdJoin(l.from, to, l.side);
       else if (to === undefined && Math.hypot(x - l.start[0], y - l.start[1]) > 8) bdJoinNew(l.from, l.side, (x - bd.view.x) / bd.view.k, (y - bd.view.y) / bd.view.k); // not a click on it
@@ -662,7 +664,8 @@ function bdBars() {
       b("↩", bdUndo, "iconbtn undo", tip(t("取り消す"))), b("↪", bdRedo, "iconbtn redo", tip(t("やり直す"))),
       b(t("下書きを捨てる"), () => confirm(t("下書きを捨てますか？")) && bdDiscard(), "", { disabled: bd.busy }),
       b(t(bd.busy ? "保存中…" : "保存"), () => bdSave(), "go", { disabled: bd.busy }));
-  } else if (bd.saved) {
+  } else if (latest && bd.next.length) top.push(b("↪ " + t("やり直す"), bdRedo, "redo")); // undone back to the version: still there to do again
+  else if (bd.saved) {
     top.push(el("span", { className: "ok", textContent: t("v{0} を保存しました", bd.saved) }),
       b(t("コメントで伝える"), () => $("#cmt").click()), b("✕", () => { bd.saved = 0; bdBars(); }, "iconbtn", tip(t("閉じる"))));
   }
@@ -717,7 +720,7 @@ function bdBars() {
     el("button", { type: "button", className: "go", onclick: bdAdd }, icon("add"), t("メモを追加")));
   // Put in again only when what they show changes: a menu open stays open, and a click that ends the writing of a
   // note (its blur redraws) still lands on what it was pressed on
-  const k1 = JSON.stringify([d && latest && [d.base, bd.latest, !!bd.busy], bd.saved]);
+  const k1 = JSON.stringify([d && latest && [d.base, bd.latest, !!bd.busy], !d && latest && bd.next.length > 0, bd.saved]);
   const k2 = JSON.stringify([latest || [!!d, bd.latest, bd.v === bd.want], !!bd.busy, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), line && [line.id, line.fromEnd, line.toEnd, line.color], n && [n.id, n.type, n.url, n.color],
     n && (bd.data.edges || []).some(e => e && (e.fromNode === n.id || e.toNode === n.id))]);
   if (k1 !== bd.k1) { bd.k1 = k1; bd.top.replaceChildren(...top); bd.top.hidden = !top.length; }
