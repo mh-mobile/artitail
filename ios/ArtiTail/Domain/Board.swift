@@ -224,6 +224,47 @@ struct Board: Sendable, Equatable {
 
     mutating func disconnect(_ edge: String) { edges.removeAll { $0.id == edge } }
 
+    /// An edge's arrows: at the node it goes from, at the one it goes to (the default: there, and not at the other)
+    mutating func setEnds(_ edge: String, from: Bool, to: Bool) {
+        guard let i = edges.firstIndex(where: { $0.id == edge }) else { return }
+        edges[i].raw["fromEnd"] = from ? .string("arrow") : nil
+        edges[i].raw["toEnd"] = to ? nil : .string("none")
+    }
+
+    /// An edge the other way round: the nodes at its ends swapped (its arrow then at the other one)
+    mutating func reverse(_ edge: String) {
+        guard let i = edges.firstIndex(where: { $0.id == edge }) else { return }
+        let r = edges[i].raw
+        (edges[i].raw["fromNode"], edges[i].raw["toNode"]) = (r["toNode"], r["fromNode"])
+        (edges[i].raw["fromSide"], edges[i].raw["toSide"]) = (r["toSide"], r["fromSide"])
+    }
+
+    /// An edge's color: one of presets, or nil for none
+    mutating func setEdgeColor(_ edge: String, _ color: String?) {
+        guard let i = edges.firstIndex(where: { $0.id == edge }) else { return }
+        edges[i].raw["color"] = color.flatMap { Board.presets.contains($0) ? .string($0) : nil }
+    }
+
+    /// The nodes again, a little lower right, with the edges between them, on top; the copies' ids
+    mutating func duplicate(_ ids: Set<String>) -> [String] {
+        var copy: [String: String] = [:]
+        for n in nodes where ids.contains(n.id) && copy[n.id] == nil {
+            var c = n
+            copy[n.id] = Board.newID()
+            c.raw["id"] = .string(copy[n.id]!)
+            c.put(n.frame.offsetBy(dx: 30, dy: 30))
+            nodes.append(c)
+        }
+        for e in edges {
+            guard let a = copy[e.from], let b = copy[e.to] else { continue }
+            var c = e
+            c.raw["id"] = .string(Board.newID())
+            (c.raw["fromNode"], c.raw["toNode"]) = (.string(a), .string(b))
+            edges.append(c)
+        }
+        return nodes.compactMap { n in copy.values.contains(n.id) ? n.id : nil }
+    }
+
     /// An edge's words (none: no words)
     mutating func setLabel(_ edge: String, _ text: String) {
         guard let i = edges.firstIndex(where: { $0.id == edge }) else { return }

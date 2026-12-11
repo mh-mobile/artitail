@@ -36,6 +36,7 @@ struct BoardView: View {
     @GestureState private var pinching = false
     @GestureState private var panning = false
     @State private var past: [Board] = []
+    @State private var next: [Board] = [] // undone: done again (やり直す) till another change
     @State private var selected: String?
     @State private var many: Set<String> = [] // nodes selected together (more than one): moved, colored or deleted as one
     @State private var lassoing = false // 囲む: a drag around nodes asked for
@@ -110,7 +111,8 @@ struct BoardView: View {
         .onChange(of: dragging) { _, on in if !on { ended() } }
         .onChange(of: pinching) { _, on in if !on { pinchStart = nil; panStart = nil } } // a finger left on: the pan goes on from here
         .onChange(of: panning) { _, on in if !on { panStart = nil; if let l = lasso { around(l) } } }
-        .onChange(of: draft == nil) { _, gone in if gone { past = [] } } // saved or thrown away: nothing to undo to
+        // saved or thrown away: nothing to undo to (undone back to the version itself: what was can be done again)
+        .onChange(of: draft == nil) { _, gone in if gone { if !past.isEmpty { next = [] }; past = [] } }
         .onChange(of: editable) { _, on in if !on { selected = nil; joining = nil; line = nil; cutting = false; many = []; lassoing = false } } // an older version picked
         .onChange(of: selected) { _, s in if s != nil { line = nil; cutting = false; many = []; lassoing = false } }
         .onChange(of: current?.board.edges.contains { $0.id == line } ?? false) { _, there in if !there { line = nil } } // taken off, or undone
@@ -318,7 +320,7 @@ struct BoardView: View {
     }
 
     private func ended() {
-        if let m = moving, m.board != current?.board { past.append(m.board) }
+        if let m = moving, m.board != current?.board { past.append(m.board); next = [] }
         moving = nil
         pinched = false
     }
@@ -436,6 +438,7 @@ struct BoardView: View {
         d.files.merge(files) { $1 }
         past.append(before)
         if past.count > 100 { past.removeFirst() }
+        next = []
         put(d, was: before)
     }
 
@@ -452,10 +455,28 @@ struct BoardView: View {
 
     private func undo() {
         guard var d = current, let b = past.popLast() else { return }
+        next.append(d.board)
         d.board = b
         put(d)
         selected = nil
         many = []
+    }
+
+    private func redo() {
+        guard var d = current, let b = next.popLast() else { return }
+        past.append(d.board)
+        let before = d.board
+        d.board = b
+        put(d, was: before)
+        selected = nil
+        many = []
+    }
+
+    /// The nodes again, a little lower right, with the lines between them: the copies selected
+    private func duplicate(_ ids: Set<String>) {
+        var made: [String] = []
+        edit { made = $0.duplicate(ids) }
+        pick(Set(made))
     }
 
     /// An older version (as read) made the latest's draft, to edit and save as a new version. ponytail: its
@@ -463,6 +484,7 @@ struct BoardView: View {
     private func restore(_ s: BoardDraft) {
         library.keep(id, draft: BoardDraft(base: latest, name: s.name, board: s.board))
         past = []
+        next = []
         toLatest()
         feel = Feel(.success)
     }
@@ -470,6 +492,7 @@ struct BoardView: View {
     private func discard() {
         library.keep(id, draft: nil)
         past = []
+        next = []
         selected = nil
         joining = nil
         many = []
@@ -516,6 +539,9 @@ struct BoardView: View {
                 Spacer(minLength: 0)
                 Button { undo() } label: { Label("取り消す", systemImage: "arrow.uturn.backward") }
                     .labelStyle(.iconOnly).disabled(past.isEmpty)
+                if !next.isEmpty {
+                    Button { redo() } label: { Label("やり直す", systemImage: "arrow.uturn.forward") }.labelStyle(.iconOnly)
+                }
                 Menu {
                     Button("下書きを捨てる", systemImage: "trash", role: .destructive) { discard() }
                 } label: { Label("その他", systemImage: "ellipsis") }
@@ -526,6 +552,9 @@ struct BoardView: View {
             .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
             .glassEffect(.regular, in: .capsule)
             .padding(.horizontal).padding(.top, 8)
+        } else if !next.isEmpty && editable { // undone back to the version itself: done again from here
+            Button { redo() } label: { Label("やり直す", systemImage: "arrow.uturn.forward") }
+                .buttonStyle(.glass).padding(.top, 8)
         } else if let v = saved {
             HStack(spacing: 12) {
                 Label("v\(v) を保存しました", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.green)
@@ -564,6 +593,7 @@ struct BoardView: View {
                     Button { many = [] } label: { Label("選択をやめる", systemImage: "xmark") }
                     Text("\(several.count) 個").font(.subheadline).monospacedDigit().padding(.horizontal, 6)
                     colors(several)
+                    Button { duplicate(Set(several.map(\.id))) } label: { Label("複製", systemImage: "plus.square.on.square") }
                     Button(role: .destructive) {
                         edit { b in for n in several { b.delete(n.id) } }
                         many = []
@@ -572,6 +602,15 @@ struct BoardView: View {
                 } else if let l = line, let e = b.edges.first(where: { $0.id == l }) {
                     Button { line = nil } label: { Label("選択をやめる", systemImage: "xmark") }
                     Button { writing = Writing(id: e.id, text: e.label ?? "", from: draft == nil ? stored : nil, line: true) } label: { Label("文字", systemImage: "character.cursor.ibeam") }
+                    Menu { // its arrows: none, at the end it goes to, both; or the other way round
+                        Picker("矢印", selection: Binding(get: { e.fromArrow ? 2 : e.toArrow ? 1 : 0 }, set: { k in edit { $0.setEnds(e.id, from: k == 2, to: k > 0) } })) {
+                            Label("矢印なし", systemImage: "minus").tag(0)
+                            Label("片方に矢印", systemImage: "arrow.right").tag(1)
+                            Label("両方に矢印", systemImage: "arrow.left.and.right").tag(2)
+                        }
+                        if e.toArrow != e.fromArrow { Button { edit { $0.reverse(e.id) } } label: { Label("向きを逆に", systemImage: "arrow.left.arrow.right") } }
+                    } label: { Label("矢印", systemImage: e.fromArrow ? "arrow.left.and.right" : e.toArrow ? "arrow.right" : "minus") }
+                    palette(e.color) { b, c in b.setEdgeColor(e.id, c) }
                     Button(role: .destructive) { edit { $0.disconnect(e.id) }; line = nil } label: { Label("外す", systemImage: "scissors") }
                 } else if let s = selected, let n = b.nodes.first(where: { $0.id == s }) {
                     picked(n, b)
@@ -593,12 +632,16 @@ struct BoardView: View {
 
     /// One color for them all (なし: none); checked, the one they all have
     private func colors(_ ns: [Board.Node]) -> some View {
-        let now = Set(ns.map(\.color)).count == 1 ? ns.first?.color : nil
-        return Menu {
-            Button("なし") { edit { b in for n in ns { b.setColor(n.id, nil) } } }
+        palette(Set(ns.map(\.color)).count == 1 ? ns.first?.color : nil) { b, c in for n in ns { b.setColor(n.id, c) } }
+    }
+
+    /// The colors to pick from (なし: none), now checked
+    private func palette(_ now: String?, _ set: @escaping (inout Board, String?) -> Void) -> some View {
+        Menu {
+            Button("なし") { edit { set(&$0, nil) } }
             ForEach(Array(zip(Board.presets, [String(localized: "赤"), String(localized: "オレンジ"), String(localized: "黄"),
                                                  String(localized: "緑"), String(localized: "水色"), String(localized: "紫")])), id: \.0) { c, name in
-                Button { edit { b in for n in ns { b.setColor(n.id, c) } } } label: {
+                Button { edit { set(&$0, c) } } label: {
                     Label { Text(name) } icon: { Image(systemName: now == c ? "checkmark.circle.fill" : "circle.fill").foregroundStyle(Color(hex: Board.hex(c) ?? "")) }
                 }
             }
@@ -616,6 +659,7 @@ struct BoardView: View {
         }
         colors([n])
         Button { joining = n.id; selected = nil } label: { Label("つなぐ", systemImage: "arrow.right") }
+        Button { duplicate([n.id]) } label: { Label("複製", systemImage: "plus.square.on.square") }
         if b.edges.contains(where: { $0.from == n.id || $0.to == n.id }) { // which one: tapped on the board
             Button { cutting = true } label: { Label("線を外す", systemImage: "scissors") }
         }

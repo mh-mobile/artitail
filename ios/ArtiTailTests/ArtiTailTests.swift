@@ -773,3 +773,28 @@ import UniformTypeIdentifiers
     #expect(s.local("a1", 2)?.lastPathComponent == "a1-v2.MP4")
     #expect(s.local("b2", 1) == nil)
 }
+
+/// A board's copies, a line's arrows, its other way round and its color, as the file says them
+@Test func boardDuplicatesAndLineEnds() throws {
+    var b = try Board(Data(#"""
+    {"nodes":[{"id":"a","type":"text","text":"A","x":0,"y":0,"width":100,"height":50},
+              {"id":"b","type":"text","text":"B","x":200,"y":0,"width":20,"height":10},
+              {"id":"c","type":"text","text":"C","x":400,"y":0,"width":100,"height":50}],
+     "edges":[{"id":"e","fromNode":"a","toNode":"b","fromSide":"right"},{"id":"f","fromNode":"b","toNode":"c"}]}
+    """#.utf8))
+    let made = b.duplicate(["a", "b"])
+    #expect(made.count == 2 && b.nodes.count == 5 && b.edges.count == 3)
+    let ab = b.nodes.suffix(2)
+    #expect(ab.map(\.frame) == [CGRect(x: 30, y: 30, width: 100, height: 50), CGRect(x: 230, y: 30, width: 20, height: 10)]) // its size, though small
+    #expect(b.edges.last.map { [$0.from, $0.to] } == ab.map(\.id) && b.edges.last?.fromSide == "right")
+    b.setEnds("e", from: true, to: true)
+    #expect(b.edges[0].raw["fromEnd"] == .string("arrow") && b.edges[0].raw["toEnd"] == nil)
+    b.setEnds("e", from: false, to: false)
+    #expect(b.edges[0].raw["fromEnd"] == nil && b.edges[0].raw["toEnd"] == .string("none") && !b.edges[0].toArrow)
+    b.setEnds("e", from: false, to: true)
+    b.reverse("e")
+    #expect(b.edges[0].from == "b" && b.edges[0].to == "a" && b.edges[0].toSide == "right" && b.edges[0].fromSide == nil && b.edges[0].toArrow)
+    b.setEdgeColor("e", "4")
+    b.setEdgeColor("f", "#123456") // not a preset: none
+    #expect(b.edges[0].color == "4" && b.edges[1].color == nil)
+}
