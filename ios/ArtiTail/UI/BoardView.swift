@@ -37,6 +37,8 @@ struct BoardView: View {
     @GestureState private var panning = false
     @State private var past: [Board] = []
     @State private var next: [Board] = [] // undone: done again (やり直す) till another change
+    @State private var linking: (from: String, side: String, at: CGPoint)? // a line being drawn from a dot, to where the finger is
+    @GestureState private var drawing = false
     @State private var selected: String?
     @State private var many: Set<String> = [] // nodes selected together (more than one): moved, colored or deleted as one
     @State private var lassoing = false // 囲む: a drag around nodes asked for
@@ -65,6 +67,11 @@ struct BoardView: View {
                 Color(uiColor: .systemGroupedBackground)
                 if let b = current?.board {
                     plane(b)
+                    if let l = linking, let n = b.nodes.first(where: { $0.id == l.from }) {
+                        let p = Board.side(n.frame, l.side)
+                        Path { $0.move(to: CGPoint(x: p.x * scale + offset.x, y: p.y * scale + offset.y)); $0.addLine(to: l.at) }
+                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, dash: [6, 4])).allowsHitTesting(false)
+                    }
                     if let l = lasso {
                         let r = CGRect(x: min(l.from.x, l.to.x), y: min(l.from.y, l.to.y), width: abs(l.to.x - l.from.x), height: abs(l.to.y - l.from.y))
                         Rectangle().fill(Color.accentColor.opacity(0.1)).stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
@@ -81,6 +88,7 @@ struct BoardView: View {
                     ProgressView().frame(width: geo.size.width, height: geo.size.height)
                 }
             }
+            .coordinateSpace(.named("board"))
             .contentShape(Rectangle())
             .gesture(pan)
             .simultaneousGesture(pinch)
@@ -109,6 +117,7 @@ struct BoardView: View {
             }
         }
         .onChange(of: dragging) { _, on in if !on { ended() } }
+        .onChange(of: drawing) { _, on in if !on { linking = nil } } // cancelled (a call, a swipe from the edge): no onEnded
         .onChange(of: pinching) { _, on in if !on { pinchStart = nil; panStart = nil } } // a finger left on: the pan goes on from here
         .onChange(of: panning) { _, on in if !on { panStart = nil; if let l = lasso { around(l) } } }
         // saved or thrown away: nothing to undo to (undone back to the version itself: what was can be done again)
@@ -148,7 +157,10 @@ struct BoardView: View {
         Canvas { ctx, _ in edges(ctx, b, on, together) }.allowsHitTesting(false).accessibilityHidden(true)
         // the one selected over the others while it is (its place in the file stays)
         ForEach(near.filter { $0.type != "group" && $0.id != selected } + near.filter { $0.type != "group" && $0.id == selected }) { node($0) }
-        if editable, joining == nil, let s = selected, let n = b.nodes.first(where: { $0.id == s }) { handle(n) }
+        if editable, joining == nil, let s = selected, let n = b.nodes.first(where: { $0.id == s }) {
+            handle(n)
+            ForEach(["top", "right", "bottom", "left"], id: \.self) { dot(n, $0) }
+        }
     }
 
     private func node(_ n: Board.Node) -> some View {
@@ -254,6 +266,45 @@ struct BoardView: View {
                 })
             .position(x: n.frame.maxX * scale + offset.x, y: n.frame.maxY * scale + offset.y)
             .accessibilityHidden(true)
+    }
+
+    /// A dot on a side of the node selected: a line drawn from it, to another node or to a new note where it ends
+    private func dot(_ n: Board.Node, _ side: String) -> some View {
+        let p = Board.side(n.frame, side)
+        return Circle().fill(Color.accentColor).stroke(Color(uiColor: .systemBackground), lineWidth: 2.5).frame(width: 16, height: 16)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("board"))
+                .updating($drawing) { _, on, _ in on = true }
+                .onChanged { v in if pinchStart == nil { linking = (n.id, side, v.location) } }
+                .onEnded { v in linked(n.id, side, v.location, far: hypot(v.translation.width, v.translation.height) > 20) })
+            // a little out from the side: over a small node they hid it (it is moved by a drag on it)
+            .position(x: p.x * scale + offset.x + (side == "right" ? 14 : side == "left" ? -14 : 0),
+                      y: p.y * scale + offset.y + (side == "bottom" ? 14 : side == "top" ? -14 : 0))
+            .accessibilityHidden(true) // つなぐ, and a line's VoiceOver actions, do it
+    }
+
+    /// A line drawn from a side of a node, let go at (on the screen): joined to the node there, or (far enough from
+    /// the dot, on nothing) to a new note there, to write at once (taken back with its line if nothing is written)
+    private func linked(_ from: String, _ side: String, _ at: CGPoint, far: Bool) {
+        linking = nil
+        guard pinchStart == nil, let b = current?.board else { return }
+        let p = CGPoint(x: (at.x - offset.x) / scale, y: (at.y - offset.y) / scale)
+        let under = b.nodes.filter { $0.id != from && $0.frame.contains(p) }
+        if let to = under.last(where: { $0.type != "group" }) ?? under.last { // a note over a group: the note
+            edit { $0.connect(from, to.id, fromSide: side) }
+            selected = to.id
+            feel = Feel(.selection)
+        } else if far {
+            let w = 130.0, h = 60.0
+            let c = side == "right" ? CGPoint(x: p.x + w, y: p.y) : side == "left" ? CGPoint(x: p.x - w, y: p.y)
+                : side == "top" ? CGPoint(x: p.x, y: p.y - h) : CGPoint(x: p.x, y: p.y + h)
+            var n = ""
+            edit { n = $0.addNote(at: c); $0.connect(from, n, fromSide: side, toSide: Board.opposite[side]) }
+            selected = n
+            writing = Writing(id: n, text: "", new: true)
+            feel = Feel(.impact(weight: .light))
+        }
     }
 
     // MARK: moving around

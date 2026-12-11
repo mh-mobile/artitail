@@ -215,12 +215,27 @@ struct Board: Sendable, Equatable {
         edges.removeAll { $0.from == id || $0.to == id }
     }
 
-    /// An arrow from a to b (none if they are one, or already joined that way)
-    mutating func connect(_ a: String, _ b: String) {
+    /// An arrow from a to b (none if they are one, or already joined that way), from and to the sides given (none:
+    /// the ones facing each other, as drawn)
+    mutating func connect(_ a: String, _ b: String, fromSide: String? = nil, toSide: String? = nil) {
         guard a != b, !edges.contains(where: { $0.from == a && $0.to == b }),
               nodes.contains(where: { $0.id == a }), nodes.contains(where: { $0.id == b }) else { return }
-        edges.append(Edge(raw: ["id": .string(Board.newID()), "fromNode": .string(a), "toNode": .string(b)]))
+        var e = Edge(raw: ["id": .string(Board.newID()), "fromNode": .string(a), "toNode": .string(b)])
+        e.raw["fromSide"] = fromSide.map(JSON.string)
+        e.raw["toSide"] = toSide.map(JSON.string)
+        edges.append(e)
     }
+
+    /// The middle of a side of a node's frame (top, right, bottom, left)
+    static func side(_ r: CGRect, _ s: String) -> CGPoint {
+        switch s {
+        case "top": CGPoint(x: r.midX, y: r.minY)
+        case "bottom": CGPoint(x: r.midX, y: r.maxY)
+        case "left": CGPoint(x: r.minX, y: r.midY)
+        default: CGPoint(x: r.maxX, y: r.midY)
+        }
+    }
+    static let opposite = ["top": "bottom", "bottom": "top", "left": "right", "right": "left"]
 
     mutating func disconnect(_ edge: String) { edges.removeAll { $0.id == edge } }
 

@@ -798,3 +798,13 @@ import UniformTypeIdentifiers
     b.setEdgeColor("f", "#123456") // not a preset: none
     #expect(b.edges[0].color == "4" && b.edges[1].color == nil)
 }
+
+/// A line from a side (a dot dragged): the sides kept; none given, none written (drawn facing each other)
+@Test func boardConnectsFromASide() throws {
+    var b = try Board(Data(#"{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":100,"height":50},{"id":"b","type":"text","x":300,"y":0,"width":100,"height":50}],"edges":[]}"#.utf8))
+    b.connect("a", "b", fromSide: "bottom", toSide: "top")
+    b.connect("b", "a")
+    #expect(b.edges[0].fromSide == "bottom" && b.edges[0].toSide == "top")
+    #expect(b.edges[1].raw["fromSide"] == nil && b.edges[1].raw["toSide"] == nil)
+    #expect(Board.side(b.nodes[0].frame, "right") == CGPoint(x: 100, y: 25) && Board.opposite["left"] == "right")
+}
