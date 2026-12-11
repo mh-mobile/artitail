@@ -197,6 +197,14 @@ async function markSeen(a) {
   const i = all.findIndex(x => x.id === a.id);
   if (i >= 0 && all[i].unread) { all[i] = readHere(all[i]); apply(); }
 }
+async function markUnread(a) {
+  seenV.delete(a.id);
+  const r = await fetch(`/api/artifacts/${encodeURIComponent(a.id)}/seen`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ unread: true }) }).catch(() => null);
+  if (!r?.ok) return alert(r ? (await r.text()).trim() || t("エラー {0}", r.status) : t("送れませんでした"));
+  const i = all.findIndex(x => x.id === a.id);
+  if (i >= 0) { all[i] = { ...all[i], unread: true }; apply(); }
+}
 // A write's answer is the artifact as it is now: shown at once, even if the list refresh after it fails
 let puts = 0; // writes answered: a read sent before one may be older than it (fetchOne)
 function put(a) {

@@ -41,6 +41,12 @@ addEventListener("focus", () => { if (cur?.unread) show(); }); // looked at agai
 // ↑/↓ or j/k move through the list (not while typing).
 addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA|VIDEO)$/.test(document.activeElement?.tagName)) return;
+  // e 完了 / u 未読に戻す (あとで), on the one open, as the owner: then the next in the list (or none), so it isn't read again
+  if ((e.key === "e" || e.key === "u") && cur?.id === parseHash().id && aiSt?.owner && !e.repeat) {
+    const a = cur, i = items.findIndex(x => x.id === a.id), on = e.key === "u" || !a.done;
+    if (on) location.hash = (i < 0 ? null : items[i + 1] ?? items[i - 1])?.id ?? "";
+    return e.key === "e" ? setDoneOf(a) : markUnread(a);
+  }
   const d = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
   if (!d || !items.length) return;
   e.preventDefault();
