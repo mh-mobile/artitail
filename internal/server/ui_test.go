@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -174,5 +175,20 @@ func TestGzipped(t *testing.T) {
 	}
 	if rec := do(app, "GET", "/api/shares", "", "Accept-Encoding", "gzip"); rec.Header().Get("Content-Encoding") != "" {
 		t.Errorf("share links: %v", rec.Header())
+	}
+}
+
+// A board's text, ids and keys are anyone's on the tailnet, and the page is the trusted origin: 14-board.js puts
+// them in as text and keeps them in Maps, never as markup, an element's id or a selector.
+func TestBoardScriptMakesNoMarkup(t *testing.T) {
+	b, err := jsFiles.ReadFile("ui/js/14-board.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document\.write`, `createContextualFragment`, `DOMParser`,
+		`\.id\s*=[^=]`, `\bid:`, "querySelector\\w*\\(`", `\beval\(`, `new Function`, `javascript:`, `setAttribute\("on`, `srcdoc`} {
+		if regexp.MustCompile(w).Match(b) {
+			t.Errorf("14-board.js has %s", w)
+		}
 	}
 }

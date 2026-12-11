@@ -394,3 +394,20 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
   body:has(#ai[open]) #body:has(video) { padding-bottom:var(--aih, 0px); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+/* A board (14-board.js): its plane moved and scaled as one; its nodes and edges in the board's own units */
+#body .board { flex:1; position:relative; overflow:hidden; contain:strict; touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab; outline:none; --bline:#c7c7cc; --edge:#8e8e93; }
+#body .board.panning { cursor:grabbing; }
+#body .board .plane { position:absolute; left:0; top:0; transform-origin:0 0; }
+#body .board .n { position:absolute; box-sizing:border-box; overflow:hidden; white-space:pre-wrap; overflow-wrap:anywhere; font:15px/1.45 -apple-system, system-ui, sans-serif; color:var(--fg);
+  padding:10px 12px; border:2px solid var(--c, var(--bline)); border-radius:10px; background:color-mix(in srgb, var(--c, var(--card)) 12%, var(--card)); }
+#body .board .n.g { background:color-mix(in srgb, var(--c, var(--bline)) 10%, transparent); }
+#body .board .n.g > b { position:relative; font-size:17px; }
+#body .board .n.f { padding:0; display:flex; align-items:center; justify-content:center; }
+#body .board .n img { display:block; width:100%; height:100%; max-width:none; max-height:none; margin:0; object-fit:contain; pointer-events:none; }
+#body .board .n img.bg { position:absolute; inset:0; object-fit:cover; opacity:.5; }
+#body .board .n a { color:var(--link); }
+#body .board svg.edges { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; }
+#body .board svg text { font:15px -apple-system, system-ui, sans-serif; fill:var(--fg); text-anchor:middle; dominant-baseline:middle; paint-order:stroke; stroke:var(--stage); stroke-width:5px; stroke-linejoin:round; }
+#body .board .zoom { position:absolute; right:12px; bottom:12px; display:flex; gap:2px; padding:3px; border-radius:12px; background:var(--card); box-shadow:var(--card-shadow); }
+#body .board .zoom button { font-size:18px; }
+@media (prefers-color-scheme: dark) { #body .board { --bline:#48484a; } }

@@ -1,6 +1,9 @@
 // English for the page's Japanese texts (its t()), used when the device's language isn't Japanese. Keys are the
 // Japanese as the page has it; {0}, {1}… are filled in. i18n_test.go checks that every Japanese text has one here.
 const EN = {
+  "縮小": "Zoom out",
+  "拡大": "Zoom in",
+  "全体を表示": "Show all",
   "完了（{0}）": "Done ({0})",
   "完了": "Done",
   "完了にする": "Mark done",

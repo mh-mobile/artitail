@@ -99,6 +99,13 @@ function show() {
   $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? t("画像 {0} 枚", pics) : t(kind(ver.entry)), `v${ver.version}`, ago(ver.created), ver.created_by && (ver.bot ? t("{0}（{1}）", ver.created_by, t("ボット")) : ver.created_by), a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
   // The files origin comes with the list: nothing is built before it (a frame of "" is refused, and shown would keep it)
   if (!filesURL) return emptyViewer(t("読み込み中…"));
+  // A board is drawn here (14-board.js), on every show: it keeps where it was looked at, and takes a new version
+  if (kind(ver.entry) === "ボード" && !src) {
+    $("#full").href = fileURL(a.id, ver.version, ver.entry) + "?render";
+    const fresh = shown !== a.id + "/board"; // another artifact, the source, or 更新
+    shown = a.id + "/board";
+    return void board(a, ver, fresh);
+  }
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
   if (shown === a.id + "/" + ver.version + (src ? "/src" : "")) return;
   shown = a.id + "/" + ver.version + (src ? "/src" : "");
@@ -111,14 +118,14 @@ function show() {
     $("#body").replaceChildren(f);
     return;
   }
-  // Markdown and boards are viewed through the server's script-free rendering.
-  const url = fileURL(a.id, ver.version, ver.entry) + (["Markdown", "ボード"].includes(kind(ver.entry)) ? "?render" : "");
+  // Markdown is viewed through the server's script-free rendering.
+  const url = fileURL(a.id, ver.version, ver.entry) + (kind(ver.entry) === "Markdown" ? "?render" : "");
   $("#full").href = url;
   let v;
   switch (kind(ver.entry)) {
     // A link it opens in a new tab is an ordinary page there, not one in this sandbox (blank or broken). Safe: a page
     // of the files origin opened so is still sandboxed by that origin's own CSP, which also decides it for HTML.
-    case "HTML": case "Markdown": case "ボード": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"); break;
+    case "HTML": case "Markdown": v = el("iframe", { src: url, title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"); break;
     // #t=0.1 makes iOS paint the first frame instead of a black box before play.
     case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
     case "画像": {
