@@ -20,6 +20,7 @@ struct BoardView: View {
     @State private var stored: BoardDraft? // the version shown, as read (base: its number)
     @State private var failed: String?
     @State private var attempt = 0 // もう一度: read again
+    @State private var asked = "" // the version (and attempt) being read: what comes for another isn't kept
     @State private var scale: CGFloat = 1
     @State private var offset = CGPoint.zero // a board's point p is at p × scale + offset
     @State private var size = CGSize.zero
@@ -91,12 +92,17 @@ struct BoardView: View {
         .overlay(alignment: .top) { banner }
         .overlay(alignment: .bottom) { tools.padding(.bottom, 8) }
         .task(id: "\(ver.version)/\(attempt)") {
+            // Read apart from this task: opened again (its details known), SwiftUI cancels it as it starts while the
+            // board stays on the screen, and it was a spinner for good. What comes is kept unless another version (or
+            // もう一度) was asked for meanwhile.
+            let key = "\(ver.version)/\(attempt)", (id, ver, library) = (id, ver, library)
+            asked = key
+            let read = await Task { try await library.board(id, ver) }.result
+            guard asked == key else { return }
             do {
-                stored = BoardDraft(base: ver.version, name: ver.entry, board: try await library.board(id, ver))
+                stored = BoardDraft(base: ver.version, name: ver.entry, board: try read.get())
                 failed = nil
                 if !fitted { fit() }
-            } catch is CancellationError {
-            } catch let e as URLError where e.code == .cancelled { // another version, before this one came
             } catch {
                 failed = Library.say(error)
             }
