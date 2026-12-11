@@ -225,12 +225,19 @@ import Observation
         return try Board(Data(try await api.text(fileURL(files, id, ver.version, ver.entry)).utf8))
     }
 
-    /// The draft as it is now (a move: many times a second). Written to the phone as the app goes to the
+    /// The draft as it is now (a move: many times a second). Written to the phone a second after the last change
+    /// (an app ended without going to the background, a crash or an update, keeps it), and as the app goes to the
     /// background (keepDrafts); one saved or thrown away, at once, so it doesn't come back.
     func keep(_ id: String, draft: BoardDraft?) {
         drafts[id] = draft
-        if draft == nil { keepDrafts() }
+        draftsWrite?.cancel()
+        if draft == nil { return keepDrafts() }
+        draftsWrite = Task {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { keepDrafts() }
+        }
     }
+    @ObservationIgnored private var draftsWrite: Task<Void, Never>?
 
     /// The drafts written to the phone, in the app's own files
     func keepDrafts() {

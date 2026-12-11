@@ -694,6 +694,24 @@ import UniformTypeIdentifiers
     #expect(Library(api: api, drafts: file).drafts.isEmpty)
 }
 
+/// A draft is written a second after its last change too: an app ended without going to the background (a crash,
+/// an update) keeps it; thrown away meanwhile, it isn't written back
+@MainActor @Test func boardDraftsWrittenSoon() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "drafts-\(UUID().uuidString)/a.json")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let api = API(base: URL(string: "https://a.example")!)
+    let d = BoardDraft(base: 2, name: "b.canvas", board: try Board(Data(#"{"nodes":[]}"#.utf8)))
+    let lib = Library(api: api, drafts: file)
+    lib.keep("a", draft: d)
+    try await Task.sleep(for: .milliseconds(1400))
+    #expect(Library(api: api, drafts: file).drafts == ["a": d])
+    lib.keep("b", draft: d)
+    lib.keep("a", draft: nil)
+    lib.keep("b", draft: nil)
+    try await Task.sleep(for: .milliseconds(1400))
+    #expect(Library(api: api, drafts: file).drafts.isEmpty)
+}
+
 /// Handwriting is a file node with its PNG in the draft: kept on the phone with it, sent with the board when the
 /// board shows it (one drawn, then deleted, isn't), and after the save the draft keeps only what wasn't sent
 @MainActor @Test func boardSavesItsHandwriting() async throws {
