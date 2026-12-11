@@ -35,11 +35,10 @@ struct ArtifactView: View {
                 .navigationSubtitle(subtitle(a, ver)) // under the title, as Mail's: the page gets the rest
                 .toolbar { toolbar(a, ver) }
                 .overlay(alignment: .bottom) {
-                    if let p = library.saved.saving["\(a.id)/v\(ver.version)"] {
-                        VStack(alignment: .leading, spacing: 6) {
+                    if let f = library.saved.saving["\(a.id)/v\(ver.version)"] {
+                        ProgressView(value: f) {
                             Text("オフライン用に保存中").font(.footnote)
-                            ProgressView(p)
-                        }
+                        } currentValueLabel: { Text(f, format: .percent.precision(.fractionLength(0))) }
                         .padding().frame(maxWidth: 360).glassEffect(in: .rect(cornerRadius: 16)).padding()
                     }
                 }

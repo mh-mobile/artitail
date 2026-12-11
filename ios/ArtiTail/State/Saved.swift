@@ -17,8 +17,8 @@ import Observation
 
     /// Newest saved first
     private(set) var items: [Item] = []
-    /// Being saved, by Item.id: how far
-    private(set) var saving: [String: Progress] = [:]
+    /// Being saved, by Item.id: how far (0 to 1)
+    private(set) var saving: [String: Double] = [:]
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let dir: URL?
 
@@ -41,9 +41,17 @@ import Observation
         let item = Item(artifact: artifact, version: version, title: title, entry: entry, bytes: 0)
         guard let dir, saving[item.id] == nil, local(artifact, version) == nil else { return }
         let watch = Watch()
-        saving[item.id] = watch.progress
+        saving[item.id] = 0
+        // Read here, twice a second: a ProgressView given the Progress itself locked up the app with the download
+        // (SwiftUI's watching of it and the download's updating of it, each waiting on the other)
+        let ticks = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                if saving[item.id] != nil { saving[item.id] = watch.progress.fractionCompleted }
+            }
+        }
         tasks[item.id] = Task {
-            defer { saving[item.id] = nil; tasks[item.id] = nil }
+            defer { ticks.cancel(); saving[item.id] = nil; tasks[item.id] = nil }
             do {
                 // ponytail: a foreground download, the app open till it's done; a background URLSession if long ones need it
                 let (tmp, response) = try await URLSession.shared.download(from: url, delegate: watch)
