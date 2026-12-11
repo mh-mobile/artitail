@@ -57,7 +57,9 @@ struct ArtifactView: View {
             } else if let row = library.rows.first(where: { $0.id == id }) { // its picture while it loads, as Content's
                 Cover(id: id, version: row.version, kind: Kind(of: row.entry), picture: row.image != nil)
                     .overlay { ProgressView().controlSize(.large).tint(.white).offset(y: 110) }
-                    .ignoresSafeArea()
+                    // where the page's goes (as page()): under the whole screen, it reached under the list beside it
+                    // (open), its picture off the middle, then moved there, and the list took its colors (a flicker)
+                    .ignoresSafeArea(edges: [.bottom, .trailing])
                     .accessibilityHidden(true)
             } else {
                 ProgressView()
