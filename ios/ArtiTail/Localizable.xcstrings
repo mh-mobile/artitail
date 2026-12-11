@@ -2409,6 +2409,16 @@
           }
         }
       }
+    },
+    "グループの名前": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group name"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

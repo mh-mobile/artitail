@@ -528,7 +528,7 @@ function bdWrite(nid, added, lid) {
     if (e.key === "Escape") { e.preventDefault(); end(false); }
     else if (e.key === "Enter" && mod) { e.preventDefault(); end(true); }
     else if (e.key === "s" && mod) { e.preventDefault(); end(true); bdSave(); }
-    else if (e.key === "Tab" && !e.shiftKey && !mod && lid === undefined) { e.preventDefault(); end(true); if (bd.at.has(nid)) bdNext(nid); } // left empty: taken back, none after it
+    else if (e.key === "Tab" && !e.shiftKey && !mod && lid === undefined && bd.at.get(nid)?.type === "text") { e.preventDefault(); end(true); if (bd.at.has(nid)) bdNext(nid); } // left empty: taken back, none after it
   });
   ta.addEventListener("blur", () => end(true));
 }
@@ -596,14 +596,18 @@ function bdDuplicate() {
   });
   bdPick([...copy.values()]);
 }
-// A group around the nodes selected (20 out from them: a node that close is taken in too), under them all (first:
-// under a group it goes around too), its name being written
+// A group around the nodes selected (20 out from them: a node that close is taken in too), its name being written.
+// Before the first group selected (under it), else last: over a group it is in (notes are over all groups anyway)
 function bdGroup() {
   const ns = [...bd.many.size ? bd.many : [bd.sel]].map(id => bd.at.get(id)).filter(Boolean), gid = bdNewID();
   if (!ns.length) return;
   const x = Math.min(...ns.map(n => n.x)) - 20, y = Math.min(...ns.map(n => n.y)) - 20;
   const w = Math.max(...ns.map(n => n.x + n.width)) + 20 - x, h = Math.max(...ns.map(n => n.y + n.height)) + 20 - y;
-  bdEdit(b => { (b.nodes ||= []).unshift({ id: gid, type: "group", label: "", x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) }); });
+  const ids = new Set(ns.map(n => n.id));
+  bdEdit(b => {
+    const i = (b.nodes ||= []).findIndex(n => n?.type === "group" && ids.has(n.id));
+    b.nodes.splice(i < 0 ? b.nodes.length : i, 0, { id: gid, type: "group", label: "", x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h) });
+  });
   bdSelect(gid);
   bdWrite(gid);
 }

@@ -127,7 +127,7 @@ struct BoardView: View {
         .onChange(of: current?.board.edges.contains { $0.id == line } ?? false) { _, there in if !there { line = nil } } // taken off, or undone
         .sheet(item: $writing) { w in
             // cancelled: as it was (written as the app went to the background, too)
-            BoardText(text: w.text, title: w.line ? "線の文字" : "メモ") { t in written(w, t) } cancelled: { kept in
+            BoardText(text: w.text, title: w.line ? "線の文字" : current?.board.nodes.first { $0.id == w.id }?.type == "group" ? "グループの名前" : "メモ") { t in written(w, t) } cancelled: { kept in
                 if w.new { unadd(w.id) } else if kept { edit(w.put(w.text)) } // else nothing to put back (a version come meanwhile may have changed it)
                 if let from = w.from, draft?.board == from.board { library.keep(id, draft: nil) } // written as the app went away, on the one read
             }

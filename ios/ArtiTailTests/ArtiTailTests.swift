@@ -813,10 +813,12 @@ import UniformTypeIdentifiers
     var b = try Board(Data(#"{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":100,"height":50},{"id":"b","type":"text","x":300,"y":200,"width":100,"height":50},{"id":"c","type":"text","x":900,"y":900,"width":10,"height":10}],"edges":[]}"#.utf8))
     let made = b.group(["a", "b"])
     let g = try #require(made)
-    #expect(b.nodes.first?.id == g && b.nodes.first?.type == "group") // under them
-    #expect(b.nodes.first?.frame == CGRect(x: -20, y: -20, width: 440, height: 290))
+    #expect(b.nodes.last?.id == g && b.nodes.last?.type == "group") // over a group they are in
+    #expect(b.nodes.last?.frame == CGRect(x: -20, y: -20, width: 440, height: 290))
+    let around = b.group([g, "c"]) // a group of a group: under it
+    #expect(b.nodes.firstIndex { $0.id == around } == b.nodes.firstIndex { $0.id == g }.map { $0 - 1 })
     let none = b.group(["gone"])
-    #expect(none == nil && b.nodes.count == 4)
+    #expect(none == nil && b.nodes.count == 5)
 }
 
 @Test func boardJoinsNotItsOwnGroup() throws {
