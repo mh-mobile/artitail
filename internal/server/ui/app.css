@@ -415,6 +415,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
   background:linear-gradient(135deg, transparent 55%, var(--accent) 55%); }
 #body .board .dot { position:absolute; z-index:1; width:calc(16px / var(--k, 1)); height:calc(16px / var(--k, 1)); margin:calc(-8px / var(--k, 1)) 0 0 calc(-8px / var(--k, 1));
   box-sizing:border-box; border-radius:50%; background:var(--accent); border:calc(3px / var(--k, 1)) solid var(--stage); cursor:crosshair; touch-action:none; } /* drawn from: a line */
+#body .board svg.edges path.guide { stroke:#e5484d; stroke-width:calc(1px / var(--k, 1)); fill:none; }
 #body .board svg.edges path.draft { stroke:var(--accent); stroke-width:calc(2.5px / var(--k, 1)); stroke-dasharray:calc(6px / var(--k, 1)); }
 #body .board textarea.write { position:absolute; box-sizing:border-box; z-index:2; margin:0; resize:none; font:15px/1.45 -apple-system, system-ui, sans-serif; padding:10px 12px;
   border:2px solid var(--accent); border-radius:10px; background:var(--card); color:var(--fg); outline:none; user-select:text; -webkit-user-select:text; cursor:text; }
@@ -434,6 +435,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #body .board .bar .ok { color:#30a46c; padding:0 6px; font-weight:600; }
 #body .board .bar button:not(.iconbtn), #body .board .tools button:not(.iconbtn), #body .board .tools a.btn {
   display:inline-flex; align-items:center; gap:4px; padding:7px 12px; border:0; border-radius:10px; background:var(--fill); color:var(--fg); font:inherit; font-weight:600; text-decoration:none; cursor:pointer; }
+#body .board .tools select { padding:7px 8px; border:0; border-radius:10px; background:var(--fill); color:var(--fg); font:inherit; font-weight:600; cursor:pointer; }
 #body .board .go { background:var(--accent) !important; color:#fff !important; }
 #body .board .danger { color:var(--danger) !important; }
 #body .board button:disabled { opacity:.45; cursor:default; }

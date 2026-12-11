@@ -234,16 +234,28 @@ function bdMount() {
         const moving = new Set(); // each once: a group takes what is in it
         for (const o of g.ids.map(id => bd.at.get(id)).filter(Boolean)) for (const m of bd.at.values()) if (m === o || o.type === "group" && bdInside(m, o)) moving.add(m);
         g.moving = [...moving].map(m => [m, m.x, m.y]);
+        // to snap to: the sides and middles of the others; from: those of what is dragged
+        const others = [...bd.at.values()].filter(m => !moving.has(m)), ms = [...moving];
+        g.xs = others.flatMap(m => [m.x, m.x + m.width / 2, m.x + m.width]);
+        g.ys = others.flatMap(m => [m.y, m.y + m.height / 2, m.y + m.height]);
+        g.box = [Math.min(...ms.map(m => m.x)), Math.min(...ms.map(m => m.y)), Math.max(...ms.map(m => m.x + m.width)), Math.max(...ms.map(m => m.y + m.height))];
       }
       if (g.size) {
         const n = bd.at.get(g.nid);
         Object.assign(n, { width: Math.max(60, Math.round(g.start[0] + dx)), height: Math.max(40, Math.round(g.start[1] + dy)) });
         bdPlace(bd.els.get(n.id), n);
-      } else for (const [m, x0, y0] of g.moving) {
-        Object.assign(m, { x: Math.round(x0 + dx), y: Math.round(y0 + dy) });
-        bdPlace(bd.els.get(m.id), m);
+        bdEdges();
+      } else {
+        const s = e.altKey ? {} : bdSnap(g, dx, dy); // ⌥: where it is let go
+        for (const [m, x0, y0] of g.moving) {
+          Object.assign(m, { x: Math.round(x0 + dx + (s.x?.v || 0)), y: Math.round(y0 + dy + (s.y?.v || 0)) });
+          bdPlace(bd.els.get(m.id), m);
+        }
+        bdEdges();
+        const { y: vy, x: vx, k } = bd.view, w = box.clientWidth, h = box.clientHeight;
+        if (s.x) bd.svg.append(svgEl("path", { class: "guide", d: `M${s.x.at} ${-vy / k}V${(h - vy) / k}` }));
+        if (s.y) bd.svg.append(svgEl("path", { class: "guide", d: `M${-vx / k} ${s.y.at}H${(w - vx) / k}` }));
       }
-      bdEdges();
     } else if (pan?.pointer === e.pointerId) {
       const dx = x - pan.from[0], dy = y - pan.from[1];
       // Captured only once it moves: a click on a link in a node still opens it
@@ -596,6 +608,17 @@ function bdDuplicate() {
   });
   bdPick([...copy.values()]);
 }
+// What is dragged (g, moved by dx, dy) snapped to another node: a side or the middle of it within 6 px (on the screen)
+// of one of its own; for each way, how much more (v) and where it lines up (at)
+function bdSnap(g, dx, dy) {
+  const near = 6 / bd.view.k, [x0, y0, x1, y1] = g.box;
+  const fit = (lo, hi, d, to) => {
+    let best;
+    for (const a of [lo, (lo + hi) / 2, hi]) for (const b of to) { const v = b - (a + d); if (Math.abs(v) <= near && (!best || Math.abs(v) < Math.abs(best.v))) best = { v, at: b }; }
+    return best;
+  };
+  return { x: fit(x0, x1, dx, g.xs), y: fit(y0, y1, dy, g.ys) };
+}
 // A group around the nodes selected (20 out from them: a node that close is taken in too), its name being written.
 // Before the first group selected (under it), else last: over a group it is in (notes are over all groups anyway)
 function bdGroup() {
@@ -610,6 +633,28 @@ function bdGroup() {
   });
   bdSelect(gid);
   bdWrite(gid);
+}
+// The nodes selected lined up (left, center, right, top, middle, bottom) or spread evenly (h, v) within what they
+// cover, a group with what is in it; one in a group selected goes with it
+const BOARD_ALIGN = [["left", "左揃え"], ["center", "左右中央"], ["right", "右揃え"], ["top", "上揃え"], ["middle", "上下中央"], ["bottom", "下揃え"], ["h", "横に等間隔"], ["v", "縦に等間隔"]];
+function bdAlign(how) {
+  bdEdit(b => {
+    const ns = (b.nodes || []).filter(n => n && isNum(n.x) && isNum(n.y) && isNum(n.width) && isNum(n.height)), sel = ns.filter(n => bd.many.has(n.id));
+    const top = sel.filter(n => !sel.some(g => g !== n && g.type === "group" && bdInside(n, g)));
+    if (top.length < 2) return;
+    const L = Math.min(...top.map(n => n.x)), R = Math.max(...top.map(n => n.x + n.width)), T = Math.min(...top.map(n => n.y)), B = Math.max(...top.map(n => n.y + n.height));
+    const d = new Map();
+    if (how === "h" || how === "v") {
+      const [pos, len, lo, hi] = how === "h" ? ["x", "width", L, R] : ["y", "height", T, B];
+      const s = [...top].sort((a, c) => a[pos] - c[pos]), gap = (hi - lo - s.reduce((t, n) => t + n[len], 0)) / (s.length - 1);
+      let at = lo;
+      for (const n of s) { const v = Math.round(at - n[pos]); d.set(n, how === "h" ? [v, 0] : [0, v]); at += n[len] + gap; }
+    } else for (const n of top) d.set(n, { left: [L - n.x, 0], center: [Math.round((L + R - n.width) / 2 - n.x), 0], right: [R - n.width - n.x, 0],
+      top: [0, T - n.y], middle: [0, Math.round((T + B - n.height) / 2 - n.y)], bottom: [0, B - n.height - n.y] }[how]);
+    const moves = new Map(); // planned on where they were
+    for (const [o, v] of d) for (const m of ns) if (m === o || o.type === "group" && bdInside(m, o)) moves.set(m, v);
+    for (const [m, [dx, dy]] of moves) { m.x += dx; m.y += dy; }
+  });
 }
 // The nodes selected moved by (dx, dy) (the arrow keys; a group takes what is in it), one undo step each
 function bdNudge(dx, dy) {
@@ -711,7 +756,10 @@ function bdBars() {
   else if (bd.cutting) tools.push(el("span", { textContent: t("外す線をクリック") }), b(t("やめる"), () => { bd.cutting = false; bdBars(); }));
   else if (bd.lasso) tools.push(el("span", { textContent: t("囲むところをドラッグ") }), b(t("やめる"), () => { bd.lasso = false; bdBars(); }));
   else if (many.length) tools.push(b("✕", () => bdSelect(null), "iconbtn", tip(t("選択をやめる"))), el("span", { textContent: t("{0} 個", many.length) }),
-    colors(many), b(t("複製"), bdDuplicate, "", tip(t("複製（⌘D）"))), b(t("グループにする"), bdGroup, "", tip(t("グループにする（⌘G）"))), b(t("削除"), () => bdDelete(...many.map(m => m.id)), "danger"));
+    colors(many), b(t("複製"), bdDuplicate, "", tip(t("複製（⌘D）"))), b(t("グループにする"), bdGroup, "", tip(t("グループにする（⌘G）"))),
+    el("select", { className: "align", ariaLabel: t("整列"), onchange: e => { const v = e.target.value; e.target.value = ""; bdAlign(v); } },
+      el("option", { value: "", textContent: t("整列"), disabled: true, selected: true }), ...BOARD_ALIGN.map(([v, name]) => el("option", { value: v, textContent: t(name) }))),
+    b(t("削除"), () => bdDelete(...many.map(m => m.id)), "danger"));
   else if (line) {
     // Its ends: no arrow, one (at the end it goes to), both; or the other way round
     const ends = (from, to) => bdEdit(x => { const m = bdLine(x, bd.line); if (!m) return; if (from === "arrow") m.fromEnd = from; else delete m.fromEnd; if (to === "none") m.toEnd = to; else delete m.toEnd; });

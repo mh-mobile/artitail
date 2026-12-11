@@ -655,6 +655,13 @@ struct BoardView: View {
                     colors(several)
                     Button { duplicate(Set(several.map(\.id))) } label: { Label("複製", systemImage: "plus.square.on.square") }
                     Button { group(Set(several.map(\.id))) } label: { Label("グループにする", systemImage: "rectangle.3.group") }
+                    Menu {
+                        let ids = Set(several.map(\.id))
+                        ForEach([[("左揃え", "left"), ("左右中央", "center"), ("右揃え", "right"), ("上揃え", "top"), ("上下中央", "middle"), ("下揃え", "bottom")],
+                                 [("横に等間隔", "h"), ("縦に等間隔", "v")]], id: \.first?.1) { part in
+                            Section { ForEach(part, id: \.1) { name, how in Button(LocalizedStringKey(name)) { edit { $0.align(ids, how) } } } }
+                        }
+                    } label: { Label("整列", systemImage: "align.horizontal.left") }
                     Button(role: .destructive) {
                         edit { b in for n in several { b.delete(n.id) } }
                         many = []

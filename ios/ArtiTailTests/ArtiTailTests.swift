@@ -821,6 +821,22 @@ import UniformTypeIdentifiers
     #expect(none == nil && b.nodes.count == 5)
 }
 
+@Test func boardAlignsAndSpreads() throws {
+    let src = #"{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":100,"height":50},{"id":"b","type":"text","x":300,"y":40,"width":60,"height":50},{"id":"c","type":"text","x":500,"y":100,"width":100,"height":80},{"id":"g","type":"group","x":280,"y":20,"width":100,"height":90}],"edges":[]}"#
+    var b = try Board(Data(src.utf8))
+    b.align(["a", "c", "g"], "left") // g takes b along
+    #expect(b.nodes.map { $0.frame.minX } == [0, 20, 0, 0])
+    b = try Board(Data(src.utf8))
+    b.align(["a", "b", "c"], "h") // 0…600: 260 of nodes, 2 gaps of 170
+    #expect(b.nodes.map { $0.frame.minX } == [0, 270, 500, 280])
+    b = try Board(Data(src.utf8))
+    b.align(["a", "c"], "bottom")
+    #expect(b.nodes.map { $0.frame.maxY } == [180, 90, 180, 110])
+    b = try Board(Data(src.utf8))
+    b.align(["g", "b"], "left") // b goes with g: one alone, nothing
+    #expect(b.nodes.map { $0.frame.minX } == [0, 300, 500, 280])
+}
+
 @Test func boardJoinsNotItsOwnGroup() throws {
     let b = try Board(Data(#"{"nodes":[{"id":"g","type":"group","x":0,"y":0,"width":500,"height":300},{"id":"a","type":"text","x":20,"y":20,"width":100,"height":50},{"id":"b","type":"text","x":300,"y":20,"width":100,"height":50},{"id":"h","type":"group","x":600,"y":0,"width":300,"height":300}],"edges":[]}"#.utf8))
     #expect(b.joinable(from: "a", at: CGPoint(x: 350, y: 40))?.id == "b") // a note in it

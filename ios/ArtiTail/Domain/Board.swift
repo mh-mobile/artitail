@@ -300,6 +300,45 @@ struct Board: Sendable, Equatable {
         return id
     }
 
+    /// The nodes lined up (left, center, right, top, middle, bottom) or spread evenly (h, v) within what they cover,
+    /// a group with what is in it; one in a group of them goes with it
+    mutating func align(_ ids: Set<String>, _ how: String) {
+        let sel = nodes.filter { ids.contains($0.id) }
+        let top = sel.filter { n in !sel.contains { $0.id != n.id && $0.type == "group" && $0.frame.contains(n.frame) } }
+        guard top.count > 1 else { return }
+        let all = top.reduce(CGRect.null) { $0.union($1.frame) }
+        var d: [String: CGSize] = [:]
+        if how == "h" || how == "v" {
+            let h = how == "h", len = { (f: CGRect) in h ? f.width : f.height }, low = { (f: CGRect) in h ? f.minX : f.minY }
+            let s = top.sorted { low($0.frame) < low($1.frame) }
+            let gap = (len(all) - s.reduce(0) { $0 + len($1.frame) }) / CGFloat(s.count - 1)
+            var at = low(all)
+            for n in s {
+                let v = (at - low(n.frame)).rounded()
+                d[n.id] = h ? CGSize(width: v, height: 0) : CGSize(width: 0, height: v)
+                at += len(n.frame) + gap
+            }
+        } else {
+            for n in top {
+                let f = n.frame
+                d[n.id] = switch how {
+                case "left": CGSize(width: all.minX - f.minX, height: 0)
+                case "center": CGSize(width: (all.midX - f.midX).rounded(), height: 0)
+                case "right": CGSize(width: all.maxX - f.maxX, height: 0)
+                case "top": CGSize(width: 0, height: all.minY - f.minY)
+                case "middle": CGSize(width: 0, height: (all.midY - f.midY).rounded())
+                default: CGSize(width: 0, height: all.maxY - f.maxY)
+                }
+            }
+        }
+        var moves: [Int: CGSize] = [:] // planned on the frames as they were
+        for o in top {
+            guard let dd = d[o.id] else { continue }
+            for k in nodes.indices where nodes[k].id == o.id || o.type == "group" && o.frame.contains(nodes[k].frame) { moves[k] = dd }
+        }
+        for (k, dd) in moves { nodes[k].put(nodes[k].frame.offsetBy(dx: dd.width, dy: dd.height)) }
+    }
+
     /// An edge's words (none: no words)
     mutating func setLabel(_ edge: String, _ text: String) {
         guard let i = edges.firstIndex(where: { $0.id == edge }) else { return }
