@@ -375,7 +375,7 @@ function bdEdges() {
     const c = bdCurve(a, e.fromSide, b, e.toSide), col = boardColor(e.color) || "var(--edge)";
     const p = svgEl("path", { d: `M${f(c.px)} ${f(c.py)}C${f(c.c1x)} ${f(c.c1y)} ${f(c.c2x)} ${f(c.c2y)} ${f(c.qx)} ${f(c.qy)}`, fill: "none", "stroke-width": "2.5" });
     p.style.stroke = col;
-    if (e.id === bd.line && bd.line != null || bd.many.has(e.fromNode) && bd.many.has(e.toNode)) p.classList.add("on"); // between nodes selected together: it goes with them
+    if (e.id === bd.line && bd.line != null || bd.many.has(e.fromNode) || bd.many.has(e.toNode)) p.classList.add("on"); // to a node selected with others: moved (stretched) or deleted with it
     const hit = svgEl("path", { d: p.getAttribute("d"), class: "hit" }); // wider than it, to click
     bd.lines.set(hit, e.id);
     out.push(p, hit);

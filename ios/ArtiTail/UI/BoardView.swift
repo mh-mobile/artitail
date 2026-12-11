@@ -187,7 +187,7 @@ struct BoardView: View {
         return BoardInks.of(f, png)
     }
 
-    /// on: the line selected; together: nodes selected together (a line between them goes with them, drawn as selected)
+    /// on: the line selected; together: nodes selected together (a line to one of them is moved or deleted with it, drawn as selected)
     private func edges(_ ctx: GraphicsContext, _ b: Board, _ on: String?, _ together: Set<String>) {
         var at: [String: CGRect] = [:]
         for n in b.nodes where at[n.id] == nil { at[n.id] = n.frame }
@@ -201,7 +201,7 @@ struct BoardView: View {
             var path = Path()
             path.move(to: s(c.p0))
             path.addCurve(to: s(c.p3), control1: s(c.c1), control2: s(c.c2))
-            let lit = e.id == on || together.contains(e.from) && together.contains(e.to)
+            let lit = e.id == on || together.contains(e.from) || together.contains(e.to)
             let shade: GraphicsContext.Shading = lit ? .color(.accentColor) : Board.hex(e.color).map { .color(Color(hex: $0)) } ?? .style(.secondary)
             ctx.stroke(path, with: shade, lineWidth: lit ? max(3, 5 * scale) : max(1, 2.5 * scale))
             if e.toArrow { arrow(ctx, s(c.p3), from: s(c.c2), shade) }
