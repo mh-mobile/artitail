@@ -234,6 +234,14 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.deepEqual(parts.map(f=>f.name),['b.canvas','images/p.png']);
   assert.equal(parts[1].type,'image/png'); assert.equal((await parts[1].arrayBuffer()).byteLength,8);
   assert.equal(run('bd.draft'),null);
+  run('bdEdit(b => b.nodes[0].text="after")'); assert.equal(run('bd.draft.files'),undefined,'a picture saved is not sent again');
+  // Undone back to the version, then a newer one came: a redo brings the draft back on its own base (its save asks)
+  setup();
+  run('bdEdit(b => b.nodes[0].text = "mine")'); run('bdUndo()'); assert.equal(run('bd.draft'),null);
+  run('bd.read = structuredClone(bd.read); bd.read.nodes[1].text = "agent v2"; bd.v = bd.want = bd.latest = 2; bdShow()');
+  run('bdRedo()'); assert.equal(run('bd.draft.base'),1); assert.equal(run('bd.draft.board.nodes[0].text'),'mine');
+  run('bdEdit(b => b.nodes[0].text = "new")'); run('bdUndo()'); run('bdUndo()'); assert.equal(run('bd.draft'),null);
+  run('bdEdit(b => b.nodes[2].text = "fresh")'); assert.equal(run('bd.draft.base'),2,'a new change after an undo goes on from the version shown');
   // Pictures dropped on the board are pasted where they fell; anything else (or beside it) is left to be added
   setup();
   const pasteFn=run('bdPaste'), pastes=[];
@@ -246,9 +254,22 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.equal(drop([pic('a'),{name:'x.pdf',type:'application/pdf'}]),false,'a file that is no picture: added as files');
   assert.equal(drop([pic('a')],5,120),false,'beside the board');
   assert.equal(drop([]),false);
-  run('bd.writing=()=>{}'); assert.equal(drop([pic('a')]),false,'a note being written'); run('delete bd.writing');
-  assert.equal(pastes.length,2);
+  run('bd.writing=()=>{}'); assert.equal(drop([pic('a')]),true,'a note being written: kept, then the picture (bdPaste)'); run('delete bd.writing');
+  run('bd.want=0'); assert.equal(drop([pic('a')]),false,'an older version: added as files'); run('bd.want=bd.latest');
+  assert.equal(pastes.length,3);
   ctx.bdPaste=pasteFn;
+  // A picture converted while a note is written: the note is kept; while a node is dragged: put once it is let go
+  setup();
+  ctx.createImageBitmap=async()=>({width:200,height:100}); ctx.setTimeout=setTimeout;
+  ctx.document.createElement=()=>({getContext:()=>({drawImage(){},fillRect(){}}),toBlob:(cb,type)=>cb(new Blob(['x'],{type}))});
+  ctx.FileReader=class{readAsDataURL(){this.onload({target:{result:'data:image/webp;base64,AAAA'}});}};
+  run('bdWrite("a")'); run('bd.plane').querySelector('textarea').value='typed';
+  await run('bdPaste')({name:'p',type:'image/png'});
+  assert.equal(run('bd.writing'),null); assert.equal(run('bd.data.nodes[0].text'),'typed','the note written is kept');
+  assert.equal(run('bd.data.nodes.length'),4); assert.equal(run('bd.data.nodes[3].file').startsWith('images/'),true);
+  run('bd.drag={}'); const later=run('bdPaste')({name:'q',type:'image/png'});
+  await new Promise(r=>setTimeout(r,150)); assert.equal(run('bd.data.nodes.length'),4,'not while dragging');
+  run('bd.drag=null'); await later; assert.equal(run('bd.data.nodes.length'),5);
   console.log('Board storage: failure notice, memory fallback, latest-edit retry, cleanup and async publication passed.');
 
   // ID-based comparisons cover contents, geometry, connections, unknown fields and relative order.
@@ -307,10 +328,16 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   await run('bdConflict()');
   assert.ok(reads.includes('/files/test/2/b.canvas'));
   assert.match(flatten(modal()),/基準 v2/);button(modal(),'キャンセル').onclick();
-  // If the baseline is gone and wasn't cached, fail honestly and preserve all edits.
+  // If the baseline is gone and wasn't cached, say so; the draft can still be saved over the latest (pinned), not
+  // only thrown away, and throwing it away asks first
   ctx.fetch=async(url,options)=>url==='/api/artifacts/test'?jsonReply({artifact:{id:'test',version:3,versions:[{version:3,entry:'b.canvas'}]}}):fetchComparison(url,options);
-  await run('bdConflict()');assert.equal(button(modal(),'上書きして保存').disabled,true);
-  assert.match(flatten(modal()),/基準版が見つからない/);button(modal(),'キャンセル').onclick();
+  await run('bdConflict()');assert.equal(button(modal(),'上書きして保存').disabled,false);
+  assert.match(flatten(modal()),/基準版が見つからない.*比較せずに上書きできます/);
+  const kept=run('canon(bd.draft)');ctx.confirm=()=>false;button(modal(),'下書きを捨てる').onclick();
+  assert.equal(run('canon(bd.draft)'),kept,'not thrown away unasked');assert.ok(modal());
+  posts.length=0;button(modal(),'上書きして保存').onclick();await flush();
+  assert.deepEqual(posts,['3'],'saved over the latest seen');button(modal(),'キャンセル').onclick();
+  ctx.confirm=()=>true;
   ctx.fetch=fetchComparison;
   // An altered draft cannot be overwritten or discarded through a previously rendered confirmation.
   await run('bdConflict()');run('bdEdit(b=>b.nodes[0].text="newer local")');

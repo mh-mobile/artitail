@@ -86,9 +86,9 @@ enum BoardReviewError: LocalizedError {
 struct BoardConflictReview: Sendable {
     let request: BoardConflictRequest
     let latestVersion: Int
-    let latest: BoardChanges
-    let draft: BoardChanges
-    var shared: Set<String> { Set(latest.items.map(\.id)).intersection(draft.items.map(\.id)) }
+    let latest: BoardChanges? // nil: nothing to compare (the base deleted, or a version no board); still to save over
+    let draft: BoardChanges?
+    var shared: Set<String> { Set(latest?.items.map(\.id) ?? []).intersection(draft?.items.map(\.id) ?? []) }
 }
 
 /// Compare raw fields, without normalizing away extension data or interpreting content as markup.

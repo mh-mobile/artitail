@@ -325,8 +325,12 @@ import Observation
     func review(_ request: BoardConflictRequest, files: URL) async throws -> BoardConflictReview {
         guard isCurrent(request) else { throw BoardReviewError.stale }
         let a = try await api.artifact(request.artifact).artifact
-        guard a.id == request.artifact, let base = a.at(request.draft.base), let latest = a.at(a.version),
-              Kind(of: base.entry) == .board, Kind(of: latest.entry) == .board else { throw BoardReviewError.unavailable }
+        guard a.id == request.artifact, let latest = a.at(a.version) else { throw BoardReviewError.unavailable }
+        // Won't pass by trying again: no comparison, but the draft can still be saved over the latest (not only thrown away)
+        guard let base = a.at(request.draft.base), Kind(of: base.entry) == .board, Kind(of: latest.entry) == .board else {
+            guard isCurrent(request) else { throw BoardReviewError.stale }
+            return BoardConflictReview(request: request, latestVersion: latest.version, latest: nil, draft: nil)
+        }
         func read(_ version: VersionInfo) async throws -> Board {
             let text = try await api.text(fileURL(files, request.artifact, version.version, version.entry))
             return try BoardChanges.read(Data(text.utf8))
@@ -343,12 +347,6 @@ import Observation
     func saveReviewed(_ review: BoardConflictReview) async throws -> Artifact {
         guard isCurrent(review.request) else { throw BoardReviewError.stale }
         return try await save(review.request.artifact, review.request.draft, over: review.latestVersion)
-    }
-
-    func settleReviewed(_ review: BoardConflictReview, saved version: Int) {
-        // As a normal save: edits made while uploading go on the version saved; a draft on another base (one thrown
-        // away and made again) is left as it is, by settle's own check
-        settle(review.request.artifact, review.request.draft, saved: version)
     }
 
     func edit(_ id: String, title: String?, description: String?, tags: [String]?, project: String?) async throws {

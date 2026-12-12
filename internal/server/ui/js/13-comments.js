@@ -120,7 +120,7 @@ async function cmSend(method, path, body) {
 let cmOff = "";
 function cmSelected() {
   const v = +aiFor.split("/")[1];
-  if (!bd?.box.isConnected || !bd.read || bd.art !== idOf(aiFor) || bd.v !== v || bd.many.size) return null;
+  if (!bd?.box.isConnected || !bd.read || bd.art !== idOf(aiFor) || bd.v !== v || !bdOnLatest() || bd.many.size) return null; // as the phone: on the latest only
   return (bd.line != null ? bdLine(bd.read, bd.line) && { edge: bd.line } : bd.sel && bdNode(bd.read, bd.sel) && { node: bd.sel }) || null;
 }
 const cmKey = on => on ? bd.art + "/" + JSON.stringify(on) : "";
@@ -132,7 +132,7 @@ function cmOn() {
 function cmOnShow() {
   const on = cmOn(), p = $("#cm-on");
   p.hidden = !on;
-  if (on) $("#cm-on span").textContent = t("{0} へのコメントになります", bdSpot(on, bd.data));
+  if (on) $("#cm-on span").textContent = t("{0} へのコメントになります", bdSpot(on, bd.read)); // named as in the version it is about, not as the draft has it
 }
 $("#cm-on button").addEventListener("click", () => { cmOff = cmKey(cmSelected()); cmOnShow(); });
 async function cmAdd() {

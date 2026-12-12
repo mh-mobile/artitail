@@ -1126,15 +1126,15 @@ private actor ConflictServer: Transport {
     let request = try #require(lib.conflictRequest("a", draft: draft))
     let review = try await lib.review(request, files: URL(string: "https://files.example")!)
     #expect(review.latestVersion == 2)
-    #expect(review.draft.items.first { $0.id == "node/n" }?.fields.first { $0.id == "text" }?.before == .string("persisted base"))
-    #expect(review.draft.items.first { $0.id == "node/n" }?.fields.first { $0.id == "text" }?.after == .string("restored old version"))
+    #expect(review.draft?.items.first { $0.id == "node/n" }?.fields.first { $0.id == "text" }?.before == .string("persisted base"))
+    #expect(review.draft?.items.first { $0.id == "node/n" }?.fields.first { $0.id == "text" }?.after == .string("restored old version"))
     #expect(lib.drafts["a"] == draft)
     // Even a misleading cache must not replace the actual persisted base.
     draft.was = restored
     lib.keep("a", draft: draft)
     let second = try #require(lib.conflictRequest("a", draft: draft))
     let cached = try await lib.review(second, files: URL(string: "https://files.example")!)
-    #expect(cached.draft.items.first { $0.id == "node/n" }?.fields.first { $0.id == "text" }?.before == .string("persisted base"))
+    #expect(cached.draft?.items.first { $0.id == "node/n" }?.fields.first { $0.id == "text" }?.before == .string("persisted base"))
     await server.configure(latest: 3)
     await lib.open("a") // live metadata has advanced after the review
     #expect(lib.details["a"]?.version == 3)
@@ -1156,11 +1156,15 @@ private actor ConflictServer: Transport {
     let draft = BoardDraft(base: 1, name: "b.canvas", board: Board())
     lib.keep("a", draft: draft)
     let request = try #require(lib.conflictRequest("a", draft: draft))
-    for missing in [true, false] {
-        await server.configure(missingBase: missing, failBase: !missing)
-        do { _ = try await lib.review(request, files: URL(string: "https://files.example")!); Issue.record("Expected missing base to fail") }
-        catch { #expect(lib.drafts["a"] == draft && lib.isCurrent(request)) }
-    }
+    // The base deleted: nothing to compare, but the draft can be saved over the latest, not only thrown away
+    await server.configure(missingBase: true)
+    let bare = try await lib.review(request, files: URL(string: "https://files.example")!)
+    #expect(bare.latest == nil && bare.draft == nil && bare.latestVersion == 2 && bare.shared.isEmpty)
+    #expect(lib.drafts["a"] == draft && lib.isCurrent(request))
+    // It couldn't be read: that may pass, so try again
+    await server.configure(failBase: true)
+    do { _ = try await lib.review(request, files: URL(string: "https://files.example")!); Issue.record("Expected a failed read to fail") }
+    catch { #expect(lib.drafts["a"] == draft && lib.isCurrent(request)) }
     await server.configure()
     _ = try await lib.review(request, files: URL(string: "https://files.example")!)
     #expect(lib.drafts["a"] == draft)
@@ -1182,7 +1186,7 @@ private actor ConflictServer: Transport {
     #expect(await server.requests.allSatisfy { $0.httpMethod != "POST" })
     let replacement = BoardDraft(base: 2, name: "b.canvas", board: Board())
     lib.keep("a", draft: replacement)
-    lib.settleReviewed(review, saved: 3) // a draft on another base is not the one saved: left as it is
+    lib.settle(review.request.artifact, review.request.draft, saved: 3) // a draft on another base is not the one saved: left as it is
     #expect(lib.drafts["a"] == replacement && lib.drafts["b"] == draft)
     lib.keep("a", draft: draft)
     let fresh = try #require(lib.conflictRequest("a", draft: draft))
@@ -1198,7 +1202,7 @@ private actor ConflictServer: Transport {
     let review = try await lib.review(request, files: URL(string: "https://files.example")!)
     let edited = BoardDraft(base: 1, name: "b.canvas", board: try Board(Data(#"{"nodes":[{"id":"n","type":"text","text":"later","x":0,"y":0,"width":10,"height":10}]}"#.utf8)))
     lib.keep("a", draft: edited) // edited while the overwrite was on its way
-    lib.settleReviewed(review, saved: 3)
+    lib.settle(review.request.artifact, review.request.draft, saved: 3)
     #expect(lib.drafts["a"]?.base == 3 && lib.drafts["a"]?.board == edited.board) // not left on v1, to conflict with its own save
 }
 

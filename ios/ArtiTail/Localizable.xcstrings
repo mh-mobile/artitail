@@ -1194,16 +1194,6 @@
         }
       }
     },
-    "保存する間に新しい版が出ました": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A new version came out meanwhile"
-          }
-        }
-      }
-    },
     "書く": {
       "localizations": {
         "en": {
@@ -3028,6 +3018,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "比較せずに上書きできます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can save over it without the comparison."
+          }
+        }
+      }
+    },
+    "下書きを捨てますか？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard the draft?"
+          }
+        }
+      }
+    },
+    "%lld 件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld found"
           }
         }
       }

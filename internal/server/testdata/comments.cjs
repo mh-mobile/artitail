@@ -3,7 +3,7 @@ class Element { constructor(tag='div',props={},...children){Object.assign(this,{
 const elements=new Map(), pending=[];
 let poll;
 const $=k=>{if(!elements.has(k))elements.set(k,new Element());return elements.get(k)};
-const ctx=vm.createContext({$,el:(...a)=>{const e=new Element(...a);if(e.id)elements.set('#'+e.id,e);return e},t:(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),ago:s=>s,mmss:s=>s,cur:null,aiSt:{owner:true},document:{visibilityState:'visible'},setInterval:f=>{poll=f},AbortController,matchMedia:()=>({matches:false}),navigator:{},fetch:(url,opts)=>new Promise(resolve=>pending.push({url,opts,resolve})),Set,console,aiFor:'',bd:null,idOf:s=>s.split('/')[0],bdNode:(b,id)=>b.nodes.find(n=>n.id===id),bdLine:(b,id)=>b.edges.find(e=>e.id===id),bdSpot:c=>c.node?'メモ「'+c.node+'」':'線'});
+const ctx=vm.createContext({$,el:(...a)=>{const e=new Element(...a);if(e.id)elements.set('#'+e.id,e);return e},t:(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),ago:s=>s,mmss:s=>s,cur:null,aiSt:{owner:true},document:{visibilityState:'visible'},setInterval:f=>{poll=f},AbortController,matchMedia:()=>({matches:false}),navigator:{},fetch:(url,opts)=>new Promise(resolve=>pending.push({url,opts,resolve})),Set,console,aiFor:'',bd:null,idOf:s=>s.split('/')[0],bdNode:(b,id)=>b.nodes.find(n=>n.id===id),bdLine:(b,id)=>b.edges.find(e=>e.id===id),bdSpot:c=>c.node?'メモ「'+c.node+'」':'線',bdOnLatest:()=>ctx.bd.want===ctx.bd.latest});
 vm.runInContext(fs.readFileSync('ui/js/13-comments.js','utf8'),ctx);
 const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r));
 (async()=>{
@@ -39,10 +39,12 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  poll();assert.equal(pending.length,1,'an aborted request must not block reopening');
  pending.shift().resolve({ok:true,json:async()=>({delivery:null})});await flush();
  // The node (line) selected goes with a comment only when the version it goes on has it, and till 指定をやめる
- ctx.bd={box:{isConnected:true},read:{nodes:[{id:'n1'}],edges:[{id:'e1'}]},data:null,art:'b',v:2,many:new Set(),sel:'n2',line:null};ctx.aiFor='b/2';
+ ctx.bd={box:{isConnected:true},read:{nodes:[{id:'n1'}],edges:[{id:'e1'}]},data:null,art:'b',v:2,want:2,latest:2,many:new Set(),sel:'n2',line:null};ctx.aiFor='b/2';
  assert.equal(evalJS('cmOn()'),null,'a node only in the draft');
  ctx.bd.sel='n1';assert.equal(evalJS('JSON.stringify(cmOn())'),'{"node":"n1"}');
  evalJS('cmOnShow()');assert.equal($('#cm-on').hidden,false);
+ const spot=ctx.bdSpot;ctx.bdSpot=(c,b)=>b===ctx.bd.read?'as read':'as drafted';evalJS('cmOnShow()');assert.match($('#cm-on span').textContent,/as read/,'named as in the version');ctx.bdSpot=spot;
+ Object.assign(ctx.bd,{v:1,want:1});ctx.aiFor='b/1';assert.equal(evalJS('cmOn()'),null,'an older version shown (the selection kept from the latest)');Object.assign(ctx.bd,{v:2,want:2});ctx.aiFor='b/2';
  ctx.aiFor='b/1';assert.equal(evalJS('cmOn()'),null,'another version');ctx.aiFor='b/2';
  ctx.bd.many=new Set(['n1','n2']);assert.equal(evalJS('cmOn()'),null,'several');ctx.bd.many=new Set();
  ctx.bd.sel=null;ctx.bd.line='e1';assert.equal(evalJS('JSON.stringify(cmOn())'),'{"edge":"e1"}');

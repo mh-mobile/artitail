@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A board's side of a comment, as Playhead is a video's: the node or edge selected (one of the version shown as
 /// saved: one only in the draft isn't in it yet), the board drawn (to name a comment's), and a way to show one there
-@MainActor final class BoardPick {
+@MainActor @Observable final class BoardPick { // observed: a comment sheet open as the selection or the version changes
     var spot: CommentSpot?
     var board: Board?
     var show: ((CommentSpot) -> Bool)?
@@ -70,10 +70,11 @@ struct BoardView: View {
     @State private var found: String? // the match brought into sight
     @FocusState private var findFocused: Bool
     @State private var keyboard: CGFloat = 0 // how much of the board's bottom the keyboard covers (the page doesn't make room)
-    @State private var bottom: CGFloat = 0 // the board's bottom on the screen
+    @State private var onScreen = CGRect.zero // where the board is on the screen
+    @State private var overTop: CGFloat = 0 // what is over its top (the search, the draft's line)
+    @State private var overBottom: CGFloat = 0 // and its bottom (the tools)
     @State private var busy = false
     @State private var conflict: BoardConflictRequest?
-    @State private var activeArtifact: String?
     @State private var saved: Int?
     @State private var comments = false
     @State private var feel: Feel?
@@ -129,11 +130,11 @@ struct BoardView: View {
         .ignoresSafeArea(edges: [.bottom, .trailing]) // as a page: under the side column and the bottom
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { inset = $0; if !fitted { fit() } }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0; if !fitted { fit() } }
-        .overlay(alignment: .top) { VStack(spacing: 0) { if finding != nil { search }; banner } }
-        .overlay(alignment: .bottom) { tools.padding(.bottom, 8) }
-        .onAppear { activeArtifact = id }
-        .onChange(of: id) { _, value in activeArtifact = value; conflict = nil }
-        .onDisappear { activeArtifact = nil; conflict = nil }
+        .overlay(alignment: .top) {
+            VStack(spacing: 0) { if finding != nil { search }; banner }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { overTop = $0 }
+        }
+        .overlay(alignment: .bottom) { tools.padding(.bottom, 8).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { overBottom = $0; if !fitted { fit() } } }
+        .onDisappear { conflict = nil }
         .background { picking } // apart: one more modifier here and the body was too long to type-check
         .task(id: "\(ver.version)/\(attempt)") {
             // Read apart from this task: opened again (its details known), SwiftUI cancels it as it starts while the
@@ -145,8 +146,7 @@ struct BoardView: View {
             guard asked == key else { return }
             do {
                 stored = BoardDraft(base: ver.version, name: ver.entry, board: try read.get())
-                failed = nil
-                if !fitted { fit() }
+                failed = nil // fitted once its tools are there (their height: overBottom)
             } catch {
                 failed = Library.say(error)
             }
@@ -173,11 +173,11 @@ struct BoardView: View {
         .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil, pick: pick) }
         .sheet(item: $conflict) { request in
             BoardConflictSheet(request: request, files: files) { review in
-                guard activeArtifact == request.artifact, conflict?.id == request.id, library.isCurrent(request) else { return }
+                guard conflict?.id == request.id, library.isCurrent(request) else { return }
                 conflict = nil
                 save(review: review)
             } discard: {
-                guard activeArtifact == request.artifact, conflict?.id == request.id, library.discard(request) else { return }
+                guard conflict?.id == request.id, library.discard(request) else { return }
                 conflict = nil
                 past = []; next = []; selected = nil; joining = nil; many = []
             }
@@ -193,11 +193,11 @@ struct BoardView: View {
         let seen = CGRect(x: -offset.x / scale, y: -offset.y / scale, width: size.width / scale, height: size.height / scale)
             .insetBy(dx: -200 / scale, dy: -200 / scale)
         let near = voiceOver ? b.nodes : b.nodes.filter { $0.frame.intersects(seen) } // VoiceOver goes through all of them
-        let on = line, together = many, target = reconnectTarget()?.node
-        ForEach(near.filter { $0.type == "group" }) { node($0, target: target) }
+        let on = line, together = many, target = reconnectTarget()?.node, lit = Set(hits) // the search once a frame, not a node
+        ForEach(near.filter { $0.type == "group" }) { node($0, target: target, hit: lit.contains($0.id)) }
         Canvas { ctx, _ in edges(ctx, b, on, together) }.allowsHitTesting(false).accessibilityHidden(true)
         // the one selected over the others while it is (its place in the file stays)
-        ForEach(near.filter { $0.type != "group" && $0.id != selected } + near.filter { $0.type != "group" && $0.id == selected }) { node($0, target: target) }
+        ForEach(near.filter { $0.type != "group" && $0.id != selected } + near.filter { $0.type != "group" && $0.id == selected }) { node($0, target: target, hit: lit.contains($0.id)) }
         if editable, !busy, let e = b.edges.first(where: { $0.id == line }),
            let a = b.nodes.first(where: { $0.id == e.from }), let z = b.nodes.first(where: { $0.id == e.to }) {
             let c = edgeCurve(e, a.frame, z.frame, b)
@@ -210,10 +210,9 @@ struct BoardView: View {
         }
     }
 
-    private func node(_ n: Board.Node, target: String?) -> some View {
+    private func node(_ n: Board.Node, target: String?, hit: Bool) -> some View {
         let r = n.frame, target = target == n.id
         let on = selected == n.id || joining == n.id || many.contains(n.id) || target
-        let hit = hits.contains(n.id)
         return NodeFace(node: n, scale: scale, picture: picture(n), drawn: drawn(n))
             .frame(width: r.width * scale, height: r.height * scale)
             .overlay {
@@ -438,12 +437,15 @@ struct BoardView: View {
     /// All of it in what is seen (beside the side column, under the bars), at 1.5× at most
     /// covered: the bottom it may not use (the keyboard, which the page doesn't make room for)
     private func fit(_ area: CGRect? = nil, animated: Bool = false, covered: CGFloat = 0) {
-        guard let b = current?.board, size.width > 0 else { return }
+        guard let b = current?.board, size.width > 0, overBottom > 0 else { return } // its tools measured (8 with none)
         fitted = true
         let r = (area ?? b.bounds).insetBy(dx: -40, dy: -40)
-        let w = size.width - inset.leading - inset.trailing, h = size.height - inset.top - max(inset.bottom, covered)
+        // the bars over it: its safe area's top is the screen's (116 under the bars, though the board starts there; and its
+        // bottom's the home indicator's, though it ends above it)
+        let top = max(inset.top - onScreen.minY, 0) + overTop // and under the search and the draft's line
+        let w = size.width - inset.leading - inset.trailing, h = max(size.height - top - max(overBottom, covered), 80) // over its bottom: the tools or the keyboard
         let s = max(min(w / r.width, h / r.height, 1.5), 0.05)
-        let o = CGPoint(x: inset.leading + (w - r.width * s) / 2 - r.minX * s, y: inset.top + (h - r.height * s) / 2 - r.minY * s)
+        let o = CGPoint(x: inset.leading + (w - r.width * s) / 2 - r.minX * s, y: top + (h - r.height * s) / 2 - r.minY * s)
         withAnimation(animated && !reduceMotion ? .snappy : nil) {
             scale = s
             offset = o
@@ -455,14 +457,17 @@ struct BoardView: View {
         Color.clear
             // made again with each version: what it reads (current, editable) is of the struct it was made in
             .onChange(of: "\(id)/\(ver.version)/\(latest)", initial: true) { _, _ in pick.show = { show($0) } }
+            .onAppear { pick.spot = commentSpot; pick.board = current?.board; pick.show = { show($0) } } // back from 手書き too
             .onDisappear { pick.spot = nil; pick.board = nil; pick.show = nil }
             .onChange(of: commentSpot, initial: true) { _, s in pick.spot = s }
             .onChange(of: current?.board, initial: true) { _, b in pick.board = b }
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onScreen = $0 }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
                 // its frame is the screen's; on the phone the window is the screen (a hardware keyboard: the bar only)
+                // ponytail: a window that isn't the screen (iPad Stage Manager) is measured off; a floating keyboard counts as none
                 guard let f = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-                keyboard = max(0, bottom - f.minY)
+                keyboard = f.height > 0 && f.width >= size.width ? max(0, onScreen.maxY - f.minY) : 0
+                if finding != nil, let f = found { bring(f) } // more room (Return) or less: the match stays in sight
             }
     }
 
@@ -698,8 +703,7 @@ struct BoardView: View {
     private func save(review: BoardConflictReview? = nil) {
         guard !busy, let d = review?.request.draft ?? draft else { return }
         let artifact = review?.request.artifact ?? id
-        guard activeArtifact == artifact else { return }
-        guard let snapshot = review?.request ?? library.conflictRequest(artifact, draft: d), library.isCurrent(snapshot) else { return }
+        if let review, !library.isCurrent(review.request) { return } // the draft changed since it was reviewed
         busy = true
         selected = nil
         many = []
@@ -709,22 +713,18 @@ struct BoardView: View {
                 let a: Artifact
                 if let review { a = try await library.saveReviewed(review) }
                 else { a = try await library.save(artifact, d) }
-                if let review { library.settleReviewed(review, saved: a.version) }
-                else { library.settle(artifact, d, saved: a.version) }
-                guard activeArtifact == artifact else { return }
+                library.settle(artifact, d, saved: a.version) // edits made while it was sent go on the version saved
                 // At once, with the draft settled: not the version before (nor the draft with the new number
                 // beside it) while the new one is read. Not over a newer one read meanwhile.
                 if (stored?.base ?? 0) < a.version { stored = BoardDraft(base: a.version, name: d.name, board: d.board) }
                 saved = a.version
                 feel = Feel(.success)
             } catch let e as APIError where e.status == 409 {
-                guard activeArtifact == artifact else { return }
                 // The draft as it is now, edited while it was sent too: its review, not a warning alone
                 if let now = library.drafts[artifact] { conflict = library.conflictRequest(artifact, draft: now) }
                 feel = Feel(.warning)
                 Task { await library.open(artifact) } // the review fetches its own metadata; don't keep its save busy
             } catch {
-                guard activeArtifact == artifact else { return }
                 self.error = Library.say(error)
             }
         }
@@ -785,7 +785,7 @@ struct BoardView: View {
                 .focused($findFocused).submitLabel(.search).onSubmit { step(1) }
                 .autocorrectionDisabled()
             if !(finding ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(all.isEmpty ? String(localized: "見つかりません") : String(localized: "\((i ?? 0) + 1) / \(all.count) 件"))
+                Text(all.isEmpty ? String(localized: "見つかりません") : i.map { String(localized: "\($0 + 1) / \(all.count) 件") } ?? String(localized: "\(all.count) 件"))
                     .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
             }
             Button { step(-1) } label: { Label("前の検索結果", systemImage: "chevron.up") }.disabled(all.isEmpty)
@@ -806,8 +806,15 @@ struct BoardView: View {
         let all = hits
         guard !all.isEmpty else { found = nil; return }
         let i = found.flatMap { all.firstIndex(of: $0) }
-        found = all[i.map { ($0 + by + all.count) % all.count } ?? 0]
-        if let f = found, let r = current?.board.frame(.node(f)) { fit(r, animated: true, covered: keyboard) }
+        let j = i.map { ($0 + by + all.count) % all.count } ?? 0
+        found = all[j]
+        bring(all[j])
+        AccessibilityNotification.Announcement(String(localized: "\(j + 1) / \(all.count) 件")).post()
+    }
+
+    /// A match in sight, above the keyboard
+    private func bring(_ id: String) {
+        if let r = current?.board.frame(.node(id)) { fit(r, animated: true, covered: keyboard) }
     }
 
     @ViewBuilder private var tools: some View {
@@ -1080,6 +1087,7 @@ private struct BoardConflictSheet: View {
     @State private var review: BoardConflictReview?
     @State private var failure: String?
     @State private var attempt = 0
+    @State private var discarding = false
 
     var body: some View {
         NavigationStack {
@@ -1091,8 +1099,15 @@ private struct BoardConflictSheet: View {
                 if !library.isCurrent(request) {
                     Text(BoardReviewError.stale.localizedDescription).foregroundStyle(.orange)
                 } else if let review {
-                    changes(review.latest, title: String(localized: "元の版 v\(request.draft.base) → 最新 v\(review.latestVersion)"), shared: review.shared)
-                    changes(review.draft, title: String(localized: "元の版 v\(request.draft.base) → 下書き"), shared: review.shared)
+                    if let latest = review.latest, let draft = review.draft {
+                        changes(latest, title: String(localized: "元の版 v\(request.draft.base) → 最新 v\(review.latestVersion)"), shared: review.shared)
+                        changes(draft, title: String(localized: "元の版 v\(request.draft.base) → 下書き"), shared: review.shared)
+                    } else {
+                        Section {
+                            Text(BoardReviewError.unavailable.localizedDescription)
+                            Text("比較せずに上書きできます。")
+                        }
+                    }
                 } else if let failure {
                     Section {
                         Text("比較できません。下書きを残したまま、もう一度試せます。")
@@ -1105,8 +1120,11 @@ private struct BoardConflictSheet: View {
                 Section {
                     Button("上書きして保存", role: .destructive) { if let review { overwrite(review) } }
                         .disabled(review == nil || !library.isCurrent(request))
-                    Button("下書きを捨てる", role: .destructive, action: discard)
+                    Button("下書きを捨てる", role: .destructive) { discarding = true }
                         .disabled(!library.isCurrent(request))
+                        .confirmationDialog("下書きを捨てますか？", isPresented: $discarding, titleVisibility: .visible) {
+                            Button("下書きを捨てる", role: .destructive, action: discard)
+                        }
                 }
             }
             .navigationTitle("変更を確認")

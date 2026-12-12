@@ -119,11 +119,14 @@ const bdEditable = () => bdOnLatest() && !bd.busy;
 
 // The draft as it is now (before: the board before this change, when there is none): none when it is the board it
 // was made from again, or the version shown (one that came meanwhile, too: nothing to save)
-// pics: every picture pasted on this board while it is open, so an undo (that takes one off) can be done again
+// pics: every picture pasted on this board while it is open (till saved), so an undo (that takes one off) can be done
+// again. undone: the draft undone back to the version, that a redo brings back on the version it was made from (not a
+// newer one come meanwhile, which its save would overwrite unasked)
 function bdKeep(b, before, added) {
-  const base = bd.draft?.base ?? bd.dataV, was = bd.draft ? bd.draft.was : before, c = canon(b);
+  const from = bd.draft || bd.undone, base = from?.base ?? bd.dataV, was = from ? from.was : before, c = canon(b);
   const files = bdShown(b, Object.assign(bd.pics ||= {}, bd.draft?.files, added));
-  bd.draft = c === was || c === canon(bd.read) ? null : { base, name: bd.draft?.name ?? bd.name, board: b, was, ...Object.keys(files).length ? { files } : {} };
+  bd.draft = c === was || c === canon(bd.read) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...Object.keys(files).length ? { files } : {} };
+  bd.undone = bd.draft ? null : from;
   bd.saved = 0;
   if (!bd.draft) bd.past = [];
   bdStore(bd.art, bd.draft);
@@ -139,7 +142,7 @@ function bdEdit(f, anyway, files) {
 }
 function bdCommit(before, b, files) {
   if (canon(b) !== before) {
-    bd.next = []; // a new change: what was undone can't be done again
+    bd.next = []; bd.undone = null; // a new change: what was undone can't be done again
     bd.past.push(before);
     if (bd.past.length > 100) bd.past.shift();
     bdKeep(b, before, files);
@@ -895,6 +898,7 @@ async function bdSave(over) {
   bd.busy = false;
   if (m) { // the version saved is the draft as sent: drawn at once, not read again (nor one asked for before)
     bdSeq++;
+    for (const f in d.files || {}) delete bd.pics?.[f]; // in the version now: not to be sent again
     // Edited meanwhile (the board shown again while it was sent): that goes on from the version saved
     bd.draft = more;
     Object.assign(bd, { v: m.version, latest: m.version, want: m.version, name: d.name, read: d.board, past: more ? bd.past : [], next: more ? bd.next : [], saved: m.version });
@@ -924,7 +928,8 @@ function bdBars() {
       b(t("コメントで伝える"), () => $("#cmt").click()), b("✕", () => { bd.saved = 0; bdBars(); }, "iconbtn", tip(t("閉じる"))));
   }
   if (bdUnstored.has(bd.art)) top.push(el("div", { className: "draft-warning", role: "status" },
-    el("span", { textContent: t("このブラウザに下書きの変更を保存できていません。ページを閉じると、編集内容が失われたり、古い下書きが戻る場合があります。") }),
+    el("span", { textContent: t("このブラウザに下書きの変更を保存できていません。ページを閉じると、編集内容が失われたり、古い下書きが戻る場合があります。") +
+      (bd.draft?.files ? t("貼った画像で容量が足りないのかもしれません。保存すると空きます。") : "") }),
     b(t("端末保存を再試行"), bdRetryStorage)));
   const n = bd.sel && bd.at.get(bd.sel), many = [...bd.many].map(id => bd.at.get(id)).filter(Boolean), line = bdLine(bd.data, bd.line);
   const colors = (ns, list = "nodes") => { // one color (なし: none) for them all (nodes, or a line); on: the one they all have
@@ -1036,7 +1041,7 @@ addEventListener("paste", e => {
 // dropped, or a drop beside the board, is added as files are (10-add.js).
 function bdDrop(e) {
   const files = [...e.dataTransfer.files], r = bd?.box.getBoundingClientRect();
-  if (!bd?.box.isConnected || bd.writing || !bdEditable() || !files.length || files.some(f => !f.type.startsWith("image/"))) return false;
+  if (!bd?.box.isConnected || !bdOnLatest() || !files.length || files.some(f => !f.type.startsWith("image/"))) return false;
   const x = e.clientX - r.left, y = e.clientY - r.top;
   if (x < 0 || y < 0 || x > r.width || y > r.height) return false;
   files.forEach((f, i) => bdPaste(f, [x + i * 24, y + i * 24]));
@@ -1060,8 +1065,14 @@ async function bdPaste(file, at) {
     [w, h] = [img.width, img.height];
   } catch {}
   if (!bdPicURL(url)) return alert(t("この画像は貼り付けられません"));
-  if (url.length > 4e6) return alert(t("画像が大きすぎます"));
-  if (bd?.art !== art || !bdEditable()) return; // another board (or a save) meanwhile
+  // ponytail: a picture's data: URL in the draft in localStorage (about 5M characters for this site): 1.5M at most,
+  // so two or three fit; IndexedDB if more are wanted before a save
+  if (url.length > 1.5e6) return alert(t("画像が大きすぎます"));
+  // a save, a drag or a line being joined goes on first (drawing the picture would end it); a note being written is kept
+  while (bd?.art === art && (bd.busy || bd.drag || bd.rewire || bd.link)) await new Promise(r => setTimeout(r, 100));
+  if (bd?.art !== art) return; // another board meanwhile
+  bd.writing?.(true);
+  if (!bdEditable()) return alert(t("この画像は貼り付けられません")); // an older version shown meanwhile
   const nid = bdNewID(), f = "images/" + nid + (url.startsWith("data:image/webp") ? ".webp" : ".jpg"), s = Math.min(1, 480 / Math.max(w, h));
   const [px, py] = at || [bd.box.clientWidth / 2, bd.box.clientHeight / 2], k = bd.view.k, cx = (px - bd.view.x) / k, cy = (py - bd.view.y) / k;
   bdEdit(b => { (b.nodes ||= []).push({ id: nid, type: "file", file: f, x: Math.round(cx - w * s / 2), y: Math.round(cy - h * s / 2), width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) }); }, false, { [f]: url });

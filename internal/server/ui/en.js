@@ -31,6 +31,8 @@ const EN = {
   "新しい版 v{0} が出ています": "New version v{0} is out",
   "v{0} から": "From v{0}",
   "下書きを捨てますか？": "Discard the draft?",
+  "貼った画像で容量が足りないのかもしれません。保存すると空きます。": " The pictures pasted may have filled this browser's storage: saving frees it.",
+  "。比較せずに上書きできます": ". You can overwrite it without the comparison",
   "保存中…": "Saving…",
   "v{0} を保存しました": "Saved v{0}",
   "コメントで伝える": "Tell in a comment",
