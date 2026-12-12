@@ -355,5 +355,11 @@ const EN = {
   "アイコンの色": "Icon colors",
   "この ArtiTail の持ち主だけが変えられます。": "Only the owner of this ArtiTail can change them.",
   "{0} の色": "{0} color",
-  "元に戻す": "Reset"
+  "元に戻す": "Reset",
+  "ボード内を検索": "Find in board",
+  "前の検索結果": "Previous match",
+  "次の検索結果": "Next match",
+  "検索を閉じる": "Close search",
+  "{0} / {1} 件": "{0} of {1}",
+  "見つかりません": "No matches"
 };

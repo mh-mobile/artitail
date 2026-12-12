@@ -170,9 +170,11 @@ function bdMount() {
   const zb = (label, kid, f) => el("button", { type: "button", className: "iconbtn", title: label, ariaLabel: label, onclick: f }, kid);
   const mid = () => [box.clientWidth / 2, box.clientHeight / 2];
   const top = el("div", { className: "bar", hidden: true }), tools = el("div", { className: "tools" });
-  box.append(plane, top, tools, el("div", { className: "zoom" },
+  const search = bdFindMount();
+  box.append(plane, el("div", { className: "board-head" }, search.panel, top), tools, el("div", { className: "zoom" },
+    zb(t("ボード内を検索"), icon("search"), bdFindOpen),
     zb(t("拡大"), "+", () => bdZoom(...mid(), 1.25)), zb(t("全体を表示"), icon("fit"), bdFit), zb(t("縮小"), "−", () => bdZoom(...mid(), 1 / 1.25))));
-  Object.assign(bd, { box, plane, top, tools, ids: new WeakMap(), lines: new WeakMap(), many: new Set() });
+  Object.assign(bd, { box, plane, top, tools, search, ids: new WeakMap(), lines: new WeakMap(), many: new Set() });
   $("#body").replaceChildren(box);
   // Moving around: a drag on the board (one finger), the wheel or two fingers on a trackpad; zoom: a pinch, ⌘ or ctrl
   // with the wheel; a double click fits it. On the latest version a node is selected, moved (its corner: resized)
@@ -182,7 +184,7 @@ function bdMount() {
   const down = new Map(); // pointers down: where each is
   let pan = null, pinch = null;
   box.addEventListener("pointerdown", e => {
-    if (e.button !== 0 || e.target.closest(".zoom, .bar, .tools, textarea")) return;
+    if (e.button !== 0 || e.target.closest(".zoom, .bar, .tools, .board-search, textarea")) return;
     down.set(e.pointerId, at(e));
     if (down.size === 2) { // a second finger: a pinch (a move under way is taken back)
       const [p, q] = [...down.values()];
@@ -349,7 +351,7 @@ function bdMount() {
   box.addEventListener("pointercancel", up);
   box.addEventListener("lostpointercapture", e => { if (bd.rewire?.pointer === e.pointerId) up(e); });
   box.addEventListener("wheel", e => {
-    if (e.target.closest("textarea")) return;
+    if (e.target.closest("textarea, .board-search")) return;
     e.preventDefault();
     bdCancelReconnect();
     const px = e.deltaMode === 1 ? 16 : 1; // lines (Firefox)
@@ -365,8 +367,66 @@ function bdMount() {
     if (lid !== undefined) return void (bdEditable() && bdWrite(null, false, lid)); // a line: its words
     const nid = bd.ids.get(e.target.closest(".n"));
     if (nid !== undefined) { if (bdEditable()) bdWrite(nid); }
-    else if (!e.target.closest(".zoom, .bar, .tools, textarea")) bdFit();
+    else if (!e.target.closest(".zoom, .bar, .tools, .board-search, textarea")) bdFit();
   });
+}
+
+// Search the board currently drawn, including unsaved edits or an old version. This never selects or edits it.
+function bdFindMount() {
+  const input = el("input", { type: "search", value: "", placeholder: t("ボード内を検索"), ariaLabel: t("ボード内を検索"), autocomplete: "off" });
+  const count = el("span", { className: "find-count", role: "status", ariaLive: "polite", ariaAtomic: "true" });
+  const button = (label, text, onclick) => el("button", { type: "button", className: "iconbtn", title: t(label), ariaLabel: t(label), textContent: text, onclick });
+  const prev = button("前の検索結果", "↑", () => bdFindMove(-1)), next = button("次の検索結果", "↓", () => bdFindMove(1));
+  const panel = el("div", { className: "board-search", hidden: true, role: "search", ariaLabel: t("ボード内を検索") },
+    input, count, prev, next, button("検索を閉じる", "✕", bdFindClose));
+  input.addEventListener("input", () => { bd.search.id = null; bdFindUpdate(true); });
+  panel.addEventListener("keydown", e => {
+    e.stopPropagation(); // the library's j/k and e/u shortcuts must not navigate or mark artifacts here
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") { e.preventDefault(); bdFindClose(); }
+    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") { e.preventDefault(); input.focus(); input.select(); }
+    else if (e.key === "Enter" && e.target === input) { e.preventDefault(); bdFindMove(e.shiftKey ? -1 : 1); }
+  });
+  return { panel, input, count, prev, next, hits: [], id: null };
+}
+function bdFindOpen() {
+  if (bd.drag || bd.link) return;
+  bd.writing?.(true);
+  bdCancelReconnect();
+  bd.search.panel.hidden = false;
+  bdFindUpdate();
+  bd.search.input.focus();
+  bd.search.input.select();
+}
+function bdFindClose() {
+  bd.search.panel.hidden = true;
+  bdFindUpdate();
+  bd.box.focus();
+}
+function bdFindUpdate(go = false) {
+  const s = bd.search, fold = text => text.normalize("NFKC").toLowerCase();
+  const q = s.panel.hidden ? "" : fold(s.input.value.trim());
+  s.hits = q ? [...bd.at.values()].filter(n => {
+    const text = n.type === "link" ? n.url : n.type === "file" ? n.file : bdWords(n);
+    return fold(String(text ?? "")).includes(q);
+  }).map(n => n.id) : [];
+  if (!s.hits.includes(s.id)) s.id = s.hits[0] ?? null;
+  const matches = new Set(s.hits);
+  for (const [id, node] of bd.els) {
+    node.classList.toggle("found", matches.has(id));
+    node.classList.toggle("found-current", id === s.id);
+  }
+  const label = !q ? "" : s.hits.length ? t("{0} / {1} 件", s.hits.indexOf(s.id) + 1, s.hits.length) : t("見つかりません");
+  if (s.count.textContent !== label) s.count.textContent = label;
+  s.prev.disabled = s.next.disabled = !s.hits.length;
+  if (go && s.id !== null && !bd.drag && !bd.link && !bd.rewire) bdFitTo([bd.at.get(s.id)]);
+}
+function bdFindMove(step) {
+  const s = bd.search;
+  bdFindUpdate();
+  if (!s.hits.length) return;
+  s.id = s.hits[(s.hits.indexOf(s.id) + step + s.hits.length) % s.hits.length];
+  bdFindUpdate(true);
 }
 
 // The view: a board's point p is at p × k + (x, y) in the box
@@ -412,6 +472,7 @@ function bdDraw() {
   if (!bd.at.has(bd.sel)) bd.sel = null;
   if (!bd.at.has(bd.joining)) bd.joining = null;
   bdMarks();
+  bdFindUpdate();
 }
 
 function bdFace(n) {
@@ -911,10 +972,11 @@ addEventListener("keydown", e => {
   if (bd.rewire) { e.preventDefault(); if (e.key === "Escape") bdCancelReconnect(); return; }
   const mid = [bd.box.clientWidth / 2, bd.box.clientHeight / 2], mod = e.metaKey || e.ctrlKey;
   const at = document.activeElement, here = at === document.body || bd.box.contains(at); // not a button elsewhere (AI に聞く)
+  if (bd.search.panel.contains(at)) return; // search buttons keep their normal keyboard behavior
   const del = here && bdEditable() && (bd.line != null ? () => bdUnjoin(bd.line) : bd.many.size ? () => bdDelete(...bd.many) : bd.sel && (() => bdDelete(bd.sel)));
   const sel = here && bdEditable() && (bd.sel || bd.many.size), step = e.shiftKey ? 10 : 1;
   const f = mod ? { z: e.shiftKey ? bd.next.length && bdRedo : bd.past.length && bdUndo, y: bd.next.length && bdRedo, s: bd.draft && bdOnLatest() && (() => bdSave()),
-      d: sel && bdDuplicate, g: sel && bdGroup, a: here && bdEditable() && bd.at.size && (() => bdPick([...bd.at.keys()])) }[e.key.toLowerCase()]
+      f: here && bdFindOpen, d: sel && bdDuplicate, g: sel && bdGroup, a: here && bdEditable() && bd.at.size && (() => bdPick([...bd.at.keys()])) }[e.key.toLowerCase()]
     : e.shiftKey && e.code === "Digit1" ? bdFit
     : e.shiftKey && e.code === "Digit2" ? (bd.sel || bd.many.size) && (() => bdFitTo([...bd.many.size ? bd.many : [bd.sel]].map(id => bd.at.get(id)).filter(Boolean)))
     : {
@@ -931,7 +993,7 @@ addEventListener("keydown", e => {
 // address alone, a link to it. ponytail: no pictures (a draft keeps no files: added from the iOS app)
 addEventListener("paste", e => {
   const at = document.activeElement;
-  if (!bd?.box.isConnected || bd.writing || !bdEditable() || $("dialog[open]:modal") || !(at === document.body || bd.box.contains(at)) || /^(INPUT|SELECT|TEXTAREA)$/.test(at?.tagName)) return;
+  if (!bd?.box.isConnected || bd.writing || !bdEditable() || $("dialog[open]:modal") || bd.search.panel.contains(at) || !(at === document.body || bd.box.contains(at)) || /^(INPUT|SELECT|TEXTAREA)$/.test(at?.tagName)) return;
   const s = e.clipboardData?.getData("text/plain")?.trim(), u = s && !/\s/.test(s) && httpURL(s);
   if (!s) return;
   e.preventDefault();

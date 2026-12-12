@@ -1,7 +1,7 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 class Element {
   constructor(tag = 'div', props = {}, ...children) {
-    Object.assign(this, {tag, children: [], style: {setProperty() {}}, dataset: {}, attrs: {}, listeners: {}, isConnected: true, clientWidth: 900, clientHeight: 700}, props);
+    Object.assign(this, {tag, tagName: tag.toUpperCase(), children: [], style: {setProperty() {}}, dataset: {}, attrs: {}, listeners: {}, isConnected: true, clientWidth: 900, clientHeight: 700}, props);
     const classes = new Set((this.className || '').split(' '));
     this.classList = {contains: c => classes.has(c), add: c => classes.add(c), remove: c => classes.delete(c), toggle: (c,on) => on ? classes.add(c) : classes.delete(c)};
     this.append(...children);
@@ -18,13 +18,15 @@ class Element {
   addEventListener(k,f) { this.listeners[k] = f; }
   getBoundingClientRect() { return {left: 0, top: 0}; }
   setPointerCapture() {}
+  focus() { ctx.document.activeElement = this; }
+  select() { this.selectionStart = 0; this.selectionEnd = this.value.length; }
   contains(e) { return e === this || this.children.some(c => c instanceof Element && c.contains(e)); }
 }
 const body = new Element(), keys = {}, saved = new Map();
 let failSet = false, failRemove = false;
 const ctx = vm.createContext({console, structuredClone, Set, Map, WeakMap, URL, Uint8Array,
   FormData, Blob, crypto: require('crypto').webcrypto, document: {createElementNS: (_,tag) => new Element(tag), body, activeElement: body},
-  $: s => s === '#body' ? body : null, el: (...args) => new Element(...args), icon: () => new Element(), t: s => s,
+  $: s => s === '#body' ? body : null, el: (...args) => new Element(...args), icon: () => new Element(), t: (s,...args) => s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),
   addEventListener: (k,f) => keys[k] = f,
   localStorage: {getItem: k => saved.get(k), setItem: (k,v) => { if (failSet) throw Error('quota'); saved.set(k,v); }, removeItem: k => { if (failRemove) throw Error('storage disabled'); saved.delete(k); }}, kind: () => '', fileURL: () => ''});
 vm.runInContext(fs.readFileSync('ui/js/14-board.js','utf8'), ctx);
@@ -89,6 +91,61 @@ setup(); event('pointerdown',300,50); run('bd.want=0'); event('pointerup',600,50
 assert.deepEqual(edge(),original.edges[0],'switching to an old version cannot commit');
 setup(); run('bd.want=0; bdShow()'); assert.equal(run('bd.plane').querySelectorAll('.endpoint').length,0);
 console.log('Board reconnect: endpoints, metadata, undo/redo, draft, cancel, pinch, duplicate, zoom and old version passed.');
+
+// Search is a view operation: it works on drafts and historical versions without touching selection or storage.
+setup({nodes:[
+  {...original.nodes[0],text:'Ａｌｐｈａ 設計 <img src=x>'},
+  {...original.nodes[1],type:'group',label:'alpha 全体'},
+  {...original.nodes[2],type:'link',url:'https://EXAMPLE.com/alpha'},
+  {id:'file',type:'file',file:'images/alpha.png',x:1200,y:0,width:100,height:100}
+],edges:[]});
+const dataBeforeSearch = run('canon(bd.data)'), storageBeforeSearch = [...saved];
+ctx.document.activeElement=body;
+keys.keydown({key:'f',metaKey:true,preventDefault(){}});
+const search=run('bd.search');
+assert.equal(search.panel.hidden,false);assert.equal(ctx.document.activeElement,search.input);
+const query = text => { search.input.value=text;search.input.listeners.input(); };
+query('alpha');assert.equal(search.count.textContent,'1 / 4 件');
+assert.equal(run('bd.plane').querySelectorAll('.found').length,4);
+assert.equal(run('bd.els.get("a").classList.contains("found-current")'),true);
+search.prev.onclick();assert.equal(search.id,'file');assert.equal(search.count.textContent,'4 / 4 件');
+assert.equal(run('bd.view.x + (bd.at.get("file").x + 50) * bd.view.k'),450,'found node is centered');
+search.next.onclick();assert.equal(search.id,'a');
+const enter = extra => search.panel.listeners.keydown({key:'Enter',target:search.input,preventDefault(){},stopPropagation(){},...extra});
+enter({isComposing:true});enter({keyCode:229});assert.equal(search.id,'a','IME confirmation does not advance');
+enter({});assert.equal(search.id,'b');enter({shiftKey:true});assert.equal(search.id,'a');
+query('EXAMPLE.com');assert.equal(search.id,'c');
+query('images/');assert.equal(search.id,'file');
+query('全体');assert.equal(search.id,'b');
+query('<img src=x>');assert.equal(search.id,'a','search treats markup literally');
+query('missing');assert.equal(search.count.textContent,'見つかりません');assert.equal(search.next.disabled,true);
+assert.equal(run('bd.plane').querySelectorAll('.found').length,0);
+assert.equal(run('canon(bd.data)'),dataBeforeSearch);assert.equal(run('bd.past.length'),0);
+assert.deepEqual([...saved],storageBeforeSearch,'search never writes a draft');
+query('alpha');search.next.onclick();
+run('bdSelect("a")');search.next.focus();
+keys.keydown({key:'ArrowRight',preventDefault(){throw Error('search controls must not nudge a node')}});
+for (const key of ['ArrowDown','j','e','u']) {
+  let stopped=false;
+  search.panel.listeners.keydown({key,target:search.next,stopPropagation(){stopped=true;}});
+  assert.equal(stopped,true,'search controls must not invoke library shortcuts');
+}
+keys.paste({clipboardData:{getData(){throw Error('pasting on search controls must not add a node')}}});
+assert.equal(run('canon(bd.data)'),dataBeforeSearch);
+// Re-rendering an edit keeps the search input, recomputes results and preserves the current matching ID.
+run('bdEdit(b=>b.nodes[0].text="changed")');
+assert.equal(run('bd.search.input'),search.input);assert.equal(search.id,'b');assert.equal(search.count.textContent,'1 / 3 件');
+run('bdUndo()');assert.equal(search.id,'b');assert.equal(search.count.textContent,'2 / 4 件');
+// A version switch searches what is actually displayed, with no draft mutation or unsolicited camera jump.
+const viewBeforeVersion=run('JSON.stringify(bd.view)');
+run('bd.want=0; bd.read={nodes:[{id:"old",type:"text",text:"alpha old",x:0,y:0,width:100,height:100}],edges:[]}; bdShow()');
+assert.equal(search.id,'old');assert.equal(search.count.textContent,'1 / 1 件');
+assert.equal(run('JSON.stringify(bd.view)'),viewBeforeVersion);
+search.panel.listeners.keydown({key:'Escape',preventDefault(){},stopPropagation(){}});
+assert.equal(search.panel.hidden,true);assert.equal(ctx.document.activeElement,run('bd.box'));
+assert.equal(run('bd.plane').querySelectorAll('.found').length,0);
+setup();assert.equal(run('bd.search.input.value'),'');assert.equal(run('bd.search.panel.hidden'),true,'another board starts with search closed');
+console.log('Board search: literal and Unicode matching, navigation, IME, keyboard isolation, drafts and old versions passed.');
 
 (async () => {
   saved.clear(); run('bdUnstored.clear(); bdBars = realBars'); setup();
