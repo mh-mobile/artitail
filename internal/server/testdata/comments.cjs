@@ -1,8 +1,9 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 class Element { constructor(tag='div',props={},...children){Object.assign(this,{tag,children,hidden:false,textContent:'',listeners:{},dataset:{mode:'cm'},classList:{contains:()=>false}},props)} addEventListener(k,f){this.listeners[k]=f} replaceChildren(...c){this.children=c} }
 const elements=new Map(), pending=[];
+let poll;
 const $=k=>{if(!elements.has(k))elements.set(k,new Element());return elements.get(k)};
-const ctx=vm.createContext({$,el:(...a)=>{const e=new Element(...a);if(e.id)elements.set('#'+e.id,e);return e},t:(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),ago:s=>s,mmss:s=>s,cur:null,aiSt:{owner:true},document:{visibilityState:'visible'},setInterval:()=>{},AbortController,matchMedia:()=>({matches:false}),navigator:{},fetch:(url,opts)=>new Promise(resolve=>pending.push({url,opts,resolve})),Set,console});
+const ctx=vm.createContext({$,el:(...a)=>{const e=new Element(...a);if(e.id)elements.set('#'+e.id,e);return e},t:(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),ago:s=>s,mmss:s=>s,cur:null,aiSt:{owner:true},document:{visibilityState:'visible'},setInterval:f=>{poll=f},AbortController,matchMedia:()=>({matches:false}),navigator:{},fetch:(url,opts)=>new Promise(resolve=>pending.push({url,opts,resolve})),Set,console});
 vm.runInContext(fs.readFileSync('ui/js/13-comments.js','utf8'),ctx);
 const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r));
 (async()=>{
@@ -21,5 +22,21 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  ctx.cur.comments[0].done_in=2;evalJS('renderCm()');assert.equal($('#cm-delivery').hidden,true);assert.match(flat($('#cm-log')),/<img src=x onerror=bad\(\)>/);
  evalJS('cmReadDelivery()');const fromA=pending.shift();ctx.cur={...base,id:'b'};evalJS('renderCm()');pending.shift().resolve({ok:true,json:async()=>({delivery:null})});await flush();
  fromA.resolve({ok:true,json:async()=>({delivery:{state:'queued',comments:['c1']}})});await flush();assert.equal($('#cm-delivery').hidden,true);
+ // A reply slower than several poll intervals must still reach the page, then allow another poll.
+ $('#ai').open=true;ctx.cur.comments[1].done_in=undefined;
+ poll();const slow=pending.shift();
+ for(let i=0;i<3;i++)poll();
+ assert.equal(pending.length,0);assert.equal(slow.opts.signal.aborted,false);
+ slow.resolve({ok:true,json:async()=>({delivery:{state:'dispatched',sent_at:'now',dispatched_at:'later',comments:['c2']}})});await flush();
+ assert.match($('#cm-delivery').textContent,/配信済み/);
+ poll();assert.equal(pending.length,1);
+ pending.shift().resolve({ok:false,status:503});await flush();assert.match($('#cm-delivery').textContent,/取得できません/);
+ poll();const beforeSend=pending.shift();evalJS('cmReadDelivery()');const afterSend=pending.shift();
+ assert.equal(beforeSend.opts.signal.aborted,true,'an explicit refresh supersedes the pending poll');
+ beforeSend.resolve({ok:true,json:async()=>({delivery:null})});await flush();
+ poll();assert.equal(pending.length,0,'an older completion must not clear the new request');
+ $('#ai').listeners.close();assert.equal(afterSend.opts.signal.aborted,true);
+ poll();assert.equal(pending.length,1,'an aborted request must not block reopening');
+ pending.shift().resolve({ok:true,json:async()=>({delivery:null})});await flush();
  console.log('Comment UI: sent-comment labels, stale responses, literal version notes and artifact switching passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});

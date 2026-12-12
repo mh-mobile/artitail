@@ -45,25 +45,29 @@ function renderCmDelivery() {
   }
 }
 // Refreshed only while the comments are visible. A late response never replaces another send's or artifact's.
-let cmDeliveryID = "", cmDeliveryData = null, cmDeliveryError = false, cmDeliverySeq = 0, cmDeliveryCtl = null;
-async function cmReadDelivery() {
+let cmDeliveryID = "", cmDeliveryData = null, cmDeliveryError = false, cmDeliverySeq = 0, cmDeliveryCtl = null, cmDeliveryRequestID = "";
+async function cmReadDelivery(poll = false) {
   const id = cur?.id;
   if (!id || !aiSt?.owner) return;
+  // A slow response must get to finish. Explicit reads (a send, opening another artifact) still supersede it.
+  if (poll && cmDeliveryRequestID === id && cmDeliveryCtl && !cmDeliveryCtl.signal.aborted) return;
   const seq = ++cmDeliverySeq;
   cmDeliveryCtl?.abort();
   const ctl = cmDeliveryCtl = new AbortController();
+  cmDeliveryRequestID = id;
   let data = null, failed = false;
   try {
     const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/delivery`, { signal: ctl.signal, cache: "no-store" });
     if (r.ok) data = (await r.json()).delivery;
     else if (r.status !== 404) failed = true;
   } catch { failed = true; }
+  finally { if (cmDeliveryCtl === ctl) cmDeliveryCtl = null; }
   if (seq !== cmDeliverySeq || cur?.id !== id || ctl.signal.aborted) return;
   cmDeliveryID = id; cmDeliveryData = data; cmDeliveryError = failed;
   renderCmDelivery();
 }
 setInterval(() => {
-  if (document.visibilityState === "visible" && $("#ai").open && $("#ai").dataset.mode === "cm" && !$("#ai").classList.contains("min")) cmReadDelivery();
+  if (document.visibilityState === "visible" && $("#ai").open && $("#ai").dataset.mode === "cm" && !$("#ai").classList.contains("min")) cmReadDelivery(true);
 }, 5000);
 $("#ai").addEventListener("close", () => cmDeliveryCtl?.abort());
 
