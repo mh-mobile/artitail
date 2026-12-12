@@ -257,12 +257,12 @@ struct API: Sendable {
 
     /// This phone, told of each artifact and version published (the owner's; the server refuses the rest); false:
     /// the Mac has no APNs key
-    func registerPush(token: String, team: String, env: String) async throws -> Bool {
-        struct In: Encodable { let token, team, env: String }
+    func registerPush(token: String, team: String, env: String, topic: String) async throws -> Bool {
+        struct In: Encodable { let token, team, env, topic: String }
         struct Out: Decodable { let on: Bool }
         var r = request("POST", url("api/push"))
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try JSONEncoder().encode(In(token: token, team: team, env: env))
+        r.httpBody = try JSONEncoder().encode(In(token: token, team: team, env: env, topic: topic))
         return try (decode(await send(r)) as Out).on
     }
 

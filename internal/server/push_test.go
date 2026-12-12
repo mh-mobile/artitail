@@ -114,17 +114,24 @@ func TestPush(t *testing.T) {
 	a.Node = func(r *http.Request) (string, bool) { return r.Header.Get("X-Node"), false }
 
 	tokA, tokB := strings.Repeat("a1", 32), strings.Repeat("b2", 32)
-	reg := func(node, token string, hdr ...string) int {
-		body := `{"token":"` + token + `","team":"TEAM123456","env":"sandbox"}`
+	regTopic := func(node, token, topic string, hdr ...string) int {
+		body := `{"token":"` + token + `","team":"TEAM123456","env":"sandbox","topic":"` + topic + `"}`
 		return do(app, "POST", "/api/push", body, append(append([]string{"X-Node", node}, page...), hdr...)...).Code
 	}
+	reg := func(node, token string, hdr ...string) int { return regTopic(node, token, "", hdr...) } // an older app
 	if c := reg("phoneC", strings.Repeat("c3", 32), "X-Owner", "no"); c != 403 {
 		t.Fatalf("not the owner: %d", c)
 	}
 	if c := reg("phoneA", "not-a-token"); c != 400 {
 		t.Fatalf("bad token: %d", c)
 	}
-	if reg("phoneA", tokA) != 200 || reg("phoneB", tokB) != 200 {
+	for _, bad := range []string{"mine", "com.example.mine/../x", "com..mine", strings.Repeat("a.", 80) + "a"} {
+		if c := regTopic("phoneA", tokA, bad); c != 400 {
+			t.Fatalf("topic %q: %d", bad, c)
+		}
+	}
+	// A: the app built by someone else, under their own bundle id
+	if regTopic("phoneA", tokA, "com.example.mine") != 200 || reg("phoneB", tokB) != 200 {
 		t.Fatal("register")
 	}
 
@@ -186,6 +193,9 @@ func TestPush(t *testing.T) {
 	for range 2 {
 		r := next()
 		seen[r.path] = true
+		if want := map[string]string{"/3/device/" + tokA: "com.example.mine", "/3/device/" + tokB: pushTopic}[r.path]; r.header.Get("apns-topic") != want {
+			t.Fatalf("%s: topic %q, want %q", r.path, r.header.Get("apns-topic"), want)
+		}
 		json.Unmarshal(r.body, &pl)
 		if pl.V != 2 || pl.Aps.Alert.LocKey != "新しい版" {
 			t.Fatalf("payload %s", r.body)

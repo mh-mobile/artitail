@@ -6,7 +6,7 @@
 	<string>development</string>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared</string>
+		<string>$(AppIdentifierPrefix)$(ARTITAIL_ID).shared</string>
 	</array>
 </dict>
 </plist>

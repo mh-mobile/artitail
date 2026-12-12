@@ -12,6 +12,32 @@ go build -o artitail .
 
 フラグ: `-data`（既定は `~/Library/Application Support/artitail/data`。`-dev` では `…/artitail/dev-data` なので、テスト実行がサービスの成果物に触れることはありません。2 つの artitail が 1 つのデータフォルダを使うことはできません）、`-state`（既定は `~/Library/Application Support/artitail`）、`-hostname`（既定は `artitail`。ほかのノードは `<hostname>-files` と `<hostname>-share`）、`-claude`（[AI に聞く](ask-ai.md)）、`-export` と `-import`（[バックアップ](usage.md#バックアップ)）、`-dev`、`-version`。
 
+### Linux
+
+Linux でもビルドして動かせます（Homebrew と `scripts/release.sh` は Mac 用です）。フォルダは Go の既定に従い、`~/Library/Application Support/artitail` の代わりに `~/.config/artitail`（上の `data/` とノードの鍵）を、「AI に聞く」の作業フォルダには `~/.cache/artitail` を使います。Mac で Linux 用にビルドするには `GOOS=linux GOARCH=arm64 go build -o artitail .` を実行します（x86 なら `amd64`）。動かし続けるには、systemd のユーザーサービスにします。
+
+```ini
+# ~/.config/systemd/user/artitail.service
+[Unit]
+Description=ArtiTail
+After=network-online.target
+
+[Service]
+ExecStart=%h/bin/artitail
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user enable --now artitail
+loginctl enable-linger "$USER"     # ログアウトしている間も動かす
+journalctl --user -u artitail -f   # 最初の起動で、ログインの URL がここに出る
+```
+
+すでに ArtiTail が動いているマシンや、ArtiTail のある tailnet では、`-hostname` で別の名前を付けます（同じマシンなら `-data` も別にします）。
+
 ## 保存場所
 
 `data/<id>/meta.json` と `data/<id>/v<N>/<files>` です。公開するたびに新しい版ができます。古い版は、もとの URL に残ります。ビューアには版のメニューがあります（`#<id>/v<N>` は 1 つの版へのリンクです）。`get_artifact` は `version` を受け取り、前の版を読めます。

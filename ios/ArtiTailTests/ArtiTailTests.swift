@@ -522,11 +522,11 @@ import UniformTypeIdentifiers
         }
     }
     let s = Server()
-    #expect(try await API(base: URL(string: "https://a.example")!, transport: s).registerPush(token: "ab12", team: "ABCDE12345", env: "sandbox"))
+    #expect(try await API(base: URL(string: "https://a.example")!, transport: s).registerPush(token: "ab12", team: "ABCDE12345", env: "sandbox", topic: "com.example.mine"))
     let r = try #require(s.sent)
     #expect(r.httpMethod == "POST" && r.url?.path() == "/api/push" && r.value(forHTTPHeaderField: "Artitail-App") == "1")
     #expect(r.value(forHTTPHeaderField: "Content-Type") == "application/json")
-    #expect(try JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: String] == ["token": "ab12", "team": "ABCDE12345", "env": "sandbox"])
+    #expect(try JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: String] == ["token": "ab12", "team": "ABCDE12345", "env": "sandbox", "topic": "com.example.mine"])
 }
 
 /// A pasted image goes in the first type the clipboard offers: a GIF stays a GIF, not its still PNG

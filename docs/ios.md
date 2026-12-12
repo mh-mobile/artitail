@@ -51,8 +51,10 @@ While the app is open on the owner's iPhone, a version published (on the Mac, by
 ```sh
 brew install xcodegen
 cd ios && xcodegen        # makes ArtiTail.xcodeproj from project.yml
-echo 'DEVELOPMENT_TEAM = <your team id>' > Config/Local.xcconfig   # not committed
+printf 'DEVELOPMENT_TEAM = <your team id>\nARTITAIL_ID = <your bundle id>\n' > Config/Local.xcconfig   # not committed
 open ArtiTail.xcodeproj   # run on your phone
 ```
+
+`ARTITAIL_ID` is the bundle id to build under, such as `com.example.artitail`: Apple keeps each bundle id to the team that registered it, so yours can't be this repository's (`io.github.mh-mobile.artitail`, used when it's left out). The extensions and the keychain group the app shares with them follow it (`<id>.share`, `<id>.widget`, `<id>.notify`, `<id>.shared`), and the app tells the server its id when it registers for notifications, so they are sent to your build.
 
 The app sends `Artitail-App: 1`, which the server takes as its page for what only the page does (comments, as the browser's `Sec-Fetch-Site: same-origin`). Another site's page can't send that header (it would need CORS).

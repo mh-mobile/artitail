@@ -72,16 +72,17 @@ import Observation
         await read()
     }
 
-    /// This phone told of what's published, the owner's only: Apple's token for it, and the app's team (the key
-    /// the Mac signs with is of it)
+    /// This phone told of what's published, the owner's only: Apple's token for it, the app's team (the key the Mac
+    /// signs with is of it) and its bundle id (each one who builds the app has their own)
     func registerPush(_ token: Data) async {
-        guard isOwner, let team = pushTeam(Bundle.main.object(forInfoDictionaryKey: "ArtiTailKeychainGroup") as? String) else { return }
+        guard isOwner, let team = pushTeam(Bundle.main.object(forInfoDictionaryKey: "ArtiTailKeychainGroup") as? String),
+              let topic = Bundle.main.bundleIdentifier else { return }
         #if DEBUG
         let env = "sandbox" // a build from Xcode: Apple's sandbox
         #else
         let env = "production"
         #endif
-        _ = try? await api.registerPush(token: token.map { String(format: "%02x", $0) }.joined(), team: team, env: env)
+        _ = try? await api.registerPush(token: token.map { String(format: "%02x", $0) }.joined(), team: team, env: env, topic: topic)
     }
 
     /// While the app is in use: the list, and an artifact open, read again as soon as a version is published (on this

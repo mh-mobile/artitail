@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -47,9 +48,10 @@ type Push struct {
 // PushTarget: an iPhone the owner's app registered
 type PushTarget struct {
 	Token string `json:"token"`
-	Team  string `json:"team"` // the app's team, which the key is of
-	Env   string `json:"env"`  // sandbox | production
-	Node  string `json:"node"` // the device: not told of what it published itself
+	Team  string `json:"team"`            // the app's team, which the key is of
+	Env   string `json:"env"`             // sandbox | production
+	Node  string `json:"node"`            // the device: not told of what it published itself
+	Topic string `json:"topic,omitempty"` // the app's bundle id: each one who builds it has their own (empty: pushTopic)
 }
 
 type bearer struct {
@@ -57,12 +59,13 @@ type bearer struct {
 	made time.Time
 }
 
-const pushTopic = "io.github.mh-mobile.artitail" // the app's bundle id (ios/project.yml)
+const pushTopic = "io.github.mh-mobile.artitail" // the app's bundle id (ios/Config/Signing.xcconfig), for apps that don't say theirs
 
 var (
 	keyFile  = regexp.MustCompile(`^AuthKey_([A-Z0-9]{10})\.p8$`)
 	teamID   = regexp.MustCompile(`^[A-Z0-9]{10}$`)
 	devToken = regexp.MustCompile(`^[0-9a-f]{64,200}$`)
+	bundleID = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
 )
 
 // LoadPush reads the APNs key in dir and the phones in file; nil (and no error) when no key is there.
@@ -165,7 +168,7 @@ func (p *Push) send(t PushTarget, id string, v int) {
 	}
 	req, _ := http.NewRequest("POST", host+"/3/device/"+t.Token, bytes.NewReader(body))
 	req.Header.Set("authorization", "bearer "+jwt)
-	req.Header.Set("apns-topic", pushTopic)
+	req.Header.Set("apns-topic", cmp.Or(t.Topic, pushTopic))
 	req.Header.Set("apns-push-type", "alert")
 	req.Header.Set("apns-priority", "10")
 	req.Header.Set("apns-collapse-id", id) // a burst of versions: one notification
@@ -233,8 +236,9 @@ func (a *App) pushRoutes(mux *http.ServeMux) {
 			return
 		}
 		t.Token = strings.ToLower(t.Token)
-		if !devToken.MatchString(t.Token) || !teamID.MatchString(t.Team) || (t.Env != "sandbox" && t.Env != "production") {
-			http.Error(w, "token, team or env is not one Apple gives", http.StatusBadRequest)
+		if !devToken.MatchString(t.Token) || !teamID.MatchString(t.Team) || (t.Env != "sandbox" && t.Env != "production") ||
+			(t.Topic != "" && (len(t.Topic) > 155 || !bundleID.MatchString(t.Topic))) {
+			http.Error(w, "token, team, env or topic is not one Apple gives", http.StatusBadRequest)
 			return
 		}
 		if a.Push == nil {

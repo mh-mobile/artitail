@@ -12,6 +12,32 @@ go build -o artitail .
 
 Flags: `-data` (default `~/Library/Application Support/artitail/data`; with `-dev`, `…/artitail/dev-data`, so a test run never touches the service's artifacts. Two artitails can't use one data folder), `-state` (default `~/Library/Application Support/artitail`), `-hostname` (default `artitail`; the other nodes are `<hostname>-files` and `<hostname>-share`), `-claude` ([Ask AI](ask-ai.md)), `-export` and `-import` ([Backup](usage.md#backup)), `-dev`, `-version`.
 
+### Linux
+
+It builds and runs on Linux too (Homebrew and `scripts/release.sh` are for the Mac). The folders follow Go's defaults: `~/.config/artitail` instead of `~/Library/Application Support/artitail` (`data/` and the node keys, as above), and `~/.cache/artitail` for Ask AI's work folder. To build on a Mac for a Linux machine: `GOOS=linux GOARCH=arm64 go build -o artitail .` (`amd64` for x86). To keep it running, a systemd user service:
+
+```ini
+# ~/.config/systemd/user/artitail.service
+[Unit]
+Description=ArtiTail
+After=network-online.target
+
+[Service]
+ExecStart=%h/bin/artitail
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user enable --now artitail
+loginctl enable-linger "$USER"     # keep it running while you're logged out
+journalctl --user -u artitail -f   # the first run prints the login URLs here
+```
+
+On a machine that already runs ArtiTail, or in a tailnet that has one, give another name with `-hostname` (on the same machine also another `-data`).
+
 ## Storage
 
 `data/<id>/meta.json` plus `data/<id>/v<N>/<files>`. Each publish creates a new version; old versions stay at their URLs. The viewer has a version menu (`#<id>/v<N>` links to one), and `get_artifact` takes `version` to read an earlier one.

@@ -139,7 +139,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate, @unchecked Sendable
 
     override private init() {
         super.init()
-        let c = URLSessionConfiguration.background(withIdentifier: "io.github.mh-mobile.artitail.saved")
+        let c = URLSessionConfiguration.background(withIdentifier: (Bundle.main.bundleIdentifier ?? "artitail") + ".saved")
         c.sessionSendsLaunchEvents = true
         c.isDiscretionary = false
         session = URLSession(configuration: c, delegate: self, delegateQueue: nil)

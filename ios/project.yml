@@ -1,8 +1,9 @@
 # The Xcode project is made from this: `xcodegen` here (brew install xcodegen), then open ArtiTail.xcodeproj.
-# Signing: put your team in Config/Local.xcconfig (DEVELOPMENT_TEAM = XXXXXXXXXX); it isn't committed.
+# Signing: put your team, and your own bundle id, in Config/Local.xcconfig (DEVELOPMENT_TEAM = XXXXXXXXXX,
+# ARTITAIL_ID = com.example.artitail); it isn't committed.
 name: ArtiTail
 options:
-  bundleIdPrefix: io.github.mh-mobile
+  bundleIdPrefix: io.github.mh-mobile # only for targets without their own (the tests)
   deploymentTarget:
     iOS: "26.0"
   developmentLanguage: ja
@@ -38,22 +39,22 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        ArtiTailKeychainGroup: $(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared # SharedAddress
+        ArtiTailKeychainGroup: $(AppIdentifierPrefix)$(ARTITAIL_ID).shared # SharedAddress
         CFBundleURLTypes:
-          - CFBundleURLName: io.github.mh-mobile.artitail
+          - CFBundleURLName: $(ARTITAIL_ID)
             CFBundleURLSchemes: [artitail]
     entitlements:
       path: ArtiTail/ArtiTail.entitlements
       properties:
         aps-environment: development
-        keychain-access-groups: [$(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared] # the server's address, read by the share extension
+        keychain-access-groups: [$(AppIdentifierPrefix)$(ARTITAIL_ID).shared] # the server's address, read by the share extension
     dependencies:
       - target: ArtiTailShare
       - target: ArtiTailWidget
       - target: ArtiTailNotify
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.mh-mobile.artitail
+        PRODUCT_BUNDLE_IDENTIFIER: $(ARTITAIL_ID)
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor # the page's --accent
@@ -75,7 +76,7 @@ targets:
         CFBundleLocalizations: [ja, en]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        ArtiTailKeychainGroup: $(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared # SharedAddress
+        ArtiTailKeychainGroup: $(AppIdentifierPrefix)$(ARTITAIL_ID).shared # SharedAddress
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: ShareViewController
@@ -88,10 +89,10 @@ targets:
     entitlements:
       path: ArtiTailShare/ArtiTailShare.entitlements
       properties:
-        keychain-access-groups: [$(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared]
+        keychain-access-groups: [$(AppIdentifierPrefix)$(ARTITAIL_ID).shared]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.mh-mobile.artitail.share
+        PRODUCT_BUNDLE_IDENTIFIER: $(ARTITAIL_ID).share
         TARGETED_DEVICE_FAMILY: "1,2"
   ArtiTailWidget: # the home screen's newest artifacts
     type: app-extension
@@ -112,16 +113,16 @@ targets:
         CFBundleLocalizations: [ja, en]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        ArtiTailKeychainGroup: $(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared # SharedAddress
+        ArtiTailKeychainGroup: $(AppIdentifierPrefix)$(ARTITAIL_ID).shared # SharedAddress
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
       path: ArtiTailWidget/ArtiTailWidget.entitlements
       properties:
-        keychain-access-groups: [$(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared]
+        keychain-access-groups: [$(AppIdentifierPrefix)$(ARTITAIL_ID).shared]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.mh-mobile.artitail.widget
+        PRODUCT_BUNDLE_IDENTIFIER: $(ARTITAIL_ID).widget
         TARGETED_DEVICE_FAMILY: "1,2"
   ArtiTailNotify: # a notification's title, read over the tailnet (Apple is given only the artifact's id)
     type: app-extension
@@ -141,17 +142,17 @@ targets:
         CFBundleLocalizations: [ja, en]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        ArtiTailKeychainGroup: $(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared # SharedAddress
+        ArtiTailKeychainGroup: $(AppIdentifierPrefix)$(ARTITAIL_ID).shared # SharedAddress
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
     entitlements:
       path: ArtiTailNotify/ArtiTailNotify.entitlements
       properties:
-        keychain-access-groups: [$(AppIdentifierPrefix)io.github.mh-mobile.artitail.shared]
+        keychain-access-groups: [$(AppIdentifierPrefix)$(ARTITAIL_ID).shared]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.mh-mobile.artitail.notify
+        PRODUCT_BUNDLE_IDENTIFIER: $(ARTITAIL_ID).notify
         TARGETED_DEVICE_FAMILY: "1,2"
   ArtiTailTests:
     type: bundle.unit-test

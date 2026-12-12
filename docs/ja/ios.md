@@ -51,8 +51,10 @@
 ```sh
 brew install xcodegen
 cd ios && xcodegen        # project.yml から ArtiTail.xcodeproj を作る
-echo 'DEVELOPMENT_TEAM = <チーム ID>' > Config/Local.xcconfig   # コミットしない
+printf 'DEVELOPMENT_TEAM = <チーム ID>\nARTITAIL_ID = <bundle id>\n' > Config/Local.xcconfig   # コミットしない
 open ArtiTail.xcodeproj   # iPhone で実行
 ```
+
+`ARTITAIL_ID` は、ビルドするときの bundle id です（`com.example.artitail` など）。Apple は bundle id を最初に登録したチームのものにするので、このリポジトリの `io.github.mh-mobile.artitail`（書かないときに使われます）は使えません。拡張機能と、アプリがそれらと共有するキーチェーンのグループも、この id に合わせて決まります（`<id>.share`、`<id>.widget`、`<id>.notify`、`<id>.shared`）。アプリは通知を登録するときにサーバーへ自分の id を伝えるので、通知はあなたのビルドに届きます。
 
 アプリは `Artitail-App: 1` を送ります。サーバーはこれを、ページからしかできない操作（コメントなど）でブラウザの `Sec-Fetch-Site: same-origin` と同じく、ページとして扱います。ほかのサイトのページはこのヘッダーを送れません（CORS が要るため）。

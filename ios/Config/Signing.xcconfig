@@ -1,4 +1,7 @@
-// Automatic signing with your own team: Local.xcconfig (not committed) says which,
-// e.g. DEVELOPMENT_TEAM = XXXXXXXXXX
+// Automatic signing with your own team: Local.xcconfig (not committed) says which, and the bundle id to build
+// under, as Apple keeps each one to the team that registered it, e.g.
+// DEVELOPMENT_TEAM = XXXXXXXXXX
+// ARTITAIL_ID = com.example.artitail
 CODE_SIGN_STYLE = Automatic
+ARTITAIL_ID = io.github.mh-mobile.artitail
 #include? "Local.xcconfig"
