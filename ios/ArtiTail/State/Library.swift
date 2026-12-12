@@ -31,6 +31,7 @@ import Observation
     /// Boards being edited, by artifact, until saved or thrown away: another artifact opened and this one again,
     /// or the app closed and opened again, the draft is there
     private(set) var drafts: [String: BoardDraft] = [:]
+    private var draftRevisions: [String: Int] = [:]
     /// The in-memory edits/removals have not reached the phone. Cleared only by a successful write or removal.
     private(set) var draftsSaveFailed = false
     /// Where this server's drafts are kept on the phone (nil: not kept)
@@ -231,6 +232,7 @@ import Observation
     /// (an app ended without going to the background, a crash or an update, keeps it), and as the app goes to the
     /// background (keepDrafts); one saved or thrown away, at once, so it doesn't come back.
     func keep(_ id: String, draft: BoardDraft?) {
+        draftRevisions[id, default: 0] += 1
         drafts[id] = draft
         draftsWrite?.cancel()
         if draft == nil { return keepDrafts() }
@@ -296,10 +298,57 @@ import Observation
     /// After d was saved as version v: the draft gone, or, edited while it was sent, building on v (with the
     /// images it sent there, not here)
     func settle(_ id: String, _ d: BoardDraft, saved v: Int) {
-        if let now = drafts[id] {
+        if let now = drafts[id], now.base == d.base, now.name == d.name {
+            draftRevisions[id, default: 0] += 1
             drafts[id] = now == d ? nil : BoardDraft(base: v, name: d.name, board: now.board, files: now.files.filter { d.files[$0.key] == nil || !d.board.shows($0.key) }, was: d.board)
         }
         keepDrafts()
+    }
+
+    func conflictRequest(_ id: String, draft: BoardDraft) -> BoardConflictRequest? {
+        guard drafts[id] == draft else { return nil }
+        return BoardConflictRequest(artifact: id, draft: draft, revision: draftRevisions[id, default: 0])
+    }
+
+    func isCurrent(_ request: BoardConflictRequest) -> Bool {
+        drafts[request.artifact] == request.draft && draftRevisions[request.artifact, default: 0] == request.revision
+    }
+
+    func discard(_ request: BoardConflictRequest) -> Bool {
+        guard isCurrent(request) else { return false }
+        keep(request.artifact, draft: nil)
+        return true
+    }
+
+    /// Always fetch the persisted base: old restore drafts can have no `was`, or a misleading cached one.
+    /// Metadata and both file URLs name exact versions. Never substitute the draft for a missing base.
+    func review(_ request: BoardConflictRequest, files: URL) async throws -> BoardConflictReview {
+        guard isCurrent(request) else { throw BoardReviewError.stale }
+        let a = try await api.artifact(request.artifact).artifact
+        guard a.id == request.artifact, let base = a.at(request.draft.base), let latest = a.at(a.version),
+              Kind(of: base.entry) == .board, Kind(of: latest.entry) == .board else { throw BoardReviewError.unavailable }
+        func read(_ version: VersionInfo) async throws -> Board {
+            let text = try await api.text(fileURL(files, request.artifact, version.version, version.entry))
+            return try BoardChanges.read(Data(text.utf8))
+        }
+        let baseline = try await read(base)
+        let newest = try await read(latest)
+        try Task.checkCancellation()
+        guard isCurrent(request) else { throw BoardReviewError.stale }
+        return BoardConflictReview(request: request, latestVersion: latest.version,
+                                   latest: try BoardChanges(base: baseline, changed: newest),
+                                   draft: try BoardChanges(base: baseline, changed: request.draft.board))
+    }
+
+    func saveReviewed(_ review: BoardConflictReview) async throws -> Artifact {
+        guard isCurrent(review.request) else { throw BoardReviewError.stale }
+        return try await save(review.request.artifact, review.request.draft, over: review.latestVersion)
+    }
+
+    func settleReviewed(_ review: BoardConflictReview, saved version: Int) {
+        // As a normal save: edits made while uploading go on the version saved; a draft on another base (one thrown
+        // away and made again) is left as it is, by settle's own check
+        settle(review.request.artifact, review.request.draft, saved: version)
     }
 
     func edit(_ id: String, title: String?, description: String?, tags: [String]?, project: String?) async throws {

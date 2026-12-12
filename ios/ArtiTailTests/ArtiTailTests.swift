@@ -1027,3 +1027,195 @@ import UniformTypeIdentifiers
     lib.keepDrafts() // already absent is success, not a new warning
     #expect(!lib.draftsSaveFailed)
 }
+
+@Test func boardConflictChangesKeepIdentityAndUnknownFields() throws {
+    let base = try Board(Data(#"{"nodes":[{"id":"same","text":"<b>before</b>","x":0,"color":"1","extra":{"a":true}},{"id":"gone","text":"deleted note"}],"edges":[{"id":"same","fromNode":"same","toNode":"gone","label":"old"}],"plugin":{"v":1}}"#.utf8))
+    let latest = try Board(Data(#"{"nodes":[{"id":"same","text":"after","x":12,"color":"2","extra":{"a":null}},{"id":"new","text":"new note"}],"edges":[{"id":"same","fromNode":"new","toNode":"same","label":"new","custom":true}],"plugin":{"v":2}}"#.utf8))
+    var draft = base
+    draft.nodes[0].raw["width"] = .number(100)
+    draft.edges.removeAll()
+    let changes = try BoardChanges(base: base, changed: latest)
+    let node = try #require(changes.items.first { $0.id == "node/same" })
+    #expect(node.change == .changed)
+    #expect(Set(node.fields.map(\.category)) == [.content, .geometry, .other])
+    #expect(node.fields.first { $0.id == "text" }?.before == .string("<b>before</b>"))
+    #expect(node.fields.first { $0.id == "extra" }?.after == .object(["a": .null]))
+    #expect(changes.items.first { $0.id == "node/gone" }?.change == .deleted)
+    #expect(changes.items.first { $0.id == "node/gone" }?.fields.first { $0.id == "text" }?.before == .string("deleted note"))
+    #expect(changes.items.first { $0.id == "node/new" }?.change == .added)
+    #expect(changes.items.first { $0.id == "edge/same" }?.fields.first { $0.id == "fromNode" }?.category == .connections)
+    #expect(changes.items.contains { $0.id == "board/fields" })
+    #expect(!changes.items.contains { $0.id == "board/nodes" }) // an addition and a deletion are not a reorder
+    #expect(changes.items.first { $0.id == "node/new" }?.title == "new note")
+    #expect(changes.items.first { $0.id == "edge/same" }?.title == "new")
+    let request = BoardConflictRequest(artifact: "a", draft: BoardDraft(base: 1, name: "b.canvas", board: draft), revision: 0)
+    let review = BoardConflictReview(request: request, latestVersion: 2, latest: changes, draft: try BoardChanges(base: base, changed: draft))
+    #expect(review.shared.contains("node/same") && review.shared.contains("edge/same")) // different fields still count; IDs are scoped by kind
+    #expect(!review.shared.contains("node/gone"))
+    #expect(BoardChanges.Field.text(.string("<script>**plain**</script>")) == "<script>**plain**</script>")
+    #expect(try BoardChanges(base: base, changed: base).items.isEmpty)
+    var reordered = base
+    reordered.nodes.reverse()
+    #expect(try BoardChanges(base: base, changed: reordered).items.map(\.id) == ["board/nodes"])
+    #expect(try Board(base.data()) == base) // comparison did not change raw extension data
+}
+
+@Test func boardConflictRejectsMalformedOrAmbiguousBoards() throws {
+    for text in [#"{}"#, #"{"nodes":null,"edges":null}"#] { #expect(try BoardChanges.read(Data(text.utf8)).nodes.isEmpty) } // none, as the server reads it
+    for text in [#"[]"#, #"{"nodes":{}}"#, #"{"nodes":[null]}"#, #"{"nodes":[],"edges":false}"#] {
+        #expect(throws: (any Error).self) { try BoardChanges.read(Data(text.utf8)) }
+    }
+    for text in [#"{"nodes":[{"id":"n"},{"id":"n"}]}"#, #"{"nodes":[{}]}"#, #"{"nodes":[],"edges":[{"id":""}]}"#] {
+        let board = try BoardChanges.read(Data(text.utf8))
+        #expect(throws: BoardReviewError.self) { try BoardChanges(base: Board(), changed: board) }
+    }
+}
+
+private actor ConflictServer: Transport {
+    var latest = 2
+    var missingBase = false
+    var failBase = false
+    var requests: [URLRequest] = []
+    var holdBase = false
+    var baseGate: CheckedContinuation<Void, Never>?
+    var baseArrival: CheckedContinuation<Void, Never>?
+    func configure(latest: Int = 2, missingBase: Bool = false, failBase: Bool = false, holdBase: Bool = false) {
+        self.latest = latest; self.missingBase = missingBase; self.failBase = failBase
+        self.holdBase = holdBase
+    }
+    func waitForBase() async {
+        if baseGate != nil { return }
+        await withCheckedContinuation { baseArrival = $0 }
+    }
+    func releaseBase() { baseGate?.resume(); baseGate = nil }
+    func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        requests.append(r)
+        let path = r.url!.path
+        var status = 200
+        let body: String
+        if r.httpMethod == "POST" {
+            status = 409
+            body = "A newer version exists"
+        } else if path.hasSuffix("/api/artifacts/a") {
+            let versions = (missingBase ? [latest] : Array(Set([1, latest])).sorted()).map {
+                #"{"version":\#($0),"entry":"v\#($0).canvas","files":["v\#($0).canvas"],"created":"2026-12-07T00:00:00Z"}"#
+            }.joined(separator: ",")
+            body = #"{"artifact":{"id":"a","title":"A","entry":"v\#(latest).canvas","version":\#(latest),"versions":[\#(versions)]}}"#
+        } else if path.hasSuffix("/v1/v1.canvas") {
+            if holdBase {
+                await withCheckedContinuation { gate in
+                    baseGate = gate
+                    baseArrival?.resume(); baseArrival = nil
+                }
+            }
+            status = failBase ? 404 : 200
+            body = #"{"nodes":[{"id":"n","text":"persisted base"}]}"#
+        } else {
+            body = #"{"nodes":[{"id":"n","text":"latest"}]}"#
+        }
+        return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+@MainActor @Test func boardConflictLoadsPersistedBaseAndPinsOverwrite() async throws {
+    let server = ConflictServer()
+    let lib = Library(api: API(base: URL(string: "https://api.example")!, transport: server))
+    let restored = try Board(Data(#"{"nodes":[{"id":"n","text":"restored old version"}]}"#.utf8))
+    var draft = BoardDraft(base: 1, name: "restore.canvas", board: restored)
+    lib.keep("a", draft: draft)
+    let request = try #require(lib.conflictRequest("a", draft: draft))
+    let review = try await lib.review(request, files: URL(string: "https://files.example")!)
+    #expect(review.latestVersion == 2)
+    #expect(review.draft.items.first { $0.id == "node/n" }?.fields.first { $0.id == "text" }?.before == .string("persisted base"))
+    #expect(review.draft.items.first { $0.id == "node/n" }?.fields.first { $0.id == "text" }?.after == .string("restored old version"))
+    #expect(lib.drafts["a"] == draft)
+    // Even a misleading cache must not replace the actual persisted base.
+    draft.was = restored
+    lib.keep("a", draft: draft)
+    let second = try #require(lib.conflictRequest("a", draft: draft))
+    let cached = try await lib.review(second, files: URL(string: "https://files.example")!)
+    #expect(cached.draft.items.first { $0.id == "node/n" }?.fields.first { $0.id == "text" }?.before == .string("persisted base"))
+    await server.configure(latest: 3)
+    await lib.open("a") // live metadata has advanced after the review
+    #expect(lib.details["a"]?.version == 3)
+    do { _ = try await lib.saveReviewed(cached); Issue.record("Expected a second 409") }
+    catch let error as APIError { #expect(error.status == 409) }
+    let requests = await server.requests
+    let upload = try #require(requests.last { $0.httpMethod == "POST" })
+    #expect(String(decoding: upload.httpBody ?? Data(), as: UTF8.self).contains("name=\"base_version\"\r\n\r\n2\r\n"))
+    #expect(requests.contains { $0.url?.absoluteString == "https://files.example/a/v1/v1.canvas" })
+    #expect(requests.contains { $0.url?.absoluteString == "https://files.example/a/v2/v2.canvas" })
+    #expect(lib.drafts["a"] == draft)
+    let retried = try await lib.review(second, files: URL(string: "https://files.example")!)
+    #expect(retried.latestVersion == 3)
+}
+
+@MainActor @Test func boardConflictUnavailableBaseKeepsDraftAndCanRetry() async throws {
+    let server = ConflictServer()
+    let lib = Library(api: API(base: URL(string: "https://api.example")!, transport: server))
+    let draft = BoardDraft(base: 1, name: "b.canvas", board: Board())
+    lib.keep("a", draft: draft)
+    let request = try #require(lib.conflictRequest("a", draft: draft))
+    for missing in [true, false] {
+        await server.configure(missingBase: missing, failBase: !missing)
+        do { _ = try await lib.review(request, files: URL(string: "https://files.example")!); Issue.record("Expected missing base to fail") }
+        catch { #expect(lib.drafts["a"] == draft && lib.isCurrent(request)) }
+    }
+    await server.configure()
+    _ = try await lib.review(request, files: URL(string: "https://files.example")!)
+    #expect(lib.drafts["a"] == draft)
+}
+
+@MainActor @Test func boardConflictActionsRejectReplacedDrafts() async throws {
+    let server = ConflictServer()
+    let lib = Library(api: API(base: URL(string: "https://api.example")!, transport: server))
+    let draft = BoardDraft(base: 1, name: "b.canvas", board: Board())
+    lib.keep("a", draft: draft)
+    lib.keep("b", draft: draft)
+    let request = try #require(lib.conflictRequest("a", draft: draft))
+    let review = try await lib.review(request, files: URL(string: "https://files.example")!)
+    lib.keep("a", draft: nil)
+    lib.keep("a", draft: draft) // replacement with identical contents still invalidates old actions
+    #expect(!lib.isCurrent(request) && !lib.discard(request))
+    do { _ = try await lib.saveReviewed(review); Issue.record("Expected stale draft") }
+    catch { #expect(error is BoardReviewError) }
+    #expect(await server.requests.allSatisfy { $0.httpMethod != "POST" })
+    let replacement = BoardDraft(base: 2, name: "b.canvas", board: Board())
+    lib.keep("a", draft: replacement)
+    lib.settleReviewed(review, saved: 3) // a draft on another base is not the one saved: left as it is
+    #expect(lib.drafts["a"] == replacement && lib.drafts["b"] == draft)
+    lib.keep("a", draft: draft)
+    let fresh = try #require(lib.conflictRequest("a", draft: draft))
+    #expect(lib.discard(fresh))
+    #expect(lib.drafts["a"] == nil && lib.drafts["b"] == draft)
+}
+
+@MainActor @Test func boardReviewedSaveRebasesEditsMadeDuringUpload() async throws {
+    let lib = Library(api: API(base: URL(string: "https://api.example")!, transport: ConflictServer()))
+    let draft = BoardDraft(base: 1, name: "b.canvas", board: Board())
+    lib.keep("a", draft: draft)
+    let request = try #require(lib.conflictRequest("a", draft: draft))
+    let review = try await lib.review(request, files: URL(string: "https://files.example")!)
+    let edited = BoardDraft(base: 1, name: "b.canvas", board: try Board(Data(#"{"nodes":[{"id":"n","type":"text","text":"later","x":0,"y":0,"width":10,"height":10}]}"#.utf8)))
+    lib.keep("a", draft: edited) // edited while the overwrite was on its way
+    lib.settleReviewed(review, saved: 3)
+    #expect(lib.drafts["a"]?.base == 3 && lib.drafts["a"]?.board == edited.board) // not left on v1, to conflict with its own save
+}
+
+@MainActor @Test func boardConflictLoadingRejectsNewDraftAndCancellation() async throws {
+    for cancel in [false, true] {
+        let server = ConflictServer()
+        await server.configure(holdBase: true)
+        let lib = Library(api: API(base: URL(string: "https://api.example")!, transport: server))
+        let draft = BoardDraft(base: 1, name: "b.canvas", board: Board())
+        lib.keep("a", draft: draft)
+        let request = try #require(lib.conflictRequest("a", draft: draft))
+        let loading = Task { try await lib.review(request, files: URL(string: "https://files.example")!) }
+        await server.waitForBase()
+        if cancel { loading.cancel() } else { lib.keep("a", draft: draft) }
+        await server.releaseBase()
+        do { _ = try await loading.value; Issue.record("A stale or cancelled review must not become ready") }
+        catch { #expect(cancel ? error is CancellationError : error is BoardReviewError) }
+        #expect(lib.drafts["a"] == draft)
+    }
+}

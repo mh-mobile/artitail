@@ -473,3 +473,17 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #body .board .board-search button { flex-shrink:0; }
 #body .board .n.found { box-shadow:0 0 0 calc(3px / var(--k, 1)) #e2a336; }
 #body .board .n.found-current { box-shadow:0 0 0 calc(6px / var(--k, 1)) #e2a336, 0 0 0 calc(9px / var(--k, 1)) var(--stage); }
+
+.dlg.board-conflict { width:900px; max-width:calc(100vw - 40px); }
+.board-changes { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; }
+.board-changes h3 { font-size:15px; margin:12px 0; }
+.board-change { padding:10px; margin:8px 0; background:var(--fill); border-radius:10px; overflow-wrap:anywhere; }
+.board-change.both { box-shadow:inset 3px 0 #e2a336; }
+.board-change summary { cursor:pointer; font-size:14px; }
+.change-tags, .change-both { display:block; margin-top:4px; font-size:12px; color:var(--muted); }
+.change-both { color:var(--fg); font-weight:600; }
+.change-field { margin-top:12px; font-size:12px; }
+.change-values { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; margin-top:4px; }
+.change-values small { color:var(--muted); }
+.change-values pre { margin:4px 0 0; padding:6px; border-radius:6px; background:var(--card); white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; max-height:180px; font:12px/1.5 ui-monospace, monospace; }
+@media (max-width:650px) { .board-changes { grid-template-columns:minmax(0, 1fr); } }

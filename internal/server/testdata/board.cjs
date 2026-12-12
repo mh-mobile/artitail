@@ -20,16 +20,20 @@ class Element {
   setPointerCapture() {}
   focus() { ctx.document.activeElement = this; }
   select() { this.selectionStart = 0; this.selectionEnd = this.value.length; }
+  showModal() { this.open = true; }
+  close() { this.open = false; this.listeners.close?.(); }
   contains(e) { return e === this || this.children.some(c => c instanceof Element && c.contains(e)); }
 }
 const body = new Element(), keys = {}, saved = new Map();
 let failSet = false, failRemove = false;
 const ctx = vm.createContext({console, structuredClone, Set, Map, WeakMap, URL, Uint8Array,
-  FormData, Blob, crypto: require('crypto').webcrypto, document: {createElementNS: (_,tag) => new Element(tag), body, activeElement: body},
+  FormData, Blob, AbortController, crypto: require('crypto').webcrypto, document: {createElementNS: (_,tag) => new Element(tag), body, activeElement: body},
   $: s => s === '#body' ? body : null, el: (...args) => new Element(...args), icon: () => new Element(), t: (s,...args) => s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),
   addEventListener: (k,f) => keys[k] = f,
+  removeEventListener: (k,f) => { if (keys[k] === f) delete keys[k]; },
   localStorage: {getItem: k => saved.get(k), setItem: (k,v) => { if (failSet) throw Error('quota'); saved.set(k,v); }, removeItem: k => { if (failRemove) throw Error('storage disabled'); saved.delete(k); }}, kind: () => '', fileURL: () => ''});
 vm.runInContext(fs.readFileSync('ui/js/14-board.js','utf8'), ctx);
+vm.runInContext(fs.readFileSync('ui/js/14-board-conflict.js','utf8'), ctx);
 const run = s => vm.runInContext(s,ctx);
 ctx.realBars = run('bdBars');
 run('bdBars = () => {}');
@@ -198,4 +202,86 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   failSet=false; run('bd.art="test"; bdRetryStorage()');
   assert.equal(JSON.parse(saved.get('artitail.board.test')).board.nodes[0].text,'later');
   console.log('Board storage: failure notice, memory fallback, latest-edit retry, cleanup and async publication passed.');
+
+  // ID-based comparisons cover contents, geometry, connections, unknown fields and relative order.
+  ctx.changeBase=structuredClone(original);ctx.changeNext=structuredClone(original);
+  Object.assign(ctx.changeNext.nodes[0],{text:'<script>literal</script>',x:20,width:120,color:'2',custom:{new:true}});
+  ctx.changeNext.nodes.splice(1,1);ctx.changeNext.nodes.push({...original.nodes[1],id:'new'});
+  ctx.changeNext.edges[0].toNode='c';ctx.changeNext.edges[0].label='updated';ctx.changeNext.extra={kept:false};
+  const changes=JSON.parse(run('JSON.stringify(bdChanges(changeBase,changeNext))'));
+  assert.deepEqual(changes.find(c=>c.key==='node/a').tags.sort(),['内容変更','移動','サイズ変更','見た目の変更','その他の変更'].sort());
+  assert.deepEqual(changes.find(c=>c.key==='node/b').tags,['削除された']);
+  assert.deepEqual(changes.find(c=>c.key==='node/new').tags,['新規']);
+  assert.ok(changes.find(c=>c.key==='edge/line').tags.includes('接続変更'));
+  assert.ok(changes.find(c=>c.key==='board'));assert.equal(changes.some(c=>c.key==='order/nodes'),false);
+  assert.deepEqual(ctx.changeBase,original,'comparison must not modify its input');
+  ctx.reordered={...original,nodes:[...original.nodes].reverse()};
+  assert.equal(run('bdChanges(changeBase,reordered)[0].key'),'order/nodes');
+  assert.equal(run('bdChanges(changeBase,changeBase,"old.canvas","new.canvas")[0].fields[0].label'),'ボードのファイル');
+  ctx.protoBefore=JSON.parse('{"nodes":[{"id":"__proto__","text":"old","__proto__":"value"}]}');
+  ctx.protoAfter=JSON.parse('{"nodes":[{"id":"__proto__","text":"new"}]}');
+  assert.equal(run('bdChanges(protoBefore,protoAfter)[0].fields.find(f=>f.field==="__proto__").after'),undefined);
+
+  const flush=()=>new Promise(setImmediate);
+  const jsonReply=value=>({ok:true,status:200,json:async()=>value});
+  const fileReply=value=>({ok:true,status:200,text:async()=>JSON.stringify(value)});
+  const latestBoard=structuredClone(original);latestBoard.nodes[0].text='remote';
+  const meta=version=>({artifact:{id:'test',version,versions:[1,2,3].filter(v=>v<=version).map(version=>({version,entry:'b.canvas'}))}});
+  let remoteVersion=2, posts=[],reads=[];
+  ctx.fileURL=(id,v,name)=>`/files/${id}/${v}/${name}`;
+  const fetchComparison=async(url,options={})=>{
+    reads.push(url);
+    if(options.method==='POST'){posts.push(options.body.get('base_version'));return {ok:false,status:409};}
+    if(url==='/api/artifacts/test')return jsonReply(meta(remoteVersion));
+    if(url.startsWith('/files/test/'))return fileReply(latestBoard);
+    throw Error('unexpected URL '+url);
+  };
+  ctx.fetch=fetchComparison;ctx.fetchOne=()=>{};ctx.parseHash=()=>({id:'test'});
+  const modal=()=>body.querySelector('.board-conflict');
+  const button=(d,text)=>d.querySelectorAll('button').find(b=>b.textContent===text);
+  const flatten=e=>[e.textContent||'',...(e.children||[]).map(c=>typeof c==='string'?c:flatten(c))].join(' ');
+  setup();run('bdEdit(b=>b.nodes[0].text="local")');
+  const draftBefore=run('canon(bd.draft)');
+  const comparison=run('bdConflict()');
+  assert.equal(button(modal(),'上書きして保存').disabled,true,'overwrite disabled while loading');
+  await comparison;
+  assert.match(flatten(modal()),/同じ対象を両方で変更：1 件/);
+  assert.match(flatten(modal()),/remote/);assert.match(flatten(modal()),/local/);
+  assert.equal(run('canon(bd.draft)'),draftBefore,'review does not settle the draft');
+  assert.equal(reads.includes('/files/test/1/b.canvas'),false,'cached true baseline avoids a needless read');
+  // A new version arrives after review: post the reviewed version, so the server can reject again.
+  remoteVersion=3;run('bd.latest=bd.want=3');
+  button(modal(),'上書きして保存').onclick();await flush();
+  assert.deepEqual(posts,['2']);assert.ok(modal());assert.match(flatten(modal()),/最新版 v3/);
+  button(modal(),'キャンセル').onclick();assert.equal(run('canon(bd.draft)'),draftBefore);
+  // A restored board has no cached baseline: read its actual base version, not its old restored contents.
+  reads=[];run('delete bd.draft.was; bd.draft.base=2');
+  await run('bdConflict()');
+  assert.ok(reads.includes('/files/test/2/b.canvas'));
+  assert.match(flatten(modal()),/基準 v2/);button(modal(),'キャンセル').onclick();
+  // If the baseline is gone and wasn't cached, fail honestly and preserve all edits.
+  ctx.fetch=async(url,options)=>url==='/api/artifacts/test'?jsonReply({artifact:{id:'test',version:3,versions:[{version:3,entry:'b.canvas'}]}}):fetchComparison(url,options);
+  await run('bdConflict()');assert.equal(button(modal(),'上書きして保存').disabled,true);
+  assert.match(flatten(modal()),/基準版が見つからない/);button(modal(),'キャンセル').onclick();
+  ctx.fetch=fetchComparison;
+  // An altered draft cannot be overwritten or discarded through a previously rendered confirmation.
+  await run('bdConflict()');run('bdEdit(b=>b.nodes[0].text="newer local")');
+  const newer=run('canon(bd.draft)');button(modal(),'下書きを捨てる').onclick();
+  assert.equal(run('canon(bd.draft)'),newer);assert.equal(button(modal(),'上書きして保存').disabled,true);
+  assert.match(flatten(modal()),/比較をやり直して/);button(modal(),'キャンセル').onclick();
+  // Read failures can be retried; neither a failed nor an abandoned comparison modifies the draft.
+  ctx.fetch=async()=>{throw Error('offline')};await run('bdConflict()');
+  assert.equal(button(modal(),'上書きして保存').disabled,true);assert.match(flatten(modal()),/offline/);
+  ctx.fetch=fetchComparison;button(modal(),'もう一度').onclick();await flush();
+  assert.equal(button(modal(),'上書きして保存').disabled,false);button(modal(),'キャンセル').onclick();
+  let pendingRead,signal;
+  ctx.fetch=(_,options)=>{signal=options.signal;return new Promise(resolve=>pendingRead=resolve)};
+  const abandoned=run('bdConflict()');ctx.parseHash=()=>({id:'another'});keys.hashchange();
+  assert.equal(signal.aborted,true);assert.equal(modal(),undefined);
+  pendingRead(jsonReply(meta(3))); // pretend fetch ignores abort; context and dialog guards must still win
+  ctx.fetch=fetchComparison;await abandoned;
+  assert.equal(modal(),undefined);assert.equal(run('canon(bd.draft)'),newer);
+  ctx.parseHash=()=>({id:'test'});await run('bdConflict()');button(modal(),'下書きを捨てる').onclick();
+  assert.equal(run('bd.draft'),null);assert.equal(run('bd.data.nodes[0].text'),'remote');
+  console.log('Board conflict: ID diffs, shared targets, restored base, pinned version, stale actions, failures and navigation passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

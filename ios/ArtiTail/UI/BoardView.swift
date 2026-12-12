@@ -58,7 +58,8 @@ struct BoardView: View {
     @State private var reconnectCancelled = false
     @State private var cutting = false // 線を外す: a line to tap asked for
     @State private var busy = false
-    @State private var conflict = false
+    @State private var conflict: BoardConflictRequest?
+    @State private var activeArtifact: String?
     @State private var saved: Int?
     @State private var comments = false
     @State private var feel: Feel?
@@ -109,6 +110,9 @@ struct BoardView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0; if !fitted { fit() } }
         .overlay(alignment: .top) { banner }
         .overlay(alignment: .bottom) { tools.padding(.bottom, 8) }
+        .onAppear { activeArtifact = id }
+        .onChange(of: id) { _, value in activeArtifact = value; conflict = nil }
+        .onDisappear { activeArtifact = nil; conflict = nil }
         .task(id: "\(ver.version)/\(attempt)") {
             // Read apart from this task: opened again (its details known), SwiftUI cancels it as it starts while the
             // board stays on the screen, and it was a spinner for good. What comes is kept unless another version (or
@@ -145,12 +149,16 @@ struct BoardView: View {
         }
         .fullScreenCover(isPresented: $inking) { BoardInk { png, size in ink(png, size) } }
         .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil) }
-        .alert("保存する間に新しい版が出ました", isPresented: $conflict) {
-            Button("上書きして保存") { save(over: latest) }
-            Button("下書きを捨てる", role: .destructive) { discard() }
-            Button("キャンセル", role: .cancel) {}
-        } message: {
-            Text("下書きはそのままです。上書きしても、出た版は版の一覧に残ります。")
+        .sheet(item: $conflict) { request in
+            BoardConflictSheet(request: request, files: files) { review in
+                guard activeArtifact == request.artifact, conflict?.id == request.id, library.isCurrent(request) else { return }
+                conflict = nil
+                save(review: review)
+            } discard: {
+                guard activeArtifact == request.artifact, conflict?.id == request.id, library.discard(request) else { return }
+                conflict = nil
+                past = []; next = []; selected = nil; joining = nil; many = []
+            }
         }
         .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
         .feels(feel, error: error)
@@ -627,27 +635,37 @@ struct BoardView: View {
         many = []
     }
 
-    /// over: the latest version the owner was told of, to save over
-    private func save(over: Int? = nil) {
-        guard let d = draft else { return }
+    /// Reviewed saves use the captured draft and exact reviewed version, even if live metadata advances.
+    private func save(review: BoardConflictReview? = nil) {
+        guard !busy, let d = review?.request.draft ?? draft else { return }
+        let artifact = review?.request.artifact ?? id
+        guard activeArtifact == artifact else { return }
+        guard let snapshot = review?.request ?? library.conflictRequest(artifact, draft: d), library.isCurrent(snapshot) else { return }
         busy = true
         selected = nil
         many = []
         Task {
             defer { busy = false }
             do {
-                let a = try await library.save(id, d, over: over)
+                let a: Artifact
+                if let review { a = try await library.saveReviewed(review) }
+                else { a = try await library.save(artifact, d) }
+                if let review { library.settleReviewed(review, saved: a.version) }
+                else { library.settle(artifact, d, saved: a.version) }
+                guard activeArtifact == artifact else { return }
                 // At once, with the draft settled: not the version before (nor the draft with the new number
                 // beside it) while the new one is read. Not over a newer one read meanwhile.
                 if (stored?.base ?? 0) < a.version { stored = BoardDraft(base: a.version, name: d.name, board: d.board) }
-                library.settle(id, d, saved: a.version)
                 saved = a.version
                 feel = Feel(.success)
             } catch let e as APIError where e.status == 409 {
-                conflict = true
+                guard activeArtifact == artifact else { return }
+                // The draft as it is now, edited while it was sent too: its review, not a warning alone
+                if let now = library.drafts[artifact] { conflict = library.conflictRequest(artifact, draft: now) }
                 feel = Feel(.warning)
-                await library.open(id) // the version that came out, for the draft's line
+                Task { await library.open(artifact) } // the review fetches its own metadata; don't keep its save busy
             } catch {
+                guard activeArtifact == artifact else { return }
                 self.error = Library.say(error)
             }
         }
@@ -951,4 +969,99 @@ func boardText(_ s: String) -> AttributedString {
         out += a
     }
     return out
+}
+
+/// Read-only comparison. Both branches start at the persisted base; overlap is not a claim of contradiction.
+private struct BoardConflictSheet: View {
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    let request: BoardConflictRequest
+    let files: URL
+    let overwrite: (BoardConflictReview) -> Void
+    let discard: () -> Void
+    @State private var review: BoardConflictReview?
+    @State private var failure: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("下書きはそのままです。上書きしても、出た版は版の一覧に残ります。")
+                    Text("自動では統合しません。同じ項目の両方での変更は、矛盾するとは限りません。上書きすると下書きのボード全体を保存します。")
+                }
+                if !library.isCurrent(request) {
+                    Text(BoardReviewError.stale.localizedDescription).foregroundStyle(.orange)
+                } else if let review {
+                    changes(review.latest, title: String(localized: "元の版 v\(request.draft.base) → 最新 v\(review.latestVersion)"), shared: review.shared)
+                    changes(review.draft, title: String(localized: "元の版 v\(request.draft.base) → 下書き"), shared: review.shared)
+                } else if let failure {
+                    Section {
+                        Text("比較できません。下書きを残したまま、もう一度試せます。")
+                        Text(verbatim: failure).font(.caption).foregroundStyle(.secondary)
+                        Button("もう一度") { attempt += 1 }
+                    }
+                } else {
+                    ProgressView("変更を読み込み中…")
+                }
+                Section {
+                    Button("上書きして保存", role: .destructive) { if let review { overwrite(review) } }
+                        .disabled(review == nil || !library.isCurrent(request))
+                    Button("下書きを捨てる", role: .destructive, action: discard)
+                        .disabled(!library.isCurrent(request))
+                }
+            }
+            .navigationTitle("変更を確認")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { dismiss() } } }
+            .task(id: attempt) {
+                review = nil
+                failure = nil
+                do {
+                    let result = try await library.review(request, files: files)
+                    try Task.checkCancellation()
+                    review = result
+                } catch {
+                    if !Task.isCancelled { failure = Library.say(error) }
+                }
+            }
+        }
+    }
+
+    private func changes(_ changes: BoardChanges, title: String, shared: Set<String>) -> some View {
+        Section {
+            if changes.items.isEmpty { Text("変更なし").foregroundStyle(.secondary) }
+            ForEach(changes.items) { item in
+                DisclosureGroup {
+                    ForEach(BoardChanges.Category.allCases, id: \.self) { category in
+                        let fields = item.fields.filter { $0.category == category }
+                        if !fields.isEmpty {
+                            Text(category.label).font(.subheadline.bold())
+                            ForEach(fields) { field in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(verbatim: field.id).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                    Text("変更前").font(.caption.bold())
+                                    Text(verbatim: BoardChanges.Field.text(field.before))
+                                    Text("変更後").font(.caption.bold())
+                                    Text(verbatim: BoardChanges.Field.text(field.after))
+                                }
+                                .font(.callout).textSelection(.enabled)
+                            }
+                        }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let title = item.title { Text(verbatim: title).lineLimit(2) }
+                        Text(verbatim: "\(item.label) · \(item.key) · \(item.action)")
+                            .font(item.title == nil ? .body : .caption)
+                            .foregroundStyle(item.title == nil ? .primary : .secondary)
+                        Text(item.fields.map(\.category).reduce(into: [String]()) { result, category in
+                            if !result.contains(category.label) { result.append(category.label) }
+                        }.joined(separator: " / ")).font(.caption).foregroundStyle(.secondary)
+                        if shared.contains(item.id) { Text("両方で変更").font(.caption.bold()).foregroundStyle(.orange) }
+                    }
+                }
+            }
+        } header: { Text(verbatim: title) }
+    }
 }

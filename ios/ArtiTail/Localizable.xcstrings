@@ -2681,6 +2681,216 @@
           }
         }
       }
+    },
+    "つながり": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connections"
+          }
+        }
+      }
+    },
+    "ノード": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Node"
+          }
+        }
+      }
+    },
+    "下書きが変わりました。閉じて、保存からもう一度確認してください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The draft has changed. Close this review and save again to review the current draft."
+          }
+        }
+      }
+    },
+    "両方で変更": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changed in both"
+          }
+        }
+      }
+    },
+    "元の版 v%lld → 下書き": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Base v%lld → draft"
+          }
+        }
+      }
+    },
+    "元の版 v%lld → 最新 v%lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Base v%lld → latest v%lld"
+          }
+        }
+      }
+    },
+    "削除された": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted"
+          }
+        }
+      }
+    },
+    "変更なし": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No changes"
+          }
+        }
+      }
+    },
+    "変更を確認": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review changes"
+          }
+        }
+      }
+    },
+    "変更を読み込み中…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading changes…"
+          }
+        }
+      }
+    },
+    "変更前": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before"
+          }
+        }
+      }
+    },
+    "変更後": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After"
+          }
+        }
+      }
+    },
+    "文字・内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text / content"
+          }
+        }
+      }
+    },
+    "比較できません。下書きを残したまま、もう一度試せます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparison is unavailable. Your draft is kept; you can retry."
+          }
+        }
+      }
+    },
+    "比較に必要な版を読めません。元の版が削除されたか、ボードとして比較できません。下書きは残っています。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A version needed for comparison is unavailable. The base may have been deleted, or a version cannot be compared as a board. Your draft is kept."
+          }
+        }
+      }
+    },
+    "移動・サイズ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Movement / size"
+          }
+        }
+      }
+    },
+    "線": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edge"
+          }
+        }
+      }
+    },
+    "自動では統合しません。同じ項目の両方での変更は、矛盾するとは限りません。上書きすると下書きのボード全体を保存します。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes are not merged automatically. An item changed in both branches does not necessarily conflict. Overwriting saves the entire draft board."
+          }
+        }
+      }
+    },
+    "見た目・その他": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appearance / other"
+          }
+        }
+      }
+    },
+    "（なし）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(absent)"
+          }
+        }
+      }
+    },
+    "（空の文字列）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(empty string)"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

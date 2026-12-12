@@ -65,6 +65,149 @@ extension BoardDraft: Codable {
     }
 }
 
+/// A review belongs to one exact draft revision, even if a later draft has identical contents.
+struct BoardConflictRequest: Identifiable, Sendable {
+    let id = UUID()
+    let artifact: String
+    let draft: BoardDraft
+    let revision: Int
+}
+
+enum BoardReviewError: LocalizedError {
+    case unavailable, stale
+    var errorDescription: String? {
+        switch self {
+        case .unavailable: String(localized: "比較に必要な版を読めません。元の版が削除されたか、ボードとして比較できません。下書きは残っています。")
+        case .stale: String(localized: "下書きが変わりました。閉じて、保存からもう一度確認してください。")
+        }
+    }
+}
+
+struct BoardConflictReview: Sendable {
+    let request: BoardConflictRequest
+    let latestVersion: Int
+    let latest: BoardChanges
+    let draft: BoardChanges
+    var shared: Set<String> { Set(latest.items.map(\.id)).intersection(draft.items.map(\.id)) }
+}
+
+/// Compare raw fields, without normalizing away extension data or interpreting content as markup.
+struct BoardChanges: Sendable {
+    enum Category: CaseIterable, Sendable {
+        case content, geometry, connections, other
+        var label: String {
+            switch self {
+            case .content: String(localized: "文字・内容")
+            case .geometry: String(localized: "移動・サイズ")
+            case .connections: String(localized: "つながり")
+            case .other: String(localized: "見た目・その他")
+            }
+        }
+        static func of(_ field: String) -> Self {
+            switch field {
+            case "text", "label", "file", "url", "subpath", "type": .content
+            case "x", "y", "width", "height": .geometry
+            case "fromNode", "toNode", "fromSide", "toSide": .connections
+            default: .other
+            }
+        }
+    }
+    struct Field: Identifiable, Sendable {
+        let id: String
+        let before: JSON?
+        let after: JSON?
+        var category: Category { .of(id) }
+        static func text(_ value: JSON?) -> String {
+            guard let value else { return String(localized: "（なし）") }
+            if case .string(let s) = value { return s.isEmpty ? String(localized: "（空の文字列）") : s }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]
+            return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "?"
+        }
+    }
+    struct Item: Identifiable, Sendable {
+        enum Kind: Sendable { case node, edge, board }
+        enum Change: Sendable { case added, deleted, changed }
+        let kind: Kind
+        let key: String
+        let change: Change
+        let fields: [Field]
+        var title: String? = nil // the node's words or the line's label, to know it by (the ID stays beside it)
+        var id: String { "\(kind)/\(key)" }
+        var label: String {
+            switch kind {
+            case .node: String(localized: "ノード")
+            case .edge: String(localized: "線")
+            case .board: String(localized: "ボード")
+            }
+        }
+        var action: String {
+            switch change {
+            case .added: String(localized: "新規")
+            case .deleted: String(localized: "削除された")
+            case .changed: String(localized: "変更")
+            }
+        }
+    }
+    let items: [Item]
+
+    init(base: Board, changed: Board) throws {
+        func fields(_ a: [String: JSON], _ b: [String: JSON]) -> [Field] {
+            Set(a.keys).union(b.keys).sorted().compactMap { key in
+                a[key] == b[key] ? nil : Field(id: key, before: a[key], after: b[key])
+            }
+        }
+        func index(_ values: [[String: JSON]]) throws -> [String: [String: JSON]] {
+            var result: [String: [String: JSON]] = [:]
+            for value in values {
+                guard let id = value["id"]?.string, !id.isEmpty, result[id] == nil else { throw BoardReviewError.unavailable }
+                result[id] = value
+            }
+            return result
+        }
+        func compare(_ before: [[String: JSON]], _ after: [[String: JSON]], kind: Item.Kind) throws -> [Item] {
+            let a = try index(before), b = try index(after)
+            return Set(a.keys).union(b.keys).sorted().compactMap { id in
+                guard a[id] != b[id] else { return nil }
+                let raw = b[id] ?? a[id] ?? [:]
+                let title = ["text", "label", "url", "file"].lazy.compactMap { raw[$0]?.string }.first { !$0.isEmpty }
+                return Item(kind: kind, key: id, change: a[id] == nil ? .added : b[id] == nil ? .deleted : .changed,
+                            fields: fields(a[id] ?? [:], b[id] ?? [:]), title: title.map { String($0.prefix(120)) })
+            }
+        }
+        var result = try compare(base.nodes.map(\.raw), changed.nodes.map(\.raw), kind: .node)
+        result += try compare(base.edges.map(\.raw), changed.edges.map(\.raw), kind: .edge)
+        let other = fields(base.rest, changed.rest)
+        if !other.isEmpty { result.append(Item(kind: .board, key: "fields", change: .changed, fields: other)) }
+        // Ordering can affect layering; do not silently omit a change consisting only of reordering. Only the relative
+        // order of those on both sides: an addition or deletion already has its own item (and isn't a reorder).
+        func kept(_ x: [String], _ y: [String]) -> [String] { let other = Set(y); return x.filter(other.contains) }
+        for (key, all, now) in [("nodes", base.nodes.map(\.id), changed.nodes.map(\.id)), ("edges", base.edges.map(\.id), changed.edges.map(\.id))] {
+            let a = kept(all, now), b = kept(now, all)
+            guard a != b else { continue }
+            result.append(Item(kind: .board, key: key, change: .changed,
+                               fields: [Field(id: "order", before: .array(a.map(JSON.string)), after: .array(b.map(JSON.string)))]))
+        }
+        items = result
+    }
+
+    /// Board's normal reader is forgiving. Review must not silently turn malformed data into an empty board.
+    static func read(_ data: Data) throws -> Board {
+        guard case .object(let raw) = try JSONDecoder().decode(JSON.self, from: data) else { throw BoardReviewError.unavailable }
+        // Missing or null: none, as the server and the page read it. Anything else not a list is refused.
+        func list(_ key: String) throws -> [JSON] {
+            switch raw[key] {
+            case nil, .null?: return []
+            case .array(let values)?: return values
+            default: throw BoardReviewError.unavailable
+            }
+        }
+        let nodes = try list("nodes"), edges = try list("edges")
+        guard (nodes + edges).allSatisfy({ if case .object = $0 { true } else { false } }) else { throw BoardReviewError.unavailable }
+        return try Board(data)
+    }
+}
+
 /// A board (.canvas, JSON Canvas 1.0, as internal/store/board.go reads it): nodes back to front, edges between
 /// them. Each keeps its own JSON; only what is edited changes, always as the server accepts it (whole pixels, a
 /// size, the plane's bounds, a preset color).

@@ -864,16 +864,7 @@ async function bdSave(over) {
     if (parseHash().id === art && parseHash().v) location.hash = art; // saved from #id/vN: the one saved, not vN
   }
   bdShow();
-  if (conflict) { fetchOne(art); bdConflict(); }
-}
-function bdConflict() {
-  const b = (text, f, cls = "") => el("button", { type: "button", className: cls, textContent: t(text), onclick: () => { d.close(); f(); } });
-  const d = el("dialog", { className: "dlg" }, el("h2", { textContent: t("保存する間に新しい版が出ました") }),
-    el("p", { className: "files", textContent: t("下書きはそのままです。上書きしても、出た版は版の一覧に残ります。") }),
-    el("div", { className: "row" }, b("キャンセル", () => {}), b("下書きを捨てる", () => bd && bdDiscard(), "go danger"), b("上書きして保存", () => bd && bdSave(bd.latest), "go")));
-  d.addEventListener("close", () => d.remove());
-  document.body.append(d);
-  d.showModal();
+  if (conflict) { fetchOne(art); bdConflict(); } // the draft line learns of the newer version; the review reads its own
 }
 
 // The draft (from which version, whether another came since, its save) or the version just saved; under it, what can

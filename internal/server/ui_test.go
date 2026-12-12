@@ -185,10 +185,15 @@ func TestBoardScriptMakesNoMarkup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	conflicts, err := jsFiles.ReadFile("ui/js/14-board-conflict.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = append(b, conflicts...)
 	for _, w := range []string{`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document\.write`, `createContextualFragment`, `DOMParser`,
 		`\.id\s*=[^=]`, `el\("\w+", \{[^}]*\bid:`, `setAttribute\("id"`, "querySelector\\w*\\(`", `\beval\(`, `new Function`, `javascript:`, `setAttribute\("on`, `srcdoc`} {
 		if regexp.MustCompile(w).Match(b) {
-			t.Errorf("14-board.js has %s", w)
+			t.Errorf("board scripts have %s", w)
 		}
 	}
 }
