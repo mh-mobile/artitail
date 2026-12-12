@@ -69,6 +69,8 @@ struct BoardView: View {
     @State private var finding: String? // ボード内を検索: what is looked for (nil: closed). It never selects or edits
     @State private var found: String? // the match brought into sight
     @FocusState private var findFocused: Bool
+    @State private var keyboard: CGFloat = 0 // how much of the board's bottom the keyboard covers (the page doesn't make room)
+    @State private var bottom: CGFloat = 0 // the board's bottom on the screen
     @State private var busy = false
     @State private var conflict: BoardConflictRequest?
     @State private var activeArtifact: String?
@@ -456,6 +458,12 @@ struct BoardView: View {
             .onDisappear { pick.spot = nil; pick.board = nil; pick.show = nil }
             .onChange(of: commentSpot, initial: true) { _, s in pick.spot = s }
             .onChange(of: current?.board, initial: true) { _, b in pick.board = b }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom = $0 }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
+                // its frame is the screen's; on the phone the window is the screen (a hardware keyboard: the bar only)
+                guard let f = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                keyboard = max(0, bottom - f.minY)
+            }
     }
 
     /// A comment's node or edge in sight, and selected where it can be (the latest version); false: the board drawn
@@ -773,7 +781,7 @@ struct BoardView: View {
         let all = hits, i = found.flatMap { all.firstIndex(of: $0) }
         return HStack(spacing: 4) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).padding(.leading, 12)
-            TextField("ボード内を検索", text: Binding(get: { finding ?? "" }, set: { finding = $0; found = nil; step(0) }))
+            TextField("ボード内を検索", text: Binding(get: { finding ?? "" }, set: { finding = $0; found = nil }))
                 .focused($findFocused).submitLabel(.search).onSubmit { step(1) }
                 .autocorrectionDisabled()
             if !(finding ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
@@ -789,6 +797,8 @@ struct BoardView: View {
         .glassEffect(.regular, in: .capsule)
         .padding(.horizontal).padding(.top, 8)
         .onAppear { findFocused = true }
+        // brought into sight once the typing stops: a word being converted (かな) moved the board at each letter
+        .task(id: finding) { try? await Task.sleep(for: .milliseconds(400)); if !Task.isCancelled, found == nil { step(0) } }
     }
 
     /// The match by (0: the first, if the one in sight is gone) brought into sight
@@ -797,7 +807,7 @@ struct BoardView: View {
         guard !all.isEmpty else { found = nil; return }
         let i = found.flatMap { all.firstIndex(of: $0) }
         found = all[i.map { ($0 + by + all.count) % all.count } ?? 0]
-        if let f = found, let r = current?.board.frame(.node(f)) { fit(r, animated: true, covered: findFocused ? size.height * 0.45 : 0) } // ponytail: the keyboard guessed at 45%; its own frame if a hardware keyboard or the Duo's screen wastes room
+        if let f = found, let r = current?.board.frame(.node(f)) { fit(r, animated: true, covered: keyboard) }
     }
 
     @ViewBuilder private var tools: some View {

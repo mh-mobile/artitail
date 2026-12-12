@@ -58,7 +58,7 @@ addEventListener("drop", async e => {
   e.preventDefault(); // else the browser opens the file in place of the app
   drags = 0;
   $("#drop").hidden = true;
-  if ($("dialog[open]:modal")) return;
+  if ($("dialog[open]:modal") || bdDrop(e)) return;
   const { list, title } = await dropped(e.dataTransfer);
   ask(list, title);
 });

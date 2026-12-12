@@ -234,6 +234,21 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.deepEqual(parts.map(f=>f.name),['b.canvas','images/p.png']);
   assert.equal(parts[1].type,'image/png'); assert.equal((await parts[1].arrayBuffer()).byteLength,8);
   assert.equal(run('bd.draft'),null);
+  // Pictures dropped on the board are pasted where they fell; anything else (or beside it) is left to be added
+  setup();
+  const pasteFn=run('bdPaste'), pastes=[];
+  run('bd.box').getBoundingClientRect=()=>({left:10,top:20,width:900,height:700});
+  ctx.bdPaste=(f,at)=>pastes.push([f.name,at]);
+  const drop=(files,x=110,y=120)=>run('bdDrop')({dataTransfer:{files},clientX:x,clientY:y});
+  const pic=n=>({name:n,type:'image/png'});
+  assert.equal(drop([pic('a'),pic('b')]),true);
+  assert.equal(JSON.stringify(pastes),'[["a",[100,100]],["b",[124,124]]]');
+  assert.equal(drop([pic('a'),{name:'x.pdf',type:'application/pdf'}]),false,'a file that is no picture: added as files');
+  assert.equal(drop([pic('a')],5,120),false,'beside the board');
+  assert.equal(drop([]),false);
+  run('bd.writing=()=>{}'); assert.equal(drop([pic('a')]),false,'a note being written'); run('delete bd.writing');
+  assert.equal(pastes.length,2);
+  ctx.bdPaste=pasteFn;
   console.log('Board storage: failure notice, memory fallback, latest-edit retry, cleanup and async publication passed.');
 
   // ID-based comparisons cover contents, geometry, connections, unknown fields and relative order.

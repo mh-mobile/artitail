@@ -1032,10 +1032,20 @@ addEventListener("paste", e => {
   bdEdit(b => { (b.nodes ||= []).push({ id: nid, ...u ? { type: "link", url: u } : { type: "text", text: s }, x: Math.round(cx - 130), y: Math.round(cy - 60), width: 260, height: 120 }); });
   bdSelect(nid);
 });
+// Pictures dropped on a board being edited: each one pasted where it was dropped (a little apart). Anything else
+// dropped, or a drop beside the board, is added as files are (10-add.js).
+function bdDrop(e) {
+  const files = [...e.dataTransfer.files], r = bd?.box.getBoundingClientRect();
+  if (!bd?.box.isConnected || bd.writing || !bdEditable() || !files.length || files.some(f => !f.type.startsWith("image/"))) return false;
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  if (x < 0 || y < 0 || x > r.width || y > r.height) return false;
+  files.forEach((f, i) => bdPaste(f, [x + i * 24, y + i * 24]));
+  return true;
+}
 // A picture pasted: made 1600 px across at most (WebP, or JPEG where the browser can't make WebP) so the draft
-// stays small enough for this browser's storage, put in the middle of what is seen, 480 across at most, selected.
-// It goes in images/ with the board when saved.
-async function bdPaste(file) {
+// stays small enough for this browser's storage, put in the middle of what is seen (or at, where it was dropped),
+// 480 across at most, selected. It goes in images/ with the board when saved.
+async function bdPaste(file, at) {
   const art = bd.art;
   let url = "", w = 0, h = 0;
   try {
@@ -1053,7 +1063,7 @@ async function bdPaste(file) {
   if (url.length > 4e6) return alert(t("画像が大きすぎます"));
   if (bd?.art !== art || !bdEditable()) return; // another board (or a save) meanwhile
   const nid = bdNewID(), f = "images/" + nid + (url.startsWith("data:image/webp") ? ".webp" : ".jpg"), s = Math.min(1, 480 / Math.max(w, h));
-  const k = bd.view.k, cx = (bd.box.clientWidth / 2 - bd.view.x) / k, cy = (bd.box.clientHeight / 2 - bd.view.y) / k;
+  const [px, py] = at || [bd.box.clientWidth / 2, bd.box.clientHeight / 2], k = bd.view.k, cx = (px - bd.view.x) / k, cy = (py - bd.view.y) / k;
   bdEdit(b => { (b.nodes ||= []).push({ id: nid, type: "file", file: f, x: Math.round(cx - w * s / 2), y: Math.round(cy - h * s / 2), width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) }); }, false, { [f]: url });
   bdSelect(nid);
 }
