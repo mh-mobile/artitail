@@ -68,6 +68,8 @@ struct BoardView: View {
     @State private var cutting = false // 線を外す: a line to tap asked for
     @State private var finding: String? // ボード内を検索: what is looked for (nil: closed). It never selects or edits
     @State private var found: String? // the match brought into sight
+    @State private var hits: [String] = [] // the nodes the search finds: found again as the words or the board change, not each frame
+    @State private var findKeyboard = false // the keyboard up is the search's (not a note's or a comment's in a sheet over it)
     @FocusState private var findFocused: Bool
     @State private var keyboard: CGFloat = 0 // how much of the board's bottom the keyboard covers (the page doesn't make room)
     @State private var onScreen = CGRect.zero // where the board is on the screen
@@ -193,7 +195,7 @@ struct BoardView: View {
         let seen = CGRect(x: -offset.x / scale, y: -offset.y / scale, width: size.width / scale, height: size.height / scale)
             .insetBy(dx: -200 / scale, dy: -200 / scale)
         let near = voiceOver ? b.nodes : b.nodes.filter { $0.frame.intersects(seen) } // VoiceOver goes through all of them
-        let on = line, together = many, target = reconnectTarget()?.node, lit = Set(hits) // the search once a frame, not a node
+        let on = line, together = many, target = reconnectTarget()?.node, lit = Set(hits) // a set: not the list searched for each node
         ForEach(near.filter { $0.type == "group" }) { node($0, target: target, hit: lit.contains($0.id)) }
         Canvas { ctx, _ in edges(ctx, b, on, together) }.allowsHitTesting(false).accessibilityHidden(true)
         // the one selected over the others while it is (its place in the file stays)
@@ -440,9 +442,7 @@ struct BoardView: View {
         guard let b = current?.board, size.width > 0, overBottom > 0 else { return } // its tools measured (8 with none)
         fitted = true
         let r = (area ?? b.bounds).insetBy(dx: -40, dy: -40)
-        // the bars over it: its safe area's top is the screen's (116 under the bars, though the board starts there; and its
-        // bottom's the home indicator's, though it ends above it)
-        let top = max(inset.top - onScreen.minY, 0) + overTop // and under the search and the draft's line
+        let top = seenTop
         let w = size.width - inset.leading - inset.trailing, h = max(size.height - top - max(overBottom, covered), 80) // over its bottom: the tools or the keyboard
         let s = max(min(w / r.width, h / r.height, 1.5), 0.05)
         let o = CGPoint(x: inset.leading + (w - r.width * s) / 2 - r.minX * s, y: top + (h - r.height * s) / 2 - r.minY * s)
@@ -460,14 +460,18 @@ struct BoardView: View {
             .onAppear { pick.spot = commentSpot; pick.board = current?.board; pick.show = { show($0) } } // back from 手書き too
             .onDisappear { pick.spot = nil; pick.board = nil; pick.show = nil }
             .onChange(of: commentSpot, initial: true) { _, s in pick.spot = s }
-            .onChange(of: current?.board, initial: true) { _, b in pick.board = b }
+            .onChange(of: current?.board, initial: true) { _, b in pick.board = b; refind() }
+            .onChange(of: finding) { refind() }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onScreen = $0 }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
                 // its frame is the screen's; on the phone the window is the screen (a hardware keyboard: the bar only)
                 // ponytail: a window that isn't the screen (iPad Stage Manager) is measured off; a floating keyboard counts as none
                 guard let f = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                let was = findKeyboard
                 keyboard = f.height > 0 && f.width >= size.width ? max(0, onScreen.maxY - f.minY) : 0
-                if finding != nil, let f = found { bring(f) } // more room (Return) or less: the match stays in sight
+                if keyboard > 0 { findKeyboard = findFocused }
+                // the search's keyboard up, or down (Return): the match stays in sight. Not for a sheet's over the board
+                if finding != nil, let f = found, keyboard > 0 ? findFocused : was { bring(f) }
             }
     }
 
@@ -580,10 +584,14 @@ struct BoardView: View {
         feel = Feel(.impact(weight: .medium))
     }
 
-    /// The middle of what is seen, on the board
+    /// Where what is seen of the board starts, under what is over it. Its safe area's top is the screen's (116 under the
+    /// bars, though the board starts there; and its bottom's the home indicator's, though it ends above it, over the tools)
+    private var seenTop: CGFloat { max(inset.top - onScreen.minY, 0) + overTop } // and under the search and the draft's line
+
+    /// The middle of what is seen, on the board: between what is over its top and its tools
     private var middle: CGPoint {
         CGPoint(x: (inset.leading + (size.width - inset.leading - inset.trailing) / 2 - offset.x) / scale,
-                y: (inset.top + (size.height - inset.top - inset.bottom) / 2 - offset.y) / scale)
+                y: (seenTop + (size.height - seenTop - overBottom) / 2 - offset.y) / scale)
     }
 
     /// A note in the middle of what is seen, to write at once
@@ -739,8 +747,9 @@ struct BoardView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("下書き").font(.subheadline.bold())
-                    Text(latest > d.base ? "新しい版 v\(latest) が出ています" : "v\(d.base) から")
-                        .font(.caption).foregroundStyle(latest > d.base ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    let newest = max(library.details[id]?.version ?? 0, latest) // a page over it, too
+                    Text(newest > d.base ? "新しい版 v\(newest) が出ています" : "v\(d.base) から")
+                        .font(.caption).foregroundStyle(newest > d.base ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                 }
                 Spacer(minLength: 0)
                 Button { undo() } label: { Label("取り消す", systemImage: "arrow.uturn.backward") }
@@ -774,7 +783,7 @@ struct BoardView: View {
     }
 
     /// The nodes the search finds on the board drawn (the draft, or the version shown)
-    private var hits: [String] { finding.map { current?.board.find($0) ?? [] } ?? [] }
+    private func refind() { hits = finding.map { current?.board.find($0) ?? [] } ?? [] }
 
     /// ボード内を検索: over the board (the keyboard covers the bottom), the matches outlined, one brought into sight
     private var search: some View {

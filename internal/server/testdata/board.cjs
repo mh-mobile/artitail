@@ -226,6 +226,12 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   ctx.kind=f=>/\.(png|webp)$/.test(f)?'画像':'';
   saved.set('artitail.board.good',JSON.stringify({base:1,name:'b.canvas',board:{nodes:[]},files:{'images/p.png':png}}));
   assert.equal(run('bdLoad("good").files["images/p.png"]'),png,'a stored picture comes back');
+  // A page put over a board: its draft is still shown, on the board it was made from (to save over the page or discard)
+  ctx.kind=f=>/\.canvas$/.test(f)?'ボード':'HTML';
+  const over={id:'good',version:3,versions:[{version:1,entry:'b.canvas'},{version:2,entry:'b.canvas'},{version:3,entry:'index.html'}]};
+  ctx.over=over;assert.equal(run('bdHome(over)'),1,'the draft\'s board');
+  over.versions[2].entry='b.canvas';assert.equal(run('bdHome(over)'),3,'the latest board');
+  over.versions[2].entry='index.html';over.id='none';assert.equal(run('bdHome(over)'),3,'no draft: the latest page');
   ctx.kind=()=>'';
   let sent;
   ctx.fetch=async(url,options)=>{sent=options.body;return {ok:true,status:200,json:async()=>({artifact:{id:'test',version:2}})};};
@@ -270,6 +276,27 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   run('bd.drag={}'); const later=run('bdPaste')({name:'q',type:'image/png'});
   await new Promise(r=>setTimeout(r,150)); assert.equal(run('bd.data.nodes.length'),4,'not while dragging');
   run('bd.drag=null'); await later; assert.equal(run('bd.data.nodes.length'),5);
+  // The pointer lost mid-drag (no pointerup): the drag ends, and a picture waiting for it goes in
+  run('bd.drag={pointer:7,ids:[],moved:false}'); const lost=run('bdPaste')({name:'r',type:'image/png'});
+  run('bd.box').listeners.lostpointercapture({type:'lostpointercapture',pointerId:7});
+  assert.equal(run('bd.drag'),null); await lost; assert.equal(run('bd.data.nodes.length'),6);
+  // A conflict's review open (a save refused meanwhile): put once it is closed, not under it
+  const $=ctx.$; let review=true; ctx.$=q=>q==='dialog[open]:modal'?(review?{}:null):$(q);
+  const afterReview=run('bdPaste')({name:'s',type:'image/png'});
+  await new Promise(r=>setTimeout(r,150)); assert.equal(run('bd.data.nodes.length'),6,'not under the review');
+  review=false; await afterReview; assert.equal(run('bd.data.nodes.length'),7); ctx.$=$;
+  // An older version shown meanwhile: said so, nothing added
+  const alerts=[]; ctx.alert=m=>alerts.push(m); run('bd.want=0');
+  await run('bdPaste')({name:'t',type:'image/png'});
+  assert.deepEqual(alerts,['最新の版（v1）で編集できます']); assert.equal(run('bd.data.nodes.length'),7); run('bd.want=bd.latest');
+  // Too large at 1600 px (a detailed photo's JPEG): made again smaller once, then refused if still too large
+  const widths=[]; let big=1; ctx.createImageBitmap=async()=>({width:3200,height:1600});
+  ctx.document.createElement=()=>{const c={getContext:()=>({drawImage(){},fillRect(){}}),toBlob:(cb,type)=>{widths.push(c.width);cb(new Blob(['x'],{type}));}};return c;};
+  ctx.FileReader=class{readAsDataURL(){this.onload({target:{result:'data:image/webp;base64,'+(big-->0?'A'.repeat(1.6e6):'AAAA')}});}};
+  await run('bdPaste')({name:'u',type:'image/png'});
+  assert.deepEqual(widths,[1600,1100]); assert.equal(run('bd.data.nodes.length'),8,'the smaller one');
+  widths.length=0; big=2; await run('bdPaste')({name:'v',type:'image/png'});
+  assert.deepEqual(alerts.slice(1),['画像が大きすぎます']); assert.equal(run('bd.data.nodes.length'),8); ctx.alert=()=>{};
   console.log('Board storage: failure notice, memory fallback, latest-edit retry, cleanup and async publication passed.');
 
   // ID-based comparisons cover contents, geometry, connections, unknown fields and relative order.
@@ -338,6 +365,20 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   posts.length=0;button(modal(),'上書きして保存').onclick();await flush();
   assert.deepEqual(posts,['3'],'saved over the latest seen');button(modal(),'キャンセル').onclick();
   ctx.confirm=()=>true;
+  // A page put over the board: saved over it with the base's pictures the draft shows (the page's files are kept)
+  run('bdEdit(b=>b.nodes.push({id:"h",type:"file",file:"handwriting/h.png",x:0,y:0,width:10,height:10}))');
+  let sentFiles=[],readPic=[];
+  ctx.fetch=async(url,options={})=>{
+    if(options.method==='POST'){posts.push(options.body.get('base_version'));sentFiles=options.body.getAll('file').map(f=>f.name);return {ok:false,status:409};}
+    if(url==='/api/artifacts/test')return jsonReply({artifact:{id:'test',version:3,versions:[{version:2,entry:'b.canvas',files:['b.canvas','handwriting/h.png','handwriting/off.png']},{version:3,entry:'index.html',files:['index.html']}]}});
+    if(url==='/files/test/2/handwriting/h.png'){readPic.push(url);return {ok:true,status:200,blob:async()=>new Blob(['png'],{type:'image/png'})};}
+    throw Error('unexpected URL '+url);
+  };
+  await run('bdConflict()');assert.match(flatten(modal()),/最新版はボードではない.*比較せずに上書きできます/);
+  posts.length=0;button(modal(),'上書きして保存').onclick();await flush();await flush();
+  assert.deepEqual(posts,['3']);assert.deepEqual(readPic,['/files/test/2/handwriting/h.png']);
+  assert.deepEqual(sentFiles,['b.canvas','handwriting/h.png'],'the picture shown, not one it doesn\'t show');
+  button(modal(),'キャンセル').onclick();run('bdUndo()');
   ctx.fetch=fetchComparison;
   // An altered draft cannot be overwritten or discarded through a previously rendered confirmation.
   await run('bdConflict()');run('bdEdit(b=>b.nodes[0].text="newer local")');

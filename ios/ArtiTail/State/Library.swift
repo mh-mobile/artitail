@@ -328,9 +328,14 @@ import Observation
         let a = try await api.artifact(request.artifact).artifact
         guard a.id == request.artifact, let latest = a.at(a.version) else { throw BoardReviewError.unavailable }
         // Won't pass by trying again: no comparison, but the draft can still be saved over the latest (not only thrown away)
-        guard let base = a.at(request.draft.base), Kind(of: base.entry) == .board, Kind(of: latest.entry) == .board else {
+        let was = a.at(request.draft.base)
+        guard let base = was, Kind(of: base.entry) == .board, Kind(of: latest.entry) == .board else {
             guard isCurrent(request) else { throw BoardReviewError.stale }
-            return BoardConflictReview(request: request, latestVersion: latest.version, latest: nil, draft: nil)
+            var carry: [String: URL] = [:]
+            for f in was?.files ?? [] where request.draft.board.shows(f) && request.draft.files[f] == nil && !latest.files.contains(f) {
+                carry[f] = fileURL(files, request.artifact, request.draft.base, f)
+            }
+            return BoardConflictReview(request: request, latestVersion: latest.version, latest: nil, draft: nil, carry: carry)
         }
         func read(_ version: VersionInfo) async throws -> Board {
             let text = try await api.text(fileURL(files, request.artifact, version.version, version.entry))
@@ -347,7 +352,9 @@ import Observation
 
     func saveReviewed(_ review: BoardConflictReview) async throws -> Artifact {
         guard isCurrent(review.request) else { throw BoardReviewError.stale }
-        return try await save(review.request.artifact, review.request.draft, over: review.latestVersion)
+        var d = review.request.draft
+        for (f, url) in review.carry { d.files[f] = try await api.data(url) }
+        return try await save(review.request.artifact, d, over: review.latestVersion)
     }
 
     func edit(_ id: String, title: String?, description: String?, tags: [String]?, project: String?) async throws {

@@ -88,6 +88,9 @@ struct BoardConflictReview: Sendable {
     let latestVersion: Int
     let latest: BoardChanges? // nil: nothing to compare (the base deleted, or a version no board); still to save over
     let draft: BoardChanges?
+    /// With nothing to compare: what the draft shows of its base that the latest hasn't, sent with it (keep_files keeps
+    /// the latest's files alone: a page's)
+    var carry: [String: URL] = [:]
     var shared: Set<String> { Set(latest?.items.map(\.id) ?? []).intersection(draft?.items.map(\.id) ?? []) }
 }
 

@@ -1170,6 +1170,43 @@ private actor ConflictServer: Transport {
     #expect(lib.drafts["a"] == draft)
 }
 
+/// v1 a board with handwriting, v2 a page an agent put over it
+private actor PageOverBoard: Transport {
+    var posted: Data?
+    func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let path = r.url!.path
+        var body = ""
+        if r.httpMethod == "POST" {
+            posted = r.httpBody
+            body = #"{"artifact":{"id":"a","title":"A","entry":"b.canvas","version":3,"versions":[{"version":3,"entry":"b.canvas","files":["b.canvas"],"created":"2026-12-07T00:00:00Z"}]}}"#
+        } else if path.hasSuffix("/api/artifacts/a") {
+            body = #"{"artifact":{"id":"a","title":"A","entry":"index.html","version":2,"versions":[{"version":1,"entry":"b.canvas","files":["b.canvas","handwriting/h.png","handwriting/off.png"],"created":"2026-12-07T00:00:00Z"},{"version":2,"entry":"index.html","files":["index.html"],"created":"2026-12-07T00:00:00Z"}]}}"#
+        } else if path == "/a/v1/handwriting/h.png" {
+            body = "PNG-BYTES"
+        } else {
+            return (Data(), HTTPURLResponse(url: r.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!)
+        }
+        return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+/// Saved over a page without a comparison: the handwriting the draft shows of its base goes with it (keep_files
+/// keeps the page's files alone), not one it doesn't show
+@MainActor @Test func boardOverwriteOverPageCarriesBasePictures() async throws {
+    let server = PageOverBoard()
+    let lib = Library(api: API(base: URL(string: "https://api.example")!, transport: server))
+    let board = try Board(Data(#"{"nodes":[{"id":"h","type":"file","file":"handwriting/h.png","x":0,"y":0,"width":10,"height":10}]}"#.utf8))
+    let draft = BoardDraft(base: 1, name: "b.canvas", board: board)
+    lib.keep("a", draft: draft)
+    let request = try #require(lib.conflictRequest("a", draft: draft))
+    let review = try await lib.review(request, files: URL(string: "https://files.example")!)
+    #expect(review.latest == nil && review.latestVersion == 2)
+    #expect(review.carry == ["handwriting/h.png": URL(string: "https://files.example/a/v1/handwriting/h.png")!])
+    _ = try await lib.saveReviewed(review)
+    let sent = String(decoding: try #require(await server.posted), as: UTF8.self)
+    #expect(sent.contains(#"filename="handwriting/h.png""#) && sent.contains("PNG-BYTES") && !sent.contains("off.png"))
+}
+
 @MainActor @Test func boardConflictActionsRejectReplacedDrafts() async throws {
     let server = ConflictServer()
     let lib = Library(api: API(base: URL(string: "https://api.example")!, transport: server))

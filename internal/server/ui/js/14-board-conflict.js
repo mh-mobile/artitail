@@ -80,8 +80,11 @@ async function bdConflictRead(art, draft, signal) {
   const m = (await (await get("/api/artifacts/" + encodeURIComponent(art))).json()).artifact;
   const latest = m?.versions?.find(v => v.version === m.version), was = m?.versions?.find(v => v.version === draft.base);
   if (m?.id !== art || !latest || !Number.isInteger(m.version)) throw Error(t("ボードの変更を比較できません"));
-  // These two won't pass by trying again: the error names the latest, to overwrite without the comparison
-  const never = text => Object.assign(Error(text), { version: m.version });
+  // These two won't pass by trying again: the error names the latest, to overwrite without the comparison, and the
+  // pictures the draft shows of its base that the latest hasn't (keep_files keeps the latest's alone): sent with it
+  const carry = Object.keys(bdShown(draft.board, Object.fromEntries((was?.files || []).map(f => [f, 1]))))
+    .filter(f => !draft.files?.[f] && !latest.files?.includes(f));
+  const never = text => Object.assign(Error(text), { version: m.version, carry });
   if (!/\.canvas$/i.test(latest.entry)) throw never(t("最新版はボードではないため比較できません"));
   const read = async v => {
     if (!v || !/\.canvas$/i.test(v.entry)) throw never(t("基準版が見つからないため比較できません"));
@@ -119,13 +122,13 @@ function bdConflict() {
     el("p", { className: "files", textContent: t("画像など別ファイルの中身は、この比較には含まれません。") }),
     status, content, el("div", { className: "row" }, cancel, retry, discard, overwrite));
   // version: the latest seen (result: as compared)
-  const act = (version, result) => {
+  const act = (version, result, carry) => {
     overwrite.disabled = discard.disabled = false;
     overwrite.onclick = () => {
       if (!valid()) return stale();
       dialog.close();
       // Pin the version actually reviewed: a newer publish must produce another 409, never a blind overwrite.
-      bdSave(version);
+      bdSave(version, carry);
     };
     discard.onclick = () => {
       if (!valid()) return stale();
@@ -156,7 +159,7 @@ function bdConflict() {
     status.textContent = error.message || t("ボードの変更を比較できません");
     retry.hidden = false;
     // the base deleted, or the latest no board: else the draft could only be thrown away
-    if (Number.isInteger(error.version) && valid()) { status.textContent += t("。比較せずに上書きできます"); act(error.version); }
+    if (Number.isInteger(error.version) && valid()) { status.textContent += t("。比較せずに上書きできます"); act(error.version, undefined, error.carry); }
   });
   return ready;
 }

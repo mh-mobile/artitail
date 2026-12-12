@@ -3,7 +3,6 @@
 # ARTITAIL_ID = com.example.artitail); it isn't committed.
 name: ArtiTail
 options:
-  bundleIdPrefix: io.github.mh-mobile # only for targets without their own (the tests)
   deploymentTarget:
     iOS: "26.0"
   developmentLanguage: ja
@@ -164,6 +163,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES # else xcodebuild test can't sign it
+        PRODUCT_BUNDLE_IDENTIFIER: $(ARTITAIL_ID).tests
 schemes:
   ArtiTail:
     build:

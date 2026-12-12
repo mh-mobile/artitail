@@ -143,8 +143,11 @@ struct API: Sendable {
 
     /// A file of a version as text (the files host)
     func text(_ url: URL) async throws -> String {
-        String(decoding: try await send(URLRequest(url: url)), as: UTF8.self)
+        String(decoding: try await data(url), as: UTF8.self)
     }
+
+    /// A file of a version (the files host)
+    func data(_ url: URL) async throws -> Data { try await send(URLRequest(url: url)) }
 
     func thumbURL(_ id: String, version: Int) -> URL {
         url("api/artifacts/\(id)/thumb", query: ["v": String(version), "k": "3"])

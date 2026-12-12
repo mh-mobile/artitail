@@ -28,7 +28,7 @@ function show() {
   if (cur && cur.id !== id) cur = null; // another artifact's: never acted on from this one
   const a = cur;
   if (id && !a && gone !== id) fetchOne(id);
-  const ver = a && a.versions.find(x => x.version === (want || a.version));
+  const ver = a && a.versions.find(x => x.version === (want || bdHome(a)));
   // The version asked for is gone (deleted elsewhere): the latest, in place of it in the history
   if (a && want && !ver) {
     // Newer than the one read: just published, so read it again once before giving up on it

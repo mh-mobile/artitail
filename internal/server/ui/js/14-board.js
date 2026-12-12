@@ -48,7 +48,7 @@ addEventListener("beforeunload", e => {
 // Called by show() each time with the board's artifact and version; fresh: asked to read it again (更新)
 async function board(a, ver, fresh) {
   const same = bd?.box.isConnected && bd.art === a.id; // the same board: where it was looked at stays
-  if (same) Object.assign(bd, { latest: a.version, want: ver.version });
+  if (same) Object.assign(bd, { latest: bdHome(a), newest: a.version, want: ver.version });
   if (same && !fresh && bd.v === ver.version) { bdSeq++; bdMarks(); return bdBars(); } // not a read asked for before
   if (!same) bd?.writing?.(true); // another board: a note being written on this one is kept first
   const seq = ++bdSeq, url = fileURL(a.id, ver.version, ver.entry);
@@ -70,7 +70,7 @@ async function board(a, ver, fresh) {
     return $("#body").replaceChildren(f);
   }
   if (!same) {
-    bd = { art: a.id, latest: a.version, want: ver.version, view: { x: 0, y: 0, k: 1 }, past: [], next: [], saved: 0, draft: bdLoad(a.id) };
+    bd = { art: a.id, latest: bdHome(a), newest: a.version, want: ver.version, view: { x: 0, y: 0, k: 1 }, past: [], next: [], saved: 0, draft: bdLoad(a.id) };
     bdMount();
   }
   Object.assign(bd, { v: ver.version, name: ver.entry, read });
@@ -104,6 +104,12 @@ const bdFilesOK = f => !!f && typeof f === "object" && !Array.isArray(f) && Obje
 // The pictures board b shows, of those given
 const bdShown = (b, files) => Object.fromEntries(Object.entries(files || {}).filter(([f]) => (b.nodes || []).some(n => n?.file === f || n?.background === f)));
 
+// The version a board's draft is shown on: the latest, or while the latest isn't a board (a page an agent put over it)
+// the board the draft was made from, so it can still be saved (over the page: the conflict review says so) or discarded
+function bdHome(a) {
+  const d = kind(a.versions.find(x => x.version === a.version)?.entry) !== "ボード" && bdLoad(a.id);
+  return d && a.versions.some(x => x.version === d.base && kind(x.entry) === "ボード") ? d.base : a.version;
+}
 // On the latest version: the one asked for (while it is read, or can't be, what is shown is edited as the draft it is,
 // on the version it was made from)
 const bdOnLatest = () => bd.want === bd.latest;
@@ -363,7 +369,8 @@ function bdMount() {
   };
   box.addEventListener("pointerup", up);
   box.addEventListener("pointercancel", up);
-  box.addEventListener("lostpointercapture", e => { if (bd.rewire?.pointer === e.pointerId) up(e); });
+  // the pointer lost (no pointerup to end it): a line, a joining or a drag ends there, not left on (a paste waits for it)
+  box.addEventListener("lostpointercapture", e => { if ([bd.rewire, bd.link, bd.drag].some(g => g?.pointer === e.pointerId)) up(e); });
   box.addEventListener("wheel", e => {
     if (e.target.closest("textarea, .board-search")) return;
     e.preventDefault();
@@ -857,7 +864,7 @@ function bdNudge(dx, dy) {
 // Saved as a new version of the one it was made from (its other files kept); refused (409) if another came since,
 // till the owner says to save over it (over: the latest they were told of). The comments the versions saved over
 // addressed are open again.
-async function bdSave(over) {
+async function bdSave(over, carry = []) { // carry: files of the draft's base to send with it (over a page)
   const d = bd?.draft, art = bd?.art;
   if (!d || bd.busy || !over && !bdOnLatest()) return; // over: from the dialog
   bd.busy = true;
@@ -873,6 +880,11 @@ async function bdSave(over) {
   }
   let m = null, conflict = false;
   try {
+    for (const f of carry) {
+      const r = await fetch(fileURL(art, d.base, f));
+      if (!r.ok) throw new Error(t("{0} を読み込めませんでした（HTTP {1}）", f, r.status));
+      fd.append("file", await r.blob(), f);
+    }
     const r = await fetch("/api/artifacts", { method: "POST", body: fd });
     conflict = r.status === 409;
     if (!r.ok && !conflict) throw new Error((await r.text()).trim() || r.status);
@@ -901,7 +913,7 @@ async function bdSave(over) {
     for (const f in d.files || {}) delete bd.pics?.[f]; // in the version now: not to be sent again
     // Edited meanwhile (the board shown again while it was sent): that goes on from the version saved
     bd.draft = more;
-    Object.assign(bd, { v: m.version, latest: m.version, want: m.version, name: d.name, read: d.board, past: more ? bd.past : [], next: more ? bd.next : [], saved: m.version });
+    Object.assign(bd, { v: m.version, latest: m.version, newest: m.version, want: m.version, name: d.name, read: d.board, past: more ? bd.past : [], next: more ? bd.next : [], saved: m.version });
     put(m); // the list and the viewer
     if (parseHash().id === art && parseHash().v) location.hash = art; // saved from #id/vN: the one saved, not vN
   }
@@ -916,9 +928,9 @@ function bdBars() {
   const tip = text => ({ title: text, ariaLabel: text });
   const d = bd.draft, latest = bdOnLatest(), top = [], tools = [];
   if (d && latest) {
-    const newer = bd.latest > d.base;
+    const newer = bd.newest > d.base; // newest: the latest, a page too
     top.push(el("div", { className: "what" }, el("b", { textContent: t("下書き") }),
-      el("span", { className: newer ? "newer" : "", textContent: newer ? t("新しい版 v{0} が出ています", bd.latest) : t("v{0} から", d.base) })),
+      el("span", { className: newer ? "newer" : "", textContent: newer ? t("新しい版 v{0} が出ています", bd.newest) : t("v{0} から", d.base) })),
       b("↩", bdUndo, "iconbtn undo", tip(t("取り消す"))), b("↪", bdRedo, "iconbtn redo", tip(t("やり直す"))),
       b(t("下書きを捨てる"), () => confirm(t("下書きを捨てますか？")) && bdDiscard(), "", { disabled: bd.busy }),
       b(t(bd.busy ? "保存中…" : "保存"), () => bdSave(), "go", { disabled: bd.busy }));
@@ -986,7 +998,7 @@ function bdBars() {
     el("button", { type: "button", className: "go", onclick: bdAdd }, icon("add"), t("メモを追加")));
   // Put in again only when what they show changes: a menu open stays open, and a click that ends the writing of a
   // note (its blur redraws) still lands on what it was pressed on
-  const k1 = JSON.stringify([bdUnstored.has(bd.art), d && latest && [d.base, bd.latest, !!bd.busy], !d && latest && bd.next.length > 0, bd.saved]);
+  const k1 = JSON.stringify([bdUnstored.has(bd.art), d && latest && [d.base, bd.latest, bd.newest, !!bd.busy, !!d.files], !d && latest && bd.next.length > 0, bd.saved]);
   const k2 = JSON.stringify([latest || [!!d, bd.latest, bd.v === bd.want], !!bd.busy, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), line && [line.id, line.fromEnd, line.toEnd, line.color], n && [n.id, n.type, n.url, n.color],
     n && (bd.data.edges || []).some(e => e && (e.fromNode === n.id || e.toNode === n.id))]);
   if (k1 !== bd.k1) { bd.k1 = k1; bd.top.replaceChildren(...top); bd.top.hidden = !top.length; }
@@ -1054,25 +1066,32 @@ async function bdPaste(file, at) {
   const art = bd.art;
   let url = "", w = 0, h = 0;
   try {
-    const img = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(img.width, img.height));
-    const c = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
-    const g = c.getContext("2d");
-    const blob = type => new Promise(r => c.toBlob(r, type, 0.85));
-    g.drawImage(img, 0, 0, c.width, c.height);
-    let b = await blob("image/webp");
-    if (b?.type !== "image/webp") { g.globalCompositeOperation = "destination-over"; g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); b = await blob("image/jpeg"); }
-    url = await new Promise((ok, no) => Object.assign(new FileReader(), { onload: e => ok(e.target.result), onerror: no }).readAsDataURL(b));
+    const img = await createImageBitmap(file);
+    // ponytail: a picture's data: URL in the draft in localStorage (about 5M characters for this site): 1.5M at most,
+    // so two or three fit; IndexedDB if more are wanted before a save. A detailed photo made JPEG (Safari makes no
+    // WebP) can be more at 1600 px: once more, smaller
+    for (const [max, q] of [[1600, 0.85], [1100, 0.75]]) {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+      const g = c.getContext("2d");
+      const blob = type => new Promise(r => c.toBlob(r, type, q));
+      g.drawImage(img, 0, 0, c.width, c.height);
+      let b = await blob("image/webp");
+      if (b?.type !== "image/webp") { g.globalCompositeOperation = "destination-over"; g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); b = await blob("image/jpeg"); }
+      url = await new Promise((ok, no) => Object.assign(new FileReader(), { onload: e => ok(e.target.result), onerror: no }).readAsDataURL(b));
+      if (url.length <= 1.5e6) break;
+    }
     [w, h] = [img.width, img.height];
   } catch {}
   if (!bdPicURL(url)) return alert(t("この画像は貼り付けられません"));
-  // ponytail: a picture's data: URL in the draft in localStorage (about 5M characters for this site): 1.5M at most,
-  // so two or three fit; IndexedDB if more are wanted before a save
   if (url.length > 1.5e6) return alert(t("画像が大きすぎます"));
-  // a save, a drag or a line being joined goes on first (drawing the picture would end it); a note being written is kept
-  while (bd?.art === art && (bd.busy || bd.drag || bd.rewire || bd.link)) await new Promise(r => setTimeout(r, 100));
+  // a save (and the review of its conflict), a drag or a line being joined goes on first (drawing the picture would
+  // end it, or change the draft under the review); a note being written is kept
+  while (bd?.art === art && (bd.busy || bd.drag || bd.rewire || bd.link || $("dialog[open]:modal"))) await new Promise(r => setTimeout(r, 100));
   if (bd?.art !== art) return; // another board meanwhile
   bd.writing?.(true);
-  if (!bdEditable()) return alert(t("この画像は貼り付けられません")); // an older version shown meanwhile
+  if (!bdOnLatest()) return alert(t("最新の版（v{0}）で編集できます", bd.latest)); // an older version shown meanwhile
+  if (!bdEditable()) return alert(t("この画像は貼り付けられません"));
   const nid = bdNewID(), f = "images/" + nid + (url.startsWith("data:image/webp") ? ".webp" : ".jpg"), s = Math.min(1, 480 / Math.max(w, h));
   const [px, py] = at || [bd.box.clientWidth / 2, bd.box.clientHeight / 2], k = bd.view.k, cx = (px - bd.view.x) / k, cy = (py - bd.view.y) / k;
   bdEdit(b => { (b.nodes ||= []).push({ id: nid, type: "file", file: f, x: Math.round(cx - w * s / 2), y: Math.round(cy - h * s / 2), width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) }); }, false, { [f]: url });

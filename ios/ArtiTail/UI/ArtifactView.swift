@@ -23,9 +23,9 @@ struct ArtifactView: View {
 
     var body: some View {
         Group {
-            if let a = library.details[id], let files = library.filesURL, let ver = a.at(version) {
+            if let a = library.details[id], let files = library.filesURL, let ver = a.at(version ?? home(a)) {
                 // The description over the page, as a bar the page scrolls under
-                Content(id: a.id, ver: ver, latest: a.version, files: files, title: a.title, playhead: playhead, pick: pick) { version = nil }
+                Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick) { version = nil }
                     .safeAreaBar(edge: .top) { Header(artifact: a, ver: ver, select: select) }
                     .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
                     // the latest, shown: read. Not while the app isn't looked at (a video playing, locked): the
@@ -89,12 +89,19 @@ struct ArtifactView: View {
         }
     }
 
+    /// The version shown when none is picked: the latest, or while the latest isn't a board (a page an agent put over
+    /// it) the board a draft was made from, so the draft can still be saved (over the page: its review says so) or discarded
+    private func home(_ a: Artifact) -> Int {
+        guard Kind(of: a.at(nil)?.entry ?? "") != .board, let d = library.drafts[a.id], Kind(of: a.at(d.base)?.entry ?? "") == .board else { return a.version }
+        return d.base
+    }
+
     @ToolbarContentBuilder
     private func toolbar(_ a: Artifact, _ ver: VersionInfo) -> some ToolbarContent {
         if a.versions.count > 1 {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Picker("版", selection: Binding(get: { ver.version }, set: { version = $0 == a.version ? nil : $0 })) {
+                    Picker("版", selection: Binding(get: { ver.version }, set: { version = $0 == home(a) ? nil : $0 })) {
                         ForEach(a.versions.reversed()) { v in
                             Text(v.version == a.version ? "v\(v.version)（最新）" : "v\(v.version)")
                                 .tag(v.version)

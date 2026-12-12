@@ -2,8 +2,8 @@
 $("#ver").addEventListener("change", e => {
   const a = cur;
   if (!a) return;
-  if (e.target.value === "diff") { e.target.value = String(parseHash().v || a.version); openDiff(); return; } // still the one shown
-  location.hash = a.id + (+e.target.value === a.version ? "" : "/v" + e.target.value);
+  if (e.target.value === "diff") { e.target.value = String(parseHash().v || bdHome(a)); openDiff(); return; } // still the one shown
+  location.hash = a.id + (+e.target.value === bdHome(a) ? "" : "/v" + e.target.value); // bdHome: the latest, unless a board's draft waits
 });
 // With several versions, deleting the one shown is the default; all of them is the other choice.
 // What to delete is fixed when the dialog opens.

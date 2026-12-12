@@ -400,6 +400,7 @@ const EN = {
   "変更後": "After change",
   "変更はありません": "No changes",
   "比較に必要な版を読み込めませんでした（HTTP {0}）": "Could not load a version needed for comparison (HTTP {0})",
+  "{0} を読み込めませんでした（HTTP {1}）": "Couldn't load {0} (HTTP {1})",
   "最新版はボードではないため比較できません": "The latest version is not a board and cannot be compared",
   "基準版が見つからないため比較できません": "The base version is unavailable and cannot be compared",
   "変更を読み込み中…": "Loading changes…",
