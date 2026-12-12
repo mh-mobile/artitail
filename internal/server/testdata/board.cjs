@@ -21,13 +21,15 @@ class Element {
   contains(e) { return e === this || this.children.some(c => c instanceof Element && c.contains(e)); }
 }
 const body = new Element(), keys = {}, saved = new Map();
+let failSet = false, failRemove = false;
 const ctx = vm.createContext({console, structuredClone, Set, Map, WeakMap, URL, Uint8Array,
-  crypto: require('crypto').webcrypto, document: {createElementNS: (_,tag) => new Element(tag), body, activeElement: body},
+  FormData, Blob, crypto: require('crypto').webcrypto, document: {createElementNS: (_,tag) => new Element(tag), body, activeElement: body},
   $: s => s === '#body' ? body : null, el: (...args) => new Element(...args), icon: () => new Element(), t: s => s,
   addEventListener: (k,f) => keys[k] = f,
-  localStorage: {getItem: k => saved.get(k), setItem: (k,v) => saved.set(k,v), removeItem: k => saved.delete(k)}, kind: () => '', fileURL: () => ''});
+  localStorage: {getItem: k => saved.get(k), setItem: (k,v) => { if (failSet) throw Error('quota'); saved.set(k,v); }, removeItem: k => { if (failRemove) throw Error('storage disabled'); saved.delete(k); }}, kind: () => '', fileURL: () => ''});
 vm.runInContext(fs.readFileSync('ui/js/14-board.js','utf8'), ctx);
 const run = s => vm.runInContext(s,ctx);
+ctx.realBars = run('bdBars');
 run('bdBars = () => {}');
 const original = {nodes: ['a','b','c'].map((id,i) => ({id,type:'text',text:id,x:i*300,y:0,width:100,height:100})),
   edges: [{id:'line',fromNode:'a',toNode:'b',fromSide:'right',toSide:'left',label:'keep',color:'4',fromEnd:'arrow',toEnd:'none',custom:{keep:true}}]};
@@ -87,3 +89,56 @@ setup(); event('pointerdown',300,50); run('bd.want=0'); event('pointerup',600,50
 assert.deepEqual(edge(),original.edges[0],'switching to an old version cannot commit');
 setup(); run('bd.want=0; bdShow()'); assert.equal(run('bd.plane').querySelectorAll('.endpoint').length,0);
 console.log('Board reconnect: endpoints, metadata, undo/redo, draft, cancel, pinch, duplicate, zoom and old version passed.');
+
+(async () => {
+  saved.clear(); run('bdUnstored.clear(); bdBars = realBars'); setup();
+  run('bdEdit(b => b.nodes[0].text = "stored")');
+  const stored = saved.get('artitail.board.test');
+  failSet = true;
+  run('bdEdit(b => b.nodes[0].text = "unsaved")');
+  assert.equal(saved.get('artitail.board.test'),stored,'failed write keeps the previous stored draft');
+  assert.ok(run('bd.top').querySelector('.draft-warning'),'failure is shown');
+  let prevented = false;
+  keys.beforeunload({preventDefault(){prevented=true;}}); assert.equal(prevented,true);
+  // Replace the entire board view: an in-memory fallback survives navigating away and back.
+  ctx.reopen = run('bdLoad("test")'); setup(); run('bd.draft=reopen; bdShow()');
+  assert.equal(run('bd.data.nodes[0].text'),'unsaved');
+  run('bdEdit(b => b.nodes[0].text = "newest")');
+  const undoCount = run('bd.past.length');
+  failSet = false;
+  run('bd.top').querySelector('.draft-warning').querySelector('button').onclick();
+  assert.equal(JSON.parse(saved.get('artitail.board.test')).board.nodes[0].text,'newest');
+  assert.equal(run('bdUnstored.size'),0);
+  assert.equal(run('bd.past.length'),undoCount,'retry is not an edit or undo step');
+  assert.equal(run('bd.top').querySelector('.draft-warning'),undefined);
+  prevented=false; keys.beforeunload({preventDefault(){prevented=true;}}); assert.equal(prevented,false);
+  failRemove=true; run('bdDiscard()');
+  assert.ok(run('bd.top').querySelector('.draft-warning'),'failed cleanup is visible with no draft');
+  assert.equal(run('bdLoad("test")'),null,'a failed removal does not resurrect stale storage on navigation');
+  failRemove=false; run('bdRetryStorage()');
+  assert.equal(saved.has('artitail.board.test'),false); assert.equal(run('bdUnstored.size'),0);
+  // Successful publication clears the in-memory draft even if deleting the old stored copy fails.
+  run('bdEdit(b => b.nodes[0].text="publish")');
+  failRemove=true;
+  ctx.put=()=>{}; ctx.parseHash=()=>({id:'test'}); ctx.alert=()=>{};
+  ctx.fetch=async()=>({ok:true,status:200,json:async()=>({artifact:{id:'test',version:2}})});
+  await run('bdSave()');
+  assert.equal(run('bd.draft'),null); assert.equal(run('bdLoad("test")'),null);
+  assert.ok(run('bd.top').querySelector('.draft-warning'));
+  failRemove=false; run('bdRetryStorage()'); assert.equal(run('bdUnstored.size'),0);
+  // While another board is shown, settlement rebases later edits instead of deleting them.
+  setup(); failSet=true; run('bdEdit(b => b.nodes[0].text="sending")');
+  let complete;
+  ctx.fetch=()=>new Promise(resolve=>complete=resolve);
+  const saving=run('bdSave()');
+  run('bdStore("test", {...bd.draft,board:{...bd.data,nodes:bd.data.nodes.map(n=>({...n,text:"later"}))}}); bd.art="another"');
+  complete({ok:true,status:200,json:async()=>({artifact:{id:'test',version:3}})});
+  await saving;
+  assert.equal(run('bdLoad("test").base'),3); assert.equal(run('bdLoad("test").board.nodes[0].text'),'later');
+  assert.equal(run('bd.art'),'another');
+  run('bdStore("another",null)'); // success for another artifact never clears test's pending edit
+  assert.equal(run('bdUnstored.has("test")'),true);
+  failSet=false; run('bd.art="test"; bdRetryStorage()');
+  assert.equal(JSON.parse(saved.get('artitail.board.test')).board.nodes[0].text,'later');
+  console.log('Board storage: failure notice, memory fallback, latest-edit retry, cleanup and async publication passed.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

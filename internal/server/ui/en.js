@@ -1,6 +1,8 @@
 // English for the page's Japanese texts (its t()), used when the device's language isn't Japanese. Keys are the
 // Japanese as the page has it; {0}, {1}… are filled in. i18n_test.go checks that every Japanese text has one here.
 const EN = {
+  "このブラウザに下書きの変更を保存できていません。ページを閉じると、編集内容が失われたり、古い下書きが戻る場合があります。": "Draft changes could not be saved in this browser. Closing the page may lose edits or bring back an older draft.",
+  "端末保存を再試行": "Retry local save",
   "始点をドラッグして移す": "Drag to move the start",
   "終点をドラッグして移す": "Drag to move the end",
   "両端をドラッグして移動": "Drag either endpoint to move it",

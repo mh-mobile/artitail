@@ -459,3 +459,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #body .board .endpoint { position:absolute; z-index:2; width:calc(44px / var(--k, 1)); height:calc(44px / var(--k, 1)); transform:translate(-50%, -50%); cursor:grab; }
 #body .board .endpoint::after { content:""; position:absolute; inset:calc(14px / var(--k, 1)); border:calc(2.5px / var(--k, 1)) solid var(--accent); border-radius:50%; background:var(--bg); }
 #body .board .n.drop { outline:calc(3px / var(--k, 1)) dashed var(--accent); }
+
+#body .board .bar .draft-warning { flex-basis:100%; display:flex; align-items:center; gap:10px; border-top:1px solid var(--line); padding-top:8px; color:var(--fg); font-size:13px; }
+#body .board .bar .draft-warning span { flex:1; min-width:0; }
+#body .board .bar .draft-warning button { flex-shrink:0; }

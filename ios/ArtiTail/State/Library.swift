@@ -31,6 +31,8 @@ import Observation
     /// Boards being edited, by artifact, until saved or thrown away: another artifact opened and this one again,
     /// or the app closed and opened again, the draft is there
     private(set) var drafts: [String: BoardDraft] = [:]
+    /// The in-memory edits/removals have not reached the phone. Cleared only by a successful write or removal.
+    private(set) var draftsSaveFailed = false
     /// Where this server's drafts are kept on the phone (nil: not kept)
     @ObservationIgnored private let draftsFile: URL?
 
@@ -241,17 +243,27 @@ import Observation
 
     /// The drafts written to the phone, in the app's own files
     func keepDrafts() {
+        draftsWrite?.cancel()
+        draftsWrite = nil
         guard let draftsFile else { return }
-        guard !drafts.isEmpty, let d = try? JSONEncoder().encode(drafts) else {
-            try? FileManager.default.removeItem(at: draftsFile)
-            return
+        do {
+            if drafts.isEmpty {
+                do { try FileManager.default.removeItem(at: draftsFile) }
+                catch let error as CocoaError where error.code == .fileNoSuchFile { /* already removed */ }
+            } else {
+                // Encode before touching the previous file: a failed encoding must never remove a good draft.
+                let d = try JSONEncoder().encode(drafts)
+                var dir = draftsFile.deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                var off = URLResourceValues()
+                off.isExcludedFromBackup = true
+                try? dir.setResourceValues(off)
+                try d.write(to: draftsFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+            draftsSaveFailed = false
+        } catch {
+            draftsSaveFailed = true // edits stay in drafts, including changes made after this failure
         }
-        var dir = draftsFile.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        var off = URLResourceValues()
-        off.isExcludedFromBackup = true // what is on the server stays off backups, as the rest (in Caches) does
-        try? dir.setResourceValues(off)
-        try? d.write(to: draftsFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     /// A draft as a new version, its other files kept and it their entry. Not if a version came after the one it

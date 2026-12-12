@@ -2630,6 +2630,57 @@
           }
         }
       }
+    },
+    "この端末に下書きの変更を保存できていません": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draft changes could not be saved on this device"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末に下書きの変更を保存できていません"
+          }
+        }
+      }
+    },
+    "アプリを閉じると、編集内容が失われたり、古い下書きが戻る場合があります。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closing the app may lose edits or bring back an older draft."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリを閉じると、編集内容が失われたり、古い下書きが戻る場合があります。"
+          }
+        }
+      }
+    },
+    "端末保存を再試行": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry local save"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末保存を再試行"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

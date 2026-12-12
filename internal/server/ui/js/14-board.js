@@ -27,6 +27,23 @@ const bdWords = n => String((n?.type === "group" ? n.label : n?.text ?? n?.file 
 // or moved). A draft's was: the board it was made from, as text (none in one kept before it was there).
 let bd = null, bdSeq = 0;
 const bdKey = art => "artitail.board." + art;
+// Writes that failed stay in memory across board switches. null means a removal still needs to be written.
+const bdUnstored = new Map();
+function bdStore(art, draft) {
+  bdUnstored.set(art, draft);
+  try {
+    if (draft) localStorage.setItem(bdKey(art), JSON.stringify(draft));
+    else localStorage.removeItem(bdKey(art));
+    bdUnstored.delete(art);
+  } catch {} // keep the latest edit (or removal), and show a retry until it really reaches storage
+}
+function bdRetryStorage() {
+  if (bd && bdUnstored.has(bd.art)) bdStore(bd.art, bdUnstored.get(bd.art));
+  if (bd) bdBars();
+}
+addEventListener("beforeunload", e => {
+  if ([...bdUnstored.values()].some(d => d != null)) { e.preventDefault(); e.returnValue = ""; }
+});
 
 // Called by show() each time with the board's artifact and version; fresh: asked to read it again (更新)
 async function board(a, ver, fresh) {
@@ -72,6 +89,7 @@ function boardRead(text) {
   } catch { return null; }
 }
 function bdLoad(art) {
+  if (bdUnstored.has(art)) return bdUnstored.get(art);
   try {
     const d = JSON.parse(localStorage.getItem(bdKey(art)));
     return d && Number.isInteger(d.base) && typeof d.name === "string" && ["undefined", "string"].includes(typeof d.was) && boardRead(JSON.stringify(d.board)) ? d : null;
@@ -98,7 +116,7 @@ function bdKeep(b, before) {
   bd.draft = c === was || c === canon(bd.read) ? null : { base, name: bd.draft?.name ?? bd.name, board: b, was };
   bd.saved = 0;
   if (!bd.draft) bd.past = [];
-  try { bd.draft ? localStorage.setItem(bdKey(bd.art), JSON.stringify(bd.draft)) : localStorage.removeItem(bdKey(bd.art)); } catch {} // full or off: kept while the page is
+  bdStore(bd.art, bd.draft);
 }
 // One change, as one undo step (anyway: a note written, kept on the board it was begun on though another version
 // was asked for meanwhile, in the address)
@@ -136,13 +154,13 @@ function bdRedo() {
 function bdRestore() {
   if (bd.draft || bd.v !== bd.want) return;
   bd.draft = { base: bd.latest, name: bd.name, board: structuredClone(bd.read) };
-  try { localStorage.setItem(bdKey(bd.art), JSON.stringify(bd.draft)); } catch {}
+  bdStore(bd.art, bd.draft);
   bd.past = []; bd.next = [];
   location.hash = bd.art;
 }
 function bdDiscard() {
   bd.draft = null;
-  try { localStorage.removeItem(bdKey(bd.art)); } catch {}
+  bdStore(bd.art, null);
   Object.assign(bd, { past: [], next: [], sel: null, joining: null, many: new Set(), lasso: false });
   bdShow();
 }
@@ -767,15 +785,19 @@ async function bdSave(over) {
   } catch (e) {
     alert(t("保存できませんでした：{0}", e.message));
   }
-  if (m) try { localStorage.removeItem(bdKey(art)); } catch {} // another board shown meanwhile, too
+  // Settle the same board even when another is now shown. Later edits keep their own draft on the new base.
+  let more = null;
+  if (m) {
+    const current = bd?.art === art ? bd.draft : bdLoad(art);
+    more = current && canon(current.board) !== canon(d.board) ? { base: m.version, name: d.name, board: current.board, was: canon(d.board) } : null;
+    bdStore(art, more);
+  }
   if (bd?.art !== art) return;
   bd.busy = false;
   if (m) { // the version saved is the draft as sent: drawn at once, not read again (nor one asked for before)
     bdSeq++;
     // Edited meanwhile (the board shown again while it was sent): that goes on from the version saved
-    const more = bd.draft && canon(bd.draft.board) !== canon(d.board) ? { base: m.version, name: d.name, board: bd.draft.board, was: canon(d.board) } : null;
     bd.draft = more;
-    if (more) try { localStorage.setItem(bdKey(art), JSON.stringify(more)); } catch {}
     Object.assign(bd, { v: m.version, latest: m.version, want: m.version, name: d.name, read: d.board, past: more ? bd.past : [], next: more ? bd.next : [], saved: m.version });
     put(m); // the list and the viewer
     if (parseHash().id === art && parseHash().v) location.hash = art; // saved from #id/vN: the one saved, not vN
@@ -811,6 +833,9 @@ function bdBars() {
     top.push(el("span", { className: "ok", textContent: t("v{0} を保存しました", bd.saved) }),
       b(t("コメントで伝える"), () => $("#cmt").click()), b("✕", () => { bd.saved = 0; bdBars(); }, "iconbtn", tip(t("閉じる"))));
   }
+  if (bdUnstored.has(bd.art)) top.push(el("div", { className: "draft-warning", role: "status" },
+    el("span", { textContent: t("このブラウザに下書きの変更を保存できていません。ページを閉じると、編集内容が失われたり、古い下書きが戻る場合があります。") }),
+    b(t("端末保存を再試行"), bdRetryStorage)));
   const n = bd.sel && bd.at.get(bd.sel), many = [...bd.many].map(id => bd.at.get(id)).filter(Boolean), line = bdLine(bd.data, bd.line);
   const colors = (ns, list = "nodes") => { // one color (なし: none) for them all (nodes, or a line); on: the one they all have
     const now = ns.every(m => m.color === ns[0].color) ? ns[0].color : undefined, ids = new Set(ns.map(m => m.id));
@@ -866,7 +891,7 @@ function bdBars() {
     el("button", { type: "button", className: "go", onclick: bdAdd }, icon("add"), t("メモを追加")));
   // Put in again only when what they show changes: a menu open stays open, and a click that ends the writing of a
   // note (its blur redraws) still lands on what it was pressed on
-  const k1 = JSON.stringify([d && latest && [d.base, bd.latest, !!bd.busy], !d && latest && bd.next.length > 0, bd.saved]);
+  const k1 = JSON.stringify([bdUnstored.has(bd.art), d && latest && [d.base, bd.latest, !!bd.busy], !d && latest && bd.next.length > 0, bd.saved]);
   const k2 = JSON.stringify([latest || [!!d, bd.latest, bd.v === bd.want], !!bd.busy, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), line && [line.id, line.fromEnd, line.toEnd, line.color], n && [n.id, n.type, n.url, n.color],
     n && (bd.data.edges || []).some(e => e && (e.fromNode === n.id || e.toNode === n.id))]);
   if (k1 !== bd.k1) { bd.k1 = k1; bd.top.replaceChildren(...top); bd.top.hidden = !top.length; }

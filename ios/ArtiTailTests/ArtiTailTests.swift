@@ -961,3 +961,69 @@ import UniformTypeIdentifiers
     b.nodes.insert(Board.Node(raw: ["id": .string("group"), "type": .string("group"), "x": .number(500), "y": .number(-100), "width": .number(400), "height": .number(300)]), at: 0)
     #expect(b.reconnectTarget("e", end: .to, at: CGPoint(x: 650, y: 50), margin: 22)?.node == "c")
 }
+
+/// A real storage failure keeps all edits in memory; a retry writes the latest edits, then clears the notice.
+@MainActor @Test func boardDraftStorageFailureAndRetry() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "draft-failure-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try Data("blocks directory creation".utf8).write(to: dir)
+    let file = dir.appending(path: "drafts.json"), api = API(base: URL(string: "https://a.example")!)
+    let lib = Library(api: api, drafts: file)
+    let original = BoardDraft(base: 1, name: "b.canvas", board: Board())
+    lib.keep("a", draft: original)
+    lib.keepDrafts()
+    #expect(lib.draftsSaveFailed && lib.drafts["a"] == original)
+    var later = original
+    later.board.rest["new"] = .bool(true)
+    lib.keep("a", draft: later)
+    lib.keep("b", draft: original)
+    #expect(lib.draftsSaveFailed) // editing again is not proof that the phone kept it
+    try FileManager.default.removeItem(at: dir)
+    lib.keepDrafts()
+    #expect(!lib.draftsSaveFailed)
+    #expect(Library(api: api, drafts: file).drafts == ["a": later, "b": original])
+}
+
+/// Encoding failures used to remove the old file. Neither encoding nor atomic-write failures may do that.
+@MainActor @Test func boardDraftFailurePreservesPreviousFile() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "draft-previous-\(UUID().uuidString)")
+    let fm = FileManager.default
+    defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path); try? fm.removeItem(at: dir) }
+    let file = dir.appending(path: "drafts.json"), api = API(base: URL(string: "https://a.example")!)
+    let lib = Library(api: api, drafts: file), original = BoardDraft(base: 1, name: "b.canvas", board: Board())
+    lib.keep("a", draft: original); lib.keepDrafts()
+    let bytes = try Data(contentsOf: file)
+    var invalid = original
+    invalid.board.rest["invalid"] = .number(.nan)
+    lib.keep("a", draft: invalid); lib.keepDrafts()
+    #expect(lib.draftsSaveFailed && lib.drafts["a"] != nil)
+    #expect(try Data(contentsOf: file) == bytes)
+    var later = original
+    later.board.rest["later"] = .bool(true)
+    try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+    lib.keep("a", draft: later); lib.keepDrafts()
+    #expect(lib.draftsSaveFailed && lib.drafts["a"] == later)
+    #expect(try Data(contentsOf: file) == bytes)
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+    lib.keepDrafts()
+    #expect(!lib.draftsSaveFailed && Library(api: api, drafts: file).drafts["a"] == later)
+}
+
+/// A failed removal warns too: the old draft must not silently reappear after relaunch.
+@MainActor @Test func boardDraftRemovalFailureAndRetry() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "draft-remove-\(UUID().uuidString)")
+    let fm = FileManager.default
+    defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path); try? fm.removeItem(at: dir) }
+    let file = dir.appending(path: "drafts.json"), api = API(base: URL(string: "https://a.example")!)
+    let lib = Library(api: api, drafts: file), original = BoardDraft(base: 1, name: "b.canvas", board: Board())
+    lib.keep("a", draft: original); lib.keepDrafts()
+    try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+    lib.keep("a", draft: nil)
+    #expect(lib.drafts.isEmpty && lib.draftsSaveFailed)
+    #expect(Library(api: api, drafts: file).drafts["a"] == original)
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+    lib.keepDrafts()
+    #expect(!lib.draftsSaveFailed && !fm.fileExists(atPath: file.path))
+    lib.keepDrafts() // already absent is success, not a new warning
+    #expect(!lib.draftsSaveFailed)
+}

@@ -36,12 +36,28 @@ struct RootView: View {
     @State private var selected: Row.ID?
     @Namespace private var zoom // a row's picture opens into its page
 
+    @ViewBuilder private var draftWarning: some View {
+        if library.draftsSaveFailed {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("この端末に下書きの変更を保存できていません", systemImage: "exclamationmark.triangle")
+                    .font(.subheadline.bold())
+                Text("アプリを閉じると、編集内容が失われたり、古い下書きが戻る場合があります。")
+                    .font(.caption)
+                Button("端末保存を再試行") { library.keepDrafts() }.buttonStyle(.bordered)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12).background(.regularMaterial)
+        }
+    }
+
     var body: some View {
         NavigationSplitView {
             ListView(selected: $selected, zoom: zoom)
+                .safeAreaInset(edge: .top, spacing: 0) { if selected == nil { draftWarning } }
         } detail: {
             if let id = selected {
                 ArtifactView(id: id, select: { selected = $0 }).id(id)
+                    .safeAreaInset(edge: .top, spacing: 0) { draftWarning }
                     .navigationTransition(.zoom(sourceID: id, in: zoom))
             } else {
                 ContentUnavailableView("左の一覧から選んでください", systemImage: "sidebar.left")
