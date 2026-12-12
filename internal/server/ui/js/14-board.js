@@ -77,6 +77,7 @@ async function board(a, ver, fresh) {
   if (bd.writing || bd.drag || bd.rewire) { bd.later = true; return bdBars(); } // drawn once it's done: it goes on what it was begun on
   bdShow();
   if (!same) bdFit();
+  if ($("#ai").open && $("#ai").dataset.mode === "cm") renderCm(); // its comments say what they are about, from it
 }
 
 // The board's JSON, if it is one: an object with lists of nodes and edges (each node is checked as it is drawn)
@@ -626,6 +627,7 @@ function bdPickLine(lid) {
   bdBars();
 }
 function bdMarks() {
+  cmOnShow(); // a comment written now goes on the node (line) selected
   bdEndpoints();
   bd.box.classList.toggle("edit", bdOnLatest());
   bd.plane.querySelector(".handle")?.remove();
@@ -642,6 +644,25 @@ function bdMarks() {
     e.classList.toggle("join", nid === bd.joining);
   }
   if (bd.sel && bdEditable()) bd.els.get(bd.sel)?.append(el("div", { className: "handle", title: t("大きさを変える") }));
+}
+
+// What a comment's node or line is, in board b (the one drawn): its kind and its first words
+function bdSpot(c, b = bd?.box.isConnected && bd.art === cur?.id ? bd.data : null) {
+  const short = w => (w = w.split("\n")[0].trim()).length > 24 ? w.slice(0, 24) + "…" : w;
+  if (c.edge) { const e = b && bdLine(b, c.edge), w = typeof e?.label === "string" ? short(e.label) : ""; return w ? t("線「{0}」", w) : t("線"); }
+  const n = b && bdNode(b, c.node), w = n ? short(bdWords(n)) : "";
+  if (!n) return t("ボードの要素");
+  const kind = t(n.type === "group" ? "グループ" : n.type === "file" ? "ファイル" : n.type === "link" ? "リンク" : "メモ");
+  return w ? t("{0}「{1}」", kind, w) : kind;
+}
+// A comment's node or line in sight, and selected where it can be (the latest version); false: the board drawn hasn't it
+function bdFocus(c) {
+  if (!bd?.box.isConnected || bd.art !== cur?.id) return false;
+  const e = c.edge && bdLine(bd.data, c.edge), ns = (c.edge ? e ? [e.fromNode, e.toNode] : [] : [c.node]).map(id => bd.at.get(id)).filter(Boolean);
+  if (!ns.length) return false;
+  bdFitTo(ns);
+  if (bdEditable()) c.edge ? bdPickLine(c.edge) : bdSelect(c.node);
+  return true;
 }
 
 // A note's text (a group's label) written over it: ⌘↩ or a click elsewhere keeps it, Esc puts it back. It goes on

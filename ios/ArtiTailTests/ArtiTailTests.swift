@@ -1219,3 +1219,31 @@ private actor ConflictServer: Transport {
         #expect(lib.drafts["a"] == draft)
     }
 }
+
+/// A comment on a board says its node or edge: read from the server, sent to it, named and found on the board drawn
+@Test func commentsOnABoardsNodeOrEdge() async throws {
+    let one = #"{"artifact":{"id":"a1","title":"T","entry":"b.canvas","version":1,"versions":[],"comments":[{"id":"c1","version":1,"node":"n1","text":"x","by":"me","created":"2026-12-12T00:00:00Z"},{"id":"c2","version":1,"edge":"e1","text":"y","by":"me","created":"2026-12-12T00:00:00Z"},{"id":"c3","version":1,"text":"z","by":"me","created":"2026-12-12T00:00:00Z"}]}}"#
+    let cs = try #require(try API.decoder.decode(ArtifactResponse.self, from: Data(one.utf8)).artifact.comments)
+    #expect(cs.map(\.spot) == [.node("n1"), .edge("e1"), nil])
+
+    final class Seen: Transport, @unchecked Sendable {
+        var request: URLRequest?
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            request = r
+            let body = #"{"artifact":{"id":"a1","title":"T","entry":"b.canvas","version":1,"files":[],"versions":[]}}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let seen = Seen()
+    _ = try await API(base: URL(string: "https://a.example")!, transport: seen).addComment("a1", version: 1, at: nil, on: .edge("e1"), text: "hi")
+    #expect(try JSONSerialization.jsonObject(with: seen.request?.httpBody ?? Data()) as? [String: AnyHashable] == ["version": 1, "edge": "e1", "text": "hi"])
+
+    let b = try Board(Data(#"{"nodes":[{"id":"n1","type":"text","x":0,"y":0,"width":10,"height":10,"text":"ログイン画面\nの説明"},{"id":"n2","type":"group","x":100,"y":50,"width":20,"height":20}],"edges":[{"id":"e1","fromNode":"n1","toNode":"n2","label":"次へ"},{"id":"e2","fromNode":"n1","toNode":"n2"}]}"#.utf8))
+    #expect(b.name(.node("n1")) == "メモ「ログイン画面」")
+    #expect(b.name(.node("n2")) == "グループ")
+    #expect(b.name(.edge("e1")) == "線「次へ」")
+    #expect(b.name(.edge("e2")) == "線")
+    #expect(b.name(.node("gone")) == nil && b.frame(.node("gone")) == nil && b.frame(.edge("gone")) == nil)
+    #expect(b.frame(.node("n1")) == CGRect(x: 0, y: 0, width: 10, height: 10))
+    #expect(b.frame(.edge("e1")) == CGRect(x: 0, y: 0, width: 120, height: 70))
+}

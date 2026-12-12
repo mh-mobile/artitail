@@ -102,7 +102,7 @@ func TestComments(t *testing.T) {
 	}
 	// At most store.CommentsMax: refused, nothing dropped
 	for i := range store.CommentsMax {
-		if _, err := a.Store.AddComment(m.ID, 1, nil, fmt.Sprint(i), "local"); err != nil {
+		if _, err := a.Store.AddComment(m.ID, 1, store.Spot{}, fmt.Sprint(i), "local"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -116,8 +116,8 @@ func TestComments(t *testing.T) {
 func TestCommentsResolve(t *testing.T) {
 	a, app := commentApp(t)
 	m := publish(t, app, "", map[string]string{"a.html": "x"})
-	c1, _ := a.Store.AddComment(m.ID, 1, nil, "one", "local")
-	c2, _ := a.Store.AddComment(m.ID, 1, nil, "two", "local")
+	c1, _ := a.Store.AddComment(m.ID, 1, store.Spot{}, "one", "local")
+	c2, _ := a.Store.AddComment(m.ID, 1, store.Spot{}, "two", "local")
 	id1, id2 := c1.Comments[0].ID, c2.Comments[1].ID
 	up := func(owner string, resolves string) map[string]any {
 		body, ct := multipartBody(t, map[string]string{"id": m.ID, "resolves": resolves}, map[string]string{"a.html": "y"})
@@ -164,7 +164,7 @@ func TestCommentsConcurrent(t *testing.T) {
 	m := publish(t, app, "", map[string]string{"a.html": "x"})
 	var wg sync.WaitGroup
 	for i := range 40 {
-		wg.Go(func() { a.Store.AddComment(m.ID, 1, nil, fmt.Sprint(i), "local") })
+		wg.Go(func() { a.Store.AddComment(m.ID, 1, store.Spot{}, fmt.Sprint(i), "local") })
 		wg.Go(func() { publish(t, app, m.ID, map[string]string{"a.html": fmt.Sprint(i)}) })
 	}
 	wg.Wait()
@@ -281,8 +281,8 @@ func TestCommentsOverMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Store.AddComment(m.ID, 1, nil, "OPEN-ONE", "local")
-	m, _ = a.Store.AddComment(m.ID, 1, nil, "DONE-ONE", "local")
+	a.Store.AddComment(m.ID, 1, store.Spot{}, "OPEN-ONE", "local")
+	m, _ = a.Store.AddComment(m.ID, 1, store.Spot{}, "DONE-ONE", "local")
 	a.Store.SetCommentDone(m.ID, m.Comments[1].ID, true)
 	open := m.Comments[0].ID
 
@@ -303,5 +303,40 @@ func TestCommentsOverMCP(t *testing.T) {
 	}
 	if out := pub(5, "yes"); comments(t, a, m.ID)[0].DoneIn != 3 || !strings.Contains(out, `\"resolved\":[\"`+open) {
 		t.Errorf("the owner's agent: %s", out)
+	}
+}
+
+// A comment on a board can say which node or edge it is about; elsewhere that is dropped, as a video's moment is
+func TestCommentOnBoardNode(t *testing.T) {
+	a, app := commentApp(t)
+	b := publish(t, app, "", map[string]string{"b.canvas": `{"nodes":[{"id":"n1","type":"text","x":0,"y":0,"width":10,"height":10,"text":"x"}],"edges":[]}`})
+	h := publish(t, app, "", map[string]string{"a.html": "x"})
+	post := func(id, body string) int {
+		return do(app, "POST", "/api/artifacts/"+id+"/comments", body, page...).Code
+	}
+	if c := post(b.ID, `{"version":1,"node":"n1","text":"大きく"}`); c != 200 {
+		t.Fatalf("node: %d", c)
+	}
+	if c := post(b.ID, `{"version":1,"edge":"e1","text":"向きを逆に"}`); c != 200 {
+		t.Fatalf("edge: %d", c)
+	}
+	for name, body := range map[string]string{
+		"both":     `{"version":1,"node":"n1","edge":"e1","text":"x"}`,
+		"too long": `{"version":1,"node":"` + strings.Repeat("a", 257) + `","text":"x"}`,
+	} {
+		if c := post(b.ID, body); c != 400 {
+			t.Errorf("%s: %d", name, c)
+		}
+	}
+	if cs := comments(t, a, b.ID); len(cs) != 2 || cs[0].Node != "n1" || cs[0].Edge != "" || cs[1].Edge != "e1" || cs[1].Node != "" {
+		t.Fatalf("%+v", cs)
+	}
+	if c := post(h.ID, `{"version":1,"node":"n1","text":"x"}`); c != 200 || comments(t, a, h.ID)[0].Node != "" {
+		t.Errorf("a page's comment kept a node: %d %+v", c, comments(t, a, h.ID))
+	}
+	// what the owner's agent reads
+	rec := do(app, "GET", "/api/artifacts/"+b.ID, "")
+	if !strings.Contains(rec.Body.String(), `"node":"n1"`) || !strings.Contains(rec.Body.String(), `"edge":"e1"`) {
+		t.Errorf("not in the artifact: %s", rec.Body)
 	}
 }

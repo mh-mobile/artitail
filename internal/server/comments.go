@@ -18,12 +18,14 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		var in struct {
 			Version int      `json:"version"`
 			At      *float64 `json:"at"`
+			Node    string   `json:"node"`
+			Edge    string   `json:"edge"`
 			Text    string   `json:"text"`
 		}
 		if !decodeBody(w, r, &in) {
 			return
 		}
-		m, err := a.Store.AddComment(r.PathValue("id"), in.Version, in.At, in.Text, a.whoami(r))
+		m, err := a.Store.AddComment(r.PathValue("id"), in.Version, store.Spot{At: in.At, Node: in.Node, Edge: in.Edge}, in.Text, a.whoami(r))
 		if err != nil {
 			a.httpErr(w, r, err)
 			return

@@ -86,8 +86,8 @@ func TestListRows(t *testing.T) {
 	a, app, _ := newTestApp(t)
 	m := pub(t, app, map[string]string{"title": "写真", "tags": "photo", "description": "旅行"}, map[string]string{"note.md": "x", "b.jpg": "y", "a.webp": "z"})
 	m = publish(t, app, m.ID, map[string]string{"note.md": "x2", "b.jpg": "y", "a.webp": "z"})
-	a.Store.AddComment(m.ID, 2, nil, "open", "local")
-	c, _ := a.Store.AddComment(m.ID, 2, nil, "done", "local")
+	a.Store.AddComment(m.ID, 2, store.Spot{}, "open", "local")
+	c, _ := a.Store.AddComment(m.ID, 2, store.Spot{}, "done", "local")
 	a.Store.SetCommentDone(m.ID, c.Comments[1].ID, true)
 	rec := do(app, "GET", "/api/artifacts", "")
 	var out struct {

@@ -347,7 +347,7 @@ func TestRestoredCommentsNameVersionsThatExist(t *testing.T) {
 	// Export leaves out a version whose files are gone: what it addressed isn't addressed in the backup
 	m := publish(t, s, "", map[string]string{"a.html": "1"})
 	publish(t, s, m.ID, map[string]string{"a.html": "2"})
-	c, _ := s.AddComment(m.ID, 1, nil, "fix", "me")
+	c, _ := s.AddComment(m.ID, 1, Spot{}, "fix", "me")
 	s.SetCommentDone(m.ID, c.Comments[0].ID, true)
 	os.RemoveAll(filepath.Join(s.dir, m.ID, "v2"))
 	var buf bytes.Buffer
@@ -634,5 +634,22 @@ func TestDoneRestored(t *testing.T) {
 		if got, _ := s2.Get(m.ID); got.Done != owner {
 			t.Errorf("read in by the owner %v: done %v", owner, got.Done)
 		}
+	}
+}
+
+// A backup's comment is held to what writing one is: a node or an edge, not both, and a short id
+func TestCheckCommentsSpot(t *testing.T) {
+	for name, c := range map[string]Comment{
+		"both":     {Node: "n", Edge: "e"},
+		"too long": {Node: strings.Repeat("a", commentMaxOn+1)},
+		"not utf8": {Edge: "\xff"},
+	} {
+		c.ID, c.Version, c.Text = "0000000a", 1, "x"
+		if err := checkComments(&Meta{Version: 1, Comments: []Comment{c}}); err == nil {
+			t.Errorf("%s: kept", name)
+		}
+	}
+	if err := checkComments(&Meta{Version: 1, Comments: []Comment{{ID: "0000000a", Version: 1, Text: "x", Node: "n"}}}); err != nil {
+		t.Error(err)
 	}
 }

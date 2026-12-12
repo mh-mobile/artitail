@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"artitail/internal/store"
 )
 
 // A bot marks the owner's comments on its own artifact done, over HTTP and MCP; another member's device doesn't,
@@ -26,7 +28,7 @@ func TestBotResolvesOwnComments(t *testing.T) {
 	}
 	id := pub(map[string]string{"title": "t"}, bot1...)["artifact"].(map[string]any)["id"].(string)
 	for _, c := range []string{"one", "two", "three"} {
-		if _, err := a.Store.AddComment(id, 1, nil, c, "local"); err != nil {
+		if _, err := a.Store.AddComment(id, 1, store.Spot{}, c, "local"); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -16,6 +16,7 @@ struct ArtifactView: View {
     @State private var diffing = false
     @State private var talk = AskTalk()
     @State private var playhead = Playhead()
+    @State private var pick = BoardPick()
     @State private var add: AddSource?
     @State private var error: String?
     @Environment(\.scenePhase) private var phase
@@ -24,7 +25,7 @@ struct ArtifactView: View {
         Group {
             if let a = library.details[id], let files = library.filesURL, let ver = a.at(version) {
                 // The description over the page, as a bar the page scrolls under
-                Content(id: a.id, ver: ver, latest: a.version, files: files, title: a.title, playhead: playhead) { version = nil }
+                Content(id: a.id, ver: ver, latest: a.version, files: files, title: a.title, playhead: playhead, pick: pick) { version = nil }
                     .safeAreaBar(edge: .top) { Header(artifact: a, ver: ver, select: select) }
                     .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
                     // the latest, shown: read. Not while the app isn't looked at (a video playing, locked): the
@@ -42,7 +43,10 @@ struct ArtifactView: View {
                         .padding().frame(maxWidth: 360).glassEffect(in: .rect(cornerRadius: 16)).padding()
                     }
                 }
-                .sheet(isPresented: $showComments) { CommentsView(id: a.id, shown: ver.version, playhead: Kind(of: ver.entry) == .video ? playhead : nil) }
+                .sheet(isPresented: $showComments) {
+                    let board = Kind(of: ver.entry) == .board
+                    CommentsView(id: a.id, shown: ver.version, playhead: Kind(of: ver.entry) == .video ? playhead : nil, target: board ? pick.spot : nil, pick: board ? pick : nil)
+                }
                 .sheet(isPresented: $asking, onDismiss: { talk.stop() }) { // as the page's panel: closed, claude stops
                     AskView(talk: talk, id: a.id, version: ver.version, playhead: Kind(of: ver.entry) == .video ? playhead : nil)
                         .onAppear { talk.reset("\(a.id)/\(ver.version)") }
@@ -234,6 +238,7 @@ private struct Content: View {
     let files: URL
     let title: String
     let playhead: Playhead
+    let pick: BoardPick
     let toLatest: () -> Void // the latest version picked (a board's older one restored, as its draft)
     @State private var covered = EdgeInsets() // the side column and the bottom, over a page that runs under them
     @State private var drawn = false // the page loaded (or took long): its picture over it till then
@@ -246,7 +251,7 @@ private struct Content: View {
         case .doc: // the server's script-free rendering
             page(url.appending(queryItems: [URLQueryItem(name: "render", value: nil)]))
         case .board:
-            BoardView(id: id, ver: ver, latest: latest, files: files, toLatest: toLatest)
+            BoardView(id: id, ver: ver, latest: latest, files: files, pick: pick, toLatest: toLatest)
         case .video:
             VideoView(url: library.saved.local(id, ver.version) ?? url, playhead: playhead) // saved here: from the phone.ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture
         case .image where ver.entry.lowercased().hasSuffix(".svg"):

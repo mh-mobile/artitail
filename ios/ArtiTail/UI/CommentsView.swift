@@ -9,6 +9,9 @@ struct CommentsView: View {
     let id: String
     let shown: Int
     let playhead: Playhead? // a video's: a comment says which scene it's about
+    var target: CommentSpot? = nil // a board's node or edge selected: the comment is about it (till 外す)
+    var pick: BoardPick? = nil // the board's: a comment's node or edge named, and shown there
+    @State private var dropped = false
     @Environment(\.scenePhase) private var phase
     @State private var delivery: CommentDelivery?
     @State private var deliveryFailed = false
@@ -131,6 +134,13 @@ struct CommentsView: View {
                 HStack(spacing: 6) {
                     chip("v\(c.version)")
                     if let at = c.at { chip(Duration.seconds(at).formatted(.time(pattern: .minuteSecond))) }
+                    if let s = c.spot {
+                        Button {
+                            if pick?.show?(s) == true { dismiss() } else { error = String(localized: "いまのボードにはありません") }
+                        } label: { chip(name(s)).foregroundStyle(.tint) }
+                        .buttonStyle(.borderless)
+                        .accessibilityHint(Text("ボードで見る"))
+                    }
                     if let d = c.doneIn { chip(String(localized: "v\(d) で対応")) }
                     if let delivery, delivery.includes(c) { chip(String(localized: delivery.queued ? "待機中" : "配信済み")) }
                     Spacer(minLength: 0)
@@ -168,18 +178,38 @@ struct CommentsView: View {
         }
     }
 
+    /// A comment's node or edge, as the board drawn has it
+    private func name(_ s: CommentSpot) -> String {
+        if let n = pick?.board?.name(s) { return n }
+        if case .edge = s { return String(localized: "線") }
+        return String(localized: "ボードの要素")
+    }
+
     private func chip(_ s: String) -> some View {
         Text(s).padding(.horizontal, 7).padding(.vertical, 1).background(.fill.tertiary, in: Capsule())
     }
 
     private var compose: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let s = target, !dropped {
+                HStack(spacing: 8) {
+                    Text("\(name(s)) へのコメントになります").lineLimit(1)
+                    Button("外す") { dropped = true }.buttonStyle(.borderless)
+                }
+                .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
+            }
+            composeBar
+        }
+    }
+
+    private var composeBar: some View {
         ComposeBar(text: $text, prompt: Text("v\(shown) へのコメント（次の版への要望）")) {
             RoundButton(symbol: "arrow.up", label: "送る") {
                 let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 sending = true
                 run {
                     defer { sending = false }
-                    try await library.addComment(id, version: shown, at: playhead?.seconds, text: t)
+                    try await library.addComment(id, version: shown, at: playhead?.seconds, on: dropped ? nil : target, text: t)
                     text = ""
                     feel = Feel(.impact(weight: .light))
                 }

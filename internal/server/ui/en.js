@@ -407,5 +407,14 @@ const EN = {
   "基準 v{0} と比較：最新版 v{1} ／ 下書き。同じ対象を両方で変更：{2} 件": "Compared with base v{0}: latest v{1} / draft. Changed on both sides: {2}",
   "最新版の変更（{0} 件）": "Latest version changes ({0})",
   "下書きの変更（{0} 件）": "Draft changes ({0})",
-  "画像など別ファイルの中身は、この比較には含まれません。": "The contents of separate files, such as images, are not included in this comparison."
+  "画像など別ファイルの中身は、この比較には含まれません。": "The contents of separate files, such as images, are not included in this comparison.",
+  "線": "Edge",
+  "線「{0}」": "Edge “{0}”",
+  "{0}「{1}」": "{0} “{1}”",
+  "グループ": "Group",
+  "リンク": "Link",
+  "ボードの要素": "Board item",
+  "ボードで見る": "Show on the board",
+  "いまのボードにはありません": "Not on the board shown",
+  "{0} へのコメントになります": "This comment will be about {0}"
 };

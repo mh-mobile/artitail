@@ -190,8 +190,8 @@ import Observation
 
     // MARK: changing (each answers with the artifact as it is now)
 
-    func addComment(_ id: String, version: Int, at: Double?, text: String) async throws {
-        put(try await api.addComment(id, version: version, at: at, text: text))
+    func addComment(_ id: String, version: Int, at: Double?, on spot: CommentSpot? = nil, text: String) async throws {
+        put(try await api.addComment(id, version: version, at: at, on: spot, text: text))
     }
 
     func setDone(_ id: String, comment: String, done: Bool) async throws {

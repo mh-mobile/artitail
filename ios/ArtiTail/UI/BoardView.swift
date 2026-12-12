@@ -1,5 +1,13 @@
 import SwiftUI
 
+/// A board's side of a comment, as Playhead is a video's: the node or edge selected (one of the version shown as
+/// saved: one only in the draft isn't in it yet), the board drawn (to name a comment's), and a way to show one there
+@MainActor final class BoardPick {
+    var spot: CommentSpot?
+    var board: Board?
+    var show: ((CommentSpot) -> Bool)?
+}
+
 /// A board (.canvas), drawn here: moved with a finger, zoomed with two, a double tap to see all of it. On the
 /// latest version it is edited (a note added, handwriting put on it, a node moved, resized, written, colored, joined
 /// or deleted) and saved as a
@@ -15,6 +23,7 @@ struct BoardView: View {
     let ver: VersionInfo
     let latest: Int
     let files: URL
+    let pick: BoardPick
     let toLatest: () -> Void
 
     @State private var stored: BoardDraft? // the version shown, as read (base: its number)
@@ -70,6 +79,13 @@ struct BoardView: View {
     private var showsDraft: Bool { draft != nil && ver.version == latest }
     private var current: BoardDraft? { showsDraft ? draft : stored }
     private var editable: Bool { showsDraft || draft == nil && stored?.base == latest }
+    /// The node or edge selected, for a comment on the version shown: one that version has
+    private var commentSpot: CommentSpot? {
+        guard editable, many.isEmpty, let s = stored, s.base == ver.version else { return nil }
+        if let l = line, s.board.edges.contains(where: { $0.id == l }) { return .edge(l) }
+        if let n = selected, s.board.nodes.contains(where: { $0.id == n }) { return .node(n) }
+        return nil
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -113,6 +129,7 @@ struct BoardView: View {
         .onAppear { activeArtifact = id }
         .onChange(of: id) { _, value in activeArtifact = value; conflict = nil }
         .onDisappear { activeArtifact = nil; conflict = nil }
+        .background { picking } // apart: one more modifier here and the body was too long to type-check
         .task(id: "\(ver.version)/\(attempt)") {
             // Read apart from this task: opened again (its details known), SwiftUI cancels it as it starts while the
             // board stays on the screen, and it was a spinner for good. What comes is kept unless another version (or
@@ -148,7 +165,7 @@ struct BoardView: View {
             }
         }
         .fullScreenCover(isPresented: $inking) { BoardInk { png, size in ink(png, size) } }
-        .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil) }
+        .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil, pick: pick) }
         .sheet(item: $conflict) { request in
             BoardConflictSheet(request: request, files: files) { review in
                 guard activeArtifact == request.artifact, conflict?.id == request.id, library.isCurrent(request) else { return }
@@ -408,10 +425,10 @@ struct BoardView: View {
     }
 
     /// All of it in what is seen (beside the side column, under the bars), at 1.5× at most
-    private func fit(animated: Bool = false) {
+    private func fit(_ area: CGRect? = nil, animated: Bool = false) {
         guard let b = current?.board, size.width > 0 else { return }
         fitted = true
-        let r = b.bounds.insetBy(dx: -40, dy: -40)
+        let r = (area ?? b.bounds).insetBy(dx: -40, dy: -40)
         let w = size.width - inset.leading - inset.trailing, h = size.height - inset.top - inset.bottom
         let s = max(min(w / r.width, h / r.height, 1.5), 0.05)
         let o = CGPoint(x: inset.leading + (w - r.width * s) / 2 - r.minX * s, y: inset.top + (h - r.height * s) / 2 - r.minY * s)
@@ -419,6 +436,29 @@ struct BoardView: View {
             scale = s
             offset = o
         }
+    }
+
+    /// What a comment written now is about, kept in pick as it changes (gone with the board)
+    private var picking: some View {
+        Color.clear
+            .onAppear { pick.show = { show($0) } }
+            .onDisappear { pick.spot = nil; pick.board = nil; pick.show = nil }
+            .onChange(of: commentSpot, initial: true) { _, s in pick.spot = s }
+            .onChange(of: current?.board, initial: true) { _, b in pick.board = b }
+    }
+
+    /// A comment's node or edge in sight, and selected where it can be (the latest version); false: the board drawn
+    /// hasn't it
+    private func show(_ spot: CommentSpot) -> Bool {
+        guard let r = current?.board.frame(spot) else { return false }
+        fit(r, animated: true)
+        if editable {
+            switch spot {
+            case .node(let n): selected = n
+            case .edge(let e): selected = nil; many = []; line = e
+            }
+        }
+        return true
     }
 
     // MARK: editing

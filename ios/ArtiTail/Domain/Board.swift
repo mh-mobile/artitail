@@ -241,6 +241,16 @@ struct Board: Sendable, Equatable {
             return s.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
+        /// Its kind, as the tools name it
+        var kind: String {
+            switch type {
+            case "group": String(localized: "グループ")
+            case "file": String(localized: "ファイル")
+            case "link": String(localized: "リンク")
+            default: String(localized: "メモ")
+            }
+        }
+
         /// Whole pixels on the plane, at least least across (a moved node keeps its size: one pixel is all the
         /// server needs)
         fileprivate mutating func put(_ r: CGRect, least: CGSize = CGSize(width: 1, height: 1)) {
@@ -311,6 +321,34 @@ struct Board: Sendable, Equatable {
     /// The nodes a rectangle goes around: a note it touches, a group wholly in it (not the one it is drawn in)
     func around(_ r: CGRect) -> [String] {
         nodes.filter { $0.type == "group" ? r.contains($0.frame) : r.intersects($0.frame) }.map(\.id)
+    }
+
+    /// What a comment's node or edge is: its kind and first words (nil: not on this board)
+    func name(_ spot: CommentSpot) -> String? {
+        func short(_ s: String) -> String {
+            let first = s.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+            return first.count > 24 ? first.prefix(24) + "…" : first
+        }
+        switch spot {
+        case .node(let id):
+            guard let n = nodes.first(where: { $0.id == id }) else { return nil }
+            let w = short(n.words)
+            return w.isEmpty ? n.kind : String(localized: "\(n.kind)「\(w)」")
+        case .edge(let id):
+            guard let e = edges.first(where: { $0.id == id }) else { return nil }
+            let w = short(e.label ?? "")
+            return w.isEmpty ? String(localized: "線") : String(localized: "線「\(w)」")
+        }
+    }
+
+    /// The nodes to bring into sight for a comment's node or edge (an edge's two ends)
+    func frame(_ spot: CommentSpot) -> CGRect? {
+        let ids: [String] = switch spot {
+        case .node(let id): [id]
+        case .edge(let id): edges.first { $0.id == id }.map { [$0.from, $0.to] } ?? []
+        }
+        let fs = nodes.filter { ids.contains($0.id) }.map(\.frame)
+        return fs.first.map { fs.dropFirst().reduce($0) { $0.union($1) } }
     }
 
     mutating func resize(_ id: String, to size: CGSize) {

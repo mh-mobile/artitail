@@ -73,17 +73,25 @@ struct Comment: Identifiable, Hashable, Sendable, Codable {
     let id: String
     let version: Int
     var at: Double?
+    var node: String? // a board's node or edge it is about
+    var edge: String?
     let text: String
     let by: String
     let created: Date
     var doneIn: Int?
 
     var isOpen: Bool { (doneIn ?? 0) == 0 }
+    var spot: CommentSpot? { node.map { .node($0) } ?? edge.map { .edge($0) } }
 
     enum CodingKeys: String, CodingKey {
-        case id, version, at, text, by, created
+        case id, version, at, node, edge, text, by, created
         case doneIn = "done_in"
     }
+}
+
+/// A board's node or edge a comment is about (by its id in that version's .canvas)
+enum CommentSpot: Hashable, Sendable {
+    case node(String), edge(String)
 }
 
 /// One artifact with its history (GET /api/artifacts/{id} → .artifact).

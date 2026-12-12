@@ -11,6 +11,9 @@ function renderCm() {
       // its moment: a link to it, or plain text once its version is gone (nothing to open)
       ...(c.at == null ? [] : [live.has(c.version) ? el("button", { type: "button", className: "pill at", textContent: mmss(c.at), title: t("この場面を見る"), onclick: () => seekTo(a.id, c.version, c.at) })
         : el("span", { className: "pill", textContent: mmss(c.at) })]),
+      // its node or line: shown on the board, if the one drawn has it
+      ...(c.node || c.edge ? [el("button", { type: "button", className: "pill at", textContent: bdSpot(c), title: t("ボードで見る"),
+        onclick: () => { if (!bdFocus(c)) $("#ai-st").textContent = t("いまのボードにはありません"); } })] : []),
       el("span", { id: "cm-delivery-" + c.id, className: "pill", hidden: true }),
       ...(c.done_in ? [el("span", { className: "pill ok", textContent: t("v{0} で対応", c.done_in) })] : []),
       el("span", { className: "when", textContent: ago(c.created) })),
@@ -21,6 +24,7 @@ function renderCm() {
       el("button", { type: "button", className: "danger", disabled: cmBusy.has(c.id), textContent: t("削除"), onclick: () => cmAct(c, "DELETE") }))))
     : [el("p", { className: "cm-empty", textContent: t("まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。") })]));
   renderCmDelivery();
+  cmOnShow();
   $("#cm-grok").hidden = !grokBy(a);
   $("#cm-send").hidden = !(a.comments || []).some(c => !c.done_in);
 }
@@ -110,12 +114,28 @@ async function cmSend(method, path, body) {
   if (a || r?.ok || r?.status === 404) load();
   return !!a;
 }
+// The node or line selected on the board shown, when it is in the version the comment goes on (one only in the draft
+// isn't there yet), unless its 外す was clicked. ponytail: one only, and none on an older version (nothing is
+// selected there); several if a comment about many is wanted.
+let cmOff = "";
+function cmOn() {
+  const v = +aiFor.split("/")[1];
+  if (!bd?.box.isConnected || !bd.read || bd.art !== idOf(aiFor) || bd.v !== v || bd.many.size) return null;
+  const on = bd.line != null ? bdLine(bd.read, bd.line) && { edge: bd.line } : bd.sel && bdNode(bd.read, bd.sel) && { node: bd.sel };
+  return on && JSON.stringify(on) !== cmOff ? on : null;
+}
+function cmOnShow() {
+  const on = cmOn(), p = $("#cm-on");
+  p.hidden = !on;
+  if (on) $("#cm-on span").textContent = t("{0} へのコメントになります", bdSpot(on, bd.data));
+}
+$("#cm-on button").addEventListener("click", () => { cmOff = JSON.stringify(cmOn()); cmOnShow(); });
 async function cmAdd() {
-  const text = $("#cm-q").value.trim(), key = aiFor, v = +key.split("/")[1], at = videoAt();
+  const text = $("#cm-q").value.trim(), key = aiFor, v = +key.split("/")[1], at = videoAt(), on = cmOn();
   if (!text || !v || $("#cm-go").disabled) return;
   $("#cm-go").disabled = true;
   try {
-    if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }) })) {
+    if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }), ...on })) {
       if (idOf(aiFor) === idOf(key)) $("#cm-q").value = ""; else drafts.delete(idOf(key) + "#cm-q"); // sent: not kept as a draft
     }
   } finally { $("#cm-go").disabled = false; }

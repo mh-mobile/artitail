@@ -28,14 +28,14 @@ func TestDeliveryStatus(t *testing.T) {
 	if status() != nil {
 		t.Fatal("unsent has a status")
 	}
-	m, _ = a.Store.AddComment(m.ID, 1, nil, "first", "me")
+	m, _ = a.Store.AddComment(m.ID, 1, store.Spot{}, "first", "me")
 	first := m.Comments[0].ID
 	do(h, "POST", path+"/send", "{}", page...)
 	if d := status(); d == nil || d.State != "queued" || !slices.Equal(d.Comments, []string{first}) {
 		t.Fatalf("queued: %+v", d)
 	}
 	// Added after sending: never labelled as part of the earlier send.
-	m, _ = a.Store.AddComment(m.ID, 1, nil, "later", "me")
+	m, _ = a.Store.AddComment(m.ID, 1, store.Spot{}, "later", "me")
 	ids, _ := a.sent.take(context.Background(), time.Second, false, "", func(string) bool { return true })
 	if !slices.Equal(ids, []string{m.ID}) {
 		t.Fatal(ids)

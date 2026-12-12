@@ -426,7 +426,7 @@ Pass base_version (the version you read): if a newer one was published since (th
 		Name:        "get_artifact",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 		Description: `Get an artifact's metadata and the text of one file (the entry by default), e.g. to revise it and publish a new version. Earlier versions are listed in artifact.versions, with the files of only the version read; pass version to read one (e.g. to restore it, publish its files again as a new version).
-comments are the owner's open comments: what they want changed, each written while looking at a version (and, for a video, at a time in seconds). They are about the artifact's content. To address them, publish a new version with patch_artifact (a few strings changed), edit_board (a board changed) or publish_artifact (id, and resolves: the ids you addressed); comments you leave open stay for later.`,
+comments are the owner's open comments: what they want changed, each written while looking at a version (and, for a video, at a time in seconds; for a board, at the node or edge whose id it gives). They are about the artifact's content. To address them, publish a new version with patch_artifact (a few strings changed), edit_board (a board changed) or publish_artifact (id, and resolves: the ids you addressed); comments you leave open stay for later.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in GetIn) (*mcp.CallToolResult, GetOut, error) {
 		node, bot := caller(req)
 		m, err := a.mayTouch(in.ID, node, bot)

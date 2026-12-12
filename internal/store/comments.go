@@ -19,6 +19,8 @@ type Comment struct {
 	ID      string    `json:"id"`
 	Version int       `json:"version" jsonschema:"the version it was written on"`
 	At      *float64  `json:"at,omitempty" jsonschema:"seconds into the video it's about"`
+	Node    string    `json:"node,omitempty" jsonschema:"the id of the board node it's about (in that version's .canvas)"`
+	Edge    string    `json:"edge,omitempty" jsonschema:"the id of the board edge it's about (in that version's .canvas)"`
 	Text    string    `json:"text"`
 	By      string    `json:"by"`
 	Created time.Time `json:"created"`
@@ -28,6 +30,7 @@ type Comment struct {
 const (
 	CommentsMax    = 100
 	CommentMaxText = 1000 // runes
+	commentMaxOn   = 256  // bytes of a node's or edge's id
 	videoMaxSec    = 24 * 60 * 60
 )
 
@@ -57,6 +60,8 @@ func checkComments(m *Meta) error {
 			return errors.New("a comment's time is out of range")
 		case len(c.By) > 256:
 			return errors.New("a comment's author is too long")
+		case c.Node != "" && c.Edge != "" || len(c.Node) > commentMaxOn || len(c.Edge) > commentMaxOn || !utf8.ValidString(c.Node+c.Edge):
+			return Words{"コメントが指せるのは、ボードのノードか線のどちらか一つです（id は 256 バイトまで）", "a comment is about one board node or one edge (an id of 256 bytes at most)"}
 		}
 		ids[c.ID] = true
 	}
@@ -146,8 +151,16 @@ func (s *Store) SetUnread(id string) error {
 	return s.writeMeta(id, m)
 }
 
-// AddComment adds a comment on version v; at (seconds) is kept only when that version is a video.
-func (s *Store) AddComment(id string, v int, at *float64, text, by string) (*Meta, error) {
+// Spot is where in a version a comment is about: a moment of a video, or a node or an edge of a board.
+type Spot struct {
+	At         *float64
+	Node, Edge string
+}
+
+// AddComment adds a comment on version v; at (seconds) is kept only when that version is a video, a node or an
+// edge only when it is a board. ponytail: the id isn't looked for in the board (a 2 MB parse in the lock): the
+// agent reads that version's board and finds it, or not.
+func (s *Store) AddComment(id string, v int, on Spot, text, by string) (*Meta, error) {
 	text = strings.TrimSpace(text)
 	return s.change(id, func(m *Meta) error {
 		ver, ok := m.At(v)
@@ -155,9 +168,12 @@ func (s *Store) AddComment(id string, v int, at *float64, text, by string) (*Met
 			return ErrNotFound
 		}
 		if VideoDemux(ver.Entry) == "" {
-			at = nil
+			on.At = nil
 		}
-		c := Comment{Version: v, At: at, Text: text, By: by, Created: time.Now().UTC()}
+		if !IsBoard(ver.Entry) {
+			on.Node, on.Edge = "", ""
+		}
+		c := Comment{Version: v, At: on.At, Node: on.Node, Edge: on.Edge, Text: text, By: by, Created: time.Now().UTC()}
 		for c.ID == "" || slices.ContainsFunc(m.Comments, func(x Comment) bool { return x.ID == c.ID }) {
 			b := make([]byte, 4)
 			rand.Read(b)

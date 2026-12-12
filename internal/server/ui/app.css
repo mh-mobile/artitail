@@ -454,6 +454,8 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #vnote, .cm-note, #cm-delivery { font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
 #vnote { margin-top: 4px; white-space: normal; }
 #cm-delivery { padding: 0 14px; }
+#cm-on { margin:0 16px 6px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+#ai.min #cm-on { display:none; }
 
 /* A selected line's endpoints keep a 44px touch target at any zoom. */
 #body .board .endpoint { position:absolute; z-index:2; width:calc(44px / var(--k, 1)); height:calc(44px / var(--k, 1)); transform:translate(-50%, -50%); cursor:grab; }

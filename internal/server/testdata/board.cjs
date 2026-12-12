@@ -31,7 +31,7 @@ const ctx = vm.createContext({console, structuredClone, Set, Map, WeakMap, URL, 
   $: s => s === '#body' ? body : null, el: (...args) => new Element(...args), icon: () => new Element(), t: (s,...args) => s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),
   addEventListener: (k,f) => keys[k] = f,
   removeEventListener: (k,f) => { if (keys[k] === f) delete keys[k]; },
-  localStorage: {getItem: k => saved.get(k), setItem: (k,v) => { if (failSet) throw Error('quota'); saved.set(k,v); }, removeItem: k => { if (failRemove) throw Error('storage disabled'); saved.delete(k); }}, kind: () => '', fileURL: () => ''});
+  localStorage: {getItem: k => saved.get(k), setItem: (k,v) => { if (failSet) throw Error('quota'); saved.set(k,v); }, removeItem: k => { if (failRemove) throw Error('storage disabled'); saved.delete(k); }}, kind: () => '', fileURL: () => '', cmOnShow: () => {}, cur: {id: 'test'}});
 vm.runInContext(fs.readFileSync('ui/js/14-board.js','utf8'), ctx);
 vm.runInContext(fs.readFileSync('ui/js/14-board-conflict.js','utf8'), ctx);
 const run = s => vm.runInContext(s,ctx);
@@ -149,6 +149,15 @@ search.panel.listeners.keydown({key:'Escape',preventDefault(){},stopPropagation(
 assert.equal(search.panel.hidden,true);assert.equal(ctx.document.activeElement,run('bd.box'));
 assert.equal(run('bd.plane').querySelectorAll('.found').length,0);
 setup();assert.equal(run('bd.search.input.value'),'');assert.equal(run('bd.search.panel.hidden'),true,'another board starts with search closed');
+// A comment's node or line: named from the board drawn, brought into sight and selected on the latest version
+setup();
+assert.equal(run('bdSpot({node:"a"})'), 'メモ「a」');
+assert.equal(run('bdSpot({edge:"line"})'), '線「keep」');
+assert.equal(run('bdSpot({node:"gone"})'), 'ボードの要素');
+assert.equal(run('bdFocus({node:"gone"})'), false);
+assert.equal(run('bdFocus({node:"c"})'), true); assert.equal(run('bd.sel'), 'c');
+assert.equal(run('bdFocus({edge:"line"})'), true); assert.equal(run('bd.line'), 'line');
+run('bd.want = 0; bd.sel = null'); assert.equal(run('bdFocus({node:"b"})'), true); assert.equal(run('bd.sel'), null, 'an older version: in sight, not selected');
 console.log('Board search: literal and Unicode matching, navigation, IME, keyboard isolation, drafts and old versions passed.');
 
 (async () => {

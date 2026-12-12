@@ -2891,6 +2891,86 @@
           }
         }
       }
+    },
+    "グループ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group"
+          }
+        }
+      }
+    },
+    "リンク": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link"
+          }
+        }
+      }
+    },
+    "%@「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ “%2$@”"
+          }
+        }
+      }
+    },
+    "線「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edge “%@”"
+          }
+        }
+      }
+    },
+    "いまのボードにはありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not on the board shown"
+          }
+        }
+      }
+    },
+    "ボードで見る": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show on the board"
+          }
+        }
+      }
+    },
+    "ボードの要素": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Board item"
+          }
+        }
+      }
+    },
+    "%@ へのコメントになります": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This comment will be about %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -152,9 +152,15 @@ struct API: Sendable {
 
     // MARK: comments (the owner's)
 
-    func addComment(_ id: String, version: Int, at: Double?, text: String) async throws -> Artifact {
-        struct In: Encodable { let version: Int; let at: Double?; let text: String }
-        return try await write("POST", "api/artifacts/\(id)/comments", In(version: version, at: at, text: text))
+    func addComment(_ id: String, version: Int, at: Double?, on spot: CommentSpot? = nil, text: String) async throws -> Artifact {
+        struct In: Encodable { let version: Int; let at: Double?; var node: String?; var edge: String?; let text: String }
+        var body = In(version: version, at: at, text: text)
+        switch spot {
+        case .node(let n): body.node = n
+        case .edge(let e): body.edge = e
+        case nil: break
+        }
+        return try await write("POST", "api/artifacts/\(id)/comments", body)
     }
 
     func setDone(_ id: String, comment: String, done: Bool) async throws -> Artifact {

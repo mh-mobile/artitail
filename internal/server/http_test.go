@@ -335,7 +335,7 @@ func TestRefusalsInJapanese(t *testing.T) {
 	a, app, _ := newShareApp(t)
 	m := publish(t, app, "", map[string]string{"a.html": "x"})
 	for i := range store.CommentsMax {
-		if _, err := a.Store.AddComment(m.ID, 1, nil, fmt.Sprint(i), "me"); err != nil {
+		if _, err := a.Store.AddComment(m.ID, 1, store.Spot{}, fmt.Sprint(i), "me"); err != nil {
 			t.Fatal(err)
 		}
 	}
