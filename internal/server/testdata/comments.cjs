@@ -38,7 +38,7 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  $('#ai').listeners.close();assert.equal(afterSend.opts.signal.aborted,true);
  poll();assert.equal(pending.length,1,'an aborted request must not block reopening');
  pending.shift().resolve({ok:true,json:async()=>({delivery:null})});await flush();
- // The node (line) selected goes with a comment only when the version it goes on has it, and till 外す
+ // The node (line) selected goes with a comment only when the version it goes on has it, and till 指定をやめる
  ctx.bd={box:{isConnected:true},read:{nodes:[{id:'n1'}],edges:[{id:'e1'}]},data:null,art:'b',v:2,many:new Set(),sel:'n2',line:null};ctx.aiFor='b/2';
  assert.equal(evalJS('cmOn()'),null,'a node only in the draft');
  ctx.bd.sel='n1';assert.equal(evalJS('JSON.stringify(cmOn())'),'{"node":"n1"}');
@@ -46,8 +46,9 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  ctx.aiFor='b/1';assert.equal(evalJS('cmOn()'),null,'another version');ctx.aiFor='b/2';
  ctx.bd.many=new Set(['n1','n2']);assert.equal(evalJS('cmOn()'),null,'several');ctx.bd.many=new Set();
  ctx.bd.sel=null;ctx.bd.line='e1';assert.equal(evalJS('JSON.stringify(cmOn())'),'{"edge":"e1"}');
- $('#cm-on button').listeners.click();assert.equal(evalJS('cmOn()'),null,'外す');assert.equal($('#cm-on').hidden,true);
- ctx.bd.line=null;ctx.bd.sel='n1';assert.equal(evalJS('JSON.stringify(cmOn())'),'{"node":"n1"}','another one selected after 外す');
+ $('#cm-on button').listeners.click();assert.equal(evalJS('cmOn()'),null,'指定をやめる');assert.equal($('#cm-on').hidden,true);
+ ctx.bd.line=null;ctx.bd.sel='n1';assert.equal(evalJS('JSON.stringify(cmOn())'),'{"node":"n1"}','another one selected after 指定をやめる');
+ ctx.bd.sel=null;ctx.bd.line='e1';assert.equal(evalJS('JSON.stringify(cmOn())'),'{"edge":"e1"}','the dropped one selected again');
  ctx.cur.comments=[{id:'c9',version:2,node:'n1',text:'x',created:'2026-12-12'}];evalJS('renderCm()');assert.match(flat($('#cm-log')),/メモ「n1」/);
  console.log('Comment UI: sent-comment labels, stale responses, literal version notes and artifact switching passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});

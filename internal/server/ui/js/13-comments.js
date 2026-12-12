@@ -115,21 +115,26 @@ async function cmSend(method, path, body) {
   return !!a;
 }
 // The node or line selected on the board shown, when it is in the version the comment goes on (one only in the draft
-// isn't there yet), unless its 外す was clicked. ponytail: one only, and none on an older version (nothing is
+// isn't there yet), unless its 指定をやめる was clicked (for that selection: another one, or none, ends it). ponytail: one only, and none on an older version (nothing is
 // selected there); several if a comment about many is wanted.
 let cmOff = "";
-function cmOn() {
+function cmSelected() {
   const v = +aiFor.split("/")[1];
   if (!bd?.box.isConnected || !bd.read || bd.art !== idOf(aiFor) || bd.v !== v || bd.many.size) return null;
-  const on = bd.line != null ? bdLine(bd.read, bd.line) && { edge: bd.line } : bd.sel && bdNode(bd.read, bd.sel) && { node: bd.sel };
-  return on && JSON.stringify(on) !== cmOff ? on : null;
+  return (bd.line != null ? bdLine(bd.read, bd.line) && { edge: bd.line } : bd.sel && bdNode(bd.read, bd.sel) && { node: bd.sel }) || null;
+}
+const cmKey = on => on ? bd.art + "/" + JSON.stringify(on) : "";
+function cmOn() {
+  const on = cmSelected();
+  if (cmKey(on) !== cmOff) cmOff = "";
+  return on && cmKey(on) !== cmOff ? on : null;
 }
 function cmOnShow() {
   const on = cmOn(), p = $("#cm-on");
   p.hidden = !on;
   if (on) $("#cm-on span").textContent = t("{0} へのコメントになります", bdSpot(on, bd.data));
 }
-$("#cm-on button").addEventListener("click", () => { cmOff = JSON.stringify(cmOn()); cmOnShow(); });
+$("#cm-on button").addEventListener("click", () => { cmOff = cmKey(cmSelected()); cmOnShow(); });
 async function cmAdd() {
   const text = $("#cm-q").value.trim(), key = aiFor, v = +key.split("/")[1], at = videoAt(), on = cmOn();
   if (!text || !v || $("#cm-go").disabled) return;

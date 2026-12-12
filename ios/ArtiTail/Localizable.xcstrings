@@ -2971,6 +2971,16 @@
           }
         }
       }
+    },
+    "指定をやめる": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

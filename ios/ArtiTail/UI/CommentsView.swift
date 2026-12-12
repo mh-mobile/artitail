@@ -9,7 +9,7 @@ struct CommentsView: View {
     let id: String
     let shown: Int
     let playhead: Playhead? // a video's: a comment says which scene it's about
-    var target: CommentSpot? = nil // a board's node or edge selected: the comment is about it (till 外す)
+    var target: CommentSpot? = nil // a board's node or edge selected: the comment is about it (till 指定をやめる)
     var pick: BoardPick? = nil // the board's: a comment's node or edge named, and shown there
     @State private var dropped = false
     @Environment(\.scenePhase) private var phase
@@ -194,7 +194,7 @@ struct CommentsView: View {
             if let s = target, !dropped {
                 HStack(spacing: 8) {
                     Text("\(name(s)) へのコメントになります").lineLimit(1)
-                    Button("外す") { dropped = true }.buttonStyle(.borderless)
+                    Button("指定をやめる") { dropped = true }.buttonStyle(.borderless)
                 }
                 .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
             }

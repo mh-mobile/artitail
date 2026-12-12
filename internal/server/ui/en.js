@@ -416,5 +416,6 @@ const EN = {
   "ボードの要素": "Board item",
   "ボードで見る": "Show on the board",
   "いまのボードにはありません": "Not on the board shown",
-  "{0} へのコメントになります": "This comment will be about {0}"
+  "{0} へのコメントになります": "This comment will be about {0}",
+  "指定をやめる": "Clear"
 };

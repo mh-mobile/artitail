@@ -441,7 +441,8 @@ struct BoardView: View {
     /// What a comment written now is about, kept in pick as it changes (gone with the board)
     private var picking: some View {
         Color.clear
-            .onAppear { pick.show = { show($0) } }
+            // made again with each version: what it reads (current, editable) is of the struct it was made in
+            .onChange(of: "\(id)/\(ver.version)/\(latest)", initial: true) { _, _ in pick.show = { show($0) } }
             .onDisappear { pick.spot = nil; pick.board = nil; pick.show = nil }
             .onChange(of: commentSpot, initial: true) { _, s in pick.spot = s }
             .onChange(of: current?.board, initial: true) { _, b in pick.board = b }
