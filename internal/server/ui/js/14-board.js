@@ -379,7 +379,7 @@ function bdFindMount() {
   const prev = button("前の検索結果", "↑", () => bdFindMove(-1)), next = button("次の検索結果", "↓", () => bdFindMove(1));
   const panel = el("div", { className: "board-search", hidden: true, role: "search", ariaLabel: t("ボード内を検索") },
     input, count, prev, next, button("検索を閉じる", "✕", bdFindClose));
-  input.addEventListener("input", () => { bd.search.id = null; bdFindUpdate(true); });
+  input.addEventListener("input", () => { bd.search.current = null; bdFindUpdate(true); });
   panel.addEventListener("keydown", e => {
     e.stopPropagation(); // the library's j/k and e/u shortcuts must not navigate or mark artifacts here
     if (e.isComposing || e.keyCode === 229) return;
@@ -387,7 +387,7 @@ function bdFindMount() {
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") { e.preventDefault(); input.focus(); input.select(); }
     else if (e.key === "Enter" && e.target === input) { e.preventDefault(); bdFindMove(e.shiftKey ? -1 : 1); }
   });
-  return { panel, input, count, prev, next, hits: [], id: null };
+  return { panel, input, count, prev, next, hits: [], current: null };
 }
 function bdFindOpen() {
   if (bd.drag || bd.link) return;
@@ -410,22 +410,22 @@ function bdFindUpdate(go = false) {
     const text = n.type === "link" ? n.url : n.type === "file" ? n.file : bdWords(n);
     return fold(String(text ?? "")).includes(q);
   }).map(n => n.id) : [];
-  if (!s.hits.includes(s.id)) s.id = s.hits[0] ?? null;
+  if (!s.hits.includes(s.current)) s.current = s.hits[0] ?? null;
   const matches = new Set(s.hits);
   for (const [id, node] of bd.els) {
     node.classList.toggle("found", matches.has(id));
-    node.classList.toggle("found-current", id === s.id);
+    node.classList.toggle("found-current", id === s.current);
   }
-  const label = !q ? "" : s.hits.length ? t("{0} / {1} 件", s.hits.indexOf(s.id) + 1, s.hits.length) : t("見つかりません");
+  const label = !q ? "" : s.hits.length ? t("{0} / {1} 件", s.hits.indexOf(s.current) + 1, s.hits.length) : t("見つかりません");
   if (s.count.textContent !== label) s.count.textContent = label;
   s.prev.disabled = s.next.disabled = !s.hits.length;
-  if (go && s.id !== null && !bd.drag && !bd.link && !bd.rewire) bdFitTo([bd.at.get(s.id)]);
+  if (go && s.current !== null && !bd.drag && !bd.link && !bd.rewire) bdFitTo([bd.at.get(s.current)]);
 }
 function bdFindMove(step) {
   const s = bd.search;
   bdFindUpdate();
   if (!s.hits.length) return;
-  s.id = s.hits[(s.hits.indexOf(s.id) + step + s.hits.length) % s.hits.length];
+  s.current = s.hits[(s.hits.indexOf(s.current) + step + s.hits.length) % s.hits.length];
   bdFindUpdate(true);
 }
 
