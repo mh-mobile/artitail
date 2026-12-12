@@ -51,12 +51,15 @@ struct WebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { loaded() }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { loaded() }
 
-        // The artifact's own pages stay here; any other site opens in Safari
+        // The artifact's own pages stay here; any other site opens in Safari, for a link tapped only: a page's script
+        // (anyone on the tailnet can publish one) doesn't open Safari or another app (a universal link) unasked
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let u = action.request.url else { return .cancel }
             let ours = u.host() == home?.host() && u.port == home?.port || u.scheme == "about" || u.scheme == "blob" || u.scheme == "data"
             if ours || action.targetFrame?.isMainFrame == false { return .allow }
-            if u.scheme == "http" || u.scheme == "https" || u.scheme == "mailto" { await UIApplication.shared.open(u) }
+            if action.navigationType == .linkActivated, u.scheme == "http" || u.scheme == "https" || u.scheme == "mailto" {
+                await UIApplication.shared.open(u)
+            }
             return .cancel
         }
 
