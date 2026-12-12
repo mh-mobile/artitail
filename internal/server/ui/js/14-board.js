@@ -93,9 +93,16 @@ function bdLoad(art) {
   if (bdUnstored.has(art)) return bdUnstored.get(art);
   try {
     const d = JSON.parse(localStorage.getItem(bdKey(art)));
+    if (d?.files !== undefined && !bdFilesOK(d.files)) delete d.files; // the board stays; a picture it shows can be pasted again
     return d && Number.isInteger(d.base) && typeof d.name === "string" && ["undefined", "string"].includes(typeof d.was) && boardRead(JSON.stringify(d.board)) ? d : null;
   } catch { return null; }
 }
+
+// A draft's pictures (pasted here, till saved with it): by path in the version, each a data: URL of an image
+const bdPicURL = s => typeof s === "string" && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]*={0,2}$/.test(s);
+const bdFilesOK = f => !!f && typeof f === "object" && !Array.isArray(f) && Object.entries(f).every(([k, v]) => boardPic(k) && bdPicURL(v));
+// The pictures board b shows, of those given
+const bdShown = (b, files) => Object.fromEntries(Object.entries(files || {}).filter(([f]) => (b.nodes || []).some(n => n?.file === f || n?.background === f)));
 
 // On the latest version: the one asked for (while it is read, or can't be, what is shown is edited as the draft it is,
 // on the version it was made from)
@@ -112,27 +119,30 @@ const bdEditable = () => bdOnLatest() && !bd.busy;
 
 // The draft as it is now (before: the board before this change, when there is none): none when it is the board it
 // was made from again, or the version shown (one that came meanwhile, too: nothing to save)
-function bdKeep(b, before) {
+// pics: every picture pasted on this board while it is open, so an undo (that takes one off) can be done again
+function bdKeep(b, before, added) {
   const base = bd.draft?.base ?? bd.dataV, was = bd.draft ? bd.draft.was : before, c = canon(b);
-  bd.draft = c === was || c === canon(bd.read) ? null : { base, name: bd.draft?.name ?? bd.name, board: b, was };
+  const files = bdShown(b, Object.assign(bd.pics ||= {}, bd.draft?.files, added));
+  bd.draft = c === was || c === canon(bd.read) ? null : { base, name: bd.draft?.name ?? bd.name, board: b, was, ...Object.keys(files).length ? { files } : {} };
   bd.saved = 0;
   if (!bd.draft) bd.past = [];
   bdStore(bd.art, bd.draft);
 }
 // One change, as one undo step (anyway: a note written, kept on the board it was begun on though another version
 // was asked for meanwhile, in the address)
-function bdEdit(f, anyway) {
+// files: pictures it puts on the board (bdKeep)
+function bdEdit(f, anyway, files) {
   if (!anyway && !bdEditable()) return;
   const before = canon(bd.data), b = structuredClone(bd.data);
   f(b);
-  bdCommit(before, b);
+  bdCommit(before, b, files);
 }
-function bdCommit(before, b) {
+function bdCommit(before, b, files) {
   if (canon(b) !== before) {
     bd.next = []; // a new change: what was undone can't be done again
     bd.past.push(before);
     if (bd.past.length > 100) bd.past.shift();
-    bdKeep(b, before);
+    bdKeep(b, before, files);
   }
   bdShow();
 }
@@ -481,7 +491,8 @@ function bdFace(n) {
   bdPlace(e, n);
   const c = boardColor(n.color);
   if (c) e.style.setProperty("--c", c);
-  const pic = f => el("img", { src: fileURL(bd.art, bd.dataV, f), alt: "", loading: "lazy", draggable: false });
+  const own = f => bdOnLatest() && bd.draft?.files?.[f]; // pasted, not saved yet
+  const pic = f => el("img", { src: own(f) || fileURL(bd.art, bd.dataV, f), alt: "", loading: "lazy", draggable: false });
   switch (n.type) {
     case "group":
       if (boardPic(n.background)) e.append(Object.assign(pic(n.background), { className: "bg" }));
@@ -853,6 +864,10 @@ async function bdSave(over) {
   const fd = new FormData();
   for (const [k, v] of [["id", art], ["entry", d.name], ["keep_files", "true"], ["base_version", String(over || d.base)]]) fd.append(k, v);
   fd.append("file", new Blob([canon(d.board) + "\n"], { type: "application/json" }), d.name);
+  for (const [f, url] of Object.entries(bdShown(d.board, d.files))) {
+    const [head, data] = url.split(","), bin = atob(data);
+    fd.append("file", new Blob([Uint8Array.from(bin, ch => ch.charCodeAt(0))], { type: head.slice(5, -7) }), f);
+  }
   let m = null, conflict = false;
   try {
     const r = await fetch("/api/artifacts", { method: "POST", body: fd });
@@ -871,7 +886,9 @@ async function bdSave(over) {
   let more = null;
   if (m) {
     const current = bd?.art === art ? bd.draft : bdLoad(art);
-    more = current && canon(current.board) !== canon(d.board) ? { base: m.version, name: d.name, board: current.board, was: canon(d.board) } : null;
+    // the pictures sent are in the version now; one pasted while it was sent stays the draft's
+    const files = Object.fromEntries(Object.entries(current?.files || {}).filter(([f]) => !(f in (d.files || {}))));
+    more = current && canon(current.board) !== canon(d.board) ? { base: m.version, name: d.name, board: current.board, was: canon(d.board), ...Object.keys(files).length ? { files } : {} } : null;
     bdStore(art, more);
   }
   if (bd?.art !== art) return;
@@ -1002,10 +1019,12 @@ addEventListener("keydown", e => {
   if (f) { e.preventDefault(); f(); }
 });
 // Text pasted on a board (nothing being written, no dialog): a note of it in the middle of what is seen; one web
-// address alone, a link to it. ponytail: no pictures (a draft keeps no files: added from the iOS app)
+// address alone, a link to it; a picture, a file node of it (bdPaste)
 addEventListener("paste", e => {
   const at = document.activeElement;
   if (!bd?.box.isConnected || bd.writing || !bdEditable() || $("dialog[open]:modal") || bd.search.panel.contains(at) || !(at === document.body || bd.box.contains(at)) || /^(INPUT|SELECT|TEXTAREA)$/.test(at?.tagName)) return;
+  const pic = [...e.clipboardData?.files || []].find(f => f.type.startsWith("image/"));
+  if (pic) { e.preventDefault(); return void bdPaste(pic); }
   const s = e.clipboardData?.getData("text/plain")?.trim(), u = s && !/\s/.test(s) && httpURL(s);
   if (!s) return;
   e.preventDefault();
@@ -1013,5 +1032,31 @@ addEventListener("paste", e => {
   bdEdit(b => { (b.nodes ||= []).push({ id: nid, ...u ? { type: "link", url: u } : { type: "text", text: s }, x: Math.round(cx - 130), y: Math.round(cy - 60), width: 260, height: 120 }); });
   bdSelect(nid);
 });
+// A picture pasted: made 1600 px across at most (WebP, or JPEG where the browser can't make WebP) so the draft
+// stays small enough for this browser's storage, put in the middle of what is seen, 480 across at most, selected.
+// It goes in images/ with the board when saved.
+async function bdPaste(file) {
+  const art = bd.art;
+  let url = "", w = 0, h = 0;
+  try {
+    const img = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+    const g = c.getContext("2d");
+    const blob = type => new Promise(r => c.toBlob(r, type, 0.85));
+    g.drawImage(img, 0, 0, c.width, c.height);
+    let b = await blob("image/webp");
+    if (b?.type !== "image/webp") { g.globalCompositeOperation = "destination-over"; g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); b = await blob("image/jpeg"); }
+    url = await new Promise((ok, no) => Object.assign(new FileReader(), { onload: e => ok(e.target.result), onerror: no }).readAsDataURL(b));
+    [w, h] = [img.width, img.height];
+  } catch {}
+  if (!bdPicURL(url)) return alert(t("この画像は貼り付けられません"));
+  if (url.length > 4e6) return alert(t("画像が大きすぎます"));
+  if (bd?.art !== art || !bdEditable()) return; // another board (or a save) meanwhile
+  const nid = bdNewID(), f = "images/" + nid + (url.startsWith("data:image/webp") ? ".webp" : ".jpg"), s = Math.min(1, 480 / Math.max(w, h));
+  const k = bd.view.k, cx = (bd.box.clientWidth / 2 - bd.view.x) / k, cy = (bd.box.clientHeight / 2 - bd.view.y) / k;
+  bdEdit(b => { (b.nodes ||= []).push({ id: nid, type: "file", file: f, x: Math.round(cx - w * s / 2), y: Math.round(cy - h * s / 2), width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) }); }, false, { [f]: url });
+  bdSelect(nid);
+}
+
 // Leaving (reload, closed, another artifact) with a note being written: kept in the draft
 for (const ev of ["pagehide", "hashchange"]) addEventListener(ev, () => bd?.writing?.(true));

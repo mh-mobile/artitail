@@ -66,6 +66,9 @@ struct BoardView: View {
     @GestureState private var reconnectingGesture = false
     @State private var reconnectCancelled = false
     @State private var cutting = false // 線を外す: a line to tap asked for
+    @State private var finding: String? // ボード内を検索: what is looked for (nil: closed). It never selects or edits
+    @State private var found: String? // the match brought into sight
+    @FocusState private var findFocused: Bool
     @State private var busy = false
     @State private var conflict: BoardConflictRequest?
     @State private var activeArtifact: String?
@@ -124,7 +127,7 @@ struct BoardView: View {
         .ignoresSafeArea(edges: [.bottom, .trailing]) // as a page: under the side column and the bottom
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { inset = $0; if !fitted { fit() } }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0; if !fitted { fit() } }
-        .overlay(alignment: .top) { banner }
+        .overlay(alignment: .top) { VStack(spacing: 0) { if finding != nil { search }; banner } }
         .overlay(alignment: .bottom) { tools.padding(.bottom, 8) }
         .onAppear { activeArtifact = id }
         .onChange(of: id) { _, value in activeArtifact = value; conflict = nil }
@@ -208,9 +211,15 @@ struct BoardView: View {
     private func node(_ n: Board.Node, target: String?) -> some View {
         let r = n.frame, target = target == n.id
         let on = selected == n.id || joining == n.id || many.contains(n.id) || target
+        let hit = hits.contains(n.id)
         return NodeFace(node: n, scale: scale, picture: picture(n), drawn: drawn(n))
             .frame(width: r.width * scale, height: r.height * scale)
             .overlay {
+                if hit { // as the page's: the one in sight wider
+                    RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
+                        .stroke(Color(red: 0.89, green: 0.64, blue: 0.21), lineWidth: found == n.id ? 6 : 3)
+                        .padding(found == n.id ? -3 : -1.5)
+                }
                 if on {
                     RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
                         .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: joining == n.id || target ? [6, 4] : []))
@@ -425,11 +434,12 @@ struct BoardView: View {
     }
 
     /// All of it in what is seen (beside the side column, under the bars), at 1.5× at most
-    private func fit(_ area: CGRect? = nil, animated: Bool = false) {
+    /// covered: the bottom it may not use (the keyboard, which the page doesn't make room for)
+    private func fit(_ area: CGRect? = nil, animated: Bool = false, covered: CGFloat = 0) {
         guard let b = current?.board, size.width > 0 else { return }
         fitted = true
         let r = (area ?? b.bounds).insetBy(dx: -40, dy: -40)
-        let w = size.width - inset.leading - inset.trailing, h = size.height - inset.top - inset.bottom
+        let w = size.width - inset.leading - inset.trailing, h = size.height - inset.top - max(inset.bottom, covered)
         let s = max(min(w / r.width, h / r.height, 1.5), 0.05)
         let o = CGPoint(x: inset.leading + (w - r.width * s) / 2 - r.minX * s, y: inset.top + (h - r.height * s) / 2 - r.minY * s)
         withAnimation(animated && !reduceMotion ? .snappy : nil) {
@@ -755,6 +765,41 @@ struct BoardView: View {
         }
     }
 
+    /// The nodes the search finds on the board drawn (the draft, or the version shown)
+    private var hits: [String] { finding.map { current?.board.find($0) ?? [] } ?? [] }
+
+    /// ボード内を検索: over the board (the keyboard covers the bottom), the matches outlined, one brought into sight
+    private var search: some View {
+        let all = hits, i = found.flatMap { all.firstIndex(of: $0) }
+        return HStack(spacing: 4) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).padding(.leading, 12)
+            TextField("ボード内を検索", text: Binding(get: { finding ?? "" }, set: { finding = $0; found = nil; step(0) }))
+                .focused($findFocused).submitLabel(.search).onSubmit { step(1) }
+                .autocorrectionDisabled()
+            if !(finding ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+                Text(all.isEmpty ? String(localized: "見つかりません") : String(localized: "\((i ?? 0) + 1) / \(all.count) 件"))
+                    .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+            }
+            Button { step(-1) } label: { Label("前の検索結果", systemImage: "chevron.up") }.disabled(all.isEmpty)
+            Button { step(1) } label: { Label("次の検索結果", systemImage: "chevron.down") }.disabled(all.isEmpty)
+            Button { finding = nil; found = nil } label: { Label("検索を閉じる", systemImage: "xmark") }
+        }
+        .labelStyle(BoardTool())
+        .padding(4)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal).padding(.top, 8)
+        .onAppear { findFocused = true }
+    }
+
+    /// The match by (0: the first, if the one in sight is gone) brought into sight
+    private func step(_ by: Int) {
+        let all = hits
+        guard !all.isEmpty else { found = nil; return }
+        let i = found.flatMap { all.firstIndex(of: $0) }
+        found = all[i.map { ($0 + by + all.count) % all.count } ?? 0]
+        if let f = found, let r = current?.board.frame(.node(f)) { fit(r, animated: true, covered: findFocused ? size.height * 0.45 : 0) }
+    }
+
     @ViewBuilder private var tools: some View {
         if let b = current?.board {
             let several = b.nodes.filter { many.contains($0.id) }
@@ -768,6 +813,7 @@ struct BoardView: View {
                     if draft == nil, let s = stored, s.base == ver.version { // this one, as the latest's draft: saved, it is the latest
                         Button("この版に戻す") { restore(s) }.buttonStyle(.glass)
                     }
+                    if !b.nodes.isEmpty, finding == nil { Button { finding = "" } label: { Label("ボード内を検索", systemImage: "magnifyingglass") } }
                 } else if joining != nil {
                     Text("つなぐ先をタップ").font(.subheadline).padding(.horizontal, 12)
                     Button("やめる") { joining = nil }.buttonStyle(.glass)
@@ -815,6 +861,7 @@ struct BoardView: View {
                     Button { inking = true } label: { Label("手書き", systemImage: "scribble.variable") }
                         .labelStyle(.titleAndIcon).padding(.horizontal, 8) // a squiggle alone wasn't found
                     if !b.nodes.isEmpty { Button { lassoing = true } label: { Label("囲む", systemImage: "rectangle.dashed") } }
+                    if !b.nodes.isEmpty, finding == nil { Button { finding = "" } label: { Label("ボード内を検索", systemImage: "magnifyingglass") } }
                     Button { add() } label: { Label("メモを追加", systemImage: "plus") }.buttonStyle(.glassProminent)
                         .labelStyle(.iconOnly) // its own shape is large enough
                 }

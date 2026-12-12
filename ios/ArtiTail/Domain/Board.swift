@@ -323,6 +323,15 @@ struct Board: Sendable, Equatable {
         nodes.filter { $0.type == "group" ? r.contains($0.frame) : r.intersects($0.frame) }.map(\.id)
     }
 
+    /// The nodes whose words have q in them (a link's address, a file's path), in the file's order; case and width
+    /// aside, as the page's search
+    func find(_ q: String) -> [String] {
+        func fold(_ s: String) -> String { s.precomposedStringWithCompatibilityMapping.lowercased() }
+        let q = fold(q.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !q.isEmpty else { return [] }
+        return nodes.filter { n in fold(n.type == "link" ? n.url ?? "" : n.type == "file" ? n.file ?? "" : n.words).contains(q) }.map(\.id)
+    }
+
     /// What a comment's node or edge is: its kind and first words (nil: not on this board)
     func name(_ spot: CommentSpot) -> String? {
         func short(_ s: String) -> String {

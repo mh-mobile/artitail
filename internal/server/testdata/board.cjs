@@ -26,7 +26,7 @@ class Element {
 }
 const body = new Element(), keys = {}, saved = new Map();
 let failSet = false, failRemove = false;
-const ctx = vm.createContext({console, structuredClone, Set, Map, WeakMap, URL, Uint8Array,
+const ctx = vm.createContext({console, structuredClone, atob, Set, Map, WeakMap, URL, Uint8Array,
   FormData, Blob, AbortController, crypto: require('crypto').webcrypto, document: {createElementNS: (_,tag) => new Element(tag), body, activeElement: body},
   $: s => s === '#body' ? body : null, el: (...args) => new Element(...args), icon: () => new Element(), t: (s,...args) => s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),
   addEventListener: (k,f) => keys[k] = f,
@@ -210,6 +210,26 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.equal(run('bdUnstored.has("test")'),true);
   failSet=false; run('bd.art="test"; bdRetryStorage()');
   assert.equal(JSON.parse(saved.get('artitail.board.test')).board.nodes[0].text,'later');
+  // A pasted picture rides in the draft (undo, redo, storage) and goes up with the board; a broken one is dropped
+  setup(); saved.clear();
+  const png='data:image/png;base64,iVBORw0KGgo=';
+  run(`bdEdit(b => b.nodes.push({id:"p",type:"file",file:"images/p.png",x:0,y:300,width:40,height:40}), false, {"images/p.png":"${png}"})`);
+  assert.equal(run('bd.draft.files["images/p.png"]'),png);
+  assert.equal(JSON.parse(saved.get('artitail.board.test')).files['images/p.png'],png);
+  run('bdUndo()'); assert.equal(run('bd.draft'),null);
+  run('bdRedo()'); assert.equal(run('bd.draft.files["images/p.png"]'),png,'redo brings the picture back');
+  run('bdEdit(b => b.nodes[0].text="more")'); assert.equal(run('bd.draft.files["images/p.png"]'),png,'kept across edits');
+  run('bdEdit(b => { b.nodes = b.nodes.filter(n => n.id !== "p"); })'); assert.equal(run('bd.draft.files'),undefined,'a picture taken off is not stored');
+  run('bdUndo()');
+  saved.set('artitail.board.bad',JSON.stringify({base:1,name:'b.canvas',board:{nodes:[]},files:{'images/x.png':'javascript:alert(1)'}}));
+  assert.equal(run('bdLoad("bad").files'),undefined); assert.equal(run('bdLoad("bad").base'),1);
+  let sent;
+  ctx.fetch=async(url,options)=>{sent=options.body;return {ok:true,status:200,json:async()=>({artifact:{id:'test',version:2}})};};
+  await run('bdSave()');
+  const parts=sent.getAll('file');
+  assert.deepEqual(parts.map(f=>f.name),['b.canvas','images/p.png']);
+  assert.equal(parts[1].type,'image/png'); assert.equal((await parts[1].arrayBuffer()).byteLength,8);
+  assert.equal(run('bd.draft'),null);
   console.log('Board storage: failure notice, memory fallback, latest-edit retry, cleanup and async publication passed.');
 
   // ID-based comparisons cover contents, geometry, connections, unknown fields and relative order.

@@ -1247,3 +1247,12 @@ private actor ConflictServer: Transport {
     #expect(b.frame(.node("n1")) == CGRect(x: 0, y: 0, width: 10, height: 10))
     #expect(b.frame(.edge("e1")) == CGRect(x: 0, y: 0, width: 120, height: 70))
 }
+
+/// The board's search: words, a link's address and a file's path, case and width aside, in the file's order
+@Test func boardSearchFindsNodes() throws {
+    let b = try Board(Data(#"{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":10,"height":10,"text":"ＡＢＣ ログイン"},{"id":"g","type":"group","x":0,"y":0,"width":10,"height":10,"label":"abc の設定"},{"id":"l","type":"link","x":0,"y":0,"width":10,"height":10,"url":"https://example.com/ABC"},{"id":"f","type":"file","x":0,"y":0,"width":10,"height":10,"file":"images/x.webp"},{"id":"z","type":"text","x":0,"y":0,"width":10,"height":10,"text":"ほか"}],"edges":[]}"#.utf8))
+    #expect(b.find("abc") == ["a", "g", "l"])
+    #expect(b.find(" ログイン ") == ["a"])
+    #expect(b.find("x.webp") == ["f"])
+    #expect(b.find("  ").isEmpty && b.find("ない").isEmpty)
+}
