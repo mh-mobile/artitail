@@ -280,10 +280,12 @@ func pageThumb(ctx context.Context, in string) ([]byte, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(tmp)
-	head := pageCSP
-	if utf8.Valid(src) {
-		head = `<meta charset="utf-8">` + head // read as UTF-8 also without saying so (it would be Latin-1); before the page's own
+	// UTF-8 only, said before all of the page's own: one read as another charset (said by the page, or by a
+	// UTF-16 BOM) could make the CSP after it text, not a tag (an ESC $B in the doctype, in ISO-2022-JP)
+	if !utf8.Valid(src) {
+		return nil, errors.New("a page not in UTF-8")
 	}
+	head := `<meta charset="utf-8">` + pageCSP
 	src = equiv(src)
 	at := 0 // after its doctype: before it, the page would be drawn in quirks mode
 	if m := reDoctype.FindIndex(src); m != nil {
@@ -322,18 +324,11 @@ const pageThumbMax = 8 << 20
 
 const pageCSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">`
 
-var reEquiv = regexp.MustCompile(`(?i)http-equiv(\s*=\s*["']?\s*[^\s"'>]*)?`)
+var reEquiv = regexp.MustCompile(`(?i)http-equiv`)
 var reDoctype = regexp.MustCompile(`(?i)^\x{FEFF}?\s*<!doctype[^>]*>`) // after a BOM too
 
-// equiv makes the page's own http-equiv inert (a refresh, a policy), but for Content-Type: its charset
-func equiv(src []byte) []byte {
-	return reEquiv.ReplaceAllFunc(src, func(m []byte) []byte {
-		if strings.TrimLeft(strings.ToLower(string(m[len("http-equiv"):])), " \t\r\n\f=\"'") == "content-type" {
-			return m
-		}
-		return append([]byte("data-equiv"), m[len("http-equiv"):]...)
-	})
-}
+// equiv makes the page's own http-equiv inert (a refresh, a policy; its charset is said before it)
+func equiv(src []byte) []byte { return reEquiv.ReplaceAll(src, []byte("data-equiv")) }
 
 // The most memory decoding one photo for its thumbnail may take: 64M pixels of RGBA. One that needs more (16-bit
 // or progressive, and large) gets none: the list shows the file itself. (Thumb decodes one at a time.)

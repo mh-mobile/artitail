@@ -238,11 +238,11 @@ func TestCanceledThumbNotQueued(t *testing.T) {
 
 // An HTML page's thumbnail is the page as drawn, its own styles and data: images in it, and nothing of the Mac's
 // files it names (file:// in an img, an iframe, a refresh): anyone on the tailnet can publish a page.
-// A page's own http-equiv is made inert, but for its charset
+// A page's own http-equiv is made inert, its charset too (UTF-8 is said before it)
 func TestEquiv(t *testing.T) {
 	for in, want := range map[string]string{
-		`<meta http-equiv="Content-Type" content="text/html; charset=Shift_JIS">`: `<meta http-equiv="Content-Type" content="text/html; charset=Shift_JIS">`,
-		`<meta HTTP-EQUIV = 'content-type' content="x">`:                          `<meta HTTP-EQUIV = 'content-type' content="x">`,
+		`<meta http-equiv="Content-Type" content="text/html; charset=Shift_JIS">`: `<meta data-equiv="Content-Type" content="text/html; charset=Shift_JIS">`,
+		`<meta HTTP-EQUIV = 'content-type' content="x">`:                          `<meta data-equiv = 'content-type' content="x">`,
 		`<meta http-equiv="refresh" content="0;url=file:///x">`:                   `<meta data-equiv="refresh" content="0;url=file:///x">`,
 		`<meta http-equiv="&#99;ontent-type" content="0">`:                        `<meta data-equiv="&#99;ontent-type" content="0">`,
 		`<meta http-equiv="content-type-x"><meta http-equiv>`:                     `<meta data-equiv="content-type-x"><meta data-equiv>`,
@@ -279,6 +279,10 @@ func TestPageThumb(t *testing.T) {
 		`<img ` + full + ` src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(pngOf(color.RGBA{0, 255, 0, 255})) + `">`:                                                                                    {0, 255, 0, 255},
 		`<!DOCTYPE html><style>body{background:#00f}</style><div style="height:100%;background:#0f0"></div>`:                                                                                                             {0, 0, 255, 255}, // drawn as a standard page: no height (in quirks mode, the whole of it)
 		"\ufeff" + `<!doctype html><style>body{background:#00f}</style><div style="height:100%;background:#0f0"></div>`:                                                                                                  {0, 0, 255, 255},
+		// Read as ISO-2022-JP, the ESC $B in the doctype would make the CSP after it two-byte text, not a tag
+		"<!doctype html\x1b$B>\x1b(B><meta charset=\"iso-2022-jp\"><style>body{background:#00f}</style><iframe " + full + ` src="file://` + red + `.html"></iframe>`:                                                {0, 0, 255, 255},
+		"<!doctype html\x1b$B>\x1b(B><meta http-equiv=\"content-type\" content=\"text/html; charset=iso-2022-jp\"><style>body{background:#00f}</style><iframe " + full + ` src="file://` + red + `.html"></iframe>`: {0, 0, 255, 255},
+		"<!doctype html\x1b$B>\x1b(B><meta charset=\"iso-2022-jp\"><iframe " + full + ` src="file://` + red + `.html"></iframe>` + "\xff":                                                                           {}, // not UTF-8: none
 	} {
 		m := publish(t, s, "", map[string]string{"index.html": page + mark})
 		p, err := s.Thumb(context.Background(), m.ID, 1)
