@@ -105,10 +105,13 @@ const bdFilesOK = f => !!f && typeof f === "object" && !Array.isArray(f) && Obje
 const bdShown = (b, files) => Object.fromEntries(Object.entries(files || {}).filter(([f]) => (b.nodes || []).some(n => n?.file === f || n?.background === f)));
 
 // The version a board's draft is shown on: the latest, or while the latest isn't a board (a page an agent put over it)
-// the board the draft was made from, so it can still be saved (over the page: the conflict review says so) or discarded
+// the board the draft was made from, so it can still be saved (over the page: the conflict review says so) or
+// discarded; the newest board for an older one restored over the page (its base: the page)
 function bdHome(a) {
   const d = kind(a.versions.find(x => x.version === a.version)?.entry) !== "ボード" && bdLoad(a.id);
-  return d && a.versions.some(x => x.version === d.base && kind(x.entry) === "ボード") ? d.base : a.version;
+  if (!d) return a.version;
+  const boards = a.versions.filter(x => kind(x.entry) === "ボード").map(x => x.version);
+  return boards.includes(d.base) ? d.base : boards.length ? Math.max(...boards) : a.version;
 }
 // On the latest version: the one asked for (while it is read, or can't be, what is shown is edited as the draft it is,
 // on the version it was made from)

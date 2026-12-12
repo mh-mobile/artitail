@@ -90,10 +90,12 @@ struct ArtifactView: View {
     }
 
     /// The version shown when none is picked: the latest, or while the latest isn't a board (a page an agent put over
-    /// it) the board a draft was made from, so the draft can still be saved (over the page: its review says so) or discarded
+    /// it) the board a draft was made from, so the draft can still be saved (over the page: its review says so) or
+    /// discarded; the newest board for an older one restored over the page (its base: the page)
     private func home(_ a: Artifact) -> Int {
-        guard Kind(of: a.at(nil)?.entry ?? "") != .board, let d = library.drafts[a.id], Kind(of: a.at(d.base)?.entry ?? "") == .board else { return a.version }
-        return d.base
+        guard Kind(of: a.at(nil)?.entry ?? "") != .board, let d = library.drafts[a.id] else { return a.version }
+        let boards = a.versions.filter { Kind(of: $0.entry) == .board }.map(\.version)
+        return boards.contains(d.base) ? d.base : boards.max() ?? a.version
     }
 
     @ToolbarContentBuilder

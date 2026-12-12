@@ -232,6 +232,9 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   ctx.over=over;assert.equal(run('bdHome(over)'),1,'the draft\'s board');
   over.versions[2].entry='b.canvas';assert.equal(run('bdHome(over)'),3,'the latest board');
   over.versions[2].entry='index.html';over.id='none';assert.equal(run('bdHome(over)'),3,'no draft: the latest page');
+  // An older board restored over the page: its draft's base is the page, shown on the newest board (not lost behind the page)
+  saved.set('artitail.board.none',JSON.stringify({base:3,name:'b.canvas',board:{nodes:[]}}));
+  assert.equal(run('bdHome(over)'),2,'the newest board');saved.delete('artitail.board.none');
   ctx.kind=()=>'';
   let sent;
   ctx.fetch=async(url,options)=>{sent=options.body;return {ok:true,status:200,json:async()=>({artifact:{id:'test',version:2}})};};

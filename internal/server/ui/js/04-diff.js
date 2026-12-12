@@ -36,7 +36,7 @@ function diffView(ops) {
 }
 const STATUS = { changed: "変更", added: "新規", removed: "なくなった" };
 async function openDiff() {
-  const a = cur, ver = a && a.versions.find(x => x.version === (parseHash().v || a.version));
+  const a = cur, ver = a && a.versions.find(x => x.version === (parseHash().v || bdHome(a))); // the one shown
   if (!ver) return;
   $("#df-what").textContent = t("読み込み中…");
   $("#df-list").replaceChildren();
