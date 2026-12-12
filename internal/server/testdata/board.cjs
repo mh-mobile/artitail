@@ -223,6 +223,10 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   run('bdUndo()');
   saved.set('artitail.board.bad',JSON.stringify({base:1,name:'b.canvas',board:{nodes:[]},files:{'images/x.png':'javascript:alert(1)'}}));
   assert.equal(run('bdLoad("bad").files'),undefined); assert.equal(run('bdLoad("bad").base'),1);
+  ctx.kind=f=>/\.(png|webp)$/.test(f)?'画像':'';
+  saved.set('artitail.board.good',JSON.stringify({base:1,name:'b.canvas',board:{nodes:[]},files:{'images/p.png':png}}));
+  assert.equal(run('bdLoad("good").files["images/p.png"]'),png,'a stored picture comes back');
+  ctx.kind=()=>'';
   let sent;
   ctx.fetch=async(url,options)=>{sent=options.body;return {ok:true,status:200,json:async()=>({artifact:{id:'test',version:2}})};};
   await run('bdSave()');

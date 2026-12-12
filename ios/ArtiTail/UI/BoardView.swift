@@ -797,7 +797,7 @@ struct BoardView: View {
         guard !all.isEmpty else { found = nil; return }
         let i = found.flatMap { all.firstIndex(of: $0) }
         found = all[i.map { ($0 + by + all.count) % all.count } ?? 0]
-        if let f = found, let r = current?.board.frame(.node(f)) { fit(r, animated: true, covered: findFocused ? size.height * 0.45 : 0) }
+        if let f = found, let r = current?.board.frame(.node(f)) { fit(r, animated: true, covered: findFocused ? size.height * 0.45 : 0) } // ponytail: the keyboard guessed at 45%; its own frame if a hardware keyboard or the Duo's screen wastes room
     }
 
     @ViewBuilder private var tools: some View {
