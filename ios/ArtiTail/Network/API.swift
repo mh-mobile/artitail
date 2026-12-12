@@ -189,6 +189,15 @@ struct API: Sendable {
         return try (decode(await send(r)) as Out).waiting
     }
 
+    /// Older servers have no status endpoint; no record also means no send on this server run.
+    func commentDelivery(_ id: String) async throws -> CommentDelivery? {
+        struct Out: Decodable { let delivery: CommentDelivery? }
+        do {
+            let out: Out = try await get("api/artifacts/\(id)/delivery")
+            return out.delivery
+        } catch let e as APIError where e.status == 404 { return nil }
+    }
+
     /// Whether the owner's agent waits for comments (wait_for_comments)
     func agentWaiting() async throws -> AgentsWaiting { try await get("api/agents/waiting") }
 

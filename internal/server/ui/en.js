@@ -1,6 +1,14 @@
 // English for the page's Japanese texts (its t()), used when the device's language isn't Japanese. Keys are the
 // Japanese as the page has it; {0}, {1}… are filled in. i18n_test.go checks that every Japanese text has one here.
 const EN = {
+  "この版の変更：{0}": "Changes in this version: {0}",
+  "v{0} の変更説明：{1}": "Change note for v{0}: {1}",
+  "配信状況を取得できません": "Couldn't load delivery status",
+  "待機中（送信 {0}）": "Queued (sent {0})",
+  "配信済み（{0}）。受領・着手は未確認です。": "Dispatched ({0}). Receipt and work have not been confirmed.",
+  "待機中": "Queued",
+  "配信済み": "Dispatched",
+
   "赤": "Red",
   "オレンジ": "Orange",
   "黄": "Yellow",

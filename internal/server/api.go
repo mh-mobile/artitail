@@ -97,6 +97,8 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				in.Title = s
 			case "description":
 				in.Description = s
+			case "change_note":
+				in.ChangeNote = s
 			case "entry":
 				in.Entry = s
 			case "tags":

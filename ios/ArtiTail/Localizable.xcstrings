@@ -2519,6 +2519,66 @@
           }
         }
       }
+    },
+    "この版の変更：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes in this version: %@"
+          }
+        }
+      }
+    },
+    "v%lld の変更説明：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change note for v%1$lld: %2$@"
+          }
+        }
+      }
+    },
+    "配信状況を取得できません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't load delivery status"
+          }
+        }
+      }
+    },
+    "待機中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queued"
+          }
+        }
+      }
+    },
+    "配信済み": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dispatched"
+          }
+        }
+      }
+    },
+    "受領・着手は未確認です。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receipt and work have not been confirmed."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

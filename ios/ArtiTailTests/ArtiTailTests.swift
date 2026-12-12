@@ -889,3 +889,38 @@ import UniformTypeIdentifiers
     #expect(b.joinable(from: "a", at: CGPoint(x: 250, y: 200)) == nil) // room in its own group: a new note
     #expect(b.joinable(from: "a", at: CGPoint(x: 700, y: 100))?.id == "h") // another group
 }
+
+@Test func versionChangeNotesAreOptional() throws {
+    let old = #"{"version":1,"entry":"a.html","files":["a.html"],"created":"2026-12-12T00:00:00Z"}"#
+    let new = #"{"version":2,"entry":"a.html","files":["a.html"],"created":"2026-12-12T00:00:00Z","change_note":"<b>説明</b>"}"#
+    #expect(try API.decoder.decode(VersionInfo.self, from: Data(old.utf8)).changeNote == nil)
+    let v = try API.decoder.decode(VersionInfo.self, from: Data(new.utf8))
+    #expect(v.changeNote == "<b>説明</b>")
+    let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(v)) as? [String: Any]
+    #expect(encoded?["change_note"] as? String == v.changeNote)
+}
+
+@Test func deliveryReadsOnlyTheSentComments() async throws {
+    struct Reply: Transport {
+        let body: String
+        var status = 200
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            #expect(r.url?.path == "/api/artifacts/a1/delivery")
+            #expect(r.httpMethod == "GET")
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let body = #"{"delivery":{"state":"dispatched","sent_at":"2026-12-12T00:00:00Z","dispatched_at":"2026-12-12T00:00:01.123456Z","comments":["c1"]}}"#
+    let base = URL(string: "https://a.example")!
+    let d = try #require(await API(base: base, transport: Reply(body: body)).commentDelivery("a1"))
+    #expect(!d.queued && d.dispatchedAt! > d.sentAt)
+    let c = Comment(id: "c1", version: 1, text: "please", by: "me", created: .now)
+    #expect(d.includes(c))
+    #expect(!d.includes(Comment(id: "new", version: 1, text: "later", by: "me", created: .now)))
+    var done = c
+    done.doneIn = 2
+    #expect(!d.includes(done))
+    #expect(try await API(base: base, transport: Reply(body: #"{"delivery":null}"#)).commentDelivery("a1") == nil)
+    #expect(try await API(base: base, transport: Reply(body: "not found", status: 404)).commentDelivery("a1") == nil)
+    await #expect(throws: APIError.self) { try await API(base: base, transport: Reply(body: "offline", status: 503)).commentDelivery("a1") }
+}

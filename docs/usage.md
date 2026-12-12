@@ -12,6 +12,8 @@ Send or save: the share button in the viewer offers the version's files. On iPho
 
 Icon colors: in Settings, the owner picks each kind's color (HTML, video, PDF, Markdown, image, other files) for the list's icons; Reset puts the default back. They are kept on the Mac (`.settings.json` in the data folder), so every device shows them.
 
+When a version has a change note, the viewer shows it as “Changes in this version”. Picking an older version shows that version's own note.
+
 ## Projects, devices and search
 
 Projects: an agent files each new artifact under the repository it works in (the main checkout's folder name, the same from every worktree). The list has a project picker (all, each project, no project); it remembers your choice on that device. A new version never moves an artifact; "Edit" (or `update_artifact`) does. Names differing only in case are one project, named in the picker as a person spelled it (a bot's spelling never renames yours).

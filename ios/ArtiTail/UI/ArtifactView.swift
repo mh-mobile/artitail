@@ -195,11 +195,16 @@ private struct Header: View {
         // Related both ways, as the server finds them: those it names, and those naming it
         let related = library.related[a.id] ?? []
         let d = a.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !d.isEmpty || !related.isEmpty {
+        let note = ver.changeNote ?? ""
+        if !d.isEmpty || !related.isEmpty || !note.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 if !d.isEmpty {
                     Text(d).font(.footnote).foregroundStyle(.secondary).lineLimit(expanded ? nil : 2)
                         .onTapGesture { withAnimation { expanded.toggle() } }
+                }
+                if !note.isEmpty {
+                    Text("この版の変更：\(note)").font(.footnote).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                 }
                 if !related.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {

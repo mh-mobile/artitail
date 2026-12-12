@@ -87,7 +87,7 @@ function openPanel(mode) {
   if ($("#ai").open && $("#ai").dataset.mode === mode && !$("#ai").classList.contains("min")) return aiFold(true);
   $("#ai").dataset.mode = mode;
   $("#ai-t").textContent = t(mode === "cm" ? "コメント" : "AI に聞く");
-  if (mode === "cm") { renderCm(); cmAgents(); }
+  if (mode === "cm") { renderCm(); cmAgents(); cmReadDelivery(); }
   aiFold(false);
   if (!$("#ai").open) $("#ai").show();
   aiPlace();

@@ -31,6 +31,7 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
 - Give the user the `view_url` from the answer.
 - `project`: the repository you work in, the same in every worktree:
   `d=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && basename "$(dirname "$d")"` (prints nothing outside a repository: then `""`).
+- `change_note`: briefly describe what changed in this version (one line, at most 200 characters). Also accepted by `patch_artifact` and `edit_board`; HTTP uses `-F change_note="..."`. Omit if an older server refuses this field.
 - `request_id`: a new UUID for each publish, the same one when you retry it.
 - `related`: ids of artifacts about the same thing (the page a video explains).
 - Title short, description one or two sentences: what it is and what produced it. Tags for the kind (report, diagram, slides, video).
@@ -54,7 +55,7 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
    - a few strings in a text file: `patch_artifact` with `edits` (`old` must match exactly once; read the text with `get_artifact`, `lines` for a large file);
    - more than that: `publish_artifact` with `id` and all the files, or only the changed ones with `keep_files: true`.
 4. Pass `base_version` (the `version` you read) so a version someone published meanwhile isn't overwritten; if refused, read again and merge.
-5. Pass `resolves` with the ids of the comments the version addresses. Leave the rest open; say which you didn't address and why.
+5. Include a short `change_note` explaining the change. Pass `resolves` with the ids of the comments the version addresses. Leave the rest open; say which you didn't address and why.
 
 ## Waiting for comments
 

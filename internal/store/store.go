@@ -28,6 +28,8 @@ import (
 // Meta is one artifact. Files live in <data>/<id>/v<Version>/.
 // Entry/Files/Version describe the latest version; Versions lists all of them.
 type Meta struct {
+	// ChangeNote belongs only to the new version, never inherited from a previous publish.
+	ChangeNote  string        `json:"-"`
 	ID          string        `json:"id"`
 	Title       string        `json:"title"`
 	Description string        `json:"description,omitempty"`
@@ -179,12 +181,13 @@ func (notYours) Error() string        { return ErrNotFound.Error() }
 func (notYours) Is(target error) bool { return target == ErrNotFound }
 
 type VersionInfo struct {
-	Version   int       `json:"version"`
-	Entry     string    `json:"entry"`
-	Files     []string  `json:"files"`
-	Created   time.Time `json:"created"`
-	CreatedBy string    `json:"created_by,omitempty"` // tailnet device that published it
-	Bot       bool      `json:"bot,omitempty"`        // published by a bot: its device name is whatever the bot calls itself
+	ChangeNote string    `json:"change_note,omitempty"`
+	Version    int       `json:"version"`
+	Entry      string    `json:"entry"`
+	Files      []string  `json:"files"`
+	Created    time.Time `json:"created"`
+	CreatedBy  string    `json:"created_by,omitempty"` // tailnet device that published it
+	Bot        bool      `json:"bot,omitempty"`        // published by a bot: its device name is whatever the bot calls itself
 }
 
 // At returns version n (0 = latest).
@@ -458,7 +461,24 @@ const MetaMaxText = 64 << 10 // title, description and tags together: List sends
 
 var metaMax = 8 << 20 // meta.json as compact JSON, which grows with versions × files (List reads every one)
 
+// Change notes are plain, single-line text. The same bound applies to publishes and backup imports.
+const ChangeNoteMax = 200
+
+var ErrChangeNote = Words{"変更説明は改行・制御文字なしの200文字以内で書いてください", "A change note must be at most 200 characters, without line breaks or control characters"}
+
+func checkChangeNote(s string) error {
+	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > ChangeNoteMax || strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }) {
+		return ErrChangeNote
+	}
+	return nil
+}
+
 func checkMeta(m *Meta) error {
+	for _, v := range m.Versions {
+		if err := checkChangeNote(v.ChangeNote); err != nil {
+			return err
+		}
+	}
 	if len(m.Title)+len(m.Description)+len(strings.Join(m.Tags, "")) > MetaMaxText {
 		return ErrMetaText
 	}
@@ -570,6 +590,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if len(files) == 0 {
 		return nil, ErrNoFiles
 	}
+	if err := checkChangeNote(in.ChangeNote); err != nil {
+		return nil, err
+	}
 	// a board the app couldn't draw or edit is refused here, not found broken there; shows: a file a board sent
 	// shows (folded), and that board
 	shows := map[string]string{}
@@ -678,7 +701,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	m.Files = files
 	m.Updated = now
 	m.CreatedBy = in.CreatedBy
-	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy, Bot: in.Bot})
+	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy, Bot: in.Bot, ChangeNote: strings.TrimSpace(in.ChangeNote)})
 	m.Done = false // back on the owner's list: a new version is something to look at
 	if in.Seen {
 		m.Unseen = 0

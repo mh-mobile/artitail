@@ -9,6 +9,10 @@ struct CommentsView: View {
     let id: String
     let shown: Int
     let playhead: Playhead? // a video's: a comment says which scene it's about
+    @Environment(\.scenePhase) private var phase
+    @State private var delivery: CommentDelivery?
+    @State private var deliveryFailed = false
+    @State private var deliverySequence = 0
     @State private var text = ""
     @State private var sending = false
     @State private var error: String?
@@ -29,6 +33,7 @@ struct CommentsView: View {
                         Button {
                             run {
                                 let waiting = try await library.sendToAgent(id)
+                                await readDelivery()
                                 feel = Feel(waiting ? .success : .warning)
                                 sent = waiting
                                     ? "待っているエージェントに送りました。"
@@ -49,6 +54,17 @@ struct CommentsView: View {
                         ShareLink(item: ask) { Label("エージェントに頼む文を送る", systemImage: "square.and.arrow.up") } // to any other agent
                     }
                 }
+                if deliveryFailed {
+                    Section { Text("配信状況を取得できません").foregroundStyle(.secondary) }
+                } else if let delivery, open.contains(where: delivery.includes) {
+                    Section {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(delivery.queued ? "待機中" : "配信済み").font(.subheadline)
+                            Text(delivery.dispatchedAt ?? delivery.sentAt, format: .dateTime.month().day().hour().minute()).font(.caption).foregroundStyle(.secondary)
+                            if !delivery.queued { Text("受領・着手は未確認です。").font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
                 if !open.isEmpty { Section("未対応 \(open.count)") { ForEach(open) { row($0) } } }
                 if !done.isEmpty { Section("対応済み \(done.count)") { ForEach(done) { row($0) } } }
             }
@@ -60,8 +76,31 @@ struct CommentsView: View {
             .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
             .feels(feel, error: error)
         }
+        .task(id: phase == .active) {
+            guard phase == .active else { return }
+            repeat {
+                await readDelivery()
+                try? await Task.sleep(for: .seconds(5))
+            } while !Task.isCancelled
+        }
         .presentationDetents([.medium, .large])
         .presentationBackground(Color(uiColor: .systemGroupedBackground)) // glass let the page show through the comments
+    }
+
+    /// A late read cannot overwrite the status fetched after sending again. Failed reads remove stale status.
+    private func readDelivery() async {
+        deliverySequence += 1
+        let sequence = deliverySequence
+        do {
+            let next = try await library.api.commentDelivery(id)
+            guard sequence == deliverySequence, !Task.isCancelled else { return }
+            delivery = next
+            deliveryFailed = false
+        } catch {
+            guard sequence == deliverySequence, !Task.isCancelled else { return }
+            delivery = nil
+            deliveryFailed = true
+        }
     }
 
     /// A bot whose name starts so published a version
@@ -93,10 +132,14 @@ struct CommentsView: View {
                     chip("v\(c.version)")
                     if let at = c.at { chip(Duration.seconds(at).formatted(.time(pattern: .minuteSecond))) }
                     if let d = c.doneIn { chip(String(localized: "v\(d) で対応")) }
+                    if let delivery, delivery.includes(c) { chip(String(localized: delivery.queued ? "待機中" : "配信済み")) }
                     Spacer(minLength: 0)
                     Text(c.created, format: .relative(presentation: .named, unitsStyle: .narrow)).monospacedDigit()
                 }
                 .font(.caption).foregroundStyle(.secondary)
+                if let v = c.doneIn, let note = library.details[id]?.at(v)?.changeNote, !note.isEmpty {
+                    Text("v\(v) の変更説明：\(note)").font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.vertical, 2)

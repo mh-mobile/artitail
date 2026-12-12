@@ -79,6 +79,8 @@ function show() {
     // The diff of the one shown, as the menu's last item: a button of its own didn't fit the row beside two panes
     ...(ver && a.versions.indexOf(ver) > 0 ? [el("option", { value: "diff", textContent: t("前の版との差分…") })] : []));
   if (a) fitSelect($("#ver"));
+  $("#vnote").hidden = !ver?.change_note;
+  $("#vnote").textContent = ver?.change_note ? t("この版の変更：{0}", ver.change_note) : "";
   if (!ver) {
     shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = $("#vrel").hidden = true;
     $("#vt").textContent = a || gone === id ? "" : all.find(x => x.id === id)?.title || ""; // its row's title while it comes

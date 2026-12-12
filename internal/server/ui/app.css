@@ -449,3 +449,8 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #body .board .zoom { position:absolute; right:12px; top:50%; transform:translateY(-50%); z-index:3; display:flex; flex-direction:column; gap:2px; padding:3px; border-radius:12px; background:var(--card); box-shadow:var(--card-shadow); cursor:default; }
 #body .board .zoom button { font-size:18px; }
 @media (prefers-color-scheme: dark) { #body .board { --bline:#48484a; } }
+
+/* Change notes belong to the selected version; delivery is separate from transient send errors. */
+#vnote, .cm-note, #cm-delivery { font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+#vnote { margin-top: 4px; white-space: normal; }
+#cm-delivery { padding: 0 14px; }

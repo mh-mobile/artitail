@@ -60,9 +60,11 @@ struct VersionInfo: Identifiable, Hashable, Sendable, Codable {
     let created: Date
     var createdBy: String?
     var bot: Bool?
+    var changeNote: String?
 
     enum CodingKeys: String, CodingKey {
         case version, entry, files, created, bot
+        case changeNote = "change_note"
         case createdBy = "created_by"
     }
 }
@@ -240,4 +242,19 @@ func agentCommands(_ server: URL) -> [(name: String, command: String)] {
     return [("Claude Code", "claude mcp add --scope user --transport http artitail \(mcp)"),
             ("Codex", "codex mcp add artitail --url \(mcp)"),
             (String(localized: "スキル"), "npx skills add mh-mobile/artitail")]
+}
+
+/// The last send's still-open comments. Dispatched means prepared for the agent's response, not acknowledged.
+struct CommentDelivery: Decodable, Sendable, Equatable {
+    let state: String
+    let sentAt: Date
+    let dispatchedAt: Date?
+    let comments: [String]
+    var queued: Bool { state == "queued" }
+    func includes(_ comment: Comment) -> Bool { comment.isOpen && comments.contains(comment.id) }
+    enum CodingKeys: String, CodingKey {
+        case state, comments
+        case sentAt = "sent_at"
+        case dispatchedAt = "dispatched_at"
+    }
 }

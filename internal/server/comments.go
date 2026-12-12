@@ -102,8 +102,22 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 			http.Error(w, words{"未対応のコメントがありません", "There are no open comments"}.in(r), http.StatusConflict)
 			return
 		}
-		writeJSON(w, map[string]bool{"waiting": a.sent.add(m.ID, m.Project)})
+		var ids []string
+		for _, c := range store.OpenComments(m) {
+			ids = append(ids, c.ID)
+		}
+		writeJSON(w, map[string]bool{"waiting": a.sent.add(m.ID, m.Project, ids...)})
 	})))
+	// Prepared for an MCP response, not proof of receipt or work begun. Only the owner sees it.
+	mux.HandleFunc("GET /api/artifacts/{id}/delivery", a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
+		m, err := a.Store.Get(r.PathValue("id"))
+		if err != nil {
+			a.httpErr(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, map[string]any{"delivery": a.sent.delivery(m)})
+	}))
 	// Whether the owner's agent waits in wait_for_comments, and whether the owner's stop holds; stop: the agents
 	// are told to stop waiting, now or when they call again (the app's settings, the page's comments).
 	mux.HandleFunc("GET /api/agents/waiting", a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
@@ -165,10 +179,49 @@ type sent struct {
 	// When the owner asked the agents to stop: every call is told so, one waiting and one an agent makes after
 	// addressing comments, until one starts a new wait (the user asked it again) or stopFor passes. The calls
 	// carry no agent's name (no sessions): a new wait lifts it for all.
-	stopped time.Time
+	stopped    time.Time
+	serial     uint64
+	deliveries map[string]*delivery
 }
 
-type sentID struct{ id, project string }
+type sentID struct {
+	id, project string
+	serial      uint64
+}
+
+type delivery struct {
+	State      string     `json:"state"`
+	Sent       time.Time  `json:"sent_at"`
+	Dispatched *time.Time `json:"dispatched_at,omitempty"`
+	Comments   []string   `json:"comments"`
+	serial     uint64
+}
+
+// Only still-open comments from that send: new comments aren't labelled as sent. Finished sends expire
+// after a day; waiting entries last as long as the queue. Both disappear on restart.
+func (s *sent) delivery(m *store.Meta) *delivery {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.deliveries[m.ID]
+	if d == nil {
+		return nil
+	}
+	if d.Dispatched != nil && time.Since(*d.Dispatched) > 24*time.Hour {
+		delete(s.deliveries, m.ID)
+		return nil
+	}
+	out := *d
+	out.Comments = nil
+	for _, c := range store.OpenComments(m) {
+		if slices.Contains(d.Comments, c.ID) {
+			out.Comments = append(out.Comments, c.ID)
+		}
+	}
+	if len(out.Comments) == 0 {
+		return nil
+	}
+	return &out
+}
 
 // takes: an agent waiting for want gets an artifact of project; one of none goes to any
 func takes(want, project string) bool {
@@ -225,13 +278,23 @@ func (s *sent) wakeAll() {
 }
 
 // add queues id (of project) and says whether an agent that takes it is waiting
-func (s *sent) add(id, project string) bool {
+func (s *sent) add(id, project string, comments ...string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.deliveries == nil {
+		s.deliveries = map[string]*delivery{}
+	}
+	for key, d := range s.deliveries {
+		if d.Dispatched != nil && time.Since(*d.Dispatched) > 24*time.Hour {
+			delete(s.deliveries, key)
+		}
+	}
+	s.serial++
+	s.deliveries[id] = &delivery{State: "queued", Sent: time.Now().UTC(), Comments: slices.Clone(comments), serial: s.serial}
 	if i := slices.IndexFunc(s.queue, func(e sentID) bool { return e.id == id }); i >= 0 {
-		s.queue[i].project = project // sent again, moved meanwhile: to its project now
+		s.queue[i] = sentID{id, project, s.serial} // a new send supersedes the previous one
 	} else {
-		s.queue = append(s.queue, sentID{id, project})
+		s.queue = append(s.queue, sentID{id, project, s.serial})
 	}
 	s.wakeAll()
 	return s.waitingFor(func(want string) bool { return takes(want, project) })
@@ -274,11 +337,12 @@ func (s *sent) take(ctx context.Context, d time.Duration, start bool, project st
 			return nil, false
 		}
 		ids = nil
+		var picked []sentID
 		s.queue = slices.DeleteFunc(s.queue, func(e sentID) bool {
 			// one of another project (or none), while an agent of its own waits: left for that one
 			own := strings.ToLower(e.project)
 			if takes(want, e.project) && (want == own || s.waiting[own] == 0 && time.Since(s.last[own]) >= waitGap) {
-				ids = append(ids, e.id)
+				picked = append(picked, e)
 				return true
 			}
 			return false
@@ -288,7 +352,40 @@ func (s *sent) take(ctx context.Context, d time.Duration, start bool, project st
 		}
 		wake := s.wake
 		s.mu.Unlock()
-		if ids = slices.DeleteFunc(ids, func(id string) bool { return !keep(id) }); len(ids) > 0 {
+		valid := make([]bool, len(picked))
+		for i, e := range picked {
+			valid[i] = keep(e.id) // store reads outside the queue lock
+		}
+		// Commit the batch together, after all store reads: interruption while validating a later item
+		// must not consume the earlier ones. A resend wins over this batch's older serial.
+		s.mu.Lock()
+		stopped := s.stoppedNow()
+		interrupted := ctx.Err() != nil || stopped
+		var retry []sentID
+		now := time.Now().UTC()
+		for i, e := range picked {
+			d := s.deliveries[e.id]
+			if d == nil || d.serial != e.serial {
+				continue
+			}
+			if !valid[i] {
+				delete(s.deliveries, e.id)
+			} else if interrupted {
+				retry = append(retry, e)
+			} else {
+				d.State, d.Dispatched = "dispatched", &now
+				ids = append(ids, e.id)
+			}
+		}
+		if len(retry) > 0 {
+			s.queue = append(retry, s.queue...)
+			s.wakeAll()
+		}
+		s.mu.Unlock()
+		if interrupted {
+			return nil, stopped
+		}
+		if len(ids) > 0 {
 			return ids, false
 		}
 		select {

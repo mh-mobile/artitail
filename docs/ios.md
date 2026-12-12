@@ -6,6 +6,8 @@
 
 ## What it does
 
+Version change notes and Queued/Dispatched comment status are shown as on the web. Dispatched does not confirm receipt or work begun.
+
 - The list by day: search by fields and by the files' text, `#tag` and `@device` in the search, a row's tag tapped, projects and devices in the filter menu.
 - The artifact: pages and Markdown in a web view that keeps nothing between artifacts, videos in the system player with picture in picture, PDFs, photos; its versions, description and related artifacts.
 - Adding (+: photos and videos, files, or HTML, SVG or Markdown pasted) as a new artifact or a new version; editing the title, description, tags and project; deleting; the changes since the version before (the last item of the version menu).

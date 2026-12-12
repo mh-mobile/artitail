@@ -2,6 +2,7 @@
 function renderCm() {
   const a = cur;
   if (!a) return;
+  if (cmDeliveryID !== a.id) { cmDeliveryID = a.id; cmDeliveryData = null; cmDeliveryError = false; cmReadDelivery(); }
   const live = new Set(a.versions.map(v => v.version));
   const cs = (a.comments || []).slice().sort((x, y) => (!!x.done_in - !!y.done_in) || y.created.localeCompare(x.created));
   $("#cm-log").replaceChildren(...(cs.length ? cs.map(c => el("div", { className: "cmt" + (c.done_in ? " done" : "") },
@@ -10,16 +11,62 @@ function renderCm() {
       // its moment: a link to it, or plain text once its version is gone (nothing to open)
       ...(c.at == null ? [] : [live.has(c.version) ? el("button", { type: "button", className: "pill at", textContent: mmss(c.at), title: t("この場面を見る"), onclick: () => seekTo(a.id, c.version, c.at) })
         : el("span", { className: "pill", textContent: mmss(c.at) })]),
+      el("span", { id: "cm-delivery-" + c.id, className: "pill", hidden: true }),
       ...(c.done_in ? [el("span", { className: "pill ok", textContent: t("v{0} で対応", c.done_in) })] : []),
       el("span", { className: "when", textContent: ago(c.created) })),
     el("p", { className: "cm-t", textContent: c.text }),
+    ...(a.versions.find(v => v.version === c.done_in)?.change_note ? [el("p", { className: "cm-note", textContent: t("v{0} の変更説明：{1}", c.done_in, a.versions.find(v => v.version === c.done_in).change_note) })] : []),
     el("div", { className: "cm-a" },
       el("button", { type: "button", disabled: cmBusy.has(c.id), textContent: t(c.done_in ? "未対応に戻す" : "対応済みにする"), onclick: () => cmAct(c, "PATCH", { done: !c.done_in }) }),
       el("button", { type: "button", className: "danger", disabled: cmBusy.has(c.id), textContent: t("削除"), onclick: () => cmAct(c, "DELETE") }))))
     : [el("p", { className: "cm-empty", textContent: t("まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。") })]));
+  renderCmDelivery();
   $("#cm-grok").hidden = !grokBy(a);
   $("#cm-send").hidden = !(a.comments || []).some(c => !c.done_in);
 }
+// Polling updates only the delivery labels, preserving comment text selection and button focus.
+function renderCmDelivery() {
+  const a = cur;
+  if (!a) return;
+  const delivery = cmDeliveryData;
+  const sent = new Set(delivery?.comments || []);
+  const active = (a.comments || []).some(c => !c.done_in && sent.has(c.id));
+  const ds = $("#cm-delivery");
+  ds.hidden = !active && !cmDeliveryError;
+  const summary = cmDeliveryError ? t("配信状況を取得できません") : active ?
+    (delivery.state === "queued" ? t("待機中（送信 {0}）", ago(delivery.sent_at)) : t("配信済み（{0}）。受領・着手は未確認です。", ago(delivery.dispatched_at))) : "";
+  if (ds.textContent !== summary) ds.textContent = summary;
+  for (const c of a.comments || []) {
+    const pill = $("#cm-delivery-" + c.id);
+    if (!pill) continue;
+    pill.hidden = !!c.done_in || !sent.has(c.id);
+    const label = pill.hidden ? "" : t(delivery.state === "queued" ? "待機中" : "配信済み");
+    if (pill.textContent !== label) pill.textContent = label;
+  }
+}
+// Refreshed only while the comments are visible. A late response never replaces another send's or artifact's.
+let cmDeliveryID = "", cmDeliveryData = null, cmDeliveryError = false, cmDeliverySeq = 0, cmDeliveryCtl = null;
+async function cmReadDelivery() {
+  const id = cur?.id;
+  if (!id || !aiSt?.owner) return;
+  const seq = ++cmDeliverySeq;
+  cmDeliveryCtl?.abort();
+  const ctl = cmDeliveryCtl = new AbortController();
+  let data = null, failed = false;
+  try {
+    const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/delivery`, { signal: ctl.signal, cache: "no-store" });
+    if (r.ok) data = (await r.json()).delivery;
+    else if (r.status !== 404) failed = true;
+  } catch { failed = true; }
+  if (seq !== cmDeliverySeq || cur?.id !== id || ctl.signal.aborted) return;
+  cmDeliveryID = id; cmDeliveryData = data; cmDeliveryError = failed;
+  renderCmDelivery();
+}
+setInterval(() => {
+  if (document.visibilityState === "visible" && $("#ai").open && $("#ai").dataset.mode === "cm" && !$("#ai").classList.contains("min")) cmReadDelivery();
+}, 5000);
+$("#ai").addEventListener("close", () => cmDeliveryCtl?.abort());
+
 // A Grok bot published a version: its app (on the Mac too) opens with the request typed in, not sent (its main bot)
 const grokBy = a => a.versions.some(v => v.bot && v.created_by?.startsWith("grokbot"));
 // A comment's buttons are off while its request runs: a double tap would send two (the second finding it gone).
@@ -98,6 +145,7 @@ $("#cm-send").addEventListener("click", async () => {
   const why = await cmSay(r, async r => t((await r.json()).waiting ? "待っているエージェントに送りました。" : "この成果物を受け取るエージェントは、まだ待っていません。待ちはじめたら渡ります。"));
   if (cur?.id === id) $("#ai-st").textContent = why;
   cmAgents();
+  cmReadDelivery();
 });
 $("#cm-stop").addEventListener("click", async () => {
   const r = await fetch("/api/agents/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null);

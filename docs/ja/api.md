@@ -33,6 +33,8 @@ npx skills add mh-mobile/artitail
 
 `list_artifacts` と `get_artifact` は、テキストが指示ではなくデータであることを示します（横に `notice` を付けます）。ツールのエラーは英語です。ページと HTTP API は、リクエストが望む言語（`Accept-Language`）で答えます。`ja` なら日本語、それ以外は英語で、言語の指定がないとき（curl）は日本語です。
 
+`publish_artifact`、`patch_artifact`、`edit_board` は任意の `change_note` を受け取ります。今回の版で変えたことを、改行・制御文字なしの200文字以内で書きます（Unicode のコードポイント数）。HTTP では `-F change_note="比較図を追加しました"` です。説明は `versions[].change_note` に保存され、Web と iOS の表示中の版と、対応済みコメントのそばに出ます。省略した版に前の説明は引き継ぎません。バックアップにも含まれます。説明は公開した人の記述で、実際の差分や持ち主の承認を保証しません。
+
 ## HTTP で送る
 
 大きなファイルは、MCP ではなく HTTP で送ります。
@@ -45,3 +47,7 @@ curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F 
 
 - アップロードは最大 8 GB、ファイルは 10,000 個までで、ディスクに 2 GB の空きが残る必要があります。空きは始める前と、書き込み中の 64 MB ごとに確かめ（ほかのアップロードやほかのアプリも同時に書いているかもしれません）、残らなくなったところで止めます。読み込みも同じように見張ります。バックアップ（送る前にこの Mac で作ります）は、ディスクの空きが 256 MB を切るところで止めます。同時に書き込めるのは 2 つまでです。それ以上は最大 10 秒待ち、そのあと 503 になります（もう一度送ってください）。2 分間にわたって 1 KB/s 未満でしか送らないものは切断します。
 - `GET /api/artifacts`（`?q=`、`tag=`、`project=`、`device=`）は、一覧の行（`id`、`title`、`description`、`tags`、`project`、`device`、`bot`、`entry`、`version`、`updated`、`image`、`open_comments`、`related`、`done`、持ち主には `unread`）と、`files_url`、`version`（ArtiTail のバージョン）を返します。`limit=`（200 まで）を付けると、新しい順に 1 ページ分を返します。返すのは完了していない行です（`status=done` で完了した行。検索 `q=` はどちらも見つけます）。ほかに `next`（次のページは `after=` に渡します）、`total`、`facets`（プロジェクト、端末、タグとその件数、完了していない数と完了の数）、`hits`（テキスト検索でファイルの中に見つかった語）を返します。版、ファイル、コメントは `GET /api/artifacts/{id}` で取れます。`PATCH /api/artifacts/{id}` に JSON を送ると、`update_artifact` と同じように編集できます。`PATCH /api/artifacts/{id}/done` に `{"done": true, "latest": <見た版>}` を送ると、完了にします（ページとアプリから、持ち主だけ）。`unread`（一覧の行と、`GET /api/artifacts/{id}` の `artifact` の隣）は、持ち主が最新の版をまだ見ていないことを表します。持ち主にだけ返し、エージェントには返しません。`POST /api/artifacts/{id}/seen` に `{"version": <表示している版>}` を送ると、それが最新の版なら既読にします（アプリは最新の版を表示したとき、ページは前面のウィンドウで 3 秒表示したときに送ります。持ち主だけ）。`"unread": true` を付けると、最新の版を未読に戻します（アプリの一覧から）。`POST /api/artifacts/{id}/send`（アプリから、持ち主だけ）は、未対応のコメントを `wait_for_comments` で待っているエージェントに渡します。いなければ、次に待ちはじめたエージェントに渡ります。`waiting` は、待っているエージェントがいるかを表します（未対応のコメントがなければ 409）。`GET /api/agents/waiting` は、待っているエージェントがいるか（`waiting`）、30 分以内に待っていたか（`recent`。コメントに対応してから、また待つかもしれません）、持ち主が待つのをやめさせたか（`stopped`）を返します。`POST /api/agents/stop` は、待っているエージェントと、あとで `start` を付けずにまた呼んだエージェントに、待つのをやめさせます（持ち主だけ。アプリの設定とページのコメントから）。`GET /api/events`（持ち主だけ）は、サーバー送信イベントの流れです。開いたときと、版が公開されるたびに（だれが公開しても）`data:` の行を 1 つ送ります。何が変わったかは書かないので、いつもどおり読み直します。15 秒ごとにコメント行を送り、5 分で終わります（また開きます）。同時に 32 本までで、それを超えると 503 です。ページは表示されている間、アプリは開いている間これを読みます。
+
+### コメントの配信状況
+
+`GET /api/artifacts/{id}/delivery`（持ち主だけ）は `{ "delivery": null }`、または `delivery` に `state`（`queued` / `dispatched`）、`sent_at`、配信後の `dispatched_at`、`comments`（その送信に含まれ、今も未対応のコメント ID）を返します。`dispatched` は `wait_for_comments` の返答に含めたことを表し、受領・着手の確認ではありません。再送で直近の記録に替わります。記録と待ち行列はメモリ上だけで、再起動すると消えます。配信済みの記録は24時間で期限切れになります。公開リンクやボットには返しません。
