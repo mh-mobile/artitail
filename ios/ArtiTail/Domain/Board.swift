@@ -257,6 +257,36 @@ struct Board: Sendable, Equatable {
 
     mutating func disconnect(_ edge: String) { edges.removeAll { $0.id == edge } }
 
+    enum EdgeEnd: String, CaseIterable { case from, to }
+
+    /// Move just one endpoint. Keep the edge's identity, label, arrows and unknown fields.
+    mutating func reconnect(_ edge: String, end: EdgeEnd, node: String, side: String) {
+        guard let i = edges.firstIndex(where: { $0.id == edge }), Board.opposite[side] != nil,
+              nodes.contains(where: { $0.id == node }) else { return }
+        let e = edges[i], from = end == .from ? node : e.from, to = end == .to ? node : e.to
+        guard from != to, nodes.contains(where: { $0.id == from }), nodes.contains(where: { $0.id == to }),
+              (from == e.from && to == e.to) || !edges.contains(where: { $0.id != edge && $0.from == from && $0.to == to }) else { return }
+        edges[i].raw[end.rawValue + "Node"] = .string(node)
+        edges[i].raw[end.rawValue + "Side"] = .string(side)
+    }
+
+    /// Topmost note first, then groups; a little outside the frame is still a finger-sized target.
+    func reconnectTarget(_ edge: String, end: EdgeEnd, at p: CGPoint, margin: CGFloat) -> (node: String, side: String)? {
+        guard let e = edges.first(where: { $0.id == edge }) else { return nil }
+        let ordered = nodes.filter { $0.type == "group" } + nodes.filter { $0.type != "group" }
+        let n = ordered.last { $0.frame.contains(p) } ?? ordered.last { $0.frame.insetBy(dx: -margin, dy: -margin).contains(p) }
+        guard let n else { return nil }
+        let r = n.frame
+        let sides: [(String, CGFloat)] = [("top", abs(p.y - r.minY)), ("right", abs(p.x - r.maxX)), ("bottom", abs(p.y - r.maxY)), ("left", abs(p.x - r.minX))]
+        let side = sides.min { $0.1 < $1.1 }!.0
+        var probe = self
+        probe.reconnect(edge, end: end, node: n.id, side: side)
+        guard let changed = probe.edges.first(where: { $0.id == edge }),
+              (end == .from ? changed.from : changed.to) == n.id,
+              n.id != (end == .from ? e.to : e.from) else { return nil }
+        return (n.id, side)
+    }
+
     /// An edge's arrows: at the node it goes from, at the one it goes to (the default: there, and not at the other)
     mutating func setEnds(_ edge: String, from: Bool, to: Bool) {
         guard let i = edges.firstIndex(where: { $0.id == edge }) else { return }

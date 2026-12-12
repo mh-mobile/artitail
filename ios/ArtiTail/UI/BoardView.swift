@@ -47,6 +47,15 @@ struct BoardView: View {
     @State private var writing: Writing?
     @State private var inking = false
     @State private var line: String? // an edge selected (its words written, or taken off)
+    private struct Reconnection {
+        let edge: String
+        let end: Board.EdgeEnd
+        let source: BoardDraft
+        var at: CGPoint
+    }
+    @State private var reconnecting: Reconnection?
+    @GestureState private var reconnectingGesture = false
+    @State private var reconnectCancelled = false
     @State private var cutting = false // 線を外す: a line to tap asked for
     @State private var busy = false
     @State private var conflict = false
@@ -117,12 +126,14 @@ struct BoardView: View {
             }
         }
         .onChange(of: dragging) { _, on in if !on { ended() } }
+        .onChange(of: reconnectingGesture) { _, on in if !on { reconnecting = nil; reconnectCancelled = false } }
+        .onChange(of: ver.version) { _, _ in if reconnectingGesture { reconnectCancelled = true }; reconnecting = nil }
         .onChange(of: drawing) { _, on in if !on { linking = nil } } // cancelled (a call, a swipe from the edge): no onEnded
         .onChange(of: pinching) { _, on in if !on { pinchStart = nil; panStart = nil } } // a finger left on: the pan goes on from here
         .onChange(of: panning) { _, on in if !on { panStart = nil; if let l = lasso { around(l) } } }
         // saved or thrown away: nothing to undo to (undone back to the version itself: what was can be done again)
         .onChange(of: draft == nil) { _, gone in if gone { if !past.isEmpty { next = [] }; past = [] } }
-        .onChange(of: editable) { _, on in if !on { selected = nil; joining = nil; line = nil; cutting = false; many = []; lassoing = false } } // an older version picked
+        .onChange(of: editable) { _, on in if !on { if reconnectingGesture { reconnectCancelled = true }; reconnecting = nil; selected = nil; joining = nil; line = nil; cutting = false; many = []; lassoing = false } } // an older version picked
         .onChange(of: selected) { _, s in if s != nil { line = nil; cutting = false; many = []; lassoing = false } }
         .onChange(of: current?.board.edges.contains { $0.id == line } ?? false) { _, there in if !there { line = nil } } // taken off, or undone
         .sheet(item: $writing) { w in
@@ -152,25 +163,32 @@ struct BoardView: View {
         let seen = CGRect(x: -offset.x / scale, y: -offset.y / scale, width: size.width / scale, height: size.height / scale)
             .insetBy(dx: -200 / scale, dy: -200 / scale)
         let near = voiceOver ? b.nodes : b.nodes.filter { $0.frame.intersects(seen) } // VoiceOver goes through all of them
-        let on = line, together = many
-        ForEach(near.filter { $0.type == "group" }) { node($0) }
+        let on = line, together = many, target = reconnectTarget()?.node
+        ForEach(near.filter { $0.type == "group" }) { node($0, target: target) }
         Canvas { ctx, _ in edges(ctx, b, on, together) }.allowsHitTesting(false).accessibilityHidden(true)
         // the one selected over the others while it is (its place in the file stays)
-        ForEach(near.filter { $0.type != "group" && $0.id != selected } + near.filter { $0.type != "group" && $0.id == selected }) { node($0) }
+        ForEach(near.filter { $0.type != "group" && $0.id != selected } + near.filter { $0.type != "group" && $0.id == selected }) { node($0, target: target) }
+        if editable, !busy, let e = b.edges.first(where: { $0.id == line }),
+           let a = b.nodes.first(where: { $0.id == e.from }), let z = b.nodes.first(where: { $0.id == e.to }) {
+            let c = edgeCurve(e, a.frame, z.frame, b)
+            endpoint(e, .from, c.p0)
+            endpoint(e, .to, c.p3)
+        }
         if editable, joining == nil, let s = selected, let n = b.nodes.first(where: { $0.id == s }) {
             handle(n)
             ForEach(["top", "right", "bottom", "left"], id: \.self) { dot(n, $0) }
         }
     }
 
-    private func node(_ n: Board.Node) -> some View {
-        let r = n.frame, on = selected == n.id || joining == n.id || many.contains(n.id)
+    private func node(_ n: Board.Node, target: String?) -> some View {
+        let r = n.frame, target = target == n.id
+        let on = selected == n.id || joining == n.id || many.contains(n.id) || target
         return NodeFace(node: n, scale: scale, picture: picture(n), drawn: drawn(n))
             .frame(width: r.width * scale, height: r.height * scale)
             .overlay {
                 if on {
                     RoundedRectangle(cornerRadius: 10 * scale, style: .continuous)
-                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: joining == n.id ? [6, 4] : []))
+                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: joining == n.id || target ? [6, 4] : []))
                 }
             }
             .contentShape(Rectangle())
@@ -216,7 +234,7 @@ struct BoardView: View {
         let seen = CGRect(x: -offset.x / scale, y: -offset.y / scale, width: size.width / scale, height: size.height / scale).insetBy(dx: -40, dy: -40)
         for e in b.edges {
             guard let f = at[e.from], let t = at[e.to] else { continue } // a node not there: nothing to join
-            let c = Board.curve(f, e.fromSide, t, e.toSide)
+            let c = edgeCurve(e, f, t, b)
             let xs = [c.p0.x, c.c1.x, c.c2.x, c.p3.x], ys = [c.p0.y, c.c1.y, c.c2.y, c.p3.y] // the curve is inside them
             guard CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!).intersects(seen) else { continue }
             var path = Path()
@@ -248,6 +266,47 @@ struct BoardView: View {
         p.addLine(to: CGPoint(x: tip.x - ux * l + uy * w, y: tip.y - uy * l - ux * w))
         p.closeSubpath()
         ctx.fill(p, with: shade)
+    }
+
+    private func reconnectTarget() -> (node: String, side: String)? {
+        guard let g = reconnecting, g.source == current else { return nil }
+        let p = CGPoint(x: (g.at.x - offset.x) / scale, y: (g.at.y - offset.y) / scale)
+        return g.source.board.reconnectTarget(g.edge, end: g.end, at: p, margin: 22 / scale)
+    }
+
+    /// Preview only: the draft changes once, when a valid endpoint is released.
+    private func edgeCurve(_ e: Board.Edge, _ a: CGRect, _ z: CGRect, _ b: Board) -> (p0: CGPoint, c1: CGPoint, c2: CGPoint, p3: CGPoint) {
+        guard let g = reconnecting, g.edge == e.id, g.source == current else { return Board.curve(a, e.fromSide, z, e.toSide) }
+        if let t = reconnectTarget(), let n = b.nodes.first(where: { $0.id == t.node }) {
+            return g.end == .from ? Board.curve(n.frame, t.side, z, e.toSide) : Board.curve(a, e.fromSide, n.frame, t.side)
+        }
+        var c = Board.curve(a, e.fromSide, z, e.toSide)
+        let p = CGPoint(x: (g.at.x - offset.x) / scale, y: (g.at.y - offset.y) / scale)
+        if g.end == .from { c.p0 = p; c.c1 = p } else { c.p3 = p; c.c2 = p }
+        return c
+    }
+
+    private func endpoint(_ e: Board.Edge, _ end: Board.EdgeEnd, _ p: CGPoint) -> some View {
+        Circle().fill(Color(uiColor: .systemBackground)).stroke(Color.accentColor, lineWidth: 2.5)
+            .frame(width: 16, height: 16).frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("board"))
+                .updating($reconnectingGesture) { _, on, _ in on = true }
+                .onChanged { v in
+                    guard pinchStart == nil, !reconnectCancelled, editable, !busy, let source = current else { return }
+                    if reconnecting == nil { reconnecting = Reconnection(edge: e.id, end: end, source: source, at: v.location) }
+                    reconnecting?.at = v.location
+                }
+                .onEnded { v in
+                    defer { reconnecting = nil; reconnectCancelled = false }
+                    guard !reconnectCancelled, pinchStart == nil, editable, !busy, let g = reconnecting, g.source == current else { return }
+                    reconnecting?.at = v.location
+                    guard let t = reconnectTarget() else { return }
+                    edit { $0.reconnect(g.edge, end: g.end, node: t.node, side: t.side) }
+                    feel = Feel(.selection)
+                })
+            .position(x: p.x * scale + offset.x, y: p.y * scale + offset.y)
+            .accessibilityLabel(Text(end == .from ? "始点をドラッグして移す" : "終点をドラッグして移す"))
     }
 
     /// The selected node's corner, dragged to resize it
@@ -325,6 +384,7 @@ struct BoardView: View {
         MagnifyGesture()
             .updating($pinching) { _, on, _ in on = true }
             .onChanged { v in
+                if reconnectingGesture { reconnecting = nil; reconnectCancelled = true }
                 lasso = nil // a second finger: not a drag around nodes
                 if pinchStart == nil, let m = moving { // a finger on a node first: it isn't moved
                     put(m)
@@ -677,6 +737,7 @@ struct BoardView: View {
                         feel = Feel(.impact(weight: .medium))
                     } label: { Label("削除", systemImage: "trash") }
                 } else if let l = line, let e = b.edges.first(where: { $0.id == l }) {
+                    Text("両端をドラッグして移動").font(.caption).padding(.horizontal, 6)
                     Button { line = nil } label: { Label("選択をやめる", systemImage: "xmark") }
                     Button { writing = Writing(id: e.id, text: e.label ?? "", from: draft == nil ? stored : nil, line: true) } label: { Label("文字", systemImage: "character.cursor.ibeam") }
                     Menu { // its arrows: none, at the end it goes to, both; or the other way round

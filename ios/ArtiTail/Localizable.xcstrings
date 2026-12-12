@@ -2579,6 +2579,57 @@
           }
         }
       }
+    },
+    "始点をドラッグして移す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to move the start"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "始点をドラッグして移す"
+          }
+        }
+      }
+    },
+    "終点をドラッグして移す": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag to move the end"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終点をドラッグして移す"
+          }
+        }
+      }
+    },
+    "両端をドラッグして移動": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag either endpoint to move it"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "両端をドラッグして移動"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

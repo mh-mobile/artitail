@@ -924,3 +924,40 @@ import UniformTypeIdentifiers
     #expect(try await API(base: base, transport: Reply(body: "not found", status: 404)).commentDelivery("a1") == nil)
     await #expect(throws: APIError.self) { try await API(base: base, transport: Reply(body: "offline", status: 503)).commentDelivery("a1") }
 }
+
+@Test func boardReconnectsEndpointsWithoutLosingMetadata() throws {
+    var b = try Board(Data(#"""
+    {"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":100,"height":100},{"id":"b","type":"text","x":300,"y":0,"width":100,"height":100},{"id":"c","type":"text","x":600,"y":0,"width":100,"height":100}],
+    "edges":[{"id":"e","fromNode":"a","fromSide":"right","toNode":"b","toSide":"left","label":"keep","color":"4","fromEnd":"arrow","toEnd":"none","custom":{"keep":true}}]}
+    """#.utf8))
+    let original = b
+    b.reconnect("e", end: .to, node: "c", side: "top")
+    var expected = original.edges[0].raw
+    expected["toNode"] = .string("c"); expected["toSide"] = .string("top")
+    #expect(b.edges[0].raw == expected)
+    #expect(try Board(b.data()) == b)
+    b.reconnect("e", end: .from, node: "b", side: "bottom")
+    #expect(b.edges[0].from == "b" && b.edges[0].fromSide == "bottom")
+    b.reconnect("e", end: .to, node: "c", side: "right")
+    #expect(b.edges[0].toSide == "right")
+    let before = b
+    for (node, side) in [("b", "left"), ("missing", "left"), ("c", "invalid")] {
+        b.reconnect("e", end: .to, node: node, side: side)
+        #expect(b == before)
+    }
+    b = original
+    b.connect("a", "c")
+    let duplicate = b
+    b.reconnect("e", end: .to, node: "c", side: "left")
+    #expect(b == duplicate)
+    #expect(b.reconnectTarget("e", end: .to, at: CGPoint(x: 600, y: 50), margin: 22) == nil)
+    b = original
+    #expect(b.reconnectTarget("e", end: .to, at: CGPoint(x: 599, y: 50), margin: 22)?.node == "c")
+    #expect(b.reconnectTarget("e", end: .to, at: CGPoint(x: 650, y: 101), margin: 22)?.side == "bottom")
+    #expect(b.reconnectTarget("e", end: .from, at: CGPoint(x: 650, y: 0), margin: 22)?.node == "c")
+    #expect(b.reconnectTarget("e", end: .to, at: CGPoint(x: 50, y: 50), margin: 22) == nil)
+    #expect(b.reconnectTarget("e", end: .to, at: CGPoint(x: 950, y: 500), margin: 22) == nil)
+    // A containing group stays behind the note under the finger.
+    b.nodes.insert(Board.Node(raw: ["id": .string("group"), "type": .string("group"), "x": .number(500), "y": .number(-100), "width": .number(400), "height": .number(300)]), at: 0)
+    #expect(b.reconnectTarget("e", end: .to, at: CGPoint(x: 650, y: 50), margin: 22)?.node == "c")
+}

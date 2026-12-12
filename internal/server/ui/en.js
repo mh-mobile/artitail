@@ -1,6 +1,9 @@
 // English for the page's Japanese texts (its t()), used when the device's language isn't Japanese. Keys are the
 // Japanese as the page has it; {0}, {1}… are filled in. i18n_test.go checks that every Japanese text has one here.
 const EN = {
+  "始点をドラッグして移す": "Drag to move the start",
+  "終点をドラッグして移す": "Drag to move the end",
+  "両端をドラッグして移動": "Drag either endpoint to move it",
   "この版の変更：{0}": "Changes in this version: {0}",
   "v{0} の変更説明：{1}": "Change note for v{0}: {1}",
   "配信状況を取得できません": "Couldn't load delivery status",

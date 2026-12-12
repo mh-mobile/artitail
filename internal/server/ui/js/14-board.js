@@ -43,7 +43,7 @@ async function board(a, ver, fresh) {
   } catch {}
   if (seq !== bdSeq || shown !== a.id + "/board") return; // another was asked for meanwhile
   if (!came && same) { // not read (offline): the board as it is, its draft (a note written meanwhile, too) and one being written; read at the next show()
-    return bd.writing || bd.drag ? bdBars() : bdShow();
+    return bd.writing || bd.drag || bd.rewire ? bdBars() : bdShow();
   }
   if (!read) { // one this page can't draw: the server's page of it, as before
     bd?.writing?.(true);
@@ -57,7 +57,7 @@ async function board(a, ver, fresh) {
     bdMount();
   }
   Object.assign(bd, { v: ver.version, name: ver.entry, read });
-  if (bd.writing || bd.drag) { bd.later = true; return bdBars(); } // drawn once it's done: it goes on what it was begun on
+  if (bd.writing || bd.drag || bd.rewire) { bd.later = true; return bdBars(); } // drawn once it's done: it goes on what it was begun on
   bdShow();
   if (!same) bdFit();
 }
@@ -170,9 +170,16 @@ function bdMount() {
       const [p, q] = [...down.values()];
       pinch = { d: Math.hypot(p[0] - q[0], p[1] - q[1]), m: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] };
       pan?.lasso?.remove();
+      bdCancelReconnect();
       if (bd.drag?.moved) { bd.data = JSON.parse(bd.drag.before); bd.drag = null; bdShow(); }
       pan = bd.drag = null;
       return;
+    }
+    const endpoint = e.target.closest(".endpoint");
+    if (endpoint && bd.line != null && bdEditable()) {
+      bd.rewire = { pointer: e.pointerId, lid: bd.line, end: endpoint.dataset.end, start: at(e), point: null };
+      e.preventDefault();
+      return void box.setPointerCapture(e.pointerId);
     }
     const dot = e.target.closest(".dot");
     if (dot && bd.sel && bdEditable()) { // a line drawn from the node selected: to another, or to a new note where it ends
@@ -213,6 +220,9 @@ function bdMount() {
       bdView(bd.view.x + m[0] - pinch.m[0], bd.view.y + m[1] - pinch.m[1], bd.view.k);
       bdZoom(...m, d / (pinch.d || d));
       pinch = { d, m };
+    } else if (bd.rewire?.pointer === e.pointerId) {
+      bd.rewire.point = [(x - bd.view.x) / bd.view.k, (y - bd.view.y) / bd.view.k];
+      bdEdges();
     } else if (bd.link?.pointer === e.pointerId) {
       const l = bd.link, n = bd.at.get(l.from), { x: vx, y: vy, k } = bd.view;
       if (!n) return;
@@ -270,6 +280,16 @@ function bdMount() {
   const up = e => {
     down.delete(e.pointerId);
     if (down.size < 2) pinch = null;
+    if (bd.rewire?.pointer === e.pointerId) {
+      const g = bd.rewire, [x, y] = at(e);
+      const target = e.type === "pointerup" && Math.hypot(x - g.start[0], y - g.start[1]) > 3 &&
+        bdReconnectTarget(g.lid, g.end, (x - bd.view.x) / bd.view.k, (y - bd.view.y) / bd.view.k);
+      bd.rewire = null;
+      if (target) bdEdit(b => bdReconnect(b, g.lid, g.end, target.id, target.side));
+      bd.later = false;
+      bdShow();
+      return;
+    }
     if (bd.link?.pointer === e.pointerId) {
       const l = bd.link;
       bd.link = null;
@@ -309,17 +329,19 @@ function bdMount() {
   };
   box.addEventListener("pointerup", up);
   box.addEventListener("pointercancel", up);
+  box.addEventListener("lostpointercapture", e => { if (bd.rewire?.pointer === e.pointerId) up(e); });
   box.addEventListener("wheel", e => {
     if (e.target.closest("textarea")) return;
     e.preventDefault();
+    bdCancelReconnect();
     const px = e.deltaMode === 1 ? 16 : 1; // lines (Firefox)
     // A trackpad's pinch comes as ctrl + wheel, a little at a time; a mouse's notch (100) as a quarter
     if (e.ctrlKey || e.metaKey) bdZoom(...at(e), Math.exp(-Math.max(-25, Math.min(25, e.deltaY * px)) * 0.01));
     else bdView(bd.view.x - e.deltaX * px, bd.view.y - e.deltaY * px, bd.view.k);
   }, { passive: false });
   let gs = 1; // Safari's own pinch
-  box.addEventListener("gesturestart", e => { e.preventDefault(); gs = 1; });
-  box.addEventListener("gesturechange", e => { e.preventDefault(); if (!pinch) bdZoom(...at(e), e.scale / gs); gs = e.scale; }); // on a phone, with the pointers' pinch: once
+  box.addEventListener("gesturestart", e => { e.preventDefault(); bdCancelReconnect(); gs = 1; });
+  box.addEventListener("gesturechange", e => { e.preventDefault(); bdCancelReconnect(); if (!pinch) bdZoom(...at(e), e.scale / gs); gs = e.scale; }); // on a phone, with the pointers' pinch: once
   box.addEventListener("dblclick", e => {
     const lid = bd.lines.get(e.target);
     if (lid !== undefined) return void (bdEditable() && bdWrite(null, false, lid)); // a line: its words
@@ -429,7 +451,7 @@ function bdEdges() {
   for (const e of bd.data.edges || []) {
     const a = bd.at.get(e?.fromNode), b = bd.at.get(e?.toNode);
     if (!a || !b) continue; // a node it names isn't there: nothing to draw it between
-    const c = bdCurve(a, e.fromSide, b, e.toSide), col = boardColor(e.color) || "var(--edge)";
+    const c = bdEdgeCurve(e), col = boardColor(e.color) || "var(--edge)";
     const p = svgEl("path", { d: `M${f(c.px)} ${f(c.py)}C${f(c.c1x)} ${f(c.c1y)} ${f(c.c2x)} ${f(c.c2y)} ${f(c.qx)} ${f(c.qy)}`, fill: "none", "stroke-width": "2.5" });
     p.style.stroke = col;
     if (e.id === bd.line && bd.line != null || bd.many.has(e.fromNode) || bd.many.has(e.toNode)) p.classList.add("on"); // to a node selected with others: moved (stretched) or deleted with it
@@ -441,6 +463,57 @@ function bdEdges() {
     if (typeof e.label === "string" && e.label) out.push(Object.assign(svgEl("text", { x: f((c.px + 3 * c.c1x + 3 * c.c2x + c.qx) / 8), y: f((c.py + 3 * c.c1y + 3 * c.c2y + c.qy) / 8) }), { textContent: e.label }));
   }
   bd.svg.replaceChildren(...out);
+  bdEndpoints();
+}
+
+// Reconnect in place: a rejected drop never deletes the original line or its metadata.
+function bdReconnect(b, lid, end, nid, side) {
+  const e = bdLine(b, lid);
+  if (!e || !["from", "to"].includes(end) || !Object.hasOwn(bdOpposite, side) || !bdNode(b, nid)) return false;
+  const from = end === "from" ? nid : e.fromNode, to = end === "to" ? nid : e.toNode;
+  if (from === to || !bdNode(b, from) || !bdNode(b, to) ||
+      (from !== e.fromNode || to !== e.toNode) && (b.edges || []).some(x => x?.id !== lid && x?.fromNode === from && x?.toNode === to)) return false;
+  e[end + "Node"] = nid; e[end + "Side"] = side;
+  return true;
+}
+function bdReconnectTarget(lid, end, x, y) {
+  const ns = [...bd.at.values()], ordered = [...ns.filter(n => n.type === "group"), ...ns.filter(n => n.type !== "group")];
+  const inside = (n, m) => x >= n.x - m && x <= n.x + n.width + m && y >= n.y - m && y <= n.y + n.height + m;
+  const n = ordered.findLast(n => inside(n, 0)) || ordered.findLast(n => inside(n, 22 / bd.view.k));
+  if (!n) return null;
+  const side = [["top", Math.abs(y - n.y)], ["right", Math.abs(x - n.x - n.width)], ["bottom", Math.abs(y - n.y - n.height)], ["left", Math.abs(x - n.x)]].sort((a, b) => a[1] - b[1])[0][0];
+  const probe = { nodes: bd.data.nodes, edges: (bd.data.edges || []).map(e => ({ ...e })) };
+  return bdReconnect(probe, lid, end, n.id, side) ? { id: n.id, side } : null;
+}
+function bdEdgeCurve(e) {
+  const a = bd.at.get(e.fromNode), b = bd.at.get(e.toNode), g = bd.rewire;
+  if (!g?.point || g.lid !== e.id) return bdCurve(a, e.fromSide, b, e.toSide);
+  const [x, y] = g.point, target = bdReconnectTarget(g.lid, g.end, x, y);
+  if (target) return g.end === "from" ? bdCurve(bd.at.get(target.id), target.side, b, e.toSide)
+    : bdCurve(a, e.fromSide, bd.at.get(target.id), target.side);
+  const c = bdCurve(a, e.fromSide, b, e.toSide);
+  if (g.end === "from") Object.assign(c, { px: x, py: y, c1x: x, c1y: y });
+  else Object.assign(c, { qx: x, qy: y, c2x: x, c2y: y });
+  return c;
+}
+function bdEndpoints() {
+  for (const d of bd.plane.querySelectorAll(".endpoint")) d.remove();
+  const g = bd.rewire, target = g?.point && bdReconnectTarget(g.lid, g.end, ...g.point);
+  for (const [id, el] of bd.els) el.classList.toggle("drop", id === target?.id);
+  const e = bdLine(bd.data, bd.line);
+  if (!e || !bdEditable() || !bd.at.has(e.fromNode) || !bd.at.has(e.toNode)) return;
+  const c = bdEdgeCurve(e);
+  for (const [end, x, y] of [["from", c.px, c.py], ["to", c.qx, c.qy]]) {
+    const label = t(end === "from" ? "始点をドラッグして移す" : "終点をドラッグして移す");
+    const d = el("div", { className: "endpoint", title: label });
+    Object.assign(d.style, { left: x + "px", top: y + "px" });
+    d.dataset.end = end;
+    bd.plane.append(d);
+  }
+}
+function bdCancelReconnect() {
+  if (!bd?.rewire) return;
+  bd.rewire = null; bd.later = false; bdShow();
 }
 
 // m inside g (a group takes it along)
@@ -474,6 +547,7 @@ function bdPickLine(lid) {
   bdBars();
 }
 function bdMarks() {
+  bdEndpoints();
   bd.box.classList.toggle("edit", bdOnLatest());
   bd.plane.querySelector(".handle")?.remove();
   for (const d of bd.plane.querySelectorAll(".dot")) d.remove();
@@ -768,6 +842,7 @@ function bdBars() {
     const turn = () => bdEdit(x => { const m = bdLine(x, bd.line); if (!m) return; [m.fromNode, m.toNode, m.fromSide, m.toSide] = [m.toNode, m.fromNode, m.toSide, m.fromSide];
       for (const k of ["fromSide", "toSide"]) if (m[k] === undefined) delete m[k]; });
     tools.push(b("✕", () => bdSelect(null), "iconbtn", tip(t("選択をやめる"))),
+      el("span", { textContent: t("両端をドラッグして移動") }),
       b(t("文字"), () => bdWrite(null, false, bd.line)),
       el("span", { className: "colors", role: "group", ariaLabel: t("矢印") },
         b("—", () => ends("none", "none"), none ? "on" : "", tip(t("矢印なし"))),
@@ -808,6 +883,7 @@ function bdBars() {
 // it does while one is written)
 addEventListener("keydown", e => {
   if (!bd?.box.isConnected || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
+  if (bd.rewire) { e.preventDefault(); if (e.key === "Escape") bdCancelReconnect(); return; }
   const mid = [bd.box.clientWidth / 2, bd.box.clientHeight / 2], mod = e.metaKey || e.ctrlKey;
   const at = document.activeElement, here = at === document.body || bd.box.contains(at); // not a button elsewhere (AI に聞く)
   const del = here && bdEditable() && (bd.line != null ? () => bdUnjoin(bd.line) : bd.many.size ? () => bdDelete(...bd.many) : bd.sel && (() => bdDelete(bd.sel)));
