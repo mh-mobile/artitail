@@ -584,7 +584,7 @@ struct BoardView: View {
     }
 
     private func write(_ n: Board.Node) {
-        writing = Writing(id: n.id, text: n.type == "text" ? n.text : n.label ?? "", from: draft == nil ? stored : nil)
+        writing = Writing(id: n.id, text: n.type == "text" ? n.text : n.type == "file" ? n.given ?? "" : n.label ?? "", from: draft == nil ? stored : nil)
     }
 
     /// The text written goes on the board it was read from: a version come meanwhile (with no draft, the one
@@ -852,75 +852,82 @@ struct BoardView: View {
     @ViewBuilder private var tools: some View {
         if let b = current?.board {
             let several = b.nodes.filter { many.contains($0.id) }
-            HStack(spacing: 4) {
-                if let failed, !showsDraft, stored?.base != ver.version { // the one shown is another version's
-                    Text(failed).font(.footnote).foregroundStyle(.secondary).padding(.leading, 12)
-                    Button("もう一度") { attempt += 1 }.buttonStyle(.glass)
-                } else if !editable {
-                    Text(draft != nil ? "下書きは v\(latest) にあります"
-                         : Kind(of: library.details[id]?.at(nil)?.entry ?? "") != .board ? "この版に戻すと編集できます" : "最新の版（v\(latest)）で編集できます")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12)
-                    if draft == nil, let s = stored, s.base == ver.version { // this one, as the latest's draft: saved, it is the latest
-                        Button("この版に戻す") { restore(s) }.buttonStyle(.glass)
-                    }
-                    if !b.nodes.isEmpty, finding == nil { Button { finding = "" } label: { Label("ボード内を検索", systemImage: "magnifyingglass") } }
-                } else if joining != nil {
-                    Text("つなぐ先をタップ").font(.subheadline).padding(.horizontal, 12)
-                    Button("やめる") { joining = nil }.buttonStyle(.glass)
-                } else if cutting {
-                    Text("外す線をタップ").font(.subheadline).padding(.horizontal, 12)
-                    Button("やめる") { cutting = false }.buttonStyle(.glass)
-                } else if lassoing {
-                    Text("囲むところをドラッグ").font(.subheadline).padding(.horizontal, 12)
-                    Button("やめる") { lassoing = false }.buttonStyle(.glass)
-                } else if several.count > 1 {
-                    Button { many = [] } label: { Label("選択をやめる", systemImage: "xmark") }
-                    Text("\(several.count) 個").font(.subheadline).monospacedDigit().padding(.horizontal, 6)
-                    colors(several)
-                    Button { duplicate(Set(several.map(\.id))) } label: { Label("複製", systemImage: "plus.square.on.square") }
-                    Button { group(Set(several.map(\.id))) } label: { Label("グループにする", systemImage: "rectangle.3.group") }
-                    Menu {
-                        let ids = Set(several.map(\.id))
-                        ForEach([[("左揃え", "left"), ("左右中央", "center"), ("右揃え", "right"), ("上揃え", "top"), ("上下中央", "middle"), ("下揃え", "bottom")],
-                                 [("横に等間隔", "h"), ("縦に等間隔", "v")]], id: \.first?.1) { part in
-                            Section { ForEach(part, id: \.1) { name, how in Button(LocalizedStringKey(name)) { edit { $0.align(ids, how) } } } }
-                        }
-                    } label: { Label("整列", systemImage: "align.horizontal.left") }
-                    Button(role: .destructive) {
-                        edit { b in for n in several { b.delete(n.id) } }
-                        many = []
-                        feel = Feel(.impact(weight: .medium))
-                    } label: { Label("削除", systemImage: "trash") }
-                } else if let l = line, let e = b.edges.first(where: { $0.id == l }) {
-                    Text("両端をドラッグして移動").font(.caption).padding(.horizontal, 6)
-                    Button { line = nil } label: { Label("選択をやめる", systemImage: "xmark") }
-                    Button { writing = Writing(id: e.id, text: e.label ?? "", from: draft == nil ? stored : nil, line: true) } label: { Label("文字", systemImage: "character.cursor.ibeam") }
-                    Menu { // its arrows: none, at the end it goes to, both; or the other way round
-                        Picker("矢印", selection: Binding(get: { e.fromArrow ? 2 : e.toArrow ? 1 : 0 }, set: { k in edit { $0.setEnds(e.id, from: k == 2, to: k > 0) } })) {
-                            Label("矢印なし", systemImage: "minus").tag(0)
-                            Label("片方に矢印", systemImage: "arrow.right").tag(1)
-                            Label("両方に矢印", systemImage: "arrow.left.and.right").tag(2)
-                        }
-                        if e.toArrow != e.fromArrow { Button { edit { $0.reverse(e.id) } } label: { Label("向きを逆に", systemImage: "arrow.left.arrow.right") } }
-                    } label: { Label("矢印", systemImage: e.fromArrow ? "arrow.left.and.right" : e.toArrow ? "arrow.right" : "minus") }
-                    palette(e.color) { b, c in b.setEdgeColor(e.id, c) }
-                    Button(role: .destructive) { edit { $0.disconnect(e.id) }; line = nil } label: { Label("外す", systemImage: "scissors") }
-                } else if let s = selected, let n = b.nodes.first(where: { $0.id == s }) {
-                    picked(n, b)
-                } else {
-                    Button { inking = true } label: { Label("手書き", systemImage: "scribble.variable") }
-                        .labelStyle(.titleAndIcon).padding(.horizontal, 8) // a squiggle alone wasn't found
-                    if !b.nodes.isEmpty { Button { lassoing = true } label: { Label("囲む", systemImage: "rectangle.dashed") } }
-                    if !b.nodes.isEmpty, finding == nil { Button { finding = "" } label: { Label("ボード内を検索", systemImage: "magnifyingglass") } }
-                    Button { add() } label: { Label("メモを追加", systemImage: "plus") }.buttonStyle(.glassProminent)
-                        .labelStyle(.iconOnly) // its own shape is large enough
-                }
+            ViewThatFits(in: .horizontal) { // nine tools (a file with lines) are wider than a phone: then they scroll
+                toolRow(b, several)
+                ScrollView(.horizontal, showsIndicators: false) { toolRow(b, several) }
             }
             .labelStyle(BoardTool())
             .controlSize(.large)
             .padding(6)
             .glassEffect(.regular, in: .capsule)
             .padding(.horizontal)
+        }
+    }
+
+    @ViewBuilder private func toolRow(_ b: Board, _ several: [Board.Node]) -> some View {
+        HStack(spacing: 4) {
+            if let failed, !showsDraft, stored?.base != ver.version { // the one shown is another version's
+                Text(failed).font(.footnote).foregroundStyle(.secondary).padding(.leading, 12)
+                Button("もう一度") { attempt += 1 }.buttonStyle(.glass)
+            } else if !editable {
+                Text(draft != nil ? "下書きは v\(latest) にあります"
+                     : Kind(of: library.details[id]?.at(nil)?.entry ?? "") != .board ? "この版に戻すと編集できます" : "最新の版（v\(latest)）で編集できます")
+                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12)
+                if draft == nil, let s = stored, s.base == ver.version { // this one, as the latest's draft: saved, it is the latest
+                    Button("この版に戻す") { restore(s) }.buttonStyle(.glass)
+                }
+                if !b.nodes.isEmpty, finding == nil { Button { finding = "" } label: { Label("ボード内を検索", systemImage: "magnifyingglass") } }
+            } else if joining != nil {
+                Text("つなぐ先をタップ").font(.subheadline).padding(.horizontal, 12)
+                Button("やめる") { joining = nil }.buttonStyle(.glass)
+            } else if cutting {
+                Text("外す線をタップ").font(.subheadline).padding(.horizontal, 12)
+                Button("やめる") { cutting = false }.buttonStyle(.glass)
+            } else if lassoing {
+                Text("囲むところをドラッグ").font(.subheadline).padding(.horizontal, 12)
+                Button("やめる") { lassoing = false }.buttonStyle(.glass)
+            } else if several.count > 1 {
+                Button { many = [] } label: { Label("選択をやめる", systemImage: "xmark") }
+                Text("\(several.count) 個").font(.subheadline).monospacedDigit().padding(.horizontal, 6)
+                colors(several)
+                Button { duplicate(Set(several.map(\.id))) } label: { Label("複製", systemImage: "plus.square.on.square") }
+                Button { group(Set(several.map(\.id))) } label: { Label("グループにする", systemImage: "rectangle.3.group") }
+                Menu {
+                    let ids = Set(several.map(\.id))
+                    ForEach([[("左揃え", "left"), ("左右中央", "center"), ("右揃え", "right"), ("上揃え", "top"), ("上下中央", "middle"), ("下揃え", "bottom")],
+                             [("横に等間隔", "h"), ("縦に等間隔", "v")]], id: \.first?.1) { part in
+                        Section { ForEach(part, id: \.1) { name, how in Button(LocalizedStringKey(name)) { edit { $0.align(ids, how) } } } }
+                    }
+                } label: { Label("整列", systemImage: "align.horizontal.left") }
+                Button(role: .destructive) {
+                    edit { b in for n in several { b.delete(n.id) } }
+                    many = []
+                    feel = Feel(.impact(weight: .medium))
+                } label: { Label("削除", systemImage: "trash") }
+            } else if let l = line, let e = b.edges.first(where: { $0.id == l }) {
+                Text("両端をドラッグして移動").font(.caption).padding(.horizontal, 6)
+                Button { line = nil } label: { Label("選択をやめる", systemImage: "xmark") }
+                Button { writing = Writing(id: e.id, text: e.label ?? "", from: draft == nil ? stored : nil, line: true) } label: { Label("文字", systemImage: "character.cursor.ibeam") }
+                Menu { // its arrows: none, at the end it goes to, both; or the other way round
+                    Picker("矢印", selection: Binding(get: { e.fromArrow ? 2 : e.toArrow ? 1 : 0 }, set: { k in edit { $0.setEnds(e.id, from: k == 2, to: k > 0) } })) {
+                        Label("矢印なし", systemImage: "minus").tag(0)
+                        Label("片方に矢印", systemImage: "arrow.right").tag(1)
+                        Label("両方に矢印", systemImage: "arrow.left.and.right").tag(2)
+                    }
+                    if e.toArrow != e.fromArrow { Button { edit { $0.reverse(e.id) } } label: { Label("向きを逆に", systemImage: "arrow.left.arrow.right") } }
+                } label: { Label("矢印", systemImage: e.fromArrow ? "arrow.left.and.right" : e.toArrow ? "arrow.right" : "minus") }
+                palette(e.color) { b, c in b.setEdgeColor(e.id, c) }
+                Button(role: .destructive) { edit { $0.disconnect(e.id) }; line = nil } label: { Label("外す", systemImage: "scissors") }
+            } else if let s = selected, let n = b.nodes.first(where: { $0.id == s }) {
+                picked(n, b)
+            } else {
+                Button { inking = true } label: { Label("手書き", systemImage: "scribble.variable") }
+                    .labelStyle(.titleAndIcon).padding(.horizontal, 8) // a squiggle alone wasn't found
+                if !b.nodes.isEmpty { Button { lassoing = true } label: { Label("囲む", systemImage: "rectangle.dashed") } }
+                if !b.nodes.isEmpty, finding == nil { Button { finding = "" } label: { Label("ボード内を検索", systemImage: "magnifyingglass") } }
+                Button { add() } label: { Label("メモを追加", systemImage: "plus") }.buttonStyle(.glassProminent)
+                    .labelStyle(.iconOnly) // its own shape is large enough
+            }
         }
     }
 
@@ -955,7 +962,7 @@ struct BoardView: View {
             Button { openURL(u) } label: { Label("開く", systemImage: "safari") }
         }
         if let u = opening(n), let f = n.file {
-            Button { opened = OpenedFile(url: u, name: (f as NSString).lastPathComponent) } label: { Label("開く", systemImage: "doc.viewfinder") }
+            Button { opened = OpenedFile(url: u, name: (f as NSString).lastPathComponent, title: n.given) } label: { Label("開く", systemImage: "doc.viewfinder") }
         }
         colors([n])
         Button { joining = n.id; selected = nil } label: { Label("つなぐ", systemImage: "arrow.right") }
@@ -971,6 +978,7 @@ struct BoardView: View {
 private struct OpenedFile: Identifiable {
     let url: URL
     let name: String
+    var title: String? // the name given its node (名前)
     var id: URL { url }
 }
 
@@ -986,11 +994,11 @@ private struct OpenedFileSheet: View {
         NavigationStack {
             Group {
                 switch Kind(of: file.name) {
-                case .video:
+                case .video where !file.name.lowercased().hasSuffix(".webm"): // AVPlayer plays no WebM; the page does
                     VideoView(url: file.url, playhead: playhead)
                 case .file:
                     ContentUnavailableView {
-                        Label(file.name, systemImage: Kind.file.symbol)
+                        Label(file.title ?? file.name, systemImage: Kind.file.symbol)
                     } actions: {
                         ShareLink(item: file.url) { Text("開く・共有") }
                     }
@@ -1000,7 +1008,7 @@ private struct OpenedFileSheet: View {
                 }
             }
             .ignoresSafeArea(edges: .bottom)
-            .navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(file.title ?? file.name).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { dismiss() } } }
         }
     }
@@ -1114,10 +1122,9 @@ private struct NodeFace: View {
         .overlay { shape.strokeBorder(tint ?? Color(uiColor: .separator), lineWidth: max(1, 2 * s)) }
     }
 
-    /// A file node's name: one put on the board on the web without its own folder (files/<id>/), as the page shows it
-    private var name: String { (node.file ?? "").replacing(/^files\/[0-9a-f]{16}\//, with: "") }
-    /// The name given it (名前), for its file's
-    private var given: String? { node.label.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } }
+    /// A file node's name: its file's, without folders, as the page's card says it
+    private var name: String { ((node.file ?? "") as NSString).lastPathComponent }
+    private var given: String? { node.given }
 
     /// As the page's card: the cover from its top, under it the kind's symbol, the name and the kind
     private func cardFace(_ card: Card) -> some View {
@@ -1128,8 +1135,8 @@ private struct NodeFace: View {
                     .overlay(alignment: .top) {
                         CachedImage(url: cover) { p in
                             if let i = p.image { i.resizable().scaledToFill().background(.white) }
-                            else if p.error == nil { ProgressView() }
-                            else { Image(systemName: kind.symbol).font(.system(size: 40 * s)).foregroundStyle(.secondary) }
+                            else if p.error == nil { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+                            else { Image(systemName: kind.symbol).font(.system(size: 40 * s)).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
                         }
                     }
                     .clipped()

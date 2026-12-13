@@ -524,7 +524,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   run('Object.assign(bd,{v:8,want:8,latest:8,newest:8,draft:{base:7,name:"b.canvas",board:structuredClone(shelf7)}});bdShow()');
   ctx.cur.versions.push({version:8,entry:'b.canvas',files:['b.canvas']});ctx.cur.version=8;run('bdShow()');
   assert.deepEqual(hrefs('g3'),['/files/test/7/sub.canvas?render'],'a draft opens its base\'s files');
-  assert.equal(run('bd.els.get("g2")').querySelectorAll('img')[0].src,'/api/artifacts/test/cover?v=7&f=files%2Fa.pdf','and their covers');
+  assert.equal(run('bd.els.get("g2")').querySelectorAll('img')[0].src,'/api/artifacts/test/cover?v=7&f=files%2Fa.pdf&k=1','and their covers');
   console.log('Board file nodes: other files open in a tab, Markdown as a page, missing or outside ones not passed.');
 
   // Files put on the board (このボードに置く): where dropped, each in its own files/<id>/, sent with the draft and its
@@ -559,7 +559,9 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.deepEqual([put1[0].x,put1[0].y,put1[1].x,put1[1].y],[-10,-50,-36,9],'centered where dropped, a little apart');
   assert.deepEqual(JSON.parse(await p1.fd.get('file').text()).nodes.map(n=>n.id),['n1','p',...put1.map(n=>n.id)],'the draft with the nodes');
   ctx.put=()=>{}; ctx.location={hash:'#test/v9'}; ctx.parseHash=()=>({id:'test',v:9});
+  run('bd.name="old.canvas"');
   run('bdPutDone')('test',{id:'test',version:10,versions:[]},p1);
+  assert.equal(run('bd.name'),'b.canvas','the name it was saved under (its draft\'s)');
   assert.equal(ctx.location.hash,'test','put from #id/v9: the address is the one saved');
   assert.equal(run('bd.draft'),null); assert.equal(saved.has('artitail.board.test'),false,'the draft went with it');
   assert.deepEqual(run('bd.data.nodes.map(n=>n.id)'),['n1','p',...put1.map(n=>n.id)],'drawn as saved');
@@ -568,7 +570,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   ctx.cur.versions=[{version:10,entry:'b.canvas',files:['b.canvas','images/p.webp',...put1.map(n=>n.file)]}];run('bdShow()');
   const card=run('bd.els.get('+JSON.stringify(put1[0].id)+')').querySelectorAll('a')[0];
   assert.deepEqual([card.querySelectorAll('b')[0].textContent,card.querySelectorAll('small')[0].textContent],['a','PDF'],'its card: its name and kind');
-  assert.equal(card.querySelectorAll('img')[0].src,'/api/artifacts/test/cover?v=10&f='+encodeURIComponent(put1[0].file),'a PDF\'s cover, of the version drawn');
+  assert.equal(card.querySelectorAll('img')[0].src,'/api/artifacts/test/cover?v=10&f='+encodeURIComponent(put1[0].file)+'&k=1','a PDF\'s cover, of the version drawn');
   assert.deepEqual([put1[0].width,put1[0].height,put1[1].width,put1[1].height],[220,300,320,230],'a PDF\'s card tall, a video\'s wide');
   run('bd.read.nodes.push({id:"zip",type:"file",file:"files/0123456789abcdef/data.zip",x:0,y:0,width:10,height:10})');
   ctx.cur.versions=[{version:10,entry:'b.canvas',files:['b.canvas','files/0123456789abcdef/data.zip']}];run('bdShow()');
@@ -583,11 +585,25 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   name('スマートグラスの動向と考察');
   assert.equal(run('bdNode(bd.data,'+pid+').label'),'スマートグラスの動向と考察');
   assert.equal(run('bd.els.get('+pid+')').querySelectorAll('b')[0].textContent,'スマートグラスの動向と考察','the name on its card');
-  assert.match(run('bdWords(bdNode(bd.data,'+pid+'))'),/スマートグラス.*a\.pdf/,'found by its name and its file');
+  run('bd.search.panel.hidden=false;bd.search.input.value="グラスの動";bdFindUpdate()');
+  assert.deepEqual([...run('bd.search.hits')],[put1[0].id],'found by its name in the board\'s search');
+  run('bd.search.input.value="a.pdf";bdFindUpdate()'); assert.ok(run('bd.search.hits').includes(put1[0].id),'and by its file');
+  run('bd.search.panel.hidden=true;bdFindUpdate()');
+  assert.equal(run('bdSpot')({node:put1[0].id}),'ファイル「スマートグラスの動向と考察」','a comment on it says its name');
+  // ↩ alone ends a name, and a name is one line
+  run('bdWrite('+pid+')'); const ta2=run('bd.plane').querySelector('textarea'); ta2.value='上\n下';
+  ta2.listeners.keydown({key:'Enter',preventDefault(){},stopPropagation(){}});
+  assert.equal(run('bd.writing'),null,'↩ ends it'); assert.equal(run('bdNode(bd.data,'+pid+').label'),'上 下');
   name('  ');
+  assert.equal(run('bdSpot')({node:put1[0].id}),'ファイル「a」','unnamed: its file\'s name, not its folder');
   assert.equal(run('bdNode(bd.data,'+pid+')').label,undefined,'written empty: none');
   assert.equal(run('bd.els.get('+pid+')').querySelectorAll('b')[0].textContent,'a','its file\'s name again');
   run('bdSelect("p");bdBars()');
   assert.ok(!run('bd.tools').querySelectorAll('button').some(x=>x.textContent==='名前'),'not for a picture');
+  const odd=run('bdPutForm')([{file:new Blob(['x']),name:'a"b\\c\u0001.pdf'}]).board.nodes.at(-1).file;
+  assert.match(odd,/^files\/[0-9a-f]{16}\/a_b_c_\.pdf$/,'", \\ and control characters made _');
+  const cov=()=>run('bd.els.get('+pid+')').querySelectorAll('img');
+  cov()[0].onerror({target:cov()[0]}); run('bdShow()');
+  assert.equal(cov().length,0,'a cover the server couldn\'t make: not asked for again');
   console.log('Board files put: offered only on the latest board, sent with the draft in their own places, drawn as saved passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

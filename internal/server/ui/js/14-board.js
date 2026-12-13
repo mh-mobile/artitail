@@ -460,7 +460,7 @@ function bdFindUpdate(go = false) {
   const s = bd.search, fold = text => text.normalize("NFKC").toLowerCase();
   const q = s.panel.hidden ? "" : fold(s.input.value.trim());
   s.hits = q ? [...bd.at.values()].filter(n => {
-    const text = n.type === "link" ? n.url : n.type === "file" ? n.file : bdWords(n);
+    const text = n.type === "link" ? n.url : bdWords(n); // a file's: its name too
     return fold(String(text ?? "")).includes(q);
   }).map(n => n.id) : [];
   if (!s.hits.includes(s.current)) s.current = s.hits[0] ?? null;
@@ -558,15 +558,17 @@ function bdFace(n) {
 }
 // A file node's card (a file of the version drawn, not a picture): its cover (a PDF's first page, a video's first
 // frame, the server's: none where it can't make one, as on Linux), its name and its kind
-const bdTitle = n => typeof n.label === "string" && n.label.trim() ? n.label.trim() : bdName(bdPath(n.file)).replace(/(.)\.[^./]+$/, "$1");
+const bdTitle = n => typeof n.label === "string" && n.label.trim() ? n.label.trim() : bdPath(n.file).split("/").pop().replace(/(.)\.[^.]+$/, "$1");
+const bdNoCover = new Set(); // covers the server couldn't make: not asked for again at each redraw
 const bdCover = f => /\.pdf$/i.test(f) || kind(f) === "動画";
 function bdCard(n, u) {
   const f = bdPath(n.file), k = kind(f), name = bdName(f), ext = f.match(/\.([^./]+)$/)?.[1].toUpperCase();
   const ic = icon(KINDS[k][0]);
   ic.style.setProperty("--k", `var(--k-${KINDS[k][0]})`);
+  const src = `/api/artifacts/${encodeURIComponent(bd.art)}/cover?v=${bd.dataV}&f=${encodeURIComponent(f)}&k=1`; // k: browsers' copies, if covers change
   return el("a", { className: "card", href: u, target: "_blank", rel: "noopener noreferrer", draggable: false },
-    ...bdCover(f) ? [el("img", { className: "cover", alt: "", loading: "lazy", draggable: false, onerror: e => e.target.remove(),
-      src: `/api/artifacts/${encodeURIComponent(bd.art)}/cover?v=${bd.dataV}&f=${encodeURIComponent(f)}` })] : [],
+    ...bdCover(f) && !bdNoCover.has(src) ? [el("img", { className: "cover", alt: "", loading: "lazy", draggable: false, src,
+      onerror: e => { bdNoCover.add(src); e.target.remove(); } })] : [],
     el("span", { className: "meta" }, ic, el("span", {}, el("b", { textContent: bdTitle(n) }),
       el("small", { textContent: k === "ファイル" && ext ? ext : t(k) }))));
 }
@@ -721,7 +723,7 @@ function bdMarks() {
 function bdSpot(c, b = bd?.box.isConnected && bd.art === cur?.id ? bd.data : null) {
   const short = w => (w = w.split("\n")[0].trim()).length > 24 ? w.slice(0, 24) + "…" : w;
   if (c.edge) { const e = b && bdLine(b, c.edge), w = typeof e?.label === "string" ? short(e.label) : ""; return w ? t("線「{0}」", w) : t("線"); }
-  const n = b && bdNode(b, c.node), w = n ? short(bdWords(n)) : "";
+  const n = b && bdNode(b, c.node), w = n ? short(n.type === "file" && !boardPic(n.file) ? bdTitle(n) : bdWords(n)) : "";
   if (!n) return t("ボードの要素");
   const kind = t(n.type === "group" ? "グループ" : n.type === "file" ? "ファイル" : n.type === "link" ? "リンク" : "メモ");
   return w ? t("{0}「{1}」", kind, w) : kind;
@@ -742,7 +744,7 @@ function bdFocus(c) {
 // words instead (written in the middle of it; none: no words)
 function bdWrite(nid, added, lid) {
   if (!bdEditable() || bd.writing) return;
-  let box, was, set;
+  let box, was, set, file = false;
   if (lid !== undefined) {
     const e = bdLine(bd.data, lid), a = e && bd.at.get(e.fromNode), b = e && bd.at.get(e.toNode);
     if (!a || !b) return;
@@ -751,12 +753,13 @@ function bdWrite(nid, added, lid) {
     was = typeof e.label === "string" ? e.label : "";
     set = (x, v) => { const m = bdLine(x, lid); if (m) { if (v.trim()) m.label = v; else delete m.label; } };
   } else {
-    const n = bd.at.get(nid), file = n?.type === "file" && !boardPic(n.file);
+    const n = bd.at.get(nid);
+    file = n?.type === "file" && !boardPic(n.file);
     if (!n || !["text", "group"].includes(n.type) && !file) return;
     const key = n.type === "text" ? "text" : "label"; // a file's: the name on its card, none for its file's
     box = file ? { x: n.x, y: n.y + Math.max(0, n.height - 52), width: n.width, height: Math.min(52, n.height) } : n;
     was = typeof n[key] === "string" ? n[key] : "";
-    set = (x, v) => { const m = bdNode(x, nid); if (!m) return; if (file && !v.trim()) delete m.label; else m[key] = v; };
+    set = (x, v) => { const m = bdNode(x, nid); if (!m) return; if (file && !v.trim()) delete m.label; else m[key] = file ? v.trim().replace(/\s*\n\s*/g, " ") : v; }; // a name: one line
   }
   const ta = el("textarea", { className: "write", value: was, ariaLabel: t(lid !== undefined ? "線の文字" : bd.at.get(nid)?.type === "file" ? "名前" : "メモ"), spellcheck: false });
   bdPlace(ta, box);
@@ -783,7 +786,7 @@ function bdWrite(nid, added, lid) {
     if (e.isComposing || e.keyCode === 229) return; // a word being converted (IME): its Esc and ↩ are its own
     const mod = e.metaKey || e.ctrlKey;
     if (e.key === "Escape") { e.preventDefault(); end(false); }
-    else if (e.key === "Enter" && mod) { e.preventDefault(); end(true); }
+    else if (e.key === "Enter" && (mod || file)) { e.preventDefault(); end(true); } // a file's name: ↩ alone
     else if (e.key === "s" && mod) { e.preventDefault(); end(true); bdSave(); }
     else if (e.key === "Tab" && !e.shiftKey && !mod && lid === undefined && bd.at.get(nid)?.type === "text") { e.preventDefault(); end(true); if (bd.at.has(nid)) bdNext(nid); } // left empty: taken back, none after it
   });
@@ -1131,7 +1134,7 @@ function bdDrop(e) {
   return true;
 }
 // このボードに置く: offered for files dropped on board id, shown and editable on the latest version (a draft made from it),
-// none in a folder
+// none in a folder (one folder dropped: ask leaves it out by its title)
 const bdCanPut = (list, id) => !!bdDropAt && !!bd?.box.isConnected && bd.art === id && bdEditable() && !bdUnderPage() &&
   bd.dataV === bd.latest && list.every(x => !x.name.includes("/"));
 // The board with the files put on it, sent at once with its draft (pictures too): each file in files/<id>/ (one of the
@@ -1140,7 +1143,8 @@ function bdPutForm(list) {
   bd.writing?.(true); // a note being written goes with it
   const d = bd.draft, board = structuredClone(bd.data), [x, y] = bdDropAt, ids = [], sent = [];
   for (const [i, { file, name }] of list.entries()) {
-    const id = bdNewID(), f = "files/" + id + "/" + name.normalize("NFC");
+    // ", \ and control characters: sent otherwise (escaped, or a folder), the node would miss its file
+    const id = bdNewID(), f = "files/" + id + "/" + name.normalize("NFC").replace(/["\\\x00-\x1f\x7f]/g, "_");
     const [w, h] = /\.pdf$/i.test(f) ? [220, 300] : kind(f) === "動画" ? [320, 230] : [260, 120]; // its card: a PDF's cover is tall
     (board.nodes ||= []).push({ id, type: "file", file: f, x: Math.round(x - w / 2 + i * 24), y: Math.round(y - h / 2 + i * 24), width: w, height: h });
     ids.push(id);
@@ -1148,7 +1152,7 @@ function bdPutForm(list) {
   }
   const fd = bdForm(bd.art, d?.name ?? bd.name, bd.dataV, board, d?.files);
   for (const [file, f] of sent) fd.append("file", file, f);
-  return { fd, board, ids, files: d?.files };
+  return { fd, board, ids, files: d?.files, name: d?.name ?? bd.name };
 }
 // Put: the version saved is the board as sent, its draft in it (the dialog kept it from changing meanwhile)
 function bdPutDone(art, m, p) {
@@ -1157,7 +1161,7 @@ function bdPutDone(art, m, p) {
   bdSeq++; // drawn at once, not read again
   for (const f in p.files || {}) delete bd.pics?.[f];
   if (parseHash().id === art && parseHash().v) location.hash = art; // put from #id/vN (the latest): the one saved, not vN
-  Object.assign(bd, { draft: null, undone: null, v: m.version, latest: m.version, newest: m.version, want: m.version, read: p.board, past: [], next: [], saved: m.version });
+  Object.assign(bd, { draft: null, undone: null, name: p.name, v: m.version, latest: m.version, newest: m.version, want: m.version, read: p.board, past: [], next: [], saved: m.version });
   put(m); // the list and the viewer
   bdShow();
   bdPick(p.ids);

@@ -19,7 +19,7 @@ function bdChangeFields(before, after, skip = []) {
     .sort().filter(k => canon(value(before, k)) !== canon(value(after, k))).map(k => ({ field: k,
       label: Object.hasOwn(BD_CHANGE_FIELDS, k) ? t(BD_CHANGE_FIELDS[k]) : k, before: value(before, k), after: value(after, k) }));
 }
-const bdChangeWords = n => String((n?.type === "link" ? n.url : n?.type === "file" ? n.file : bdWords(n)) ?? "");
+const bdChangeWords = n => String((n?.type === "link" ? n.url : n?.type === "file" ? boardPic(n.file) ? n.file : bdTitle(n) : bdWords(n)) ?? "");
 function bdChanges(base, next, baseName, nextName) {
   const changes = [];
   for (const [kind, list] of [["node", "nodes"], ["edge", "edges"]]) {

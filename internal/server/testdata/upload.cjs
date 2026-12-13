@@ -9,8 +9,12 @@ const ctx = vm.createContext({ console, $, el: node, t: (s, ...a) => s.replace(/
   location: { hash: '' }, proj: '', facets: null, canPut: false, bdCanPut: () => ctx.canPut, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
 const kind = fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const kind = .*$/m)[0];
 vm.runInContext(kind + ';var cur = null; function parseHash() { return { id: location.hash.slice(1).split("/")[0] }; }', ctx);
+const upListeners = {}, upEl = node();
+upEl.addEventListener = (k, f) => { upListeners[k] = f; };
+els['#up'] = upEl;
+const upClose = () => upListeners.close();
 vm.runInContext(fs.readFileSync('ui/js/07-upload.js', 'utf8') + ';globalThis.ask = ask; globalThis.send = send;', ctx);
-const ask = (cur, hash, forV) => { ctx.cur = cur; ctx.location.hash = hash; els['#up'] = node(); ctx.ask([{ file: {}, name: 'a.pdf' }], '', forV); return els['#up'].shown; };
+const ask = (cur, hash, forV, title = '') => { ctx.cur = cur; ctx.location.hash = hash; els['#up'] = node(); ctx.ask([{ file: {}, name: 'a.pdf' }], title, forV); return els['#up'].shown; };
 
 assert.equal(ask(null, ''), true, 'nothing open: the dialog opens');
 assert.equal(els['#up-mode'].hidden, true, 'as a new artifact only');
@@ -26,6 +30,8 @@ ask(board, '#b');
 assert.equal(els['#up-put-l'].hidden, false, 'dropped on the board: offered');
 ask(board, '#b', { id: 'b', title: 'B' });
 assert.equal(els['#up-put-l'].hidden, true, 'the viewer\'s 新しい版: not offered');
+ask(board, '#b', undefined, 'Docs');
+assert.equal(els['#up-put-l'].hidden, true, 'one folder dropped (its title): not offered');
 ctx.canPut = false;
 ask(board, '#b');
 assert.equal(els['#up-put-l'].hidden, true, 'the board says no: not offered');
@@ -53,4 +59,13 @@ ctx.canPut = false;
 ctx.send();
 assert.match(els['#up-err'].textContent, /もう置けません/, 'the board changed meanwhile: not sent');
 assert.equal(xhrs.length, 1);
+// Closed after it was all sent: the server may have saved it, so the artifact is read again
+ctx.canPut = true;
+ask(board, '#b');
+els['#up-put'].checked = true;
+fetched = '';
+ctx.send();
+const last = xhrs.at(-1); last.abort = () => {}; last.upload.onload();
+upClose();
+assert.equal(fetched, 'b', 'closed once sent: read again');
 console.log('Add dialog: opens with nothing open, a board said to be replaced, このボードに置く offered and refused passed.');

@@ -155,7 +155,7 @@ struct API: Sendable {
 
     /// A PDF's first page or a video's first frame, for its node on a board (file: its path in the version)
     func coverURL(_ id: String, version: Int, file: String) -> URL {
-        url("api/artifacts/\(id)/cover", query: ["v": String(version), "f": file])
+        url("api/artifacts/\(id)/cover", query: ["v": String(version), "f": file, "k": "1"]) // k: as the page's
     }
 
     // MARK: comments (the owner's)

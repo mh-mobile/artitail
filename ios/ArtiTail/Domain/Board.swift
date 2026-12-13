@@ -242,12 +242,15 @@ struct Board: Sendable, Equatable {
         var file: String? { raw["file"]?.string }
         var url: String? { raw["url"]?.string }
         var label: String? { raw["label"]?.string }
+        /// A file node's name given it (名前), trimmed; nil for none (its file's)
+        var given: String? { label.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } }
         var frame: CGRect {
             CGRect(x: raw["x"]?.number ?? 0, y: raw["y"]?.number ?? 0, width: raw["width"]?.number ?? 0, height: raw["height"]?.number ?? 0)
         }
         /// What it says, for a list or VoiceOver (handwriting: that it is, not its file's name)
         var words: String {
             if type == "file", file?.hasPrefix(Board.handwriting) == true { return String(localized: "手書き") }
+            if type == "file" { return given ?? ((file ?? "") as NSString).lastPathComponent } // as its card says it
             let s = [text, label ?? "", url ?? "", file ?? ""].first { !$0.isEmpty } ?? ""
             return s.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -340,7 +343,7 @@ struct Board: Sendable, Equatable {
         func fold(_ s: String) -> String { s.precomposedStringWithCompatibilityMapping.lowercased() }
         let q = fold(q.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !q.isEmpty else { return [] }
-        return nodes.filter { n in fold(n.type == "link" ? n.url ?? "" : n.type == "file" ? n.file ?? "" : n.words).contains(q) }.map(\.id)
+        return nodes.filter { n in fold(n.type == "link" ? n.url ?? "" : n.type == "file" ? [n.label ?? "", n.file ?? ""].joined(separator: " ") : n.words).contains(q) }.map(\.id)
     }
 
     /// What a comment's node or edge is: its kind and first words (nil: not on this board)
@@ -381,7 +384,8 @@ struct Board: Sendable, Equatable {
         switch nodes[i].type {
         case "group": nodes[i].raw["label"] = .string(text)
         case "file": // the name on its card; none: its file's
-            nodes[i].raw["label"] = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : .string(text)
+            let one = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+            nodes[i].raw["label"] = one.isEmpty ? nil : .string(one) // one line
         default: nodes[i].raw["text"] = .string(text)
         }
     }

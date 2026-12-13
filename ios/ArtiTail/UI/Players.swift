@@ -70,7 +70,7 @@ struct WebView: UIViewRepresentable {
         // target=_blank and window.open: Safari (inPlace, the files host's: here, as a link tapped is)
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             guard let u = action.request.url, u.scheme == "http" || u.scheme == "https" else { return nil }
-            if inPlace, u.host() == home?.host(), u.port == home?.port { webView.load(action.request) } else { UIApplication.shared.open(u) }
+            if inPlace, u.scheme == home?.scheme, u.host() == home?.host(), u.port == home?.port { webView.load(action.request) } else { UIApplication.shared.open(u) }
             return nil
         }
     }

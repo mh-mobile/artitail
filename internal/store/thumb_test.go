@@ -369,6 +369,30 @@ func TestCover(t *testing.T) {
 			t.Errorf("v%d %q: %v", c.v, c.f, err)
 		}
 	}
+	// Kept in the next version (as a board's save keeps its files): the same cover, not drawn again
+	c := publish(t, s, "", map[string]string{"b.canvas": `{"nodes":[]}`, "files/0123456789abcdef/r.pdf": pdf})
+	p1, err := s.Cover(ctx, c.ID, 1, "files/0123456789abcdef/r.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m2, err := s.Publish(&Meta{ID: c.ID, CreatedBy: "local", KeepFiles: true}, func(put func(string, io.Reader) error) error {
+		return put("b.canvas", strings.NewReader(`{"nodes":[{"id":"x","type":"text","text":"x","x":0,"y":0,"width":10,"height":10}]}`))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.Cover(ctx, c.ID, m2.Version, "files/0123456789abcdef/r.pdf")
+	a, _ := os.Stat(p1)
+	b2, _ := os.Stat(q)
+	if err != nil || q == p1 || !os.SameFile(a, b2) {
+		t.Errorf("v%d: %q %v, not v1's cover linked", m2.Version, q, err)
+	}
+	// Not a PDF, though named one: no Quick Look (it would hang till killed, holding the one slot)
+	fake := publish(t, s, "", map[string]string{"x.pdf": "<html>not a pdf</html>"})
+	start := time.Now()
+	if _, err := s.Cover(ctx, fake.ID, 1, "x.pdf"); !errors.Is(err, ErrNotFound) || time.Since(start) > 2*time.Second {
+		t.Errorf("a fake PDF: %v after %v", err, time.Since(start))
+	}
 	if n, old := versionOf("covers-v1"); n != 1 || old {
 		t.Errorf("covers-v1: %d %v (swept as its version's)", n, old)
 	}

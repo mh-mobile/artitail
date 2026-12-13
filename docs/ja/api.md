@@ -80,7 +80,7 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 - `GET /api/artifacts/{id}`: `artifact`（すべての情報。各版のファイルと、すべてのコメントを含みます）、`view_url`、`entry_url`、`related`、`unread` を返します。ここでの `related` は `{id, title}` の並びで、どちら向きにつながった成果物のうち呼び出し元から見えるものを、新しい順に並べます。
 - `PATCH /api/artifacts/{id}`: JSON のオブジェクトを送ると、`update_artifact` と同じように編集します（`title`、`description`、`tags`、`project`、`related`。知らないキーは 400）。結果は `GET /api/artifacts/{id}` と同じです。
 - `GET /api/artifacts/{id}/thumb?v=<版>`: その版について一覧が見せるもの（先頭の画像、動画、HTML のページ）の、176 px 四方の JPEG です。`v` は必須です。ないときは 404 です。
-- `GET /api/artifacts/{id}/cover?v=<版>&f=<パス>`: ボードがその版のファイルに出す表紙です。PDF は 1 ページ目（Quick Look、macOS のみ）、動画は最初のコマ（ffmpeg）で、長辺 640 px まで、切り抜きません。版にないファイル、ほかの種類、描けないものは 404 です。
+- `GET /api/artifacts/{id}/cover?v=<版>&f=<パス>`: ボードがその版のファイルに出す表紙です。PDF は 1 ページ目（Quick Look、macOS のみ）、動画は始まってすぐのコマ（ffmpeg）で、長辺 640 px まで、切り抜きません。版にないファイル、ほかの種類、描けないものは 404 です。
 - `GET /api/artifacts/{id}/versions/{v}/zip`: 1 つの版を、タイトルの名前のフォルダに入れた普通のファイルの zip で返します。人に送るためのものです（バックアップの形ではなく、端末名も入りません）。
 - `DELETE /api/artifacts/{id}/versions/{v}`: `delete_version` と同じように、1 つの版を削除します（ただ 1 つの版なら 400）。結果は `GET /api/artifacts/{id}` と同じです。
 - `DELETE /api/artifacts/{id}?latest=<n>`: 成果物を、すべての版ごと削除します。`latest` は、呼び出し元が見た最新の版です。省くと 400 です。そのあとに新しい版が出ていたら 409 です。削除できたら 204 です。

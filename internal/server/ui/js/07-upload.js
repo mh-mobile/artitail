@@ -104,7 +104,7 @@ function ask(list, title, forV) {
   // A board replaced too: said so (a drop on a board that isn't all pictures comes here)
   const board = !!upTarget && cur?.id === upTarget.id && kind(cur.versions?.find(v => v.version === cur.version)?.entry || "") === "ボード";
   if (upTarget) $("#up-old-t").textContent = t(board ? "「{0}」の新しい版（ボードもほかのファイルも入れ替わる。今の版は版の一覧に残る）" : "「{0}」の新しい版（ファイルは全部入れ替わる）", upTarget.title);
-  upPut = !forV && !!upTarget && bdCanPut(list, upTarget.id); // files dropped on the board being edited
+  upPut = !forV && !title && !!upTarget && bdCanPut(list, upTarget.id); // files dropped on the board being edited (a folder: its title)
   $("#up-put-l").hidden = !upPut;
   $(forV ? "#up-old" : "#up-new").checked = true;
   $("#up-meta").hidden = !!forV;
@@ -128,6 +128,7 @@ function send() {
   // XHR, not fetch: only it reports upload progress (iPhone videos are large)
   const x = xhr = new XMLHttpRequest();
   x.open("POST", "/api/artifacts");
+  x.upload.onload = () => { x.sent = true; }; // all sent: the server may have saved it, closed or not
   x.upload.onprogress = e => { if (e.lengthComputable) { $("#up-bar").hidden = false; $("#up-bar").value = e.loaded / e.total; } };
   const failed = why => { xhr = null; $("#up-err").textContent = why; $("#up-go").disabled = false; $("#up-bar").hidden = true; };
   x.onload = () => {
@@ -151,7 +152,10 @@ $("#up-go").addEventListener("click", send);
 $("#up-no").addEventListener("click", () => $("#up").close());
 for (const i of ["#up-title", "#up-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); send(); } });
 // Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
-$("#up").addEventListener("close", () => { xhr?.abort(); xhr = null; upFiles = []; bdDropAt = null; });
+$("#up").addEventListener("close", () => {
+  if (xhr?.sent && upPut && $("#up-put").checked) fetchOne(upTarget.id); // a put closed after it was sent: maybe saved
+  xhr?.abort(); xhr = null; upFiles = []; bdDropAt = null;
+});
 // "+": a file, or text copied from Claude or ChatGPT (an HTML page, an SVG, notes), pasted. No file app in between.
 // The viewer's 新しい版: the same menu, for the artifact open when it was tapped (on a phone "+" is in the list).
 let addFor = null;

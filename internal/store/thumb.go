@@ -128,7 +128,7 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 			return pageThumb(ctx, filepath.Join(dir, filepath.FromSlash(ver.Entry)))
 		}
 		return videoFrame(ctx, filepath.Join(dir, filepath.FromSlash(ver.Entry)), demux, 0.1, "scale=176:176:force_original_aspect_ratio=increase,crop=176:176")
-	})
+	}, "")
 }
 
 // Cover returns the path of a picture of version v's file f, for its node on a board: a PDF's first page as Quick
@@ -157,8 +157,31 @@ func (s *Store) Cover(ctx context.Context, id string, v int, f string) (string, 
 		return "", ErrNotFound
 	}
 	h := sha256.Sum256([]byte(f))
-	name := filepath.Join(fmt.Sprintf(coverDir, v), hex.EncodeToString(h[:8]))
-	return s.cached(ctx, id, v, name+".jpg", name+".failed", pic)
+	key := hex.EncodeToString(h[:8])
+	name := filepath.Join(fmt.Sprintf(coverDir, v), key)
+	s.carryCover(m, v, f, in, name+".jpg", key)
+	return s.cached(ctx, id, v, name+".jpg", name+".failed", pic, f)
+}
+
+// carryCover links the cover of the same file in another version (a board's save carries its files over as hard
+// links) as version v's, so it isn't drawn again on every save.
+func (s *Store) carryCover(m *Meta, v int, f, in, out, key string) {
+	out = filepath.Join(s.dir, m.ID, out)
+	fi, err := os.Stat(in)
+	if _, oerr := os.Stat(out); oerr == nil || err != nil {
+		return
+	}
+	for _, w := range m.Versions {
+		if w.Version == v || !slices.Contains(w.Files, f) {
+			continue
+		}
+		wi, err := os.Stat(filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", w.Version), filepath.FromSlash(f)))
+		old := filepath.Join(s.dir, m.ID, fmt.Sprintf(coverDir, w.Version), key+".jpg")
+		if _, cerr := os.Stat(old); err == nil && cerr == nil && os.SameFile(fi, wi) {
+			s.InArtifact(m.ID, v, func() { os.MkdirAll(filepath.Dir(out), 0o700); os.Link(old, out) })
+			return
+		}
+	}
 }
 
 // A version's covers (Cover), each named by its file's path
@@ -166,7 +189,7 @@ const coverDir = "covers-v%d"
 
 // cached returns the path of the picture out (in id's folder), made by pic on first use, one at a time; one that
 // failed (failed is written) isn't tried again for thumbRetry.
-func (s *Store) cached(ctx context.Context, id string, v int, out, failed string, pic func(context.Context) ([]byte, error)) (string, error) {
+func (s *Store) cached(ctx context.Context, id string, v int, out, failed string, pic func(context.Context) ([]byte, error), what string) (string, error) {
 	out, failed = filepath.Join(s.dir, id, out), filepath.Join(s.dir, id, failed)
 	if _, err := os.Stat(out); err == nil {
 		return out, nil
@@ -196,7 +219,7 @@ func (s *Store) cached(ctx context.Context, id string, v int, out, failed string
 	}
 	if err != nil {
 		// quoted: it can carry file names. Kept: the file's own (bad, no frame or 20 s)
-		log.Printf("thumb %s v%d: %q", id, v, err)
+		log.Printf("thumb %s v%d %q: %q", id, v, what, err)
 		s.InArtifact(id, v, func() { os.MkdirAll(filepath.Dir(failed), 0o700); os.WriteFile(failed, nil, 0o600) })
 		return "", ErrNotFound
 	}
@@ -360,11 +383,24 @@ func pageThumb(ctx context.Context, in string) ([]byte, error) {
 	return nil, errors.New("a page drawn in one color")
 }
 
-// pdfCover draws the PDF in's first page as Quick Look does (qlmanage, macOS's), 640px at most on a side, on white
+// pdfCover draws the PDF in's first page as Quick Look does (qlmanage, macOS's), 640px at most on a side, on white.
+// Only a file that says it is a PDF (%PDF- in its first KB) and isn't huge: Quick Look hangs till killed on
+// another file named .pdf, and covers are made one at a time.
 func pdfCover(ctx context.Context, in string) ([]byte, error) {
 	ql, err := exec.LookPath("qlmanage")
 	if err != nil {
 		return nil, err
+	}
+	pf, err := os.Open(in)
+	if err != nil {
+		return nil, err
+	}
+	head := make([]byte, 1024)
+	n, _ := io.ReadFull(pf, head)
+	fi, serr := pf.Stat()
+	pf.Close()
+	if serr != nil || fi.Size() > pdfCoverMax || !bytes.Contains(head[:n], []byte("%PDF-")) {
+		return nil, fmt.Errorf("not a PDF, or over %d MB", pdfCoverMax>>20)
 	}
 	tmp, err := os.MkdirTemp("", "artitail-pdf-")
 	if err != nil {
@@ -398,6 +434,9 @@ func pdfCover(ctx context.Context, in string) ([]byte, error) {
 	}
 	return buf.Bytes(), nil
 }
+
+// The largest PDF drawn
+const pdfCoverMax = 512 << 20
 
 // The largest page drawn: read whole, as Quick Look would
 const pageThumbMax = 8 << 20

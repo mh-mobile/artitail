@@ -59,7 +59,8 @@ addEventListener("drop", async e => {
   drags = 0;
   $("#drop").hidden = true;
   if ($("dialog[open]:modal") || bdDrop(e)) return;
-  const { list, title } = await dropped(e.dataTransfer);
-  ask(list, title);
+  const d = await dropped(e.dataTransfer).catch(() => null);
+  if (!d) return void (bdDropAt = null); // unread: a later + isn't a drop on the board
+  ask(d.list, d.title);
 });
 
