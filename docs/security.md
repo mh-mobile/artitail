@@ -9,16 +9,28 @@
 
 ## Who may do what
 
-Access control is the tailnet: anyone who can reach the nodes can read, publish and delete, and export backups (a bot only reads and publishes its own, see [Bots](#bots)). Restrict it with tailnet ACLs if needed. Some things are the owner's alone (the tailnet user ArtiTail's node belongs to, or once it is tagged, who the policy names): [share links](sharing.md), [Ask AI and comments](ask-ai.md), and importing a backup.
+Access control is the tailnet: anyone who can reach the nodes can read, publish and delete, and export backups (a bot only reads and publishes its own, see [Bots](#bots)). Restrict it with tailnet ACLs if needed. Some things are the owner's alone (the tailnet user ArtiTail's node belongs to, or once it is tagged, who the policy names):
+- [share links](sharing.md), and [Ask AI and comments](ask-ai.md)
+- sending comments to a waiting agent: `wait_for_comments`, the delivery status, and seeing whether an agent waits or stopping it
+- marking an artifact done, read or unread
+- the stream of new versions (`/api/events`)
+- setting the list's icon colors, and registering an iPhone for push notifications
+- the settings of [Protect your other devices](#protect-your-other-devices)
+- importing a backup
+
+[Owner only](api.md#owner-only) and [Share links](api.md#share-links) list the owner-only routes a script can call. The others are page or app only.
+
 Each version records who published it (`created_by`, from Tailscale WhoIs; publishing clients can't set it, but a restored backup keeps what its zip says).
 The UI page runs under a strict CSP (its one inline script pinned by hash, no framing), and every host answers only to its own host name.
 
 ## Bots
 
-A tailnet device that joined with a tag is a bot: Grok Bot as `tag:grokbot`, say, or Muse once you tag it in the admin console. Both join as your own device unless tagged, and an untagged one counts as the owner (another member's untagged device is neither a bot nor the owner). When the tailnet can't say which device asks (no WhoIs answer), every request to the API, MCP and the files is answered 503 "try again" (the page itself still loads, and tries again by itself): it counts neither as a bot nor as a person. A request is one device throughout: it is looked up once. Whether it is the owner is asked of the tailnet too: when that fails, the owner's things (share links, Ask AI, comments) and an import answer 503 the same way, not "owner only" (an import that took the owner for someone else would leave out the backup's comments for good).
+A tailnet device that joined with a tag is a bot: Grok Bot as `tag:grokbot`, say, or Muse once you tag it in the admin console. Both join as your own device unless tagged, and an untagged one counts as the owner (another member's untagged device is neither a bot nor the owner). When the tailnet can't say which device asks (no WhoIs answer), every request to the API, MCP and the files gets 503 "try again". The page itself still loads, and tries again by itself. Such a request counts neither as a bot nor as a person. Each request is looked up once, so it is one device throughout.
 
-- A bot may publish new artifacts, and list, read, edit and publish new versions of the ones it made, over MCP or the HTTP API. The creator is recorded by node identity (the device's stable ID, which outlives renames). Artifacts from before this, and ones restored from a backup, belong to no bot.
-- A bot may not delete, comment, share, use Ask AI, or import or export backups.
+Whether a request is the owner's is asked of the tailnet too. When that lookup fails, the owner-only routes answer 503 the same way, not "owner only". Everywhere else, the request counts as not the owner's: over MCP, `wait_for_comments` refuses it ("only the owner's agents…"), and over MCP or HTTP, a publish's `resolves` marks nothing, and `why` gives the reason for a caller that isn't the owner. `unread` is left out too.
+
+- A bot may publish new artifacts, and list, read, edit and publish new versions of the ones it made. Over MCP it may call `publish_artifact`, `patch_artifact`, `edit_board`, `update_artifact`, `list_artifacts` and `get_artifact`. Over HTTP it may call `GET /api/artifacts`, `GET /api/artifacts/{id}`, `POST /api/artifacts` and `PATCH /api/artifacts/{id}`. Every other route answers it 403. The creator is recorded by node identity (the device's stable ID, which outlives renames). Artifacts from before this, and ones restored from a backup, belong to no bot.
+- A bot may not delete, comment, share, use Ask AI, or import or export backups. It also can't get a version's diff, search the files' text, or get a thumbnail or a version's zip.
 - What a bot made stays its own to read, also the versions you publish of it later and your open comments on it. A bot is told no device names but its own: those of your versions and comments are left out.
 - A version a bot published is marked with a robot in the list (left out while the list is narrowed to that bot) and "bot" in the viewer: the device name next to it is whatever the bot calls itself.
 - Bots are bounded. All of them together make one upload and two MCP calls at a time (more wait up to 10 s, then get 503). A bot's upload is 1 GB at most, and each bot's artifacts take 4 GB of disk at most, every version counted (a file kept into a later version with `keep_files` counts once, as it takes the room once): past that, it publishes nothing until you delete some.
@@ -35,7 +47,7 @@ A tailnet device that joined with a tag is a bot: Grok Bot as `tag:grokbot`, say
 ArtiTail's nodes join the tailnet as your devices, so they can reach everything your devices can. Their keys are in `~/Library/Application Support/artitail` (`-state`): anyone who copies that folder (a backup, another app, malware) can join as ArtiTail and reach your other devices, such as another Mac's file sharing or SSH. To keep that to ArtiTail alone, tag its nodes. This is optional; installing doesn't need it.
 
 Settings › Protect your other devices shows whether each node is tagged, and the steps:
-1. Copy the policy shown there and add it in Access controls in the admin console. It makes `tag:artitail` and `tag:artitail-share` yours, names you the owner (the `github.com/mh-mobile/artitail/cap/owner` capability: a tagged node belongs to no user), allows Funnel on the share node only, and keeps ArtiTail's tags out of every rule's `src`, so they reach nothing. Rules add up: a rule whose `src` is `"*"` (the default policy has one, in `acls` or `grants`) would still let them reach everything, so replace its `"*"` with the list the policy shows (your devices, and the tags of your other tagged devices, which keep what they had). Its `tests` are checked when you save; a policy that doesn't save changes nothing.
+1. Copy the policy shown there and add it in Access controls in the admin console. It makes `tag:artitail` and `tag:artitail-share` yours, names you the owner (the `github.com/mh-mobile/artitail/cap/owner` capability: a tagged node belongs to no user), allows Funnel on the share node only, and keeps ArtiTail's tags out of every rule's `src`, so they reach nothing. Rules add up: a rule whose `src` is `"*"` (the default policy has one, in `acls` or `grants`) would still let them reach everything, so replace its `"*"` with the list the policy shows: `autogroup:member` (every member's devices, not only yours) and the tags of the other tagged devices ArtiTail sees, which keep what they had. Its `tests` are checked when you save; a policy that doesn't save changes nothing.
 2. In Machines, tag `artitail` and `artitail-files` with `tag:artitail`, and `artitail-share` with `tag:artitail-share` (it joins the first time share links are turned on, asking for `tag:artitail-share` itself once `artitail` is tagged). Tag after the policy is saved: a tagged node with no owner in the policy lets no one use the owner's things until it is.
 3. If share links are on, turn them off and on again. When every node shows "Tagged", it is done.
 
@@ -50,7 +62,8 @@ The admin console can't take every tag off a device: a tagged node becomes yours
 2. Delete its three machines in the admin console (Machines).
 3. Delete `artitail-tags` in each node's folder (`artitail`, `artitail-files`, `artitail-share` under `~/Library/Application Support/artitail`): otherwise the next login asks for the tags again, and the policy still gives them.
 4. Start it again (`brew services start artitail`) and open the login links in the log, as when it was installed.
-5. Then take out of the policy what was added: the owner capability's grant, the two tags in `tagOwners` and `nodeAttrs`, and the `tests`. Put `"*"` back in `src` if you had it.
+5. Then take out of the policy what was added: the owner capability's grant, the two tags in `tagOwners`, the share tag's entry in `nodeAttrs`, and the `tests`. Put `"*"` back in `src` if you had it.
+6. The share node now logs in as you, so it needs the Funnel rule for your login from the setup of [share links](sharing.md) (step 1). Add it if the policy has none. Then, if share links are on, turn them off and on again.
 
 Artifacts, versions, comments, share links (their tokens) and the iPhones told of new artifacts are in `data/` and stay as they were. The addresses stay the same as long as the old machines are deleted first (otherwise the new ones are named `artitail-1` and so on). The iPhone app and `claude mcp add` need nothing.
 

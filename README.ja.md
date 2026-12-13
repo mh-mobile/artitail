@@ -30,7 +30,7 @@ UI は、日本語に設定した端末では日本語、それ以外では英�
    brew install mh-mobile/tap/artitail
    brew services start artitail   # ログイン時に起動。ログ: $(brew --prefix)/var/log/artitail.log
    ```
-   ログにログイン用の URL が出ます。それを開くと、ファイル用ノードの URL がもう 1 つ出ます（再利用できる auth key を `TS_AUTHKEY` に設定してもかまいません）。ノードの状態は `~/Library/Application Support/artitail` に置かれます。秘密鍵が入っているので、コミットしないでください。
+   ログにログイン用の URL が出ます。それを開くと、ファイル用ノードの URL がもう 1 つ出ます。再利用できる auth key を使うときは、`brew services start` の前に `launchctl setenv TS_AUTHKEY <key>` を実行します（サービスはシェルの変数を読みません）。参加できたら `launchctl unsetenv TS_AUTHKEY` で消します。ノードの状態は `~/Library/Application Support/artitail` に置かれます。秘密鍵が入っているので、コミットしないでください。
 3. エージェントをつなぎます（ユーザースコープなので、どのリポジトリのエージェントからも使えます。設定の「エージェントにつなぐ」に、あなたのアドレスを入れたコマンドが出ます）。
    ```sh
    claude mcp add --scope user --transport http artitail https://artitail.<tailnet>.ts.net/mcp   # Claude Code
@@ -47,7 +47,7 @@ Linux では、[開発の「Linux」](docs/ja/development.md#linux)のとおり�
 ## できること
 
 - 成果物を日ごとの一覧で見られます。プロジェクト、端末、タグで絞り込み、タイトルやファイルの本文で検索できます。版はすべて残り、版どうしの差分も見られます。「完了」にすると一覧から外れます。[アプリの使い方](docs/ja/usage.md)
-- エージェントは MCP か HTTP で公開します。新しい版どうしが上書きし合わないようにできます。[エージェントと API](docs/ja/api.md)
+- エージェントは MCP か HTTP で公開します。`base_version` を付けると、その間に出た版を上書きしません。[エージェントと API](docs/ja/api.md)
 - ボード（JSON Canvas のホワイトボード）を、Web と iPhone アプリで編集できます。エージェントは `edit_board` で変えます。[ボード](docs/ja/usage.md#ボード)
 - iPhone アプリでは一覧とビューアのほか、手書きもできるボード、未読を 1 枚ずつ見るカード、オフライン用に保存した動画、共有シート、ホーム画面のウィジェット、通知が使えます。[iPhone アプリ](docs/ja/ios.md)
 - 見ているものについて AI に聞けます。次の版へのコメントも残せます。コメントは、待っているエージェントに送れます。[AI に聞く・コメント](docs/ja/ask-ai.md)

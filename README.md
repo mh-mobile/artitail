@@ -30,7 +30,7 @@ The UI is in English, or in Japanese on a device set to Japanese (the screenshot
    brew install mh-mobile/tap/artitail
    brew services start artitail   # runs at login; log: $(brew --prefix)/var/log/artitail.log
    ```
-   The log prints a login URL, and after you open it, a second one for the files node (or set `TS_AUTHKEY` to a reusable auth key). Node state is kept in `~/Library/Application Support/artitail`: it holds private keys, so don't commit it.
+   The log prints a login URL, and after you open it, a second one for the files node. To use a reusable auth key instead, run `launchctl setenv TS_AUTHKEY <key>` before `brew services start` (the service doesn't read your shell's variables), and `launchctl unsetenv TS_AUTHKEY` once it has joined. Node state is kept in `~/Library/Application Support/artitail`: it holds private keys, so don't commit it.
 3. Connect your agent (user scope, so every repository's agent has it; Settings › Connect an agent shows these with your address):
    ```sh
    claude mcp add --scope user --transport http artitail https://artitail.<tailnet>.ts.net/mcp   # Claude Code
@@ -38,7 +38,7 @@ The UI is in English, or in Japanese on a device set to Japanese (the screenshot
    npx skills add mh-mobile/artitail   # optional: how to make artifacts and answer comments
    ```
 4. Open `https://artitail.<tailnet>.ts.net` on your Mac or iPhone.
-5. (Optional, recommended) In Settings › Protect your other devices, keep ArtiTail's keys, if they leak, from reaching your other devices. If you use bots, also narrow what they reach ([Access, bots and security](docs/security.md)).
+5. (Optional, recommended) In Settings › Protect your other devices, set up the tailnet policy that stops ArtiTail's keys, if they leak, from reaching your other devices. If you use bots, also narrow what they reach ([Access, bots and security](docs/security.md)).
 
 Upgrade: `brew upgrade artitail`, then `brew services restart artitail`.
 
@@ -47,10 +47,10 @@ On Linux, build it from source as [Development › Linux](docs/development.md#li
 ## What it does
 
 - **Browse**: a list by day, narrowed by project, device or tag, and searched by title or by the files' text; every version, the changes between two, and "done" to clear the list. [Using ArtiTail](docs/usage.md)
-- **Publish from agents** over MCP or HTTP, with new versions that don't overwrite each other. [Agents and the API](docs/api.md)
+- **Publish from agents** over MCP or HTTP; with `base_version`, a new version doesn't overwrite one published meanwhile. [Agents and the API](docs/api.md)
 - **Boards** (JSON Canvas whiteboards) that you edit on the web and in the iPhone app, and agents change with `edit_board`. [Boards](docs/usage.md#boards)
 - **iPhone app**: the list and the viewer, boards with handwriting, the unread one card at a time, videos saved for offline, the share sheet, a home screen widget and notifications. [iPhone app](docs/ios.md)
-- **Ask AI** about what you're looking at, and leave **comments** for the next version, sent to an agent that waits for them. [Ask AI and comments](docs/ask-ai.md)
+- **Ask AI** about what you're looking at, and leave **comments** for the next version, which you can send to an agent waiting for them. [Ask AI and comments](docs/ask-ai.md)
 - **Share links** show one version to someone without Tailscale. [Share links](docs/sharing.md)
 - **Backup** to a zip, and import it again. [Backup](docs/usage.md#backup)
 - **Access** is the tailnet; tagged devices are bots that see only their own. [Access, bots and security](docs/security.md)

@@ -135,6 +135,7 @@ const EN = {
   "メモ（だれに渡すか など。相手には見えません）": "Note (who it's for, say; they don't see it)",
   "メモを保存できませんでした：": "Couldn't save the note: ",
   "取り消す": "Revoke",
+  "取り消し": "Undo",
   "このリンクを取り消しますか？ もう開けなくなります。": "Revoke this link? It won't open any more.",
   "取り消せませんでした：": "Couldn't revoke: ",
   "オンにすると、作ったリンクだけがインターネットから見られます。": "When on, only the links you make can be seen from the internet.",

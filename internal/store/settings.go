@@ -27,7 +27,7 @@ var (
 )
 
 // ErrColor: a kind not in ColorKinds, or a color not #rrggbb.
-var ErrColor = errors.New("a kind of html, video, pdf, doc, image or file, and a color as #rrggbb (empty: the default)")
+var ErrColor = errors.New("a kind of html, video, pdf, doc, board, image or file, and a color as #rrggbb (empty: the default)")
 
 // KindColor sets kind's color in s; "" puts back the default.
 func (s *Settings) KindColor(kind, color string) error {

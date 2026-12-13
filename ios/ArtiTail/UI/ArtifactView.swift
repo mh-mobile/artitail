@@ -262,7 +262,8 @@ private struct Content: View {
         case .board:
             BoardView(id: id, ver: ver, latest: latest, files: files, pick: pick, toLatest: toLatest)
         case .video:
-            VideoView(url: library.saved.local(id, ver.version) ?? url, playhead: playhead) // saved here: from the phone.ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture
+            VideoView(url: library.saved.local(id, ver.version) ?? url, playhead: playhead) // saved here: from the phone
+                .ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture
         case .image where ver.entry.lowercased().hasSuffix(".svg"):
             page(url)
         case .image:
