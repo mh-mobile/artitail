@@ -20,7 +20,7 @@
   <img src="docs/comments.png" width="300" alt="次の版へのコメント。1 つは v2 で対応済み">
 </p>
 
-UI は、日本語に設定した端末では日本語、それ以外では英語で表示されます（スクリーンショットは日本語の UI で、成果物は架空のものです）。
+UI は日本語に設定した端末では日本語、それ以外では英語で表示されます（スクリーンショットは日本語の UI で、成果物は架空のものです）。
 
 ## はじめかた
 
@@ -42,7 +42,7 @@ UI は、日本語に設定した端末では日本語、それ以外では英�
 
 更新するときは、`brew upgrade artitail` のあと `brew services restart artitail` を実行します。
 
-Linux では、[開発の「Linux」](docs/ja/development.md#linux)のとおりソースからビルドします。
+Linux では[開発の「Linux」](docs/ja/development.md#linux)のとおりソースからビルドします。
 
 ## できること
 
@@ -50,7 +50,7 @@ Linux では、[開発の「Linux」](docs/ja/development.md#linux)のとおり�
 - エージェントは MCP か HTTP で公開します。`base_version` を付けると、その間に出た版を上書きしません。[エージェントと API](docs/ja/api.md)
 - ボード（JSON Canvas のホワイトボード）を、Web と iPhone アプリで編集できます。エージェントは `edit_board` で変えます。[ボード](docs/ja/usage.md#ボード)
 - iPhone アプリでは一覧とビューアのほか、手書きもできるボード、未読を 1 枚ずつ見るカード、オフライン用に保存した動画、共有シート、ホーム画面のウィジェット、通知が使えます。[iPhone アプリ](docs/ja/ios.md)
-- 見ているものについて AI に聞けます。次の版へのコメントも残せます。コメントは、待っているエージェントに送れます。[AI に聞く・コメント](docs/ja/ask-ai.md)
+- 見ているものについて AI に聞けます。次の版へのコメントも残せます。コメントは待っているエージェントに送れます。[AI に聞く・コメント](docs/ja/ask-ai.md)
 - 公開リンク：Tailscale を使っていない人に、1 つの版を見せます。[公開リンク](docs/ja/sharing.md)
 - バックアップ：zip に書き出し、また読み込めます。[バックアップ](docs/ja/usage.md#バックアップ)
 - アクセス制御は tailnet そのものです。タグの付いた端末はボットになり、自分のものしか見えません。[アクセス、ボット、セキュリティ](docs/ja/security.md)

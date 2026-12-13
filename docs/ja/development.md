@@ -41,11 +41,11 @@ journalctl --user -u artitail -f   # 最初の起動で、ログインの URL �
 
 ## 保存場所
 
-`data/<id>/meta.json` と `data/<id>/v<N>/<files>` です。公開するたびに新しい版ができます。古い版は、もとの URL に残ります。ビューアには版のメニューがあります（`#<id>/v<N>` は 1 つの版へのリンクです）。`get_artifact` は `version` を受け取り、前の版を読めます。
+`data/<id>/meta.json` と `data/<id>/v<N>/<files>` です。公開するたびに新しい版ができます。古い版はもとの URL に残ります。ビューアには版のメニューがあります（`#<id>/v<N>` は 1 つの版へのリンクです）。`get_artifact` は `version` を受け取り、前の版を読めます。
 
 ## コードの地図
 
-Go のパッケージは 3 つです。`main`（ルート）がサービスを起動し、`internal/store` が成果物をディスクに保存し、`internal/server` が HTTP と MCP に答えます。server は、成果物の読み書きを store が公開している API を通して行います。ファイル 1 つが 1 つの部分です。テストはコードと並ぶ `*_test.go` にあります。HTTP を通すテストは、store の部分のものでも `internal/server` にあります。
+Go のパッケージは 3 つです。`main`（ルート）がサービスを起動し、`internal/store` が成果物をディスクに保存し、`internal/server` が HTTP と MCP に答えます。server は、store が公開している API を通して成果物を読み書きします。ファイル 1 つが 1 つの部分です。テストはコードと並ぶ `*_test.go` にあります。HTTP を通すテストは、store の部分のものでも `internal/server` にあります。
 
 | | ファイル |
 |---|---|
@@ -59,4 +59,4 @@ Go のパッケージは 3 つです。`main`（ルート）がサービスを�
 | iOS アプリ | `ios/`：`project.yml`（XcodeGen）、`ArtiTail/Domain`（サーバーの JSON を値で。`Board.swift`：ボード、その下書き、変更の確認）、`Network/`（`API.swift`：リクエスト、`SharedAddress.swift`：共有の拡張機能が読むアドレス、`Recent.swift`：ウィジェットの行）、`State/`（`Library`：画面が読むもの、`Server`：アドレス、`Saved`：オフライン用に保存した動画）、`UI/`（一覧、成果物、プレーヤー、コメント、追加と編集、AI に聞く、差分、設定。`BoardView.swift` と `BoardInk.swift`：ボードと手書き、`DigestView.swift`：未読のカード、`SavedView.swift`：保存した動画）。`ArtiTailShare/`：共有の拡張機能、`ArtiTailWidget/`：ウィジェット、`ArtiTailNotify/`：通知のタイトル（どれも `Domain` と `Network` も一緒にビルドします）。通知のサーバー側は `internal/server/push.go` です。テストは `ArtiTailTests` で、`cd ios && xcodebuild test -scheme ArtiTail -destination 'platform=iOS Simulator,name=<シミュレータ>'` で流します。GitHub Actions でも、XcodeGen で作ったプロジェクトを ad-hoc 署名（チームなし）でビルドして流します。 |
 | リリース | `scripts/release.sh <version>`: `main` で、コミットしていない変更がなく、まだタグのない版で実行します。ゲートには `ffmpeg` と `govulncheck` が、その先には `python3`、`tailscale` の CLI（か `ARTITAIL_URL`）、push できる tap のチェックアウト、GitHub のリリースには `gh` が必要です。リリースのゲート（HEAD のきれいな書き出しに対する gofmt、vet、テスト、govulncheck）のあと、`main` とタグを push し、`mh-mobile/tap` の formula を更新し（`brew upgrade` と `brew test` も）、サービスを再起動し、動いていることを確かめ、GitHub のリリースを作ります。`GATE_ONLY=1` はゲートだけを実行します。 |
 
-新しいルートは、その部分の `*Routes` 関数に入れます。すべてのリクエストに対するチェックは `internal/server/http.go` に入れます。ボットが使ってよいルートは、`botRoutes`（`http.go`）にも入れます。
+新しいルートはその部分の `*Routes` 関数に入れます。すべてのリクエストに対するチェックは `internal/server/http.go` に入れます。ボットが使ってよいルートは、`botRoutes`（`http.go`）にも入れます。

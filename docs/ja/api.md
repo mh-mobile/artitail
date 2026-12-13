@@ -11,7 +11,7 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp              
 
 ユーザースコープなので、どのリポジトリのエージェントからも使えます。設定の「エージェントにつなぐ」に、あなたのアドレスを入れたコマンドが出ます。そこからコピーできます。
 
-スキルは、成果物の作り方（1 つにまとめる、スマートフォンでもデスクトップでも読める、ライトとダークの両方）と、コメントに新しい版で応える手順を、エージェントに教えます。
+スキルは成果物の作り方（1 つにまとめる、スマートフォンでもデスクトップでも読める、ライトとダークの両方）と、コメントに新しい版で応える手順を、エージェントに教えます。
 
 ```sh
 npx skills add mh-mobile/artitail
@@ -27,15 +27,15 @@ npx skills add mh-mobile/artitail
   - `entry`: ビューアが開くファイルです。省くと、ボード（`.canvas`）、なければ `index.html`、なければページ、動画、PDF、Markdown、最初の写真の順に選びます。`keep_files` を付けたときは、前の版のエントリです。
   - `title`、`description`、`tags`: `id` を付けたとき、省くと今の値がそのまま残ります。持ち主が編集した値も同じです。
   - `keep_files`（HTTP では `-F keep_files=true`）: 新しい版に入るのは、送ったファイルだけです。`keep_files` を付けると、前の版のファイルのうち送らなかったものも残ります。
-  - `base_version`（エージェントが読んだ版。HTTP では `-F base_version=<n>`）を付けると、その間に最新の版が変わっていた（版が公開された、または削除された）場合は公開しません（HTTP では 409）。1 つの成果物を 2 つのエージェントが同時に直しても、片方の変更が黙って消えることはありません。
-  - `resolves`（`id` と一緒に。HTTP では `-F resolves=<id>,<id>`）: この版で対応した、未対応のコメントの id です。それらは、同じ書き込みの中で、その版で対応済みになります。コメントを対応済みにできるのは、持ち主のエージェントと、自分の成果物についてのボットだけです。ほかの呼び出し元の id は、すべて `not_resolved` に入ります。
+  - `base_version`（エージェントが読んだ版。HTTP では `-F base_version=<n>`）を付けると、その間に最新の版が変わっていた（版が公開された、または削除された）場合は公開しません（HTTP では 409）。1 つの成果物を 2 つのエージェントが同時に直しても、片方の変更が知らないうちに消えることはありません。
+  - `resolves`（`id` と一緒に。HTTP では `-F resolves=<id>,<id>`）: この版で対応した、未対応のコメントの id です。それらは同じ書き込みの中で、その版で対応済みになります。コメントを対応済みにできるのは、持ち主のエージェントと、自分の成果物についてのボットだけです。ほかの呼び出し元の id は、すべて `not_resolved` に入ります。
   - `request_id`（HTTP では `-H "Idempotency-Key: <id>"`）に公開ごとに新しい文字列を付けると、送り直しても二重になりません。同じ端末から 1 日以内に同じものを送ると、新しい版を作らず、最初の公開の結果を返します。覚えておくのはメモリの中だけなので、再起動すると忘れます。
   - 結果は `id`、`version`、`view_url`、`entry_url` です。`resolves` を付けたときは、`resolved`（対応済みになった id）と `not_resolved`（それ以外）も返し、それぞれの理由を `why` に入れます。`dropped` は、前の版にあって新しい版にないファイルの一覧です。
 - `patch_artifact`: 1 つのテキストファイル（エントリ、または `path`）の一部の文字列だけを変えて、新しい版にします。`edits` は `{old, new}` の並びで、1〜50 個です。前から順に置き換えます。`old` はファイルの中にちょうど 1 回だけ現れる文字列にします。1 つでも当てはまらないと、何も公開しません。ほかのファイルはそのまま残ります。対象は 8 MB までの UTF-8 のテキストです。`base_version`（省くと、呼んだときの最新の版）、`resolves`、`request_id` は `publish_artifact` と同じです。
 - `edit_board`: ボード（`.canvas`。`path`、省くとエントリがボードならそれ、でなければ版にただ 1 つのボード）を `ops`（1〜200 個）で変えて、新しい版にします。前から順に行い、1 つでもできないと何も公開しません。`add_node`（`node`: `type`、`x`、`y` が要ります。`width` と `height` は省くと 260 と 120。`id` を書けばその id、省くと作ります）、`update_node`（`id` と、変えるキーの `set`。`id` は変えられません。`null` はそのキーを消しますが、`x`、`y`、`width`、`height`、`type` は消せません）、`delete_node`（`id`。つながる線も消えます）、`add_edge`（`edge`: `fromNode` と `toNode` は、ボードにあるノード）、`update_edge`（`id` と、`update_node` と同じ `set`。`label`、`color`、`fromEnd`、`toEnd`、`fromSide`、`toSide`、`fromNode`、`toNode`。`fromNode` と `toNode` はボードにあるノードでなければならないので、`null` では消せません。id はそのまま）、`delete_edge`（`id`）。名前を出さなかったもの（ほかのアプリが入れたキーも）と、ほかのファイルはそのまま残ります。位置と大きさは整数のピクセルに丸めます。結果は `publish_artifact` が受け取るボードでなければなりません。`base_version`、`resolves`、`request_id` は `patch_artifact` と同じです。
-- `update_artifact`: タイトル、説明、タグ、プロジェクト、関連する成果物を変えます。新しい版は作りません。省いた項目はそのまま残ります。`tags` と `related` は、一覧全体を置き換えます。
+- `update_artifact`: タイトル、説明、タグ、プロジェクト、関連する成果物を変えます。新しい版は作りません。省いた項目はそのまま残ります。`tags` と `related` は一覧全体を置き換えます。
 - `related`（`publish_artifact` と `update_artifact` で。HTTP では `-F related=<id>,<id>`）は、同じことを扱う成果物どうしをつなぎます（動画と、それが説明するページなど。20 件まで）。ビューアのタイトルの下に、どちら向きのつながりも表示されます。ボットがつなげるのは自分の成果物だけです。ボットの成果物からつなげる先も、そのボットの成果物だけです（あなたの成果物からボットの成果物へは、つなげます）。
-- `delete_version`: `id` と `version` で指定した 1 つの版を削除します。ほかの版の番号は変わりません。最新の版を削除すると、1 つ前の版が最新になります。ただ 1 つの版は削除できません。成果物ごと HTTP で削除します。ボットは呼べません。
+- `delete_version`: `id` と `version` で指定した 1 つの版を削除します。ほかの版の番号は変わりません。最新の版を削除すると、1 つ前の版が最新になります。版が 1 つしかないときは削除できません。成果物ごと HTTP で削除します。ボットは呼べません。
 - `list_artifacts`: 呼び出し元から見える成果物を、新しい順に一度に 50 件返します（`total` は当てはまる件数です。続きは `offset` で取ります）。
   - `query`: タイトル、説明、タグ、エントリのファイル名、プロジェクトに含まれる文字列です。大文字と小文字は区別しません。
   - `in_files`: `query` が 2〜100 文字のとき、それぞれの最新の版のテキスト（ページ、Markdown、ボード、コード、字幕、テキスト・JSON・YAML・TOML・CSV のファイル）も探します。
@@ -46,7 +46,7 @@ npx skills add mh-mobile/artitail
 - `wait_for_comments`: 持ち主がアプリかページから成果物の未対応のコメントを送るのを、`timeout` 秒（最大で既定の 30 秒）まで待ち、その成果物の `ids` を返します。来なければ空です（待ち続けるには、また呼びます）。
   - 1 回送ると、1 つの呼び出しに渡ります。`project` を付けた呼び出し（大文字と小文字は区別しません）は、そのプロジェクトの成果物の分を受け取ります。`project` を付けない呼び出しは、どれでも受け取ります。ただし、そのプロジェクトのエージェントが待っているものは受け取りません。プロジェクトのない成果物の分は、`project` を付けない呼び出しが待っていればそちらに、いなければどの呼び出しにも渡ります。同じプロジェクトで 2 つ待っていると、どちらか一方に渡ります。
   - ユーザーに待つよう頼まれたあとの最初の呼び出しには `start: true` を付けます。
-  - 結果の `stop: true` は、持ち主が待つのをやめさせたこと（アプリの設定、ページのコメント）を表します。ユーザーに頼まれるまで、もう呼びません。この指示は、`start` の付かない呼び出しに 30 分間効きます。
+  - 結果の `stop: true` は、持ち主が待つのをやめさせたこと（アプリの設定、ページのコメント）を表します。ユーザーに頼まれるまで、もう呼びません。この指示は `start` の付かない呼び出しに 30 分間効きます。
   - 呼べるのは持ち主のエージェントだけです。ほかの呼び出し元にはエラーを返します。
 - `get_artifact`: 改訂のために、成果物の情報と、1 つのファイルのテキストと、未対応のコメントを返します。`version` で前の版を読みます（省くと最新の版）。`path` でほかのファイルを読みます（省くとその版のエントリ）。`lines`（`120-180`、`120`、`120-`）を付けると、その行だけを返します。16 MB までのファイルを読めます。
   - 結果は `artifact`（その `versions` はすべての版を並べ、ファイルは読んだ版の分だけ入れます）、`version`、`path`、`view_url`、`files_url`（その版の基準の URL。ファイルのパスを足します）、`text`（1 MB 未満の UTF-8、または頼んだ行）、`lines`、`total_lines`（ファイル全体の行数）、`comments`（未対応のもの）です。
@@ -58,7 +58,7 @@ npx skills add mh-mobile/artitail
 
 ## HTTP で送る
 
-大きなファイルは、MCP ではなく HTTP で送ります。
+大きなファイルは MCP ではなく HTTP で送ります。
 
 ```sh
 curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F "file=@poster.jpg" \
@@ -66,7 +66,7 @@ curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F 
 # -F id=<id> で新しい版を公開（タイトル、説明、タグを省くと今のまま）。-F "file=@x.png;filename=assets/x.png" でフォルダを保つ
 ```
 
-`POST /api/artifacts` は、`publish_artifact` の項目をフォームの項目として受け取ります。`id`、`title`、`description`、`tags` と `related`（カンマ区切り）、`project`（新しい成果物のときだけ）、`entry`、`change_note`、`keep_files=true`、`base_version`、`resolves`（カンマ区切り）です。`Idempotency-Key` ヘッダーが `request_id` にあたります。ファイルの部分は、それぞれの `filename` の名前で（フォルダも含めて）保存します。1 つの項目は 64 KB までです。
+`POST /api/artifacts` は `publish_artifact` の項目をフォームの項目として受け取ります。`id`、`title`、`description`、`tags` と `related`（カンマ区切り）、`project`（新しい成果物のときだけ）、`entry`、`change_note`、`keep_files=true`、`base_version`、`resolves`（カンマ区切り）です。`Idempotency-Key` ヘッダーが `request_id` にあたります。ファイルの部分は、それぞれの `filename` の名前で（フォルダも含めて）保存します。1 つの項目は 64 KB までです。
 
 結果は `GET /api/artifacts/{id}` と同じ `{"artifact": {…}, "view_url", "entry_url", "related"}` です。MCP の結果と違い、`id` と `version` は `artifact` の中にあります。新しい版に入らなかったファイルがあれば `dropped` を、`resolves` を送ったときは `resolved`、`not_resolved`、`why` を足します。`unread`（下記）が付くこともあります。
 
@@ -82,8 +82,8 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 - `GET /api/artifacts/{id}/thumb?v=<版>`: その版について一覧が見せるもの（先頭の画像、動画、HTML のページ）の、176 px 四方の JPEG です。`v` は必須です。ないときは 404 です。
 - `GET /api/artifacts/{id}/cover?v=<版>&f=<パス>`: ボードがその版のファイルに出す表紙です。PDF は 1 ページ目（Quick Look、macOS のみ）、動画は始まってすぐのコマ（ffmpeg）で、長辺 640 px まで、切り抜きません。版にないファイル、ほかの種類、描けないものは 404 です。
 - `GET /api/artifacts/{id}/versions/{v}/zip`: 1 つの版を、タイトルの名前のフォルダに入れた普通のファイルの zip で返します。人に送るためのものです（バックアップの形ではなく、端末名も入りません）。
-- `DELETE /api/artifacts/{id}/versions/{v}`: `delete_version` と同じように、1 つの版を削除します（ただ 1 つの版なら 400）。結果は `GET /api/artifacts/{id}` と同じです。
-- `DELETE /api/artifacts/{id}?latest=<n>`: 成果物を、すべての版ごと削除します。`latest` は、呼び出し元が見た最新の版です。省くと 400 です。そのあとに新しい版が出ていたら 409 です。削除できたら 204 です。
+- `DELETE /api/artifacts/{id}/versions/{v}`: `delete_version` と同じように、1 つの版を削除します（版が 1 つしかなければ 400）。結果は `GET /api/artifacts/{id}` と同じです。
+- `DELETE /api/artifacts/{id}?latest=<n>`: 成果物をすべての版ごと削除します。`latest` は、呼び出し元が見た最新の版です。省くと 400 です。そのあとに新しい版が出ていたら 409 です。削除できたら 204 です。
 - `GET /api/ask`: 「AI に聞く」がオンか（`on`）、`claude` が見つかったか（`available`）、呼び出し元が持ち主か（`owner`）を返します。持ち主には `claude`（ホームフォルダを伏せたパス）も返します。
 
 `unread`（一覧の行と、`GET /api/artifacts/{id}` とアップロードの結果の `artifact` の隣）は、持ち主が最新の版をまだ見ていないことを表します。返すのは持ち主からのリクエストにだけです。持ち主のタグのない端末からなら、エージェントの curl にも返します。MCP のツールは返しません。
@@ -103,11 +103,11 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 
 ### コメントの配信状況
 
-`GET /api/artifacts/{id}/delivery`（持ち主だけ）は `{ "delivery": null }`、または `delivery` に `state`（`queued` か `dispatched`）、`sent_at`、配信後の `dispatched_at`、`comments`（その送信に含まれ、今も未対応のコメント ID）を返します。`dispatched` は `wait_for_comments` の返答に含めたことを表し、受領・着手の確認ではありません。再送で直近の記録に替わります。記録と待ち行列はメモリ上だけで、再起動すると消えます。配信済みの記録は24時間で期限切れになります。公開リンクやボットには返しません。
+`GET /api/artifacts/{id}/delivery`（持ち主だけ）は `{ "delivery": null }`、または `delivery` に `state`（`queued` か `dispatched`）、`sent_at`、配信後の `dispatched_at`、`comments`（その送信に含まれ、今も未対応のコメント ID）を返します。`dispatched` は `wait_for_comments` の返答に含めたことを表し、受領・着手の確認ではありません。送り直すと、それまでの記録は新しい送信の記録に替わります。記録と待ち行列はメモリ上だけで、再起動すると消えます。配信済みの記録は24時間で期限切れになります。公開リンクやボットには返しません。
 
 ### 公開リンク
 
-[公開リンク](sharing.md)の API です。共有のオンとオフ（`POST /api/share`）とリンクの作成（`POST /api/artifacts/{id}/shares`）は、持ち主だけが、ページかアプリから行います。
+[公開リンク](sharing.md)の API です。共有のオンとオフ（`POST /api/share`）とリンクの作成（`POST /api/artifacts/{id}/shares`）は、持ち主だけがページかアプリから行います。
 
 - `GET /api/share`: 共有用ノードの状態です。`on`、`state`（`off`、`starting`、`login`、`approve`、`on`、`error`、`unreadable`）、`url`、`error` を返します。ボット以外の tailnet のだれでも読めます。共有用ノードのログイン用のリンク `auth_url` は、持ち主にだけ返します。
 - `GET /api/shares`（持ち主だけ。`?id=<成果物の id>` で 1 つの成果物のリンクだけ）: `shares`（新しい順）と `status`（`GET /api/share` と同じ）を返します。それぞれのリンクは `token`、`id`、`version`、`created`、`expires`（ないときは無期限）、`created_by`、`note`、`page_title`、`url`（共有がオフの間はありません）、`title`（成果物の今のタイトル）、`expired`、`gone`（成果物か版が削除された）です。
