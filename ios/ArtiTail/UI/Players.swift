@@ -8,6 +8,8 @@ struct WebView: UIViewRepresentable {
     let url: URL
     /// What covers the page where it runs under the bars (SwiftUI's safe area, which UIKit isn't given)
     var covered = EdgeInsets()
+    /// A new window (target=_blank, window.open) for the files host opens here, not in Safari
+    var inPlace = false
     /// The page loaded, or failed to
     var loaded: () -> Void = {}
 
@@ -26,6 +28,7 @@ struct WebView: UIViewRepresentable {
         v.load(URLRequest(url: url))
         context.coordinator.home = url
         context.coordinator.loaded = loaded
+        context.coordinator.inPlace = inPlace
         return v
     }
 
@@ -45,6 +48,7 @@ struct WebView: UIViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var home: URL?
+        var inPlace = false
         var loaded: () -> Void = {}
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded() }
@@ -63,9 +67,10 @@ struct WebView: UIViewRepresentable {
             return .cancel
         }
 
-        // target=_blank and window.open: Safari
+        // target=_blank and window.open: Safari (inPlace, the files host's: here, as a link tapped is)
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if let u = action.request.url, u.scheme == "http" || u.scheme == "https" { UIApplication.shared.open(u) }
+            guard let u = action.request.url, u.scheme == "http" || u.scheme == "https" else { return nil }
+            if inPlace, u.host() == home?.host(), u.port == home?.port { webView.load(action.request) } else { UIApplication.shared.open(u) }
             return nil
         }
     }

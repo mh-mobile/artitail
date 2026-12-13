@@ -173,13 +173,7 @@ struct BoardView: View {
             }
         }
         .fullScreenCover(isPresented: $inking) { BoardInk { png, size in ink(png, size) } }
-        .sheet(item: $opened) { f in
-            NavigationStack {
-                WebView(url: f.url).ignoresSafeArea(edges: .bottom)
-                    .navigationTitle(f.name).navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { opened = nil } } }
-            }
-        }
+        .sheet(item: $opened) { OpenedFileSheet(file: $0) }
         .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil, pick: pick) }
         .sheet(item: $conflict) { request in
             BoardConflictSheet(request: request, files: files) { review in
@@ -966,6 +960,38 @@ private struct OpenedFile: Identifiable {
     let url: URL
     let name: String
     var id: URL { url }
+}
+
+/// A file node's file, as its artifact would show it: a page (its links to the files host kept here), a video in
+/// the system's player, anything else to share or open in another app (WebKit would show a blank page)
+private struct OpenedFileSheet: View {
+    let file: OpenedFile
+    @State private var drawn = false
+    @State private var playhead = Playhead()
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch Kind(of: file.name) {
+                case .video:
+                    VideoView(url: file.url, playhead: playhead)
+                case .file:
+                    ContentUnavailableView {
+                        Label(file.name, systemImage: Kind.file.symbol)
+                    } actions: {
+                        ShareLink(item: file.url) { Text("開く・共有") }
+                    }
+                default:
+                    WebView(url: file.url, inPlace: true) { drawn = true }
+                        .overlay { if !drawn { ProgressView() } }
+                }
+            }
+            .ignoresSafeArea(edges: .bottom)
+            .navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { dismiss() } } }
+        }
+    }
 }
 
 /// A tool's icon in a 44-point square, its name for VoiceOver (a bare icon button is the icon's size)

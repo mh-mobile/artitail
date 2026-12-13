@@ -8,11 +8,24 @@ const boardColor = c => typeof c !== "string" ? "" : Object.hasOwn(BOARD_PRESETS
 const isNum = v => typeof v === "number" && Number.isFinite(v);
 // A file node's picture: an image of the version, by its path from the version's top (as the app's picture())
 const boardPic = f => typeof f === "string" && !!f && !f.startsWith("/") && !f.split("/").includes("..") && kind(f) === "画像" && !/\.svg$/i.test(f);
+// A node's path as the server cleans it (store.BoardFile): "" for one outside the version or a dot name
+const bdPath = f => {
+  if (typeof f !== "string" || !f) return "";
+  const p = [], q = f.replace(/\\/g, "/");
+  if (q.startsWith("/")) return "";
+  for (const s of q.split("/")) {
+    if (s === "" || s === ".") continue;
+    if (s !== "..") p.push(s);
+    else if (!p.length) return "";
+    else p.pop();
+  }
+  const c = p.join("/");
+  return c.startsWith(".") || c.includes("/.") ? "" : c;
+};
 // A file node's other file, in the version drawn: opened in a tab, Markdown and boards as pages (as board.go links it)
 const bdFileURL = n => {
-  const f = n?.type === "file" ? n.file : "";
-  if (typeof f !== "string" || !f || f.startsWith("/") || f.split("/").includes("..") || boardPic(f)) return "";
-  if (!cur?.versions?.find(v => v.version === bd.dataV)?.files?.includes(f)) return "";
+  const f = n?.type === "file" ? bdPath(n.file) : "";
+  if (!f || boardPic(f) || !cur?.versions?.find(v => v.version === bd.dataV)?.files?.includes(f)) return "";
   return fileURL(bd.art, bd.dataV, f) + (/\.(md|markdown|canvas)$/i.test(f) ? "?render" : "");
 };
 const httpURL = s => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) && u.host ? u.href : ""; } catch { return ""; } };

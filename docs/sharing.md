@@ -20,6 +20,6 @@ Setup, once:
    "nodeAttrs": [{ "target": ["you@example.com"], "attr": ["funnel"] }]
    ```
    Many tailnets have `"target": ["autogroup:member"]` there instead, which lets every member's devices serve to the internet; ArtiTail needs it on its share node only. Narrower still: tag that node `tag:artitail-share` and target the tag. The policy in [Protect your other devices](security.md#protect-your-other-devices) does this.
-2. Turn sharing on. The first time, the new node needs a login: the settings show a link to it (or set `TS_AUTHKEY`).
+2. Turn sharing on. The first time, the new node needs a login: the settings show a link to it (or give a reusable auth key in `TS_AUTHKEY`; for the brew service, see the README's Quick start).
 
 In `-dev`, links are served on `localhost:8082`.

@@ -510,5 +510,14 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   ctx.cur.versions.push({version:6,entry:'b.canvas',files:['b.canvas','files/a.pdf']});ctx.cur.version=6;
   run('Object.assign(bd,{v:6,want:6,latest:6,newest:6});bdShow();bdSelect("f1");bdBars()');
   assert.deepEqual(opens(),['/files/test/6/files/a.pdf'],'Open opens the version drawn');
+  // Paths as the server cleans them, a board as a page, and a draft's base (not the latest) for the files
+  ctx.cur.versions.push({version:7,entry:'b.canvas',files:['b.canvas','notes.md','files/a.pdf','sub.canvas']});ctx.cur.version=7;
+  ctx.shelf7={nodes:[{id:'g1',type:'file',file:'./notes.md',x:0,y:0,width:10,height:10},{id:'g2',type:'file',file:'files//x/../a.pdf',x:20,y:0,width:10,height:10},
+    {id:'g3',type:'file',file:'sub.canvas',x:40,y:0,width:10,height:10},{id:'g4',type:'file',file:'files\\a.pdf',x:60,y:0,width:10,height:10}]};
+  run('Object.assign(bd,{v:7,want:7,latest:7,newest:7,read:structuredClone(shelf7),draft:null});bdShow()');
+  assert.deepEqual(['g1','g2','g3','g4'].map(id=>hrefs(id)[0]),['/files/test/7/notes.md?render','/files/test/7/files/a.pdf','/files/test/7/sub.canvas?render','/files/test/7/files/a.pdf']);
+  run('Object.assign(bd,{v:8,want:8,latest:8,newest:8,draft:{base:7,name:"b.canvas",board:structuredClone(shelf7)}});bdShow()');
+  ctx.cur.versions.push({version:8,entry:'b.canvas',files:['b.canvas']});ctx.cur.version=8;run('bdShow()');
+  assert.deepEqual(hrefs('g3'),['/files/test/7/sub.canvas?render'],'a draft opens its base\'s files');
   console.log('Board file nodes: other files open in a tab, Markdown as a page, missing or outside ones not passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
