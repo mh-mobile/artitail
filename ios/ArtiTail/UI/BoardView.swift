@@ -1081,7 +1081,8 @@ private struct NodeFace: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        Label(node.file ?? "", systemImage: "doc").font(.system(size: 14 * s)).padding(10 * s)
+                        // one put on the board on the web: without its own folder (files/<id>/)
+                        Label((node.file ?? "").replacing(/^files\/[0-9a-f]{16}\//, with: ""), systemImage: "doc").font(.system(size: 14 * s)).padding(10 * s)
                     }
                 case "link":
                     Label(node.url ?? "", systemImage: "link").font(.system(size: 14 * s)).foregroundStyle(.tint).padding(10 * s)

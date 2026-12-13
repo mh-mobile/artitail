@@ -25,11 +25,12 @@ func TestBoardRender(t *testing.T) {
 	 {"id":"up","type":"file","x":300,"y":300,"width":200,"height":50,"file":"../x.png"},
 	 {"id":"abs","type":"file","x":300,"y":400,"width":200,"height":50,"file":"/etc/passwd"},
 	 {"id":"js","type":"file","x":0,"y":400,"width":200,"height":50,"file":"javascript:alert(1)"},
+	 {"id":"put","type":"file","x":0,"y":460,"width":200,"height":50,"file":"files/0123456789abcdef/r.pdf"},
 	 {"id":"l","type":"link","x":0,"y":200,"width":250,"height":60,"url":"javascript:alert(1)"},
 	 {"id":"l2","type":"link","x":0,"y":300,"width":250,"height":60,"url":"https://example.org/?a=\"><x"},
 	 {"id":"s","type":"sticky","x":600,"y":0,"width":100,"height":100}],
 	"edges":[{"id":"e","fromNode":"t","toNode":"p","label":"<b>go</b>","color":"2"},{"id":"gone","fromNode":"t","toNode":"nowhere"}]}`
-	body, ct := multipartBody(t, nil, map[string]string{"pic.png": "\x89PNG", "b.canvas": board, "sub/c.canvas": board, "index.html": "<p>x", "n.md": "[b](b.canvas)"})
+	body, ct := multipartBody(t, nil, map[string]string{"pic.png": "\x89PNG", "b.canvas": board, "sub/c.canvas": board, "index.html": "<p>x", "n.md": "[b](b.canvas)", "files/0123456789abcdef/r.pdf": "%PDF"})
 	m := publishOK(t, app, body, ct)
 	if m.Entry != "b.canvas" {
 		t.Errorf("entry %q: the board, not the page or the image it shows", m.Entry)
@@ -51,6 +52,7 @@ func TestBoardRender(t *testing.T) {
 		`&lt;script&gt;alert(1)&lt;/script&gt;`, `&lt;i&gt;grp&lt;/i&gt;`, `&lt;b&gt;go&lt;/b&gt;`,
 		`src="./pic.png"`, `href="./javascript:alert%281%29"`, `href="https://example.org/?a=&#34;&gt;&lt;x"`,
 		`--c:#ff0000`, `--c:#8b5cf6`, `stroke="#f76b15"`, `<main class="b"`,
+		`href="./files/0123456789abcdef/r.pdf">r.pdf</a>`, // put on the board: by its name
 	} {
 		if !strings.Contains(h, want) {
 			t.Errorf("the page lacks %s", want)

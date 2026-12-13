@@ -13,12 +13,16 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"artitail/internal/store"
 )
+
+// A file put on a board on the web (このボードに置く) is in a folder of its own, files/<id>/: shown by its name
+var putName = regexp.MustCompile(`^files/[0-9a-f]{16}/`)
 
 // Boards drawn at once: each reads its file (2 MB at most) and builds its page on every request
 var boardSlot = make(chan struct{}, 4)
@@ -125,7 +129,7 @@ func boardPage(d *store.Board, title, up string) []byte {
 				if isMarkdown(p) || store.IsBoard(p) {
 					q = "?render"
 				}
-				b.WriteString(`<a target="_blank" href="` + html.EscapeString(up+"./"+escapePath(p)+q) + `">` + html.EscapeString(p) + `</a>`)
+				b.WriteString(`<a target="_blank" href="` + html.EscapeString(up+"./"+escapePath(p)+q) + `">` + html.EscapeString(putName.ReplaceAllString(p, "")) + `</a>`)
 			}
 		case "link":
 			if u, err := url.Parse(n.URL); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {

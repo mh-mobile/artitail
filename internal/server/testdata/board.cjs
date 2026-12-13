@@ -552,11 +552,14 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.notEqual(put1[0].file,put2[0].file,'the same name put twice: two files');
   assert.deepEqual([put1[0].x,put1[0].y,put1[1].x,put1[1].y],[-30,40,-6,64],'where dropped, a little apart');
   assert.deepEqual(JSON.parse(await p1.fd.get('file').text()).nodes.map(n=>n.id),['n1','p',...put1.map(n=>n.id)],'the draft with the nodes');
-  ctx.put=()=>{};
+  ctx.put=()=>{}; ctx.location={hash:'#test/v9'}; ctx.parseHash=()=>({id:'test',v:9});
   run('bdPutDone')('test',{id:'test',version:10,versions:[]},p1);
+  assert.equal(ctx.location.hash,'test','put from #id/v9: the address is the one saved');
   assert.equal(run('bd.draft'),null); assert.equal(saved.has('artitail.board.test'),false,'the draft went with it');
   assert.deepEqual(run('bd.data.nodes.map(n=>n.id)'),['n1','p',...put1.map(n=>n.id)],'drawn as saved');
   assert.deepEqual([run('bd.v'),run('bd.latest'),run('bd.saved')],[10,10,10]);
   assert.deepEqual([...run('bd.many')],put1.map(n=>n.id),'the files put, selected');
+  ctx.cur.versions=[{version:10,entry:'b.canvas',files:['b.canvas','images/p.webp',...put1.map(n=>n.file)]}];run('bdShow()');
+  assert.deepEqual(run('bd.els.get('+JSON.stringify(put1[0].id)+')').querySelectorAll('a').map(x=>x.textContent),['a.pdf'],'shown by its name');
   console.log('Board files put: offered only on the latest board, sent with the draft in their own places, drawn as saved passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

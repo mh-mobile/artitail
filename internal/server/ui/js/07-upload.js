@@ -92,6 +92,7 @@ async function dropped(dt) {
 function ask(list, title, forV) {
   const n = list.length;
   list = unique(list.filter(visible));
+  if (!list.length) bdDropAt = null; // no dialog: a later + isn't a drop on the board
   if (!list.length) return void (n && alert(t("追加できるファイルがありません（. で始まる名前は送りません）"))); // else nothing at all would happen
   upFiles = list;
   upTarget = forV || (cur && parseHash().id === cur.id ? { id: cur.id, title: cur.title } : null);

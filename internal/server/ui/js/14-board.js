@@ -28,6 +28,8 @@ const bdFileURL = n => {
   if (!f || boardPic(f) || !cur?.versions?.find(v => v.version === bd.dataV)?.files?.includes(f)) return "";
   return fileURL(bd.art, bd.dataV, f) + (/\.(md|markdown|canvas)$/i.test(f) ? "?render" : "");
 };
+// A file node's name as shown: one put here (このボードに置く) without the folder of its own (files/<id>/)
+const bdName = f => String(f ?? "").replace(/^files\/[0-9a-f]{16}\//, "");
 const httpURL = s => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) && u.host ? u.href : ""; } catch { return ""; } };
 const svgEl = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 // Keys in order, two spaces: one text for one board (compared, kept and saved; as edit_board writes it)
@@ -540,7 +542,7 @@ function bdFace(n) {
     case "file": {
       const u = !boardPic(n.file) && bdFileURL(n);
       e.append(boardPic(n.file) ? Object.assign(pic(n.file), { alt: n.file })
-        : u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", textContent: n.file, draggable: false }) : el("span", { textContent: String(n.file ?? "") }));
+        : u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", textContent: bdName(n.file), draggable: false }) : el("span", { textContent: bdName(n.file) }));
       break;
     }
     case "link": {
@@ -1138,6 +1140,7 @@ function bdPutDone(art, m, p) {
   if (bd?.art !== art) return put(m);
   bdSeq++; // drawn at once, not read again
   for (const f in p.files || {}) delete bd.pics?.[f];
+  if (parseHash().id === art && parseHash().v) location.hash = art; // put from #id/vN (the latest): the one saved, not vN
   Object.assign(bd, { draft: null, undone: null, v: m.version, latest: m.version, newest: m.version, want: m.version, read: p.board, past: [], next: [], saved: m.version });
   put(m); // the list and the viewer
   bdShow();
