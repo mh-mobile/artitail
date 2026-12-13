@@ -852,15 +852,21 @@ struct BoardView: View {
     @ViewBuilder private var tools: some View {
         if let b = current?.board {
             let several = b.nodes.filter { many.contains($0.id) }
-            ViewThatFits(in: .horizontal) { // nine tools (a file with lines) are wider than a phone: then they scroll
-                toolRow(b, several)
-                ScrollView(.horizontal, showsIndicators: false) { toolRow(b, several) }
-            }
+            toolRow(b, several)
             .labelStyle(BoardTool())
             .controlSize(.large)
             .padding(6)
             .glassEffect(.regular, in: .capsule)
             .padding(.horizontal)
+        }
+    }
+
+    /// Icons only, scrolled when wider than the phone (nine: a file with lines). Not a row with words: it wraps them
+    private func fitting<C: View>(@ViewBuilder _ row: () -> C) -> some View {
+        let row = row()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) { row }
+            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 4) { row } }
         }
     }
 
@@ -887,23 +893,25 @@ struct BoardView: View {
                 Text("囲むところをドラッグ").font(.subheadline).padding(.horizontal, 12)
                 Button("やめる") { lassoing = false }.buttonStyle(.glass)
             } else if several.count > 1 {
-                Button { many = [] } label: { Label("選択をやめる", systemImage: "xmark") }
-                Text("\(several.count) 個").font(.subheadline).monospacedDigit().padding(.horizontal, 6)
-                colors(several)
-                Button { duplicate(Set(several.map(\.id))) } label: { Label("複製", systemImage: "plus.square.on.square") }
-                Button { group(Set(several.map(\.id))) } label: { Label("グループにする", systemImage: "rectangle.3.group") }
-                Menu {
-                    let ids = Set(several.map(\.id))
-                    ForEach([[("左揃え", "left"), ("左右中央", "center"), ("右揃え", "right"), ("上揃え", "top"), ("上下中央", "middle"), ("下揃え", "bottom")],
-                             [("横に等間隔", "h"), ("縦に等間隔", "v")]], id: \.first?.1) { part in
-                        Section { ForEach(part, id: \.1) { name, how in Button(LocalizedStringKey(name)) { edit { $0.align(ids, how) } } } }
-                    }
-                } label: { Label("整列", systemImage: "align.horizontal.left") }
-                Button(role: .destructive) {
-                    edit { b in for n in several { b.delete(n.id) } }
-                    many = []
-                    feel = Feel(.impact(weight: .medium))
-                } label: { Label("削除", systemImage: "trash") }
+                fitting {
+                    Button { many = [] } label: { Label("選択をやめる", systemImage: "xmark") }
+                    Text("\(several.count) 個").font(.subheadline).monospacedDigit().padding(.horizontal, 6)
+                    colors(several)
+                    Button { duplicate(Set(several.map(\.id))) } label: { Label("複製", systemImage: "plus.square.on.square") }
+                    Button { group(Set(several.map(\.id))) } label: { Label("グループにする", systemImage: "rectangle.3.group") }
+                    Menu {
+                        let ids = Set(several.map(\.id))
+                        ForEach([[("左揃え", "left"), ("左右中央", "center"), ("右揃え", "right"), ("上揃え", "top"), ("上下中央", "middle"), ("下揃え", "bottom")],
+                                 [("横に等間隔", "h"), ("縦に等間隔", "v")]], id: \.first?.1) { part in
+                            Section { ForEach(part, id: \.1) { name, how in Button(LocalizedStringKey(name)) { edit { $0.align(ids, how) } } } }
+                        }
+                    } label: { Label("整列", systemImage: "align.horizontal.left") }
+                    Button(role: .destructive) {
+                        edit { b in for n in several { b.delete(n.id) } }
+                        many = []
+                        feel = Feel(.impact(weight: .medium))
+                    } label: { Label("削除", systemImage: "trash") }
+                }
             } else if let l = line, let e = b.edges.first(where: { $0.id == l }) {
                 Text("両端をドラッグして移動").font(.caption).padding(.horizontal, 6)
                 Button { line = nil } label: { Label("選択をやめる", systemImage: "xmark") }
@@ -919,7 +927,7 @@ struct BoardView: View {
                 palette(e.color) { b, c in b.setEdgeColor(e.id, c) }
                 Button(role: .destructive) { edit { $0.disconnect(e.id) }; line = nil } label: { Label("外す", systemImage: "scissors") }
             } else if let s = selected, let n = b.nodes.first(where: { $0.id == s }) {
-                picked(n, b)
+                fitting { picked(n, b) }
             } else {
                 Button { inking = true } label: { Label("手書き", systemImage: "scribble.variable") }
                     .labelStyle(.titleAndIcon).padding(.horizontal, 8) // a squiggle alone wasn't found

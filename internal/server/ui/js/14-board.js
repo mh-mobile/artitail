@@ -558,17 +558,17 @@ function bdFace(n) {
 }
 // A file node's card (a file of the version drawn, not a picture): its cover (a PDF's first page, a video's first
 // frame, the server's: none where it can't make one, as on Linux), its name and its kind
-const bdTitle = n => typeof n.label === "string" && n.label.trim() ? n.label.trim() : bdPath(n.file).split("/").pop().replace(/(.)\.[^.]+$/, "$1");
-const bdNoCover = new Set(); // covers the server couldn't make: not asked for again at each redraw
+const bdTitle = n => typeof n.label === "string" && n.label.trim() ? n.label.trim() : bdPath(n.file).split("/").pop().replace(/(.)\.[^.]+$/, "$1") || bdName(n.file); // no path of a version: as written
+const bdNoCover = new Map(); // covers that failed, when: not asked for again at each redraw, but after a minute (the server restarting)
 const bdCover = f => /\.pdf$/i.test(f) || kind(f) === "動画";
 function bdCard(n, u) {
-  const f = bdPath(n.file), k = kind(f), name = bdName(f), ext = f.match(/\.([^./]+)$/)?.[1].toUpperCase();
+  const f = bdPath(n.file), k = kind(f), ext = f.match(/\.([^./]+)$/)?.[1].toUpperCase();
   const ic = icon(KINDS[k][0]);
   ic.style.setProperty("--k", `var(--k-${KINDS[k][0]})`);
   const src = `/api/artifacts/${encodeURIComponent(bd.art)}/cover?v=${bd.dataV}&f=${encodeURIComponent(f)}&k=1`; // k: browsers' copies, if covers change
   return el("a", { className: "card", href: u, target: "_blank", rel: "noopener noreferrer", draggable: false },
-    ...bdCover(f) && !bdNoCover.has(src) ? [el("img", { className: "cover", alt: "", loading: "lazy", draggable: false, src,
-      onerror: e => { bdNoCover.add(src); e.target.remove(); } })] : [],
+    ...bdCover(f) && !(Date.now() - bdNoCover.get(src) < 60e3) ? [el("img", { className: "cover", alt: "", loading: "lazy", draggable: false, src,
+      onerror: e => { bdNoCover.set(src, Date.now()); e.target.remove(); } })] : [],
     el("span", { className: "meta" }, ic, el("span", {}, el("b", { textContent: bdTitle(n) }),
       el("small", { textContent: k === "ファイル" && ext ? ext : t(k) }))));
 }
@@ -1152,8 +1152,10 @@ function bdPutForm(list) {
   }
   const fd = bdForm(bd.art, d?.name ?? bd.name, bd.dataV, board, d?.files);
   for (const [file, f] of sent) fd.append("file", file, f);
-  return { fd, board, ids, files: d?.files, name: d?.name ?? bd.name };
+  return { fd, board, ids, files: d?.files, name: d?.name ?? bd.name, was: JSON.stringify(bd.data) };
 }
+// A put whose dialog was closed once it was sent: the board still as sent (not edited since), so its draft may go
+const bdPutUnchanged = (art, p) => bd?.art === art && JSON.stringify(bd.data) === p.was;
 // Put: the version saved is the board as sent, its draft in it (the dialog kept it from changing meanwhile)
 function bdPutDone(art, m, p) {
   bdStore(art, null);

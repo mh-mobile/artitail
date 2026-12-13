@@ -622,9 +622,9 @@ import UniformTypeIdentifiers
     f.setText("f", " 上\n 下 ")
     #expect(f.nodes[0].label == "上 下")
     f.setText("f", " ")
-    #expect(f.nodes[0].raw["label"] == nil && f.nodes[0].words == "a.pdf")
+    #expect(f.nodes[0].raw["label"] == nil && f.nodes[0].words == "a")
     let put = try Board(Data(#"{"nodes":[{"id":"p","type":"file","file":"files/0123456789abcdef/r.pdf","label":"  ","x":0,"y":0,"width":100,"height":50}]}"#.utf8))
-    #expect(put.nodes[0].words == "r.pdf" && put.nodes[0].given == nil)
+    #expect(put.nodes[0].words == "r" && put.nodes[0].given == nil)
     // A line's words; a tap a finger's width from it picks it, past that nothing
     let e = b.edges[0].id
     b.setLabel(e, "次")

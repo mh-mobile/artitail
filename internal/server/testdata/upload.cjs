@@ -59,13 +59,22 @@ ctx.canPut = false;
 ctx.send();
 assert.match(els['#up-err'].textContent, /もう置けません/, 'the board changed meanwhile: not sent');
 assert.equal(xhrs.length, 1);
-// Closed after it was all sent: the server may have saved it, so the artifact is read again
-ctx.canPut = true;
-ask(board, '#b');
-els['#up-put'].checked = true;
-fetched = '';
-ctx.send();
-const last = xhrs.at(-1); last.abort = () => {}; last.upload.onload();
-upClose();
-assert.equal(fetched, 'b', 'closed once sent: read again');
+// Closed after it was all sent: the server may have saved it, so its answer is still taken: put if the board wasn't
+// edited since, else (or refused) the artifact is read again
+const closedPut = (status, same) => {
+  ctx.canPut = true; ask(board, '#b'); els['#up-put'].checked = true; fetched = ''; let done = 0;
+  ctx.bdPutDone = () => { done++; }; ctx.bdPutUnchanged = () => same;
+  ctx.send();
+  const x = xhrs.at(-1); let aborted = false; x.abort = () => { aborted = true; }; x.upload.onload();
+  upClose();
+  assert.equal(aborted, false, 'closed once sent: not stopped');
+  Object.assign(x, { status, responseText: '{"artifact":{"id":"b","version":3}}' }); x.onload();
+  return [done, fetched];
+};
+assert.deepEqual(closedPut(201, true), [1, ''], 'saved, the board as sent: put');
+assert.deepEqual(closedPut(201, false), [0, 'b'], 'saved, the board edited since: read again');
+assert.deepEqual(closedPut(409, true), [0, 'b'], 'refused: read again');
+ctx.canPut = true; ask(board, '#b'); els['#up-put'].checked = true; ctx.send();
+let stopped = false; xhrs.at(-1).abort = () => { stopped = true; }; upClose();
+assert.equal(stopped, true, 'closed while sending: stopped');
 console.log('Add dialog: opens with nothing open, a board said to be replaced, このボードに置く offered and refused passed.');

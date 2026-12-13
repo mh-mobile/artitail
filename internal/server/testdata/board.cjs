@@ -549,6 +549,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   run('bd.draft=draft9;bdStore("test",bd.draft);bdShow()'); assert.equal(canPut(),true,'a draft from the latest: offered');
   const before=saved.get('artitail.board.test');
   const p1=run('bdPutForm')([{file:new Blob(['%PDF']),name:'a.pdf'},{file:new Blob(['v']),name:'が.mp4'}]), p2=run('bdPutForm')([{file:new Blob(['%PDF']),name:'a.pdf'}]);
+  assert.deepEqual([run('bdPutUnchanged')('test',p1),run('bdPutUnchanged')('other',p1),run('bdPutUnchanged')('test',{...p1,was:'{}'})],[true,false,false],'the board as sent: only this one, not edited');
   assert.equal(saved.get('artitail.board.test'),before,'nothing stored till it is saved'); assert.equal(run('bd.draft'),ctx.draft9);
   assert.equal(p1.fd.get('base_version'),'9'); assert.equal(p1.fd.get('id'),'test'); assert.equal(p1.fd.get('keep_files'),'true'); assert.equal(p1.fd.get('entry'),'b.canvas');
   const names=p1.fd.getAll('file').map(f=>f.name), put1=p1.board.nodes.slice(2), put2=p2.board.nodes.slice(2);
@@ -605,5 +606,8 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   const cov=()=>run('bd.els.get('+pid+')').querySelectorAll('img');
   cov()[0].onerror({target:cov()[0]}); run('bdShow()');
   assert.equal(cov().length,0,'a cover the server couldn\'t make: not asked for again');
+  run('globalThis.realNow=Date.now;Date.now=()=>realNow()+61e3;bdShow();Date.now=realNow');
+  assert.equal(cov().length,1,'a minute later: asked for again (the server may have been restarting)');
+  for(const f of ['/abs/r.pdf','../x.pdf']) assert.equal(run('bdTitle')({file:f}),f,'no path of a version: its name as written');
   console.log('Board files put: offered only on the latest board, sent with the draft in their own places, drawn as saved passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

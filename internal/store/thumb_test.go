@@ -3,8 +3,10 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -392,6 +394,22 @@ func TestCover(t *testing.T) {
 	start := time.Now()
 	if _, err := s.Cover(ctx, fake.ID, 1, "x.pdf"); !errors.Is(err, ErrNotFound) || time.Since(start) > 2*time.Second {
 		t.Errorf("a fake PDF: %v after %v", err, time.Since(start))
+	}
+	// Kept in the next version: its .failed with it (one that hangs Quick Look isn't tried again on each save)
+	f2, err := s.Publish(&Meta{ID: fake.ID, CreatedBy: "local", KeepFiles: true}, func(put func(string, io.Reader) error) error {
+		return put("y.txt", strings.NewReader("y"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Cover(ctx, fake.ID, f2.Version, "x.pdf")
+	failed := func(v int) os.FileInfo {
+		h := sha256.Sum256([]byte("x.pdf"))
+		fi, _ := os.Stat(filepath.Join(s.dir, fake.ID, fmt.Sprintf(coverDir, v), hex.EncodeToString(h[:8])+".failed"))
+		return fi
+	}
+	if a, b := failed(1), failed(f2.Version); a == nil || b == nil || !os.SameFile(a, b) {
+		t.Errorf("v%d: v1's .failed not linked", f2.Version)
 	}
 	if n, old := versionOf("covers-v1"); n != 1 || old {
 		t.Errorf("covers-v1: %d %v (swept as its version's)", n, old)

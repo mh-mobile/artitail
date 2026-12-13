@@ -132,6 +132,7 @@ function send() {
   x.upload.onprogress = e => { if (e.lengthComputable) { $("#up-bar").hidden = false; $("#up-bar").value = e.loaded / e.total; } };
   const failed = why => { xhr = null; $("#up-err").textContent = why; $("#up-go").disabled = false; $("#up-bar").hidden = true; };
   x.onload = () => {
+    if (x.closed) return void (x.status >= 200 && x.status < 300 && bdPutUnchanged(art, p) ? bdPutDone(art, JSON.parse(x.responseText).artifact, p) : fetchOne(art));
     if (p && x.status === 409) { fetchOne(art); return failed(t("ほかの版が先に保存されたので、置いていません。最新の版でもう一度置いてください。")); }
     if (x.status < 200 || x.status >= 300) return failed(t("追加できませんでした：") + (x.responseText.trim() || x.status));
     xhr = null;
@@ -143,7 +144,7 @@ function send() {
     follow(m);
     load();
   };
-  x.onerror = () => failed(t("送れませんでした。Tailscale の接続を確認してください。"));
+  x.onerror = () => x.closed ? fetchOne(art) : failed(t("送れませんでした。Tailscale の接続を確認してください。"));
   $("#up-go").disabled = true;
   $("#up-err").textContent = "";
   x.send(fd);
@@ -153,8 +154,8 @@ $("#up-no").addEventListener("click", () => $("#up").close());
 for (const i of ["#up-title", "#up-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); send(); } });
 // Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
 $("#up").addEventListener("close", () => {
-  if (xhr?.sent && upPut && $("#up-put").checked) fetchOne(upTarget.id); // a put closed after it was sent: maybe saved
-  xhr?.abort(); xhr = null; upFiles = []; bdDropAt = null;
+  if (xhr?.sent && upPut && $("#up-put").checked) xhr.closed = true; // a put closed after it was sent: its answer still taken (maybe saved)
+  else xhr?.abort(); xhr = null; upFiles = []; bdDropAt = null;
 });
 // "+": a file, or text copied from Claude or ChatGPT (an HTML page, an SVG, notes), pasted. No file app in between.
 // The viewer's 新しい版: the same menu, for the artifact open when it was tapped (on a phone "+" is in the list).

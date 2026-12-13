@@ -250,7 +250,7 @@ struct Board: Sendable, Equatable {
         /// What it says, for a list or VoiceOver (handwriting: that it is, not its file's name)
         var words: String {
             if type == "file", file?.hasPrefix(Board.handwriting) == true { return String(localized: "手書き") }
-            if type == "file" { return given ?? ((file ?? "") as NSString).lastPathComponent } // as its card says it
+            if type == "file" { return given ?? (((file ?? "") as NSString).lastPathComponent as NSString).deletingPathExtension } // as its card says it
             let s = [text, label ?? "", url ?? "", file ?? ""].first { !$0.isEmpty } ?? ""
             return s.trimmingCharacters(in: .whitespacesAndNewlines)
         }

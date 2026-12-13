@@ -159,16 +159,19 @@ func (s *Store) Cover(ctx context.Context, id string, v int, f string) (string, 
 	h := sha256.Sum256([]byte(f))
 	key := hex.EncodeToString(h[:8])
 	name := filepath.Join(fmt.Sprintf(coverDir, v), key)
-	s.carryCover(m, v, f, in, name+".jpg", key)
+	s.carryCover(m, v, f, in, name, key)
 	return s.cached(ctx, id, v, name+".jpg", name+".failed", pic, f)
 }
 
 // carryCover links the cover of the same file in another version (a board's save carries its files over as hard
-// links) as version v's, so it isn't drawn again on every save.
-func (s *Store) carryCover(m *Meta, v int, f, in, out, key string) {
-	out = filepath.Join(s.dir, m.ID, out)
+// links) as version v's, so it isn't drawn again on every save; or its .failed (its time kept), so one that hangs
+// Quick Look isn't tried again on every save either.
+func (s *Store) carryCover(m *Meta, v int, f, in, name, key string) {
+	out := filepath.Join(s.dir, m.ID, name)
 	fi, err := os.Stat(in)
-	if _, oerr := os.Stat(out); oerr == nil || err != nil {
+	_, oerr := os.Stat(out + ".jpg")
+	_, ferr := os.Stat(out + ".failed")
+	if oerr == nil || ferr == nil || err != nil {
 		return
 	}
 	for _, w := range m.Versions {
@@ -176,10 +179,15 @@ func (s *Store) carryCover(m *Meta, v int, f, in, out, key string) {
 			continue
 		}
 		wi, err := os.Stat(filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", w.Version), filepath.FromSlash(f)))
-		old := filepath.Join(s.dir, m.ID, fmt.Sprintf(coverDir, w.Version), key+".jpg")
-		if _, cerr := os.Stat(old); err == nil && cerr == nil && os.SameFile(fi, wi) {
-			s.InArtifact(m.ID, v, func() { os.MkdirAll(filepath.Dir(out), 0o700); os.Link(old, out) })
-			return
+		if err != nil || !os.SameFile(fi, wi) {
+			continue
+		}
+		old := filepath.Join(s.dir, m.ID, fmt.Sprintf(coverDir, w.Version), key)
+		for _, ext := range []string{".jpg", ".failed"} {
+			if _, cerr := os.Stat(old + ext); cerr == nil {
+				s.InArtifact(m.ID, v, func() { os.MkdirAll(filepath.Dir(out), 0o700); os.Link(old+ext, out+ext) })
+				return
+			}
 		}
 	}
 }
@@ -219,7 +227,10 @@ func (s *Store) cached(ctx context.Context, id string, v int, out, failed string
 	}
 	if err != nil {
 		// quoted: it can carry file names. Kept: the file's own (bad, no frame or 20 s)
-		log.Printf("thumb %s v%d %q: %q", id, v, what, err)
+		if what != "" {
+			what = fmt.Sprintf(" %q", what) // a cover's file
+		}
+		log.Printf("thumb %s v%d%s: %q", id, v, what, err)
 		s.InArtifact(id, v, func() { os.MkdirAll(filepath.Dir(failed), 0o700); os.WriteFile(failed, nil, 0o600) })
 		return "", ErrNotFound
 	}
