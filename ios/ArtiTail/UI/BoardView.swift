@@ -638,7 +638,7 @@ struct BoardView: View {
     /// goes on from the version saved
     private func put(_ d: BoardDraft, was before: Board? = nil) {
         let was = draft == nil ? before : draft?.was
-        let next = BoardDraft(base: draft?.base ?? stored?.base ?? d.base, name: d.name, board: d.board, files: d.files, was: was)
+        let next = BoardDraft(base: draft?.base ?? stored?.base ?? d.base, name: d.name, board: d.board, files: d.files, was: was, top: draft?.top)
         // under a page (home), it stays till saved or thrown away: gone, the page would take the board's place
         let underPage = (library.details[id]?.version ?? latest) > latest
         library.keep(id, draft: !underPage && (next.board == stored?.board || next.board == was) ? nil : next)
@@ -751,8 +751,9 @@ struct BoardView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("下書き").font(.subheadline.bold())
                     let newest = max(library.details[id]?.version ?? 0, latest) // a page over it, too
-                    Text(newest > d.base ? "新しい版 v\(newest) が出ています" : "v\(d.base) から")
-                        .font(.caption).foregroundStyle(newest > d.base ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    let newer = newest > (d.top ?? d.base) // restored over a page: that one was there
+                    Text(newer ? "新しい版 v\(newest) が出ています" : "v\(d.base) から")
+                        .font(.caption).foregroundStyle(newer ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                 }
                 Spacer(minLength: 0)
                 Button { undo() } label: { Label("取り消す", systemImage: "arrow.uturn.backward") }
@@ -1114,12 +1115,12 @@ private struct BoardConflictSheet: View {
                 } else if let review {
                     if let latest = review.latest, let draft = review.draft {
                         let board = review.board ?? review.latestVersion
-                        if board != review.latestVersion { Section { Text("最新版 v\(review.latestVersion) はボードではないため、ボードの v\(board) と比べます。") } }
-                        changes(latest, title: String(localized: "元の版 v\(request.draft.base) → 最新 v\(board)"), shared: review.shared)
+                        if review.page { Section { Text("最新版 v\(review.latestVersion) はボードではないため、ボードの v\(board) と比べます。") } }
+                        changes(latest, title: review.page ? String(localized: "元の版 v\(request.draft.base) → v\(board)") : String(localized: "元の版 v\(request.draft.base) → 最新 v\(board)"), shared: review.shared)
                         changes(draft, title: String(localized: "元の版 v\(request.draft.base) → 下書き"), shared: review.shared)
                     } else {
                         Section {
-                            Text(BoardReviewError.unavailable.localizedDescription)
+                            Text(review.page ? String(localized: "最新版はボードではないため比較できません") : BoardReviewError.unavailable.localizedDescription)
                             Text("比較せずに上書きできます。")
                         }
                     }

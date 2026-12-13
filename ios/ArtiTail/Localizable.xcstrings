@@ -3071,6 +3071,26 @@
           }
         }
       }
+    },
+    "最新版はボードではないため比較できません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The latest version is not a board and cannot be compared"
+          }
+        }
+      }
+    },
+    "元の版 v%lld → v%lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Base v%lld → v%lld"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

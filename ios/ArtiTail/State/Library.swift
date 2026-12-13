@@ -287,7 +287,7 @@ import Observation
         }
         var a = try await api.upload(files, as: .board(of: id, entry: d.name, base: latest ?? d.base)) { _ in }
         if let latest { // saved: one not opened again stays as it was, and is still open in the app to undo
-            for c in a.comments ?? [] where (c.doneIn ?? 0) > d.base && (c.doneIn ?? 0) <= latest {
+            for c in a.comments ?? [] where (c.doneIn ?? 0) > max(d.base, d.top ?? 0) && (c.doneIn ?? 0) <= latest {
                 if let b = try? await api.setDone(id, comment: c.id, done: false) { a = b }
             }
         }
@@ -310,7 +310,7 @@ import Observation
     /// pictures the latest's), or over a page the version's own (drawn with its pictures, saved over the page with them)
     func restore(_ id: String, _ s: BoardDraft, latest: Int) {
         let page = details[id].map { Kind(of: $0.at(nil)?.entry ?? "") != .board } ?? false
-        keep(id, draft: BoardDraft(base: page ? s.base : latest, name: s.name, board: s.board))
+        keep(id, draft: BoardDraft(base: page ? s.base : latest, name: s.name, board: s.board, top: page ? details[id]?.version : nil))
     }
 
     func conflictRequest(_ id: String, draft: BoardDraft) -> BoardConflictRequest? {
@@ -339,13 +339,13 @@ import Observation
         let was = a.at(request.draft.base)
         let newest = a.versions.filter { Kind(of: $0.entry) == .board }.max { $0.version < $1.version }
         var carry: [String: URL] = [:]
-        for f in was?.files ?? [] where request.draft.board.shows(f) && request.draft.files[f] == nil && !latest.files.contains(f) {
+        for f in was?.files ?? [] where request.draft.board.shows(f) && request.draft.files[f] == nil && (request.draft.top != nil || !latest.files.contains(f)) {
             carry[f] = fileURL(files, request.artifact, request.draft.base, f)
         }
         // Won't pass by trying again: no comparison, but the draft can still be saved over the latest (not only thrown away)
         guard let base = was, Kind(of: base.entry) == .board, let newest, newest == latest || newest.version > base.version else {
             guard isCurrent(request) else { throw BoardReviewError.stale }
-            return BoardConflictReview(request: request, latestVersion: latest.version, latest: nil, draft: nil, carry: carry)
+            return BoardConflictReview(request: request, latestVersion: latest.version, latest: nil, draft: nil, carry: carry, page: Kind(of: latest.entry) != .board)
         }
         func read(_ version: VersionInfo) async throws -> Board {
             let text = try await api.text(fileURL(files, request.artifact, version.version, version.entry))
@@ -357,7 +357,7 @@ import Observation
         guard isCurrent(request) else { throw BoardReviewError.stale }
         return BoardConflictReview(request: request, latestVersion: latest.version,
                                    latest: try BoardChanges(base: baseline, changed: board),
-                                   draft: try BoardChanges(base: baseline, changed: request.draft.board), carry: carry, board: newest.version)
+                                   draft: try BoardChanges(base: baseline, changed: request.draft.board), carry: carry, board: newest.version, page: newest != latest)
     }
 
     func saveReviewed(_ review: BoardConflictReview) async throws -> Artifact {

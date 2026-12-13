@@ -405,21 +405,37 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   console.log('Board conflict: ID diffs, shared targets, restored base, pinned version, stale actions, failures and navigation passed.');
 
   // An older board restored over a page: the draft of that version, drawn with its pictures; compared with the board
-  // under the page and saved over the page with them. Undone back to it, it stays; thrown away, the page is shown.
+  // under the page and saved over the page with them (over the page's of the same name), the comments done up to the
+  // page left done. Undone back to it, it stays; thrown away, the page is shown.
   const restoredPic={nodes:[{id:'p',type:'file',file:'images/p.png',x:0,y:0,width:10,height:10}]};
-  ctx.pic=restoredPic;ctx.kind=f=>/\.canvas$/.test(f)?'ボード':/\.png$/.test(f)?'画像':'HTML';ctx.location={};
-  const vs=[{version:1,entry:'b.canvas',files:['b.canvas','images/p.png']},{version:2,entry:'b.canvas',files:['b.canvas']},{version:3,entry:'index.html',files:['index.html']}];
+  ctx.kind=f=>/\.canvas$/.test(f)?'ボード':/\.png$/.test(f)?'画像':'HTML';ctx.location={};ctx.restoredPic=restoredPic;
+  const vs=[{version:1,entry:'b.canvas',files:['b.canvas','images/p.png']},{version:2,entry:'b.canvas',files:['b.canvas']},{version:3,entry:'index.html',files:['index.html','b.canvas','images/p.png']}];
   ctx.cur={id:'test',version:3,versions:vs};
-  run('Object.assign(bd,{v:1,want:1,latest:3,newest:3,read:structuredClone(pic),draft:null,past:[],next:[]});bdRestore()');
+  const restoreOverPage=()=>{
+    run('Object.assign(bd,{v:1,want:1,latest:3,newest:3,read:structuredClone(restoredPic),draft:null,past:[],next:[],busy:false});bd.box.isConnected=true;bdRestore()');
+    run('bd.latest=1;bdShow()'); // show() after the hash: on bdHome
+  };
+  restoreOverPage();
   assert.equal(run('bd.draft.base'),1,'the draft of the version restored, not of the page');
+  assert.equal(run('bd.draft.top'),3,'over the page');
   assert.equal(run('bdHome(cur)'),1,'shown on it');
-  run('bd.latest=1;bdShow()');
   assert.ok(run('bd.plane').querySelectorAll('img').some(i=>i.src==='/files/test/1/images/p.png'),'with its pictures');
   run('bdEdit(b=>b.nodes[0].x=50)');run('bdUndo()');
   assert.equal(run('bd.draft?.base'),1,'undone back to the version, the draft stays under the page');
-  let picPosts=[],picSent=[];
+  assert.equal(run('bd.draft.top'),3,'still over the page');
+  assert.equal(JSON.parse(run('bdLoad("test")?.top')),3,'kept');
+  // Thrown away under the page: the page at once; a picture dropped meanwhile isn't put on the board left
+  let shows=0;ctx.show=()=>{shows++;run('bd.box.isConnected=false');};
+  run('bdDiscard()');assert.equal(shows,1,'the page shown');assert.equal(run('bd.draft'),null);
+  const n=run('bd.data.nodes.length');run('bd.latest=bd.want=3;bd.newest=3');
+  await run('bdPaste')({name:'w',type:'image/png'});
+  assert.equal(run('bd.data.nodes.length'),n,'nothing pasted on a board no longer shown');assert.equal(run('bd.draft'),null);
+  restoreOverPage();
+  let picPosts=[],picSent=[],patched=[];
   ctx.fetch=async(url,options={})=>{
-    if(options.method==='POST'){picPosts.push(options.body.get('base_version'));picSent=options.body.getAll('file').map(f=>f.name);return {ok:false,status:409};}
+    if(options.method==='POST'){picPosts.push(options.body.get('base_version'));picSent=options.body.getAll('file').map(f=>f.name);
+      return jsonReply({artifact:{id:'test',version:4,versions:[...vs,{version:4,entry:'b.canvas',files:['b.canvas','images/p.png']}],comments:[{id:'c0',done_in:1},{id:'c2',done_in:2},{id:'c3',done_in:3}]}});}
+    if(options.method==='PATCH'){patched.push(url);return jsonReply({artifact:{id:'test',version:4,versions:vs}});}
     if(url==='/api/artifacts/test')return jsonReply({artifact:{id:'test',version:3,versions:vs}});
     if(url==='/files/test/1/b.canvas')return fileReply(restoredPic);
     if(url==='/files/test/2/b.canvas')return fileReply(latestBoard);
@@ -427,16 +443,18 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
     throw Error('unexpected URL '+url);
   };
   await run('bdConflict()');
-  assert.match(flatten(modal()),/最新版 v3 はボードではないため、ボードの v2 と比べます。基準 v1 と比較：最新版 v2/,'the board under the page compared');
-  button(modal(),'上書きして保存').onclick();await flush();await flush();
+  assert.match(flatten(modal()),/最新版はボードではありません/,'not "came while saving"');
+  assert.match(flatten(modal()),/最新版 v3 はボードではないため、ボードの v2 と比べます。基準 v1 と比較：ボード v2/,'the board under the page compared');
+  button(modal(),'上書きして保存').onclick();await flush();await flush();await flush();
   assert.deepEqual(picPosts,['3'],'saved over the page');
-  assert.deepEqual(picSent,['b.canvas','images/p.png'],'with the pictures of the version restored');
-  button(modal(),'キャンセル').onclick();
-  // Thrown away under the page: the page at once; a picture dropped meanwhile isn't put on the board left
-  let shows=0;ctx.show=()=>{shows++;run('bd.box.isConnected=false');};
-  run('bdDiscard()');assert.equal(shows,1,'the page shown');assert.equal(run('bd.draft'),null);
-  const n=run('bd.data.nodes.length');run('bd.latest=bd.want=3;bd.newest=3');
-  await run('bdPaste')({name:'w',type:'image/png'});
-  assert.equal(run('bd.data.nodes.length'),n,'nothing pasted on a board no longer shown');assert.equal(run('bd.draft'),null);
+  assert.deepEqual(picSent,['b.canvas','images/p.png'],'with the pictures of the version restored, over the page\'s of the same name');
+  assert.deepEqual(patched,[],'the comments done up to the page stay done');
+  assert.equal(run('bd.draft'),null);
+  // The newest board restored over the page: nothing newer to compare, said so (not a base gone), saved over it
+  run('Object.assign(bd,{v:2,want:2,latest:3,newest:3,read:structuredClone(restoredPic),draft:null,past:[],next:[]});bdRestore()');
+  assert.equal(run('bd.draft.base'),2);
+  await run('bdConflict()');
+  assert.match(flatten(modal()),/最新版はボードではありません.*最新版はボードではないため比較できません。比較せずに上書きできます/);
+  assert.equal(button(modal(),'上書きして保存').disabled,false);button(modal(),'キャンセル').onclick();
   console.log('Board restored over a page: its pictures, compared with the board under it, kept when undone, thrown away to the page passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

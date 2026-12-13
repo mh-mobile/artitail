@@ -41,18 +41,21 @@ struct BoardDraft: Sendable, Equatable {
     var files: [String: Data] = [:]
     /// The board it was made from (none in one kept before it was there): back to it, it is no draft
     var was: Board?
+    /// Restored over a page: the latest then. Saved over it, the comments done up to it stay done, and the pictures it
+    /// shows are its base's, the latest's of the same name too
+    var top: Int?
 }
 
 /// Kept on the phone as the board's own JSON and its images (base64): a draft outlives the app being closed
 extension BoardDraft: Codable {
-    private enum Keys: String, CodingKey { case base, name, board, files, was }
+    private enum Keys: String, CodingKey { case base, name, board, files, was, top }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         self.init(base: try c.decode(Int.self, forKey: .base), name: try c.decode(String.self, forKey: .name),
                   board: try Board(c.decode(Data.self, forKey: .board)),
                   files: try c.decodeIfPresent([String: Data].self, forKey: .files) ?? [:],
-                  was: try c.decodeIfPresent(Data.self, forKey: .was).map(Board.init))
+                  was: try c.decodeIfPresent(Data.self, forKey: .was).map(Board.init), top: try c.decodeIfPresent(Int.self, forKey: .top))
     }
 
     func encode(to encoder: Encoder) throws {
@@ -62,6 +65,7 @@ extension BoardDraft: Codable {
         try c.encode(board.data(), forKey: .board)
         try c.encode(files, forKey: .files)
         try c.encodeIfPresent(was?.data(), forKey: .was)
+        try c.encodeIfPresent(top, forKey: .top)
     }
 }
 
@@ -86,13 +90,15 @@ enum BoardReviewError: LocalizedError {
 struct BoardConflictReview: Sendable {
     let request: BoardConflictRequest
     let latestVersion: Int
-    let latest: BoardChanges? // nil: nothing to compare (the base deleted, or a version no board); still to save over
+    let latest: BoardChanges? // nil: nothing to compare (the base deleted or no board, no board newer than the base under a page); still to save over
     let draft: BoardChanges?
-    /// With nothing to compare: what the draft shows of its base that the latest hasn't, sent with it (keep_files keeps
-    /// the latest's files alone: a page's)
+    /// What the draft shows of its base that the latest hasn't (a restored one's: of the same name too), sent with it
+    /// (keep_files keeps the latest's files alone: a page's)
     var carry: [String: URL] = [:]
     /// The board compared as the latest: the latest, or the newest board under a page
     var board: Int?
+    /// The latest isn't a board (a page an agent put over it)
+    var page = false
     var shared: Set<String> { Set(latest?.items.map(\.id) ?? []).intersection(draft?.items.map(\.id) ?? []) }
 }
 

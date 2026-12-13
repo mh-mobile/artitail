@@ -1210,6 +1210,7 @@ private actor PageOverBoard: Transport {
 /// v1 a board with handwriting and a group's background, v2 a board without them, v3 a page (or a board)
 private actor PagesOverBoards: Transport {
     var posted: Data?
+    var patched = 0
     var page = true
     func set(page: Bool) { self.page = page }
     func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -1218,10 +1219,15 @@ private actor PagesOverBoards: Transport {
         var body = ""
         if r.httpMethod == "POST" {
             posted = r.httpBody
+            body = #"{"artifact":{"id":"a","title":"A","entry":"b.canvas","version":4,"versions":[{"version":4,"entry":"b.canvas","files":["b.canvas"],"created":"2026-12-07T00:00:00Z"}],"comments":[{"id":"c2","version":1,"text":"x","by":"me","created":"2026-12-07T00:00:00Z","done_in":2},{"id":"c3","version":1,"text":"x","by":"me","created":"2026-12-07T00:00:00Z","done_in":3}]}}"#
+        } else if r.httpMethod == "PATCH" {
+            patched += 1
             body = #"{"artifact":{"id":"a","title":"A","entry":"b.canvas","version":4,"versions":[{"version":4,"entry":"b.canvas","files":["b.canvas"],"created":"2026-12-07T00:00:00Z"}]}}"#
         } else if path.hasSuffix("/api/artifacts/a") {
-            let top = page ? "index.html" : "b.canvas"
-            body = #"{"artifact":{"id":"a","title":"A","entry":"\#(top)","version":3,"versions":[{"version":1,"entry":"b.canvas","files":["b.canvas","handwriting/h.png","bg.png"],"created":"2026-12-07T00:00:00Z"},{"version":2,"entry":"b.canvas","files":["b.canvas"],"created":"2026-12-07T00:00:00Z"},{"version":3,"entry":"\#(top)","files":["\#(top)"],"created":"2026-12-07T00:00:00Z"}]}}"#
+            // the page published with keep_files: the board's files, bg.png too, with it
+            let top = page ? #""index.html","b.canvas","bg.png""# : #""b.canvas""#
+            let entry = page ? "index.html" : "b.canvas"
+            body = #"{"artifact":{"id":"a","title":"A","entry":"\#(entry)","version":3,"versions":[{"version":1,"entry":"b.canvas","files":["b.canvas","handwriting/h.png","bg.png"],"created":"2026-12-07T00:00:00Z"},{"version":2,"entry":"b.canvas","files":["b.canvas"],"created":"2026-12-07T00:00:00Z"},{"version":3,"entry":"\#(entry)","files":[\#(top)],"created":"2026-12-07T00:00:00Z"}]}}"#
         } else if path == "/a/v1/b.canvas" {
             body = v1
         } else if path == "/a/v2/b.canvas" {
@@ -1253,14 +1259,24 @@ private actor PagesOverBoards: Transport {
     await lib.open("a")
     lib.restore("a", BoardDraft(base: 1, name: "b.canvas", board: board), latest: 3)
     let draft = try #require(lib.drafts["a"])
-    #expect(draft.base == 1, "over a page: the version's own")
+    #expect(draft.base == 1 && draft.top == 3, "over a page: the version's own")
+    let kept = try JSONDecoder().decode(BoardDraft.self, from: JSONEncoder().encode(draft))
+    #expect(kept.top == 3, "kept on the phone")
     let request = try #require(lib.conflictRequest("a", draft: draft))
     let review = try await lib.review(request, files: URL(string: "https://files.example")!)
-    #expect(review.latest != nil && review.board == 2 && review.latestVersion == 3, "compared with the board under the page")
-    #expect(Set(review.carry.keys) == ["handwriting/h.png", "bg.png"])
+    #expect(review.latest != nil && review.board == 2 && review.latestVersion == 3 && review.page, "compared with the board under the page")
+    #expect(Set(review.carry.keys) == ["handwriting/h.png", "bg.png"], "the version's pictures, over the page's of the same name")
     _ = try await lib.saveReviewed(review)
     let sent = String(decoding: try #require(await server.posted), as: UTF8.self)
     #expect(sent.contains("PNG-BYTES") && sent.contains("BG-BYTES") && sent.contains(#"name="base_version""#))
+    #expect(await server.patched == 0, "the comments done up to the page stay done")
+    // The newest board restored over the page: nothing newer to compare, and said so (not a base gone)
+    lib.keep("a", draft: nil)
+    await lib.open("a")
+    lib.restore("a", BoardDraft(base: 2, name: "b.canvas", board: board), latest: 3)
+    let newest = try #require(lib.drafts["a"])
+    let bare = try await lib.review(try #require(lib.conflictRequest("a", draft: newest)), files: URL(string: "https://files.example")!)
+    #expect(bare.latest == nil && bare.page && bare.latestVersion == 3)
 }
 
 @MainActor @Test func boardConflictActionsRejectReplacedDrafts() async throws {

@@ -84,9 +84,9 @@ async function bdConflictRead(art, draft, signal) {
   // draft shows of its base that the latest hasn't (keep_files keeps the latest's alone): sent with it
   const board = m.versions.filter(v => /\.canvas$/i.test(v.entry)).at(-1);
   const carry = Object.keys(bdShown(draft.board, Object.fromEntries((was?.files || []).map(f => [f, 1]))))
-    .filter(f => !draft.files?.[f] && !latest.files?.includes(f));
+    .filter(f => !draft.files?.[f] && (draft.top || !latest.files?.includes(f)));
   // These two won't pass by trying again: the error names the latest, to overwrite without the comparison
-  const never = text => Object.assign(Error(text), { version: m.version, carry });
+  const never = text => Object.assign(Error(text), { version: m.version, carry, page: board !== latest });
   if (!board || board !== latest && board.version <= draft.base) throw never(t("最新版はボードではないため比較できません"));
   const read = async v => {
     if (!v || !/\.canvas$/i.test(v.entry)) throw never(t("基準版が見つからないため比較できません"));
@@ -100,6 +100,12 @@ async function bdConflictRead(art, draft, signal) {
   const baseName = cached ? draft.name : was.entry;
   return { version: m.version, board: board.version, current, name: board.entry, carry,
     remote: bdChanges(base, current, baseName, board.entry), local: bdChanges(base, draft.board, baseName, draft.name) };
+}
+
+// The latest a page (an agent's, there before the draft was saved too): said so, not "came while saving"
+function bdPageHead(head, dialog) {
+  head.textContent = t("最新版はボードではありません");
+  dialog.ariaLabel = head.textContent;
 }
 
 function bdConflict() {
@@ -118,7 +124,8 @@ function bdConflict() {
   };
   const discard = el("button", { type: "button", className: "go danger", textContent: t("下書きを捨てる"), disabled: true });
   const overwrite = el("button", { type: "button", className: "go", textContent: t("上書きして保存"), disabled: true });
-  const dialog = el("dialog", { className: "dlg board-conflict", ariaLabel: t("保存する間に新しい版が出ました") }, el("h2", { textContent: t("保存する間に新しい版が出ました") }),
+  const head = el("h2", { textContent: t("保存する間に新しい版が出ました") });
+  const dialog = el("dialog", { className: "dlg board-conflict", ariaLabel: head.textContent }, head,
     el("p", { className: "files", textContent: t("下書きはそのままです。上書きしても、出た版は版の一覧に残ります。") }),
     el("p", { className: "files", textContent: t("上書きすると、ボード全体が下書きの内容に置き換わります。変更の自動統合は行いません。") }),
     el("p", { className: "files", textContent: t("画像など別ファイルの中身は、この比較には含まれません。") }),
@@ -152,9 +159,12 @@ function bdConflict() {
     if (!dialog.open || ctl.signal.aborted) return;
     if (!valid()) return stale();
     const localKeys = new Set(result.local.map(c => c.key)), shared = new Set(result.remote.filter(r => localKeys.has(r.key)).map(r => r.key));
-    status.textContent = (result.board !== result.version ? t("最新版 v{0} はボードではないため、ボードの v{1} と比べます。", result.version, result.board) : "") +
-      t("基準 v{0} と比較：最新版 v{1} ／ 下書き。同じ対象を両方で変更：{2} 件", draft.base, result.board, shared.size);
-    content.replaceChildren(bdChangeSection(t("最新版の変更（{0} 件）", result.remote.length), result.remote, shared),
+    const page = result.board !== result.version;
+    if (page) bdPageHead(head, dialog);
+    status.textContent = page ? t("最新版 v{0} はボードではないため、ボードの v{1} と比べます。", result.version, result.board) +
+      t("基準 v{0} と比較：ボード v{1} ／ 下書き。同じ対象を両方で変更：{2} 件", draft.base, result.board, shared.size)
+      : t("基準 v{0} と比較：最新版 v{1} ／ 下書き。同じ対象を両方で変更：{2} 件", draft.base, result.board, shared.size);
+    content.replaceChildren(bdChangeSection(page ? t("ボード v{0} の変更（{1} 件）", result.board, result.remote.length) : t("最新版の変更（{0} 件）", result.remote.length), result.remote, shared),
       bdChangeSection(t("下書きの変更（{0} 件）", result.local.length), result.local, shared));
     act(result.version, result, result.carry);
   }).catch(error => {
@@ -162,6 +172,7 @@ function bdConflict() {
     status.textContent = error.message || t("ボードの変更を比較できません");
     retry.hidden = false;
     // the base deleted, or the latest no board: else the draft could only be thrown away
+    if (error.page) bdPageHead(head, dialog);
     if (Number.isInteger(error.version) && valid()) { status.textContent += t("。比較せずに上書きできます"); act(error.version, undefined, error.carry); }
   });
   return ready;

@@ -94,7 +94,7 @@ function bdLoad(art) {
   try {
     const d = JSON.parse(localStorage.getItem(bdKey(art)));
     if (d?.files !== undefined && !bdFilesOK(d.files)) delete d.files; // the board stays; a picture it shows can be pasted again
-    return d && Number.isInteger(d.base) && typeof d.name === "string" && ["undefined", "string"].includes(typeof d.was) && boardRead(JSON.stringify(d.board)) ? d : null;
+    return d && Number.isInteger(d.base) && (d.top === undefined || Number.isInteger(d.top)) && typeof d.name === "string" && ["undefined", "string"].includes(typeof d.was) && boardRead(JSON.stringify(d.board)) ? d : null;
   } catch { return null; }
 }
 
@@ -136,7 +136,7 @@ const bdEditable = () => bdOnLatest() && !bd.busy;
 function bdKeep(b, before, added) {
   const from = bd.draft || bd.undone, base = from?.base ?? bd.dataV, was = from ? from.was : before, c = canon(b);
   const files = bdShown(b, Object.assign(bd.pics ||= {}, bd.draft?.files, added));
-  bd.draft = !bdUnderPage() && (c === was || c === canon(bd.read)) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...Object.keys(files).length ? { files } : {} };
+  bd.draft = !bdUnderPage() && (c === was || c === canon(bd.read)) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...from?.top ? { top: from.top } : {}, ...Object.keys(files).length ? { files } : {} };
   bd.undone = bd.draft ? null : from;
   bd.saved = 0;
   if (!bd.draft) bd.past = [];
@@ -176,11 +176,12 @@ function bdRedo() {
 }
 // The version shown (an older one, as read) made the latest's draft, to edit and save as a new version. ponytail: its
 // pictures are the latest's (a file the latest left out isn't brought back; it never drops one a board shows). Over a
-// page, it is the draft of the version itself: drawn with its pictures, and saved over the page with them (bdConflict)
+// page, it is the draft of the version itself: drawn with its pictures, and saved over the page with them (bdConflict);
+// top: that page (the comments done up to it stay done, the board's pictures go over the page's of the same name)
 function bdRestore() {
   if (bd.draft || bd.v !== bd.want) return;
-  const top = cur?.versions?.find(x => x.version === bd.newest);
-  bd.draft = { base: top && kind(top.entry) !== "ボード" ? bd.v : bd.latest, name: bd.name, board: structuredClone(bd.read) };
+  const top = cur?.versions?.find(x => x.version === bd.newest), page = top && kind(top.entry) !== "ボード";
+  bd.draft = { base: page ? bd.v : bd.latest, ...page ? { top: top.version } : {}, name: bd.name, board: structuredClone(bd.read) };
   bdStore(bd.art, bd.draft);
   bd.past = []; bd.next = [];
   location.hash = bd.art;
@@ -897,7 +898,7 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
     conflict = r.status === 409;
     if (!r.ok && !conflict) throw new Error((await r.text()).trim() || r.status);
     if (!conflict) m = (await r.json()).artifact;
-    for (const c of over && m?.comments || []) if (c.done_in > d.base && c.done_in <= over) {
+    for (const c of over && m?.comments || []) if (c.done_in > Math.max(d.base, d.top || 0) && c.done_in <= over) {
       const x = await fetch(`/api/artifacts/${encodeURIComponent(art)}/comments/${encodeURIComponent(c.id)}`,
         { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: false }) }).catch(() => null);
       m = (x?.ok && (await x.json().catch(() => null))?.artifact) || m;
@@ -943,7 +944,7 @@ function bdBars() {
   const tip = text => ({ title: text, ariaLabel: text });
   const d = bd.draft, latest = bdOnLatest(), top = [], tools = [];
   if (d && latest) {
-    const newer = bd.newest > d.base; // newest: the latest, a page too
+    const newer = bd.newest > (d.top ?? d.base); // newest: the latest, a page too (restored over a page: that one was there)
     top.push(el("div", { className: "what" }, el("b", { textContent: t("下書き") }),
       el("span", { className: newer ? "newer" : "", textContent: newer ? t("新しい版 v{0} が出ています", bd.newest) : t("v{0} から", d.base) })),
       b("↩", bdUndo, "iconbtn undo", tip(t("取り消す"))), b("↪", bdRedo, "iconbtn redo", tip(t("やり直す"))),
