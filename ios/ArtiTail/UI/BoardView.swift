@@ -167,7 +167,8 @@ struct BoardView: View {
         .onChange(of: current?.board.edges.contains { $0.id == line } ?? false) { _, there in if !there { line = nil } } // taken off, or undone
         .sheet(item: $writing) { w in
             // cancelled: as it was (written as the app went to the background, too)
-            BoardText(text: w.text, title: w.line ? "線の文字" : current?.board.nodes.first { $0.id == w.id }?.type == "group" ? "グループの名前" : "メモ") { t in written(w, t) } cancelled: { kept in
+            let type = current?.board.nodes.first { $0.id == w.id }?.type
+            BoardText(text: w.text, title: w.line ? "線の文字" : type == "group" ? "グループの名前" : type == "file" ? "名前" : "メモ") { t in written(w, t) } cancelled: { kept in
                 if w.new { unadd(w.id) } else if kept { edit(w.put(w.text)) } // else nothing to put back (a version come meanwhile may have changed it)
                 if let from = w.from, draft?.board == from.board { library.keep(id, draft: nil) } // written as the app went away, on the one read
             }
@@ -240,6 +241,7 @@ struct BoardView: View {
             .accessibilityActions {
                 if editable {
                     if n.type == "text" || n.type == "group" { Button("書く") { write(n) } }
+                    if n.type == "file", picture(n) == nil, drawn(n) == nil { Button("名前") { write(n) } }
                     Button("つなぐ") { joining = n.id; selected = nil }
                     ForEach(current?.board.edges.filter { $0.from == n.id || $0.to == n.id } ?? []) { e in // its lines: not tapped with VoiceOver
                         Button("線の文字：\(other(e, n.id))") { writing = Writing(id: e.id, text: e.label ?? "", from: draft == nil ? stored : nil, line: true) }
@@ -582,7 +584,7 @@ struct BoardView: View {
     }
 
     private func write(_ n: Board.Node) {
-        writing = Writing(id: n.id, text: n.type == "group" ? n.label ?? "" : n.text, from: draft == nil ? stored : nil)
+        writing = Writing(id: n.id, text: n.type == "text" ? n.text : n.label ?? "", from: draft == nil ? stored : nil)
     }
 
     /// The text written goes on the board it was read from: a version come meanwhile (with no draft, the one
@@ -946,6 +948,9 @@ struct BoardView: View {
         if n.type == "text" || n.type == "group" {
             Button { write(n) } label: { Label("書く", systemImage: "pencil") }
         }
+        if n.type == "file", picture(n) == nil, drawn(n) == nil { // the name on its card
+            Button { write(n) } label: { Label("名前", systemImage: "character.cursor.ibeam") }
+        }
         if n.type == "link", let u = n.url.flatMap(URL.init(string:)), ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
             Button { openURL(u) } label: { Label("開く", systemImage: "safari") }
         }
@@ -1095,7 +1100,7 @@ private struct NodeFace: View {
                     } else if let card {
                         cardFace(card)
                     } else {
-                        Label(name, systemImage: "doc").font(.system(size: 14 * s)).padding(10 * s)
+                        Label(given ?? name, systemImage: "doc").font(.system(size: 14 * s)).padding(10 * s)
                     }
                 case "link":
                     Label(node.url ?? "", systemImage: "link").font(.system(size: 14 * s)).foregroundStyle(.tint).padding(10 * s)
@@ -1111,25 +1116,29 @@ private struct NodeFace: View {
 
     /// A file node's name: one put on the board on the web without its own folder (files/<id>/), as the page shows it
     private var name: String { (node.file ?? "").replacing(/^files\/[0-9a-f]{16}\//, with: "") }
+    /// The name given it (名前), for its file's
+    private var given: String? { node.label.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } }
 
     /// As the page's card: the cover from its top, under it the kind's symbol, the name and the kind
     private func cardFace(_ card: Card) -> some View {
         let s = scale, kind = Kind(of: name), ext = (name as NSString).pathExtension, title = (name as NSString).deletingPathExtension
         return VStack(spacing: 0) {
             if let cover = card.cover {
-                CachedImage(url: cover) { p in
-                    if let i = p.image { i.resizable().scaledToFill().background(.white) }
-                    else if p.error == nil { ProgressView() }
-                    else { Image(systemName: kind.symbol).font(.system(size: 40 * s)).foregroundStyle(.secondary) }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .clipped()
+                Color.clear // takes the room left, whatever the picture's own size (filled, it would push the card past its node)
+                    .overlay(alignment: .top) {
+                        CachedImage(url: cover) { p in
+                            if let i = p.image { i.resizable().scaledToFill().background(.white) }
+                            else if p.error == nil { ProgressView() }
+                            else { Image(systemName: kind.symbol).font(.system(size: 40 * s)).foregroundStyle(.secondary) }
+                        }
+                    }
+                    .clipped()
                 Divider()
             }
             HStack(spacing: 8 * s) {
                 Image(systemName: kind.symbol).font(.system(size: 20 * s)).foregroundStyle(Color(hex: card.color))
                 VStack(alignment: .leading, spacing: 1 * s) {
-                    Text(title.isEmpty ? name : title).font(.system(size: 14 * s, weight: .semibold)).lineLimit(1)
+                    Text(given ?? (title.isEmpty ? name : title)).font(.system(size: 14 * s, weight: .semibold)).lineLimit(1)
                     Text(kind == .file && !ext.isEmpty ? ext.uppercased() : kind.label).font(.system(size: 12 * s)).foregroundStyle(.secondary)
                 }
             }

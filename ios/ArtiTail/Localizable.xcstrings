@@ -2440,6 +2440,16 @@
         }
       }
     },
+    "名前": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
     "整列": {
       "localizations": {
         "en": {

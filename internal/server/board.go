@@ -129,7 +129,7 @@ func boardPage(d *store.Board, title, up string) []byte {
 				if isMarkdown(p) || store.IsBoard(p) {
 					q = "?render"
 				}
-				b.WriteString(`<a target="_blank" href="` + html.EscapeString(up+"./"+escapePath(p)+q) + `">` + html.EscapeString(putName.ReplaceAllString(p, "")) + `</a>`)
+				b.WriteString(`<a target="_blank" href="` + html.EscapeString(up+"./"+escapePath(p)+q) + `">` + html.EscapeString(cmp.Or(strings.TrimSpace(n.Label), putName.ReplaceAllString(p, ""))) + `</a>`)
 			}
 		case "link":
 			if u, err := url.Parse(n.URL); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {

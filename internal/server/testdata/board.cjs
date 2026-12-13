@@ -575,5 +575,19 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.deepEqual(run('bd.els.get("zip")').querySelectorAll('small').map(x=>x.textContent),['ZIP'],'a file of no kind: its extension');
   assert.equal(run('bd.els.get("zip")').querySelectorAll('img').length,0,'no cover');
   run('bd.read.nodes.pop()');
+  // A file's name (名前): on its card, found by search; written empty, its file's again
+  ctx.cur.versions=[{version:10,entry:'b.canvas',files:['b.canvas','images/p.webp',...put1.map(n=>n.file)]}];
+  const pid=JSON.stringify(put1[0].id), name=v=>{run('bdWrite('+pid+')');const ta=run('bd.plane').querySelector('textarea');ta.value=v;ta.listeners.blur();};
+  run('bdSelect('+pid+');bdBars()');
+  assert.ok(run('bd.tools').querySelectorAll('button').some(x=>x.textContent==='名前'),'名前 among a file\'s tools');
+  name('スマートグラスの動向と考察');
+  assert.equal(run('bdNode(bd.data,'+pid+').label'),'スマートグラスの動向と考察');
+  assert.equal(run('bd.els.get('+pid+')').querySelectorAll('b')[0].textContent,'スマートグラスの動向と考察','the name on its card');
+  assert.match(run('bdWords(bdNode(bd.data,'+pid+'))'),/スマートグラス.*a\.pdf/,'found by its name and its file');
+  name('  ');
+  assert.equal(run('bdNode(bd.data,'+pid+')').label,undefined,'written empty: none');
+  assert.equal(run('bd.els.get('+pid+')').querySelectorAll('b')[0].textContent,'a','its file\'s name again');
+  run('bdSelect("p");bdBars()');
+  assert.ok(!run('bd.tools').querySelectorAll('button').some(x=>x.textContent==='名前'),'not for a picture');
   console.log('Board files put: offered only on the latest board, sent with the draft in their own places, drawn as saved passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

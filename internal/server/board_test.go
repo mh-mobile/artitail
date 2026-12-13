@@ -26,6 +26,7 @@ func TestBoardRender(t *testing.T) {
 	 {"id":"abs","type":"file","x":300,"y":400,"width":200,"height":50,"file":"/etc/passwd"},
 	 {"id":"js","type":"file","x":0,"y":400,"width":200,"height":50,"file":"javascript:alert(1)"},
 	 {"id":"put","type":"file","x":0,"y":460,"width":200,"height":50,"file":"files/0123456789abcdef/r.pdf"},
+	 {"id":"named","type":"file","x":0,"y":520,"width":200,"height":50,"file":"n.md","label":"<the notes>"},
 	 {"id":"l","type":"link","x":0,"y":200,"width":250,"height":60,"url":"javascript:alert(1)"},
 	 {"id":"l2","type":"link","x":0,"y":300,"width":250,"height":60,"url":"https://example.org/?a=\"><x"},
 	 {"id":"s","type":"sticky","x":600,"y":0,"width":100,"height":100}],
@@ -53,6 +54,7 @@ func TestBoardRender(t *testing.T) {
 		`src="./pic.png"`, `href="./javascript:alert%281%29"`, `href="https://example.org/?a=&#34;&gt;&lt;x"`,
 		`--c:#ff0000`, `--c:#8b5cf6`, `stroke="#f76b15"`, `<main class="b"`,
 		`href="./files/0123456789abcdef/r.pdf">r.pdf</a>`, // put on the board: by its name
+		`href="./n.md?render">&lt;the notes&gt;</a>`,      // named (名前): by that
 	} {
 		if !strings.Contains(h, want) {
 			t.Errorf("the page lacks %s", want)

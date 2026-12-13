@@ -614,6 +614,12 @@ import UniformTypeIdentifiers
     #expect(b.edges.count == 1 && b.edges[0].from == "in" && b.edges[0].to == n && b.edges[0].id != n)
     b.setText("g", "枠")
     #expect(b.nodes[0].label == "枠" && b.nodes[0].raw["text"] == nil)
+    // A file's name on its card (名前); written empty, none (its file's)
+    var f = try Board(Data(#"{"nodes":[{"id":"f","type":"file","file":"a.pdf","x":0,"y":0,"width":100,"height":50}]}"#.utf8))
+    f.setText("f", "本")
+    #expect(f.nodes[0].label == "本" && f.nodes[0].raw["text"] == nil)
+    f.setText("f", " ")
+    #expect(f.nodes[0].raw["label"] == nil)
     // A line's words; a tap a finger's width from it picks it, past that nothing
     let e = b.edges[0].id
     b.setLabel(e, "次")

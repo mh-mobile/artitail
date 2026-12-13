@@ -378,7 +378,12 @@ struct Board: Sendable, Equatable {
 
     mutating func setText(_ id: String, _ text: String) {
         guard let i = nodes.firstIndex(where: { $0.id == id }) else { return }
-        nodes[i].raw[nodes[i].type == "group" ? "label" : "text"] = .string(text)
+        switch nodes[i].type {
+        case "group": nodes[i].raw["label"] = .string(text)
+        case "file": // the name on its card; none: its file's
+            nodes[i].raw["label"] = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : .string(text)
+        default: nodes[i].raw["text"] = .string(text)
+        }
     }
 
     /// One of presets, or nil for none

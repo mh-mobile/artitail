@@ -37,7 +37,8 @@ const canon = v => JSON.stringify(v, (_, x) => x && typeof x === "object" && !Ar
 const bdNewID = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, "0")).join("");
 const bdNode = (b, nid) => (b.nodes || []).find(n => n?.id === nid);
 const bdLine = (b, lid) => lid != null && (b.edges || []).find(e => e?.id === lid);
-const bdWords = n => String((n?.type === "group" ? n.label : n?.text ?? n?.file ?? n?.url) ?? "").trim();
+const bdWords = n => String((n?.type === "group" ? n.label : n?.type === "file" ? [n.label, n.file].filter(x => typeof x === "string").join(" ") : n?.text ?? n?.url) ?? "").trim();
+// A file node's name on its card: the one given it (名前), else its file's (without the extension)
 
 // The board shown: art (its artifact), name (its path), v (the version shown), latest, read (that version as
 // read), draft ({base, name, board}: the owner's edits, kept in this browser till saved or thrown away), data
@@ -541,7 +542,7 @@ function bdFace(n) {
       break;
     case "file": {
       const u = !boardPic(n.file) && bdFileURL(n);
-      e.append(boardPic(n.file) ? Object.assign(pic(n.file), { alt: n.file }) : u ? bdCard(n, u) : el("span", { textContent: bdName(n.file) }));
+      e.append(boardPic(n.file) ? Object.assign(pic(n.file), { alt: n.file }) : u ? bdCard(n, u) : el("span", { textContent: n.label?.trim?.() || bdName(n.file) }));
       break;
     }
     case "link": {
@@ -557,6 +558,7 @@ function bdFace(n) {
 }
 // A file node's card (a file of the version drawn, not a picture): its cover (a PDF's first page, a video's first
 // frame, the server's: none where it can't make one, as on Linux), its name and its kind
+const bdTitle = n => typeof n.label === "string" && n.label.trim() ? n.label.trim() : bdName(bdPath(n.file)).replace(/(.)\.[^./]+$/, "$1");
 const bdCover = f => /\.pdf$/i.test(f) || kind(f) === "動画";
 function bdCard(n, u) {
   const f = bdPath(n.file), k = kind(f), name = bdName(f), ext = f.match(/\.([^./]+)$/)?.[1].toUpperCase();
@@ -565,7 +567,7 @@ function bdCard(n, u) {
   return el("a", { className: "card", href: u, target: "_blank", rel: "noopener noreferrer", draggable: false },
     ...bdCover(f) ? [el("img", { className: "cover", alt: "", loading: "lazy", draggable: false, onerror: e => e.target.remove(),
       src: `/api/artifacts/${encodeURIComponent(bd.art)}/cover?v=${bd.dataV}&f=${encodeURIComponent(f)}` })] : [],
-    el("span", { className: "meta" }, ic, el("span", {}, el("b", { textContent: name.replace(/\.[^.]+$/, "") || name }),
+    el("span", { className: "meta" }, ic, el("span", {}, el("b", { textContent: bdTitle(n) }),
       el("small", { textContent: k === "ファイル" && ext ? ext : t(k) }))));
 }
 const bdPlace = (e, n) => Object.assign(e.style, { left: n.x + "px", top: n.y + "px", width: n.width + "px", height: n.height + "px" });
@@ -749,14 +751,14 @@ function bdWrite(nid, added, lid) {
     was = typeof e.label === "string" ? e.label : "";
     set = (x, v) => { const m = bdLine(x, lid); if (m) { if (v.trim()) m.label = v; else delete m.label; } };
   } else {
-    const n = bd.at.get(nid);
-    if (!n || !["text", "group"].includes(n.type)) return;
-    const key = n.type === "group" ? "label" : "text";
-    box = n;
+    const n = bd.at.get(nid), file = n?.type === "file" && !boardPic(n.file);
+    if (!n || !["text", "group"].includes(n.type) && !file) return;
+    const key = n.type === "text" ? "text" : "label"; // a file's: the name on its card, none for its file's
+    box = file ? { x: n.x, y: n.y + Math.max(0, n.height - 52), width: n.width, height: Math.min(52, n.height) } : n;
     was = typeof n[key] === "string" ? n[key] : "";
-    set = (x, v) => { const m = bdNode(x, nid); if (m) m[key] = v; };
+    set = (x, v) => { const m = bdNode(x, nid); if (!m) return; if (file && !v.trim()) delete m.label; else m[key] = v; };
   }
-  const ta = el("textarea", { className: "write", value: was, ariaLabel: t(lid !== undefined ? "線の文字" : "メモ"), spellcheck: false });
+  const ta = el("textarea", { className: "write", value: was, ariaLabel: t(lid !== undefined ? "線の文字" : bd.at.get(nid)?.type === "file" ? "名前" : "メモ"), spellcheck: false });
   bdPlace(ta, box);
   bd.plane.append(ta);
   ta.focus();
@@ -1047,6 +1049,7 @@ function bdBars() {
   else if (n) {
     tools.push(b("✕", () => bdSelect(null), "iconbtn", tip(t("選択をやめる"))));
     if (n.type === "text" || n.type === "group") tools.push(b(t("書く"), () => bdWrite(n.id)));
+    if (n.type === "file" && !boardPic(n.file)) tools.push(b(t("名前"), () => bdWrite(n.id)));
     const u = n.type === "link" ? httpURL(n.url) : bdFileURL(n);
     if (u) tools.push(el("a", { className: "btn", href: u, target: "_blank", rel: "noopener noreferrer", textContent: t("開く") }));
     tools.push(colors([n]));

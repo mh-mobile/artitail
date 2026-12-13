@@ -322,6 +322,7 @@ const EN = {
   "種類": "Kind",
   "次へ": "Next",
   "新しい成果物": "New artifact",
+  "名前": "Name",
   "このボードに置く（置いたファイルはこの先の版にも残り、ノードを消しても消えない）": "Put on this board (a file put here stays in later versions, even if its node is deleted)",
   "このボードにはもう置けません（新しい版が出たか、編集できない状態です）": "It can't be put on this board now (a newer version came, or the board can't be edited)",
   "ほかの版が先に保存されたので、置いていません。最新の版でもう一度置いてください。": "Another version was saved first, so nothing was put. Put it again on the latest version.",
