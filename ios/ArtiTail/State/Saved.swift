@@ -96,12 +96,15 @@ import Observation
 
     /// The list, changed by f and written back, in its folder (not made again: one forgotten meanwhile stays gone)
     nonisolated static func update(_ dir: URL, _ f: (inout [Item]) -> Void) throws -> [Item] {
-        try locked {
-            var items = read(dir)
-            f(&items)
-            try JSONEncoder().encode(items).write(to: dir.appending(path: "saved.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            return items
-        }
+        try locked { try write(dir, f) }
+    }
+
+    /// update's, in locked
+    fileprivate nonisolated static func write(_ dir: URL, _ f: (inout [Item]) -> Void) throws -> [Item] {
+        var items = read(dir)
+        f(&items)
+        try JSONEncoder().encode(items).write(to: dir.appending(path: "saved.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return items
     }
 
     /// One at a time: a save that ends writes from the system's thread, and a server forgotten takes its folder away
@@ -177,30 +180,31 @@ final class Downloads: NSObject, URLSessionDownloadDelegate, @unchecked Sendable
 
     /// The file of a save that ended, moved into its folder (in root) and put in its list; false if it isn't the
     /// file (an answer but 200: its body), its server isn't the one kept now (current: its folder; forgotten
-    /// meanwhile), or it couldn't be kept, listed too
-    static func keep(_ tmp: URL, status: Int?, _ note: Note, root: URL, current: String?) -> Bool {
+    /// meanwhile), or it couldn't be kept, listed too. All in one step against a forget taking the folder away
+    /// (current: read in it, as the forget's removal comes after the address goes)
+    static func keep(_ tmp: URL, status: Int?, _ note: Note, root: URL, current: () -> String?) -> Bool {
         guard status == 200 else { return false }
         let dir = root.appending(path: note.dir), to = dir.appending(path: note.item.file)
-        var moved = false
-        do {
-            try Saved.locked { // its server checked and its file moved before a forget can take the folder away
-                guard current == note.dir else { throw CocoaError(.userCancelled) }
+        return Saved.locked {
+            var moved = false
+            do {
+                guard current() == note.dir else { return false }
                 try Saved.prepare(dir)
                 try? FileManager.default.removeItem(at: to)
                 try FileManager.default.moveItem(at: tmp, to: to)
                 moved = true
                 try (to as NSURL).setResourceValue(URLFileProtection.completeUntilFirstUserAuthentication, forKey: .fileProtectionKey)
+                let i = note.item, bytes = (try? to.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+                _ = try Saved.write(dir) { items in
+                    items.removeAll { $0.id == i.id }
+                    items.insert(Saved.Item(artifact: i.artifact, version: i.version, title: i.title, entry: i.entry, bytes: bytes), at: 0)
+                }
+                return true
+            } catch {
+                if moved { try? FileManager.default.removeItem(at: to) } // not listed: not kept unseen
+                return false
             }
-            let i = note.item, bytes = (try? to.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
-            _ = try Saved.update(dir) { items in
-                items.removeAll { $0.id == i.id }
-                items.insert(Saved.Item(artifact: i.artifact, version: i.version, title: i.title, entry: i.entry, bytes: bytes), at: 0)
-            }
-        } catch {
-            if moved { try? FileManager.default.removeItem(at: to) } // not listed: not kept unseen
-            return false
         }
-        return true
     }
 
     /// Tells this server's list, if it is the one open, that a save ended
@@ -214,7 +218,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate, @unchecked Sendable
     // The file is taken away once this returns: kept before
     func urlSession(_: URLSession, downloadTask t: URLSessionDownloadTask, didFinishDownloadingTo tmp: URL) {
         guard let n = Note(t.taskDescription) else { return }
-        let ok = Downloads.keep(tmp, status: (t.response as? HTTPURLResponse)?.statusCode, n, root: Saved.root, current: Server.folder())
+        let ok = Downloads.keep(tmp, status: (t.response as? HTTPURLResponse)?.statusCode, n, root: Saved.root) { Server.folder() }
         ended(n, failure: ok ? nil : String(localized: "保存できませんでした"))
     }
 

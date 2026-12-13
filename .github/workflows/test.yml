@@ -22,3 +22,23 @@ jobs:
       - run: go test -race ./...
       - run: go test ./internal/store -run '^$' -fuzz '^FuzzCleanPath$' -fuzztime 30s
       - run: go test ./internal/store -run '^$' -fuzz '^FuzzImport$' -fuzztime 60s
+  ios:
+    # The app's tests on a simulator. Its project is made from ios/project.yml (XcodeGen), signed ad hoc: no team
+    # here, and the keychain group the share extension reads works in the simulator so signed
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The newest Xcode released on the image
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -vi beta | sort -V | tail -1)" && xcodebuild -version
+      - run: brew install xcodegen
+      - run: cd ios && xcodegen
+      - name: Tests on the newest iOS simulator's first iPhone
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          d = json.load(sys.stdin)["devices"]
+          print(max((tuple(map(int, re.findall(r"\d+", k.split("iOS-")[1]))), -i, x["udid"]) for k, v in d.items() if "SimRuntime.iOS-" in k for i, x in enumerate(v) if x["name"].startswith("iPhone"))[2])')
+          cd ios && xcodebuild test -quiet -scheme ArtiTail -destination "id=$id" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=

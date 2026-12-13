@@ -667,3 +667,23 @@ func TestCheckCommentsSpot(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A kept file is compared through, and not once the import is stopped
+func TestSameAs(t *testing.T) {
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	f, _ := w.Create("x")
+	f.Write([]byte("same bytes"))
+	w.Close()
+	r, err := zip.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "x")
+	os.WriteFile(p, []byte("same bytes"), 0o600)
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	if !sameAs(context.Background(), r.File[0], p) || sameAs(stopped, r.File[0], p) {
+		t.Error("the same bytes: same, but not once stopped")
+	}
+}

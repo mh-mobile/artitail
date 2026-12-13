@@ -42,6 +42,9 @@ import Observation
     @ObservationIgnored private var seq = 0
     /// The newest read or change of each artifact: an open whose answer comes after a newer one's is dropped
     @ObservationIgnored private var turn: [String: Int] = [:]
+    /// Changes sent and not answered, by artifact; those that overlapped another (their answers may come in another order)
+    @ObservationIgnored private var changing: [String: Int] = [:]
+    @ObservationIgnored private var overlapped: Set<String> = []
     /// The artifacts opened whose latest version the owner hasn't seen (the server says it to the owner only)
     private(set) var unread: Set<String> = []
     /// The version seen here, by artifact: read in a list read before the server heard of it
@@ -198,17 +201,17 @@ import Observation
     // MARK: changing (each answers with the artifact as it is now)
 
     func addComment(_ id: String, version: Int, at: Double?, on spot: CommentSpot? = nil, text: String) async throws {
-        put(try await api.addComment(id, version: version, at: at, on: spot, text: text))
+        try await change(id) { try await api.addComment(id, version: version, at: at, on: spot, text: text) }
     }
 
     func setDone(_ id: String, comment: String, done: Bool) async throws {
-        put(try await api.setDone(id, comment: comment, done: done))
+        try await change(id) { try await api.setDone(id, comment: comment, done: done) }
     }
 
     /// Done: off the list shown at once (a search keeps it, marked), until a new version; or back again.
     /// refresh false: the list read again later, by the caller (the cards, when closed)
     func markDone(_ id: String, latest: Int, done: Bool, refresh: Bool = true) async throws {
-        put(try await api.markDone(id, latest: latest, done: done))
+        try await change(id) { try await api.markDone(id, latest: latest, done: done) }
         if refresh { await self.refresh() }
     }
 
@@ -218,7 +221,7 @@ import Observation
     func stopAgents() async throws { try await api.stopAgents() }
 
     func deleteComment(_ id: String, comment: String) async throws {
-        put(try await api.deleteComment(id, comment: comment))
+        try await change(id) { try await api.deleteComment(id, comment: comment) }
     }
 
     /// Sends the files; the artifact made (or given a version), read into the list
@@ -376,12 +379,12 @@ import Observation
     }
 
     func edit(_ id: String, title: String?, description: String?, tags: [String]?, project: String?) async throws {
-        put(try await api.edit(id, title: title, description: description, tags: tags, project: project))
+        try await change(id) { try await api.edit(id, title: title, description: description, tags: tags, project: project) }
         await refresh()
     }
 
     func deleteVersion(_ id: String, _ v: Int) async throws {
-        put(try await api.deleteVersion(id, v))
+        try await change(id) { try await api.deleteVersion(id, v) }
         await refresh()
     }
 
@@ -391,6 +394,24 @@ import Observation
         details[id] = nil
         rows.removeAll { $0.id == id }
         await refresh()
+    }
+
+    /// A change to artifact id, its answer the artifact after it, put; changes that overlapped: none of their
+    /// answers (an older one may come last), but the artifact read again once the last ends
+    private func change(_ id: String, _ f: () async throws -> Artifact) async throws {
+        changing[id, default: 0] += 1
+        if changing[id, default: 0] > 1 { overlapped.insert(id) }
+        var answer: Result<Artifact, any Error>
+        do { answer = .success(try await f()) } catch { answer = .failure(error) }
+        changing[id, default: 1] -= 1
+        if changing[id] == 0 {
+            changing[id] = nil
+            if overlapped.remove(id) != nil {
+                await open(id)
+                if let a = details[id] { put(a) } // its row too
+            } else if case let .success(a) = answer { put(a) }
+        }
+        _ = try answer.get()
     }
 
     private func put(_ a: Artifact) {

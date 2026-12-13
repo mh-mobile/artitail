@@ -341,7 +341,7 @@ func (s *Store) ImportContext(ctx context.Context, r io.ReaderAt, size int64, ke
 
 // sameAs says whether zip entry zf holds the bytes of file p, read through (a CRC-32 alike isn't the same file;
 // and so zf is checked as if it were put back).
-func sameAs(zf *zip.File, p string) bool {
+func sameAs(ctx context.Context, zf *zip.File, p string) bool {
 	r, err := zf.Open()
 	if err != nil {
 		return false
@@ -353,7 +353,7 @@ func sameAs(zf *zip.File, p string) bool {
 	}
 	defer f.Close()
 	a, b := make([]byte, 64<<10), make([]byte, 64<<10)
-	for {
+	for ctx.Err() == nil { // an import stopped: not read through first (a large video, kept in many versions)
 		n, rerr := io.ReadFull(r, a)
 		if m, _ := io.ReadFull(f, b[:n]); m != n || !bytes.Equal(a[:n], b[:n]) {
 			return false
@@ -365,6 +365,7 @@ func sameAs(zf *zip.File, p string) bool {
 			return false
 		}
 	}
+	return false
 }
 
 func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip.File, keepComments bool) error {
@@ -454,7 +455,7 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 				return fmt.Errorf("v%d: %q is missing", v.Version, f)
 			}
 			dst := filepath.Join(tmp, fmt.Sprintf("v%d", v.Version), filepath.FromSlash(p))
-			if kept(i, f) && sameAs(zf, filepath.Join(tmp, fmt.Sprintf("v%d", m.Versions[i-1].Version), filepath.FromSlash(p))) {
+			if kept(i, f) && sameAs(ctx, zf, filepath.Join(tmp, fmt.Sprintf("v%d", m.Versions[i-1].Version), filepath.FromSlash(p))) {
 				if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 					return err
 				}

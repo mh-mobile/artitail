@@ -641,7 +641,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	}
 
 	now := time.Now().UTC()
-	m = &Meta{Created: now, Creator: in.Creator}
+	m = &Meta{Created: now, Creator: in.Creator, CreatorBot: in.Bot}
 	if id != "" {
 		if m, err = s.get(id); err != nil {
 			return nil, err

@@ -812,11 +812,11 @@ import UniformTypeIdentifiers
     try Data("video".utf8).write(to: tmp)
     let note = Downloads.Note(item: Saved.Item(artifact: "a1", version: 3, title: "T", entry: "c.mp4", bytes: 0), dir: "host")
     let back = try #require(Downloads.Note(String(decoding: JSONEncoder().encode(note), as: UTF8.self))) // as the task's description
-    #expect(!Downloads.keep(tmp, status: 404, back, root: root, current: "host"))
-    #expect(!Downloads.keep(tmp, status: 200, back, root: root, current: nil)) // its server forgotten meanwhile
-    #expect(!Downloads.keep(tmp, status: 200, back, root: root, current: "other"))
+    #expect(!Downloads.keep(tmp, status: 404, back, root: root, current: { "host" }))
+    #expect(!Downloads.keep(tmp, status: 200, back, root: root, current: { nil })) // its server forgotten meanwhile
+    #expect(!Downloads.keep(tmp, status: 200, back, root: root, current: { "other" }))
     #expect(!FileManager.default.fileExists(atPath: root.appending(path: "host").path(percentEncoded: false)))
-    #expect(Downloads.keep(tmp, status: 200, back, root: root, current: "host"))
+    #expect(Downloads.keep(tmp, status: 200, back, root: root, current: { "host" }))
     let s = Saved(dir: root.appending(path: "host"))
     #expect(s.items.map(\.id) == ["a1/v3"] && s.items.first?.bytes == 5)
     #expect(try String(contentsOf: try #require(s.local("a1", 3)), encoding: .utf8) == "video")
@@ -825,8 +825,53 @@ import UniformTypeIdentifiers
     try FileManager.default.createDirectory(at: root.appending(path: "full/saved.json"), withIntermediateDirectories: true)
     try Data("video".utf8).write(to: tmp)
     let full = Downloads.Note(item: note.item, dir: "full")
-    #expect(!Downloads.keep(tmp, status: 200, full, root: root, current: "full"))
+    #expect(!Downloads.keep(tmp, status: 200, full, root: root, current: { "full" }))
     #expect(!FileManager.default.fileExists(atPath: root.appending(path: "full/\(note.item.file)").path(percentEncoded: false)))
+}
+
+/// A forget while a save ends: the address is read under the lock the forget's removal takes, not before it
+@Test func savedVideoNotKeptPastAForget() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "saved root \(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let tmp = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data("video".utf8).write(to: tmp)
+    let note = Downloads.Note(item: Saved.Item(artifact: "a1", version: 3, title: "T", entry: "c.mp4", bytes: 0), dir: "host")
+    final class Box: @unchecked Sendable { var dir: String? = "host"; var kept = true }
+    let box = Box(), done = DispatchSemaphore(value: 0)
+    Saved.locked { // the forget: its address gone, then its folder removed under the lock
+        DispatchQueue.global().async { box.kept = Downloads.keep(tmp, status: 200, note, root: root) { box.dir }; done.signal() }
+        Thread.sleep(forTimeInterval: 0.2) // the save ending, waiting
+        box.dir = nil
+    }
+    done.wait()
+    #expect(!box.kept && !FileManager.default.fileExists(atPath: root.appending(path: "host").path(percentEncoded: false)))
+}
+
+/// Two changes to one artifact at once: neither answer is put (the older may come last), the artifact is read
+/// again once both end
+@MainActor @Test func overlappingChangesReadAgain() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var n = 0
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            var title = "read"
+            if r.httpMethod != "GET" {
+                n += 1
+                title = n == 1 ? "old" : "new"
+                if n == 1 { try await Task.sleep(for: .milliseconds(300)) }
+            }
+            let body = #"{"artifact":{"id":"a","title":"\#(title)","entry":"i.html","version":1,"versions":[]}}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: Server()))
+    async let first: Void = lib.setDone("a", comment: "c1", done: true)
+    try await Task.sleep(for: .milliseconds(50))
+    try await lib.setDone("a", comment: "c2", done: true)
+    #expect(lib.details["a"] == nil) // the first not answered yet: nothing put
+    try await first
+    #expect(lib.details["a"]?.title == "read")
+    try await lib.setDone("a", comment: "c3", done: true) // alone: its answer put
+    #expect(lib.details["a"]?.title == "new")
 }
 
 /// Two reads of one artifact at once (a change heard of, and the screen's): the older answer, come last, doesn't
