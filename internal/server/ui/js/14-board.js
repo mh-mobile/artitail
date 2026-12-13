@@ -177,7 +177,7 @@ function bdRedo() {
 // The version shown (an older one, as read) made the latest's draft, to edit and save as a new version. ponytail: its
 // pictures are the latest's (a file the latest left out isn't brought back; it never drops one a board shows). Over a
 // page, it is the draft of the version itself: drawn with its pictures, and saved over the page with them (bdConflict);
-// top: that page (the comments done up to it stay done, the board's pictures go over the page's of the same name)
+// top: that page (the comments done up to it stay done, the banner says the draft is from the old version)
 function bdRestore() {
   if (bd.draft || bd.v !== bd.want) return;
   const top = cur?.versions?.find(x => x.version === bd.newest), page = top && kind(top.entry) !== "ボード";

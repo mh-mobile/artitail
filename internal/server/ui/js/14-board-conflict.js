@@ -81,10 +81,10 @@ async function bdConflictRead(art, draft, signal) {
   const latest = m?.versions?.find(v => v.version === m.version), was = m?.versions?.find(v => v.version === draft.base);
   if (m?.id !== art || !latest || !Number.isInteger(m.version)) throw Error(t("ボードの変更を比較できません"));
   // Compared with the newest board (a page over it: the board under it), saved over the latest. The pictures the
-  // draft shows of its base that the latest hasn't (keep_files keeps the latest's alone): sent with it
+  // draft shows of its base go with it (keep_files keeps the latest's alone): a board's of the same name win, a page's don't
   const board = m.versions.filter(v => /\.canvas$/i.test(v.entry)).at(-1);
   const carry = Object.keys(bdShown(draft.board, Object.fromEntries((was?.files || []).map(f => [f, 1]))))
-    .filter(f => !draft.files?.[f] && (draft.top || !latest.files?.includes(f)));
+    .filter(f => !draft.files?.[f] && f !== draft.name && (board !== latest || !latest.files?.includes(f)));
   // These two won't pass by trying again: the error names the latest, to overwrite without the comparison
   const never = text => Object.assign(Error(text), { version: m.version, carry, page: board !== latest });
   if (!board || board !== latest && board.version <= draft.base) throw never(t("最新版はボードではないため比較できません"));
@@ -103,8 +103,8 @@ async function bdConflictRead(art, draft, signal) {
 }
 
 // The latest a page (an agent's, there before the draft was saved too): said so, not "came while saving"
-function bdPageHead(head, dialog) {
-  head.textContent = t("最新版はボードではありません");
+function bdConflictHead(head, dialog, page) {
+  head.textContent = t(page ? "最新版はボードではありません" : "保存する間に新しい版が出ました");
   dialog.ariaLabel = head.textContent;
 }
 
@@ -124,12 +124,13 @@ function bdConflict() {
   };
   const discard = el("button", { type: "button", className: "go danger", textContent: t("下書きを捨てる"), disabled: true });
   const overwrite = el("button", { type: "button", className: "go", textContent: t("上書きして保存"), disabled: true });
-  const head = el("h2", { textContent: t("保存する間に新しい版が出ました") });
-  const dialog = el("dialog", { className: "dlg board-conflict", ariaLabel: head.textContent }, head,
+  const head = el("h2");
+  const dialog = el("dialog", { className: "dlg board-conflict" }, head,
     el("p", { className: "files", textContent: t("下書きはそのままです。上書きしても、出た版は版の一覧に残ります。") }),
     el("p", { className: "files", textContent: t("上書きすると、ボード全体が下書きの内容に置き換わります。変更の自動統合は行いません。") }),
     el("p", { className: "files", textContent: t("画像など別ファイルの中身は、この比較には含まれません。") }),
     status, content, el("div", { className: "row" }, cancel, retry, discard, overwrite));
+  bdConflictHead(head, dialog, bdUnderPage()); // as known here, till the server says
   // version: the latest seen (result: as compared)
   const act = (version, result, carry) => {
     overwrite.disabled = discard.disabled = false;
@@ -160,7 +161,7 @@ function bdConflict() {
     if (!valid()) return stale();
     const localKeys = new Set(result.local.map(c => c.key)), shared = new Set(result.remote.filter(r => localKeys.has(r.key)).map(r => r.key));
     const page = result.board !== result.version;
-    if (page) bdPageHead(head, dialog);
+    bdConflictHead(head, dialog, page);
     status.textContent = page ? t("最新版 v{0} はボードではないため、ボードの v{1} と比べます。", result.version, result.board) +
       t("基準 v{0} と比較：ボード v{1} ／ 下書き。同じ対象を両方で変更：{2} 件", draft.base, result.board, shared.size)
       : t("基準 v{0} と比較：最新版 v{1} ／ 下書き。同じ対象を両方で変更：{2} 件", draft.base, result.board, shared.size);
@@ -172,7 +173,7 @@ function bdConflict() {
     status.textContent = error.message || t("ボードの変更を比較できません");
     retry.hidden = false;
     // the base deleted, or the latest no board: else the draft could only be thrown away
-    if (error.page) bdPageHead(head, dialog);
+    if (error.page !== undefined) bdConflictHead(head, dialog, error.page);
     if (Number.isInteger(error.version) && valid()) { status.textContent += t("。比較せずに上書きできます"); act(error.version, undefined, error.carry); }
   });
   return ready;

@@ -335,17 +335,17 @@ import Observation
         let a = try await api.artifact(request.artifact).artifact
         guard a.id == request.artifact, let latest = a.at(a.version) else { throw BoardReviewError.unavailable }
         // Compared with the newest board (a page over it: the board under it), saved over the latest. The pictures the
-        // draft shows of its base that the latest hasn't (keep_files keeps the latest's files alone) go with it
+        // draft shows of its base go with it (keep_files keeps the latest's files alone): a board's of the same name win, a page's don't
         let was = a.at(request.draft.base)
         let newest = a.versions.filter { Kind(of: $0.entry) == .board }.max { $0.version < $1.version }
         var carry: [String: URL] = [:]
-        for f in was?.files ?? [] where request.draft.board.shows(f) && request.draft.files[f] == nil && (request.draft.top != nil || !latest.files.contains(f)) {
+        for f in was?.files ?? [] where request.draft.board.shows(f) && request.draft.files[f] == nil && f != request.draft.name && (Kind(of: latest.entry) != .board || !latest.files.contains(f)) {
             carry[f] = fileURL(files, request.artifact, request.draft.base, f)
         }
         // Won't pass by trying again: no comparison, but the draft can still be saved over the latest (not only thrown away)
         guard let base = was, Kind(of: base.entry) == .board, let newest, newest == latest || newest.version > base.version else {
             guard isCurrent(request) else { throw BoardReviewError.stale }
-            return BoardConflictReview(request: request, latestVersion: latest.version, latest: nil, draft: nil, carry: carry, page: Kind(of: latest.entry) != .board)
+            return BoardConflictReview(request: request, latestVersion: latest.version, latest: nil, draft: nil, carry: carry, page: Kind(of: latest.entry) != .board && was.map { Kind(of: $0.entry) == .board } == true)
         }
         func read(_ version: VersionInfo) async throws -> Board {
             let text = try await api.text(fileURL(files, request.artifact, version.version, version.entry))

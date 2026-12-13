@@ -456,5 +456,38 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   await run('bdConflict()');
   assert.match(flatten(modal()),/最新版はボードではありません.*最新版はボードではないため比較できません。比較せずに上書きできます/);
   assert.equal(button(modal(),'上書きして保存').disabled,false);button(modal(),'キャンセル').onclick();
+  // Unread, it is still a page over it, not "came while saving"
+  restoreOverPage();ctx.fetch=async()=>{throw Error('offline')};
+  await run('bdConflict()');assert.match(flatten(modal()),/最新版はボードではありません.*offline/);button(modal(),'キャンセル').onclick();
+  // Over the page too, the board's own file node isn't sent twice (the server refuses the save)
+  run('bdEdit(b=>b.nodes.push({id:"self",type:"file",file:bd.draft.name,x:20,y:0,width:10,height:10}))');
+  picPosts=[];ctx.fetch=async(url,options={})=>{
+    if(options.method==='POST'){picPosts.push(options.body.get('base_version'));picSent=options.body.getAll('file').map(f=>f.name);return {ok:false,status:409};}
+    if(url==='/api/artifacts/test')return jsonReply({artifact:{id:'test',version:3,versions:vs}});
+    if(url==='/files/test/1/b.canvas')return fileReply(restoredPic);
+    if(url==='/files/test/2/b.canvas')return fileReply(latestBoard);
+    if(url==='/files/test/1/images/p.png')return {ok:true,status:200,blob:async()=>new Blob(['png'],{type:'image/png'})};
+    throw Error('unexpected URL '+url);
+  };
+  await run('bdConflict()');button(modal(),'上書きして保存').onclick();await flush();await flush();
+  assert.deepEqual(picPosts,['3']);assert.deepEqual(picSent,['b.canvas','images/p.png'],'the board once');
+  button(modal(),'キャンセル').onclick();
+  // A board put over the page since: its pictures of the same name win (as over any board), and a comment done in it
+  // is opened again (those done up to the page stay done)
+  const v4=[...vs,{version:4,entry:'b.canvas',files:['b.canvas','images/p.png']}];picPosts=[];picSent=[];patched=[];
+  ctx.fetch=async(url,options={})=>{
+    if(options.method==='POST'){picPosts.push(options.body.get('base_version'));picSent=options.body.getAll('file').map(f=>f.name);
+      return jsonReply({artifact:{id:'test',version:5,versions:[...v4,{version:5,entry:'b.canvas',files:['b.canvas','images/p.png']}],comments:[{id:'c2',done_in:2},{id:'c3',done_in:3},{id:'c4',done_in:4}]}});}
+    if(options.method==='PATCH'){patched.push(url);return jsonReply({artifact:{id:'test',version:5,versions:v4}});}
+    if(url==='/api/artifacts/test')return jsonReply({artifact:{id:'test',version:4,versions:v4}});
+    if(url==='/files/test/1/b.canvas')return fileReply(restoredPic);
+    if(url==='/files/test/4/b.canvas')return fileReply(latestBoard);
+    throw Error('unexpected URL '+url);
+  };
+  await run('bdConflict()');
+  assert.match(flatten(modal()),/保存する間に新しい版が出ました/,'a board came over the page');
+  button(modal(),'上書きして保存').onclick();await flush();await flush();await flush();
+  assert.deepEqual(picPosts,['4']);assert.deepEqual(picSent,['b.canvas'],'the newer board\'s picture kept, the board once');
+  assert.equal(patched.length,1,'only the comment done after the page');assert.match(patched[0],/c4/);
   console.log('Board restored over a page: its pictures, compared with the board under it, kept when undone, thrown away to the page passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

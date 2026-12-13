@@ -41,8 +41,8 @@ struct BoardDraft: Sendable, Equatable {
     var files: [String: Data] = [:]
     /// The board it was made from (none in one kept before it was there): back to it, it is no draft
     var was: Board?
-    /// Restored over a page: the latest then. Saved over it, the comments done up to it stay done, and the pictures it
-    /// shows are its base's, the latest's of the same name too
+    /// Restored over a page: the latest then. Saved over it, the comments done up to it stay done; till then the banner
+    /// says it is from its base, not that a newer version came
     var top: Int?
 }
 
@@ -92,12 +92,12 @@ struct BoardConflictReview: Sendable {
     let latestVersion: Int
     let latest: BoardChanges? // nil: nothing to compare (the base deleted or no board, no board newer than the base under a page); still to save over
     let draft: BoardChanges?
-    /// What the draft shows of its base that the latest hasn't (a restored one's: of the same name too), sent with it
-    /// (keep_files keeps the latest's files alone: a page's)
+    /// What the draft shows of its base, sent with it (keep_files keeps the latest's files alone): those the latest has
+    /// too only over a page (its files aren't the board's)
     var carry: [String: URL] = [:]
     /// The board compared as the latest: the latest, or the newest board under a page
     var board: Int?
-    /// The latest isn't a board (a page an agent put over it)
+    /// The latest isn't a board (a page an agent put over it); with nothing compared, the reason (not a base missing)
     var page = false
     var shared: Set<String> { Set(latest?.items.map(\.id) ?? []).intersection(draft?.items.map(\.id) ?? []) }
 }
