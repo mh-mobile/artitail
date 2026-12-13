@@ -54,7 +54,7 @@ struct ArtifactView: View {
                 .sheet(isPresented: $editing) { EditSheet(artifact: a) }
                 .sheet(isPresented: $diffing) { DiffView(id: a.id, version: ver.version) }
                 .adding($add, versionOf: VersionTarget(id: a.id, title: a.title), project: a.project) { added in
-                    if added.id == a.id { version = added.version } else { select(added.id) } // its new version (a page over a draft's board, too), or a new one
+                    if added.id == a.id { version = home(added) == added.version ? nil : added.version } else { select(added.id) } // its new version (pinned: a page over a draft's board), or a new one
                 }
                 .confirmationDialog("「\(a.title)」を削除しますか？", isPresented: $askDelete, titleVisibility: .visible) {
                     if a.versions.count > 1 {
