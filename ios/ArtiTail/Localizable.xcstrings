@@ -564,6 +564,16 @@
         }
       }
     },
+    "新しい版では、ボードもほかのファイルも全部入れ替わります。今の版は版の一覧に残ります。タイトルやタグはそのままです。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A new version replaces the board and all its other files. This version stays in the version list. The title and tags stay."
+          }
+        }
+      }
+    },
     "新しい版では、ファイルが全部入れ替わります。タイトルやタグはそのままです。": {
       "localizations": {
         "en": {

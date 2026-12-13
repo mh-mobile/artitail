@@ -108,6 +108,7 @@ const EN = {
   "、": ", ",
   " ほか": " and more",
   "「{0}」の新しい版（ファイルは全部入れ替わる）": "A new version of “{0}” (all its files are replaced)",
+  "「{0}」の新しい版（ボードもほかのファイルも入れ替わる。今の版は版の一覧に残る）": "A new version of “{0}” (the board and its other files are replaced; this version stays in the version list)",
   "追加できませんでした：": "Couldn't add: ",
   "追加できるファイルがありません（. で始まる名前は送りません）": "No files to add (names starting with . aren't sent)",
   "送れませんでした。Tailscale の接続を確認してください。": "Couldn't send. Check the Tailscale connection.",

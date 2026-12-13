@@ -490,4 +490,17 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.deepEqual(picPosts,['4']);assert.deepEqual(picSent,['b.canvas'],'the newer board\'s picture kept, the board once');
   assert.equal(patched.length,1,'only the comment done after the page');assert.match(patched[0],/c4/);
   console.log('Board restored over a page: its pictures, compared with the board under it, kept when undone, thrown away to the page passed.');
+
+  // A file node's other file opens in a tab (Markdown and boards as pages); one not in the version, or outside it, doesn't
+  const shelf={nodes:[{id:'f1',type:'file',file:'files/a.pdf',x:0,y:0,width:10,height:10},{id:'f2',type:'file',file:'notes.md',x:20,y:0,width:10,height:10},
+    {id:'f3',type:'file',file:'gone.pdf',x:40,y:0,width:10,height:10},{id:'f4',type:'file',file:'../x.pdf',x:60,y:0,width:10,height:10}]};
+  ctx.cur={id:'test',version:5,versions:[{version:5,entry:'b.canvas',files:['b.canvas','files/a.pdf','notes.md','../x.pdf']}]};ctx.shelf=shelf;
+  run('Object.assign(bd,{v:5,want:5,latest:5,newest:5,read:structuredClone(shelf),draft:null,past:[],next:[],busy:false});bd.box.isConnected=true;bdShow()');
+  const hrefs=id=>run('bd.els.get('+JSON.stringify(id)+')').querySelectorAll('a').map(x=>x.href);
+  assert.deepEqual(hrefs('f1'),['/files/test/5/files/a.pdf']);
+  assert.deepEqual(hrefs('f2'),['/files/test/5/notes.md?render'],'Markdown as a page');
+  assert.deepEqual(hrefs('f3'),[],'not in the version');assert.deepEqual(hrefs('f4'),[],'outside the version');
+  run('bdSelect("f1")');
+  run('bdBars()');assert.ok(run('bd.tools').querySelectorAll('a').some(x=>x.href==='/files/test/5/files/a.pdf'&&x.textContent==='開く'),'Open among the tools');
+  console.log('Board file nodes: other files open in a tab, Markdown as a page, missing or outside ones not passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -8,6 +8,13 @@ const boardColor = c => typeof c !== "string" ? "" : Object.hasOwn(BOARD_PRESETS
 const isNum = v => typeof v === "number" && Number.isFinite(v);
 // A file node's picture: an image of the version, by its path from the version's top (as the app's picture())
 const boardPic = f => typeof f === "string" && !!f && !f.startsWith("/") && !f.split("/").includes("..") && kind(f) === "画像" && !/\.svg$/i.test(f);
+// A file node's other file, in the version drawn: opened in a tab, Markdown and boards as pages (as board.go links it)
+const bdFileURL = n => {
+  const f = n?.type === "file" ? n.file : "";
+  if (typeof f !== "string" || !f || f.startsWith("/") || f.split("/").includes("..") || boardPic(f)) return "";
+  if (!cur?.versions?.find(v => v.version === bd.dataV)?.files?.includes(f)) return "";
+  return fileURL(bd.art, bd.dataV, f) + (/\.(md|markdown|canvas)$/i.test(f) ? "?render" : "");
+};
 const httpURL = s => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) && u.host ? u.href : ""; } catch { return ""; } };
 const svgEl = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
 // Keys in order, two spaces: one text for one board (compared, kept and saved; as edit_board writes it)
@@ -517,7 +524,12 @@ function bdFace(n) {
       if (boardPic(n.background)) e.append(Object.assign(pic(n.background), { className: "bg" }));
       if (typeof n.label === "string") e.append(el("b", { textContent: n.label }));
       break;
-    case "file": e.append(boardPic(n.file) ? Object.assign(pic(n.file), { alt: n.file }) : el("span", { textContent: String(n.file ?? "") })); break;
+    case "file": {
+      const u = !boardPic(n.file) && bdFileURL(n);
+      e.append(boardPic(n.file) ? Object.assign(pic(n.file), { alt: n.file })
+        : u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", textContent: n.file, draggable: false }) : el("span", { textContent: String(n.file ?? "") }));
+      break;
+    }
     case "link": {
       const u = httpURL(n.url);
       e.append(u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", textContent: n.url, draggable: false }) : el("span", { textContent: String(n.url ?? "") }));
@@ -1002,7 +1014,7 @@ function bdBars() {
   else if (n) {
     tools.push(b("✕", () => bdSelect(null), "iconbtn", tip(t("選択をやめる"))));
     if (n.type === "text" || n.type === "group") tools.push(b(t("書く"), () => bdWrite(n.id)));
-    const u = n.type === "link" && httpURL(n.url);
+    const u = n.type === "link" ? httpURL(n.url) : bdFileURL(n);
     if (u) tools.push(el("a", { className: "btn", href: u, target: "_blank", rel: "noopener noreferrer", textContent: t("開く") }));
     tools.push(colors([n]));
     tools.push(b(t("つなぐ"), () => { bd.joining = n.id; bd.sel = null; bdMarks(); bdBars(); }));
@@ -1015,7 +1027,7 @@ function bdBars() {
   // Put in again only when what they show changes: a menu open stays open, and a click that ends the writing of a
   // note (its blur redraws) still lands on what it was pressed on
   const k1 = JSON.stringify([bdUnstored.has(bd.art), d && latest && [d.base, bd.latest, bd.newest, !!bd.busy, !!d.files], !d && latest && bd.next.length > 0, bd.saved]);
-  const k2 = JSON.stringify([latest || [!!d, bd.latest, bd.v === bd.want], !!bd.busy, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), line && [line.id, line.fromEnd, line.toEnd, line.color], n && [n.id, n.type, n.url, n.color],
+  const k2 = JSON.stringify([latest || [!!d, bd.latest, bd.v === bd.want], !!bd.busy, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), line && [line.id, line.fromEnd, line.toEnd, line.color], n && [n.id, n.type, n.url, n.file, n.color],
     n && (bd.data.edges || []).some(e => e && (e.fromNode === n.id || e.toNode === n.id))]);
   if (k1 !== bd.k1) { bd.k1 = k1; bd.top.replaceChildren(...top); bd.top.hidden = !top.length; }
   const undo = bd.top.querySelector(".undo"); // set in place: the first edit doesn't put the bar in again

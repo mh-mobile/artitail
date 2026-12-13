@@ -28,6 +28,7 @@ struct BoardView: View {
 
     @State private var stored: BoardDraft? // the version shown, as read (base: its number)
     @State private var failed: String?
+    @State private var opened: OpenedFile? // a file node's other file, opened
     @State private var attempt = 0 // もう一度: read again
     @State private var asked = "" // the version (and attempt) being read: what comes for another isn't kept
     @State private var scale: CGFloat = 1
@@ -172,6 +173,13 @@ struct BoardView: View {
             }
         }
         .fullScreenCover(isPresented: $inking) { BoardInk { png, size in ink(png, size) } }
+        .sheet(item: $opened) { f in
+            NavigationStack {
+                WebView(url: f.url).ignoresSafeArea(edges: .bottom)
+                    .navigationTitle(f.name).navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { opened = nil } } }
+            }
+        }
         .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil, pick: pick) }
         .sheet(item: $conflict) { request in
             BoardConflictSheet(request: request, files: files) { review in
@@ -255,6 +263,14 @@ struct BoardView: View {
         guard n.type == "file", let f = n.file, let v = current?.base, !f.hasPrefix("/"),
               !f.split(separator: "/").contains(".."), Kind(of: f) == .image, !f.lowercased().hasSuffix(".svg") else { return nil }
         return fileURL(files, id, v, f)
+    }
+
+    /// A file node's other file, in the version shown: opened in the app, Markdown and boards as pages (as board.go links it)
+    private func opening(_ n: Board.Node) -> URL? {
+        guard n.type == "file", let f = n.file, let v = current?.base, !f.hasPrefix("/"), !f.split(separator: "/").contains(".."),
+              picture(n) == nil, library.details[id]?.at(v)?.files.contains(f) == true else { return nil }
+        let u = fileURL(files, id, v, f)
+        return [.doc, .board].contains(Kind(of: f)) ? u.appending(queryItems: [URLQueryItem(name: "render", value: nil)]) : u
     }
 
     /// Handwriting not saved yet: the draft's own picture
@@ -932,6 +948,9 @@ struct BoardView: View {
         if n.type == "link", let u = n.url.flatMap(URL.init(string:)), ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
             Button { openURL(u) } label: { Label("開く", systemImage: "safari") }
         }
+        if let u = opening(n), let f = n.file {
+            Button { opened = OpenedFile(url: u, name: (f as NSString).lastPathComponent) } label: { Label("開く", systemImage: "doc.viewfinder") }
+        }
         colors([n])
         Button { joining = n.id; selected = nil } label: { Label("つなぐ", systemImage: "arrow.right") }
         Button { next(n.id) } label: { Label("次のメモ", systemImage: "arrow.turn.down.right") }
@@ -941,6 +960,12 @@ struct BoardView: View {
         }
         Button(role: .destructive) { delete(n) } label: { Label("削除", systemImage: "trash") }
     }
+}
+
+private struct OpenedFile: Identifiable {
+    let url: URL
+    let name: String
+    var id: URL { url }
 }
 
 /// A tool's icon in a 44-point square, its name for VoiceOver (a bare icon button is the icon's size)

@@ -287,7 +287,10 @@ private struct UploadSheet: View {
                         }
                     }
                 } else {
-                    Text("新しい版では、ファイルが全部入れ替わります。タイトルやタグはそのままです。").font(.footnote).foregroundStyle(.secondary)
+                    // a board replaced too: said so
+                    (versionOf.flatMap { library.details[$0.id] }.map { Kind(of: $0.at(nil)?.entry ?? "") == .board } ?? false
+                        ? Text("新しい版では、ボードもほかのファイルも全部入れ替わります。今の版は版の一覧に残ります。タイトルやタグはそのままです。")
+                        : Text("新しい版では、ファイルが全部入れ替わります。タイトルやタグはそのままです。")).font(.footnote).foregroundStyle(.secondary)
                 }
                 if let progress {
                     ProgressView(value: progress) { Text("送っています…") }
