@@ -874,6 +874,37 @@ import UniformTypeIdentifiers
     #expect(lib.details["a"]?.title == "new")
 }
 
+/// The read after overlapping changes, overtaken by the screen's newer read: it doesn't put the artifact it had
+/// again, which would leave the newer read's answer unput
+@MainActor @Test func readAfterChangesLeavesANewerRead() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var posts = 0, gets = 0
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            var title: String
+            if r.httpMethod == "GET" {
+                gets += 1
+                title = ["first", "read", "newest"][min(gets, 3) - 1]
+                try await Task.sleep(for: .milliseconds([0, 200, 500][min(gets, 3) - 1]))
+            } else {
+                posts += 1
+                title = "changed"
+                if posts == 1 { try await Task.sleep(for: .milliseconds(400)) }
+            }
+            let body = #"{"artifact":{"id":"a","title":"\#(title)","entry":"i.html","version":1,"versions":[]}}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: Server()))
+    await lib.open("a")
+    async let first: Void = lib.setDone("a", comment: "c1", done: true)
+    try await Task.sleep(for: .milliseconds(50))
+    try await lib.setDone("a", comment: "c2", done: true)
+    try await Task.sleep(for: .milliseconds(400)) // the first answered, the read after it under way
+    await lib.open("a") // the screen's, answered after that read
+    try await first
+    #expect(lib.details["a"]?.title == "newest")
+}
+
 /// Two reads of one artifact at once (a change heard of, and the screen's): the older answer, come last, doesn't
 /// put the artifact back as it was
 @MainActor @Test func openKeepsTheNewest() async throws {
@@ -888,10 +919,10 @@ import UniformTypeIdentifiers
         }
     }
     let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: Server()))
-    async let first: Void = lib.open("a")
+    async let first = lib.open("a")
     try await Task.sleep(for: .milliseconds(50))
     await lib.open("a")
-    await first
+    _ = await first
     #expect(lib.details["a"]?.version == 2)
 }
 

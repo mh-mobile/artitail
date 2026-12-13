@@ -154,24 +154,27 @@ import Observation
         hits.merge(p.hits ?? [:]) { $1 }
     }
 
-    func open(_ id: String) async {
+    /// The artifact read and put, if this read is still the newest
+    @discardableResult func open(_ id: String) async -> Artifact? {
         turn[id, default: 0] += 1
         let t = turn[id]
         do {
             let r = try await api.artifact(id)
-            guard turn[id] == t else { return }
+            guard turn[id] == t else { return nil }
             details[id] = r.artifact
             related[id] = r.related ?? []
             if r.unread == true, (seenHere[id] ?? 0) < r.artifact.version { unread.insert(id) } else { unread.remove(id) }
             detailErrors[id] = nil
+            return r.artifact
         } catch is CancellationError {
         } catch let e as APIError where e.status == 404 {
-            guard turn[id] == t else { return }
+            guard turn[id] == t else { return nil }
             details[id] = nil
             detailErrors[id] = String(localized: "見つかりません")
         } catch {
             if turn[id] == t, details[id] == nil { detailErrors[id] = Library.say(error) }
         }
+        return nil
     }
 
     /// The owner saw version `version` of `id`, the latest: read here at once, and on the server for the other devices
@@ -407,8 +410,8 @@ import Observation
         if changing[id] == 0 {
             changing[id] = nil
             if overlapped.remove(id) != nil {
-                await open(id)
-                if let a = details[id] { put(a) } // its row too
+                // not read, or a newer read came: nothing put again (nor a newer read made stale)
+                if let a = await open(id), let i = rows.firstIndex(where: { $0.id == id }) { row(i, a) }
             } else if case let .success(a) = answer { put(a) }
         }
         _ = try answer.get()
@@ -417,7 +420,10 @@ import Observation
     private func put(_ a: Artifact) {
         turn[a.id, default: 0] += 1
         details[a.id] = a
-        guard let i = rows.firstIndex(where: { $0.id == a.id }) else { return }
+        if let i = rows.firstIndex(where: { $0.id == a.id }) { row(i, a) }
+    }
+
+    private func row(_ i: Int, _ a: Artifact) {
         rows[i].openComments = a.openComments
         rows[i].done = a.done
         if (a.done ?? false) != filter.done, filter.query.trimmingCharacters(in: .whitespaces).isEmpty { rows.remove(at: i) }
