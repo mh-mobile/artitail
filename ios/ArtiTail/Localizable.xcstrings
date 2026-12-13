@@ -1344,12 +1344,32 @@
         }
       }
     },
-    "下書きは最新の版（v%lld）にあります": {
+    "下書きは v%lld にあります": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The draft is on the latest version (v%lld)"
+            "value": "The draft is on v%lld"
+          }
+        }
+      }
+    },
+    "この版に戻すと編集できます": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore this version to edit it"
+          }
+        }
+      }
+    },
+    "最新版 v%lld はボードではないため、ボードの v%lld と比べます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The latest version v%lld isn't a board: compared with the board v%lld."
           }
         }
       }

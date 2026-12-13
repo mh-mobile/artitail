@@ -639,7 +639,9 @@ struct BoardView: View {
     private func put(_ d: BoardDraft, was before: Board? = nil) {
         let was = draft == nil ? before : draft?.was
         let next = BoardDraft(base: draft?.base ?? stored?.base ?? d.base, name: d.name, board: d.board, files: d.files, was: was)
-        library.keep(id, draft: next.board == stored?.board || next.board == was ? nil : next)
+        // under a page (home), it stays till saved or thrown away: gone, the page would take the board's place
+        let underPage = (library.details[id]?.version ?? latest) > latest
+        library.keep(id, draft: !underPage && (next.board == stored?.board || next.board == was) ? nil : next)
         saved = nil
     }
 
@@ -688,10 +690,11 @@ struct BoardView: View {
         writing = Writing(id: g, text: "")
     }
 
-    /// An older version (as read) made the latest's draft, to edit and save as a new version. ponytail: its
-    /// pictures are the latest's (a file the latest left out isn't brought back; it never drops one a board shows)
+    /// An older version (as read) made the draft, to edit and save as a new version (Library.restore). ponytail: of
+    /// the latest, its pictures are the latest's (a file the latest left out isn't brought back; it never drops one a
+    /// board shows)
     private func restore(_ s: BoardDraft) {
-        library.keep(id, draft: BoardDraft(base: latest, name: s.name, board: s.board))
+        library.restore(id, s, latest: latest)
         past = []
         next = []
         toLatest()
@@ -834,7 +837,8 @@ struct BoardView: View {
                     Text(failed).font(.footnote).foregroundStyle(.secondary).padding(.leading, 12)
                     Button("もう一度") { attempt += 1 }.buttonStyle(.glass)
                 } else if !editable {
-                    Text(draft != nil ? "下書きは最新の版（v\(latest)）にあります" : "最新の版（v\(latest)）で編集できます")
+                    Text(draft != nil ? "下書きは v\(latest) にあります"
+                         : Kind(of: library.details[id]?.at(nil)?.entry ?? "") != .board ? "この版に戻すと編集できます" : "最新の版（v\(latest)）で編集できます")
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12)
                     if draft == nil, let s = stored, s.base == ver.version { // this one, as the latest's draft: saved, it is the latest
                         Button("この版に戻す") { restore(s) }.buttonStyle(.glass)
@@ -1109,7 +1113,9 @@ private struct BoardConflictSheet: View {
                     Text(BoardReviewError.stale.localizedDescription).foregroundStyle(.orange)
                 } else if let review {
                     if let latest = review.latest, let draft = review.draft {
-                        changes(latest, title: String(localized: "元の版 v\(request.draft.base) → 最新 v\(review.latestVersion)"), shared: review.shared)
+                        let board = review.board ?? review.latestVersion
+                        if board != review.latestVersion { Section { Text("最新版 v\(review.latestVersion) はボードではないため、ボードの v\(board) と比べます。") } }
+                        changes(latest, title: String(localized: "元の版 v\(request.draft.base) → 最新 v\(board)"), shared: review.shared)
                         changes(draft, title: String(localized: "元の版 v\(request.draft.base) → 下書き"), shared: review.shared)
                     } else {
                         Section {

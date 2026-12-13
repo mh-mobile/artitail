@@ -232,7 +232,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   ctx.over=over;assert.equal(run('bdHome(over)'),1,'the draft\'s board');
   over.versions[2].entry='b.canvas';assert.equal(run('bdHome(over)'),3,'the latest board');
   over.versions[2].entry='index.html';over.id='none';assert.equal(run('bdHome(over)'),3,'no draft: the latest page');
-  // An older board restored over the page: its draft's base is the page, shown on the newest board (not lost behind the page)
+  // A draft whose base is gone (or one kept by 0.82 on the page): shown on the newest board, not lost behind the page
   saved.set('artitail.board.none',JSON.stringify({base:3,name:'b.canvas',board:{nodes:[]}}));
   assert.equal(run('bdHome(over)'),2,'the newest board');saved.delete('artitail.board.none');
   ctx.kind=()=>'';
@@ -291,7 +291,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   // An older version shown meanwhile: said so, nothing added
   const alerts=[]; ctx.alert=m=>alerts.push(m); run('bd.want=0');
   await run('bdPaste')({name:'t',type:'image/png'});
-  assert.deepEqual(alerts,['最新の版（v1）で編集できます']); assert.equal(run('bd.data.nodes.length'),7); run('bd.want=bd.latest');
+  assert.deepEqual(alerts,['下書きは v1 にあります']); assert.equal(run('bd.data.nodes.length'),7); run('bd.want=bd.latest');
   // Too large at 1600 px (a detailed photo's JPEG): made again smaller once, then refused if still too large
   const widths=[]; let big=1; ctx.createImageBitmap=async()=>({width:3200,height:1600});
   ctx.document.createElement=()=>{const c={getContext:()=>({drawImage(){},fillRect(){}}),toBlob:(cb,type)=>{widths.push(c.width);cb(new Blob(['x'],{type}));}};return c;};
@@ -403,4 +403,40 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   ctx.parseHash=()=>({id:'test'});await run('bdConflict()');button(modal(),'下書きを捨てる').onclick();
   assert.equal(run('bd.draft'),null);assert.equal(run('bd.data.nodes[0].text'),'remote');
   console.log('Board conflict: ID diffs, shared targets, restored base, pinned version, stale actions, failures and navigation passed.');
+
+  // An older board restored over a page: the draft of that version, drawn with its pictures; compared with the board
+  // under the page and saved over the page with them. Undone back to it, it stays; thrown away, the page is shown.
+  const restoredPic={nodes:[{id:'p',type:'file',file:'images/p.png',x:0,y:0,width:10,height:10}]};
+  ctx.pic=restoredPic;ctx.kind=f=>/\.canvas$/.test(f)?'ボード':/\.png$/.test(f)?'画像':'HTML';ctx.location={};
+  const vs=[{version:1,entry:'b.canvas',files:['b.canvas','images/p.png']},{version:2,entry:'b.canvas',files:['b.canvas']},{version:3,entry:'index.html',files:['index.html']}];
+  ctx.cur={id:'test',version:3,versions:vs};
+  run('Object.assign(bd,{v:1,want:1,latest:3,newest:3,read:structuredClone(pic),draft:null,past:[],next:[]});bdRestore()');
+  assert.equal(run('bd.draft.base'),1,'the draft of the version restored, not of the page');
+  assert.equal(run('bdHome(cur)'),1,'shown on it');
+  run('bd.latest=1;bdShow()');
+  assert.ok(run('bd.plane').querySelectorAll('img').some(i=>i.src==='/files/test/1/images/p.png'),'with its pictures');
+  run('bdEdit(b=>b.nodes[0].x=50)');run('bdUndo()');
+  assert.equal(run('bd.draft?.base'),1,'undone back to the version, the draft stays under the page');
+  let picPosts=[],picSent=[];
+  ctx.fetch=async(url,options={})=>{
+    if(options.method==='POST'){picPosts.push(options.body.get('base_version'));picSent=options.body.getAll('file').map(f=>f.name);return {ok:false,status:409};}
+    if(url==='/api/artifacts/test')return jsonReply({artifact:{id:'test',version:3,versions:vs}});
+    if(url==='/files/test/1/b.canvas')return fileReply(restoredPic);
+    if(url==='/files/test/2/b.canvas')return fileReply(latestBoard);
+    if(url==='/files/test/1/images/p.png')return {ok:true,status:200,blob:async()=>new Blob(['png'],{type:'image/png'})};
+    throw Error('unexpected URL '+url);
+  };
+  await run('bdConflict()');
+  assert.match(flatten(modal()),/最新版 v3 はボードではないため、ボードの v2 と比べます。基準 v1 と比較：最新版 v2/,'the board under the page compared');
+  button(modal(),'上書きして保存').onclick();await flush();await flush();
+  assert.deepEqual(picPosts,['3'],'saved over the page');
+  assert.deepEqual(picSent,['b.canvas','images/p.png'],'with the pictures of the version restored');
+  button(modal(),'キャンセル').onclick();
+  // Thrown away under the page: the page at once; a picture dropped meanwhile isn't put on the board left
+  let shows=0;ctx.show=()=>{shows++;run('bd.box.isConnected=false');};
+  run('bdDiscard()');assert.equal(shows,1,'the page shown');assert.equal(run('bd.draft'),null);
+  const n=run('bd.data.nodes.length');run('bd.latest=bd.want=3;bd.newest=3');
+  await run('bdPaste')({name:'w',type:'image/png'});
+  assert.equal(run('bd.data.nodes.length'),n,'nothing pasted on a board no longer shown');assert.equal(run('bd.draft'),null);
+  console.log('Board restored over a page: its pictures, compared with the board under it, kept when undone, thrown away to the page passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

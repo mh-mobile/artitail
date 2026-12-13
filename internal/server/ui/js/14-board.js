@@ -106,7 +106,7 @@ const bdShown = (b, files) => Object.fromEntries(Object.entries(files || {}).fil
 
 // The version a board's draft is shown on: the latest, or while the latest isn't a board (a page an agent put over it)
 // the board the draft was made from, so it can still be saved (over the page: the conflict review says so) or
-// discarded; the newest board for an older one restored over the page (its base: the page)
+// discarded; the newest board for a draft whose base is gone
 function bdHome(a) {
   const d = kind(a.versions.find(x => x.version === a.version)?.entry) !== "ボード" && bdLoad(a.id);
   if (!d) return a.version;
@@ -116,6 +116,8 @@ function bdHome(a) {
 // On the latest version: the one asked for (while it is read, or can't be, what is shown is edited as the draft it is,
 // on the version it was made from)
 const bdOnLatest = () => bd.want === bd.latest;
+// A draft shown under a page (bdHome): it stays till saved or thrown away, its board the base's again too
+const bdUnderPage = () => bd.newest > bd.latest;
 // What is drawn: the draft on the latest version, else the version as read
 function bdShow() {
   const d = bdOnLatest() && bd.draft;
@@ -134,7 +136,7 @@ const bdEditable = () => bdOnLatest() && !bd.busy;
 function bdKeep(b, before, added) {
   const from = bd.draft || bd.undone, base = from?.base ?? bd.dataV, was = from ? from.was : before, c = canon(b);
   const files = bdShown(b, Object.assign(bd.pics ||= {}, bd.draft?.files, added));
-  bd.draft = c === was || c === canon(bd.read) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...Object.keys(files).length ? { files } : {} };
+  bd.draft = !bdUnderPage() && (c === was || c === canon(bd.read)) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...Object.keys(files).length ? { files } : {} };
   bd.undone = bd.draft ? null : from;
   bd.saved = 0;
   if (!bd.draft) bd.past = [];
@@ -173,10 +175,12 @@ function bdRedo() {
   bdShow();
 }
 // The version shown (an older one, as read) made the latest's draft, to edit and save as a new version. ponytail: its
-// pictures are the latest's (a file the latest left out isn't brought back; it never drops one a board shows)
+// pictures are the latest's (a file the latest left out isn't brought back; it never drops one a board shows). Over a
+// page, it is the draft of the version itself: drawn with its pictures, and saved over the page with them (bdConflict)
 function bdRestore() {
   if (bd.draft || bd.v !== bd.want) return;
-  bd.draft = { base: bd.latest, name: bd.name, board: structuredClone(bd.read) };
+  const top = cur?.versions?.find(x => x.version === bd.newest);
+  bd.draft = { base: top && kind(top.entry) !== "ボード" ? bd.v : bd.latest, name: bd.name, board: structuredClone(bd.read) };
   bdStore(bd.art, bd.draft);
   bd.past = []; bd.next = [];
   location.hash = bd.art;
@@ -186,6 +190,7 @@ function bdDiscard() {
   bdStore(bd.art, null);
   Object.assign(bd, { past: [], next: [], sel: null, joining: null, many: new Set(), lasso: false });
   bdShow();
+  if (bdUnderPage()) show(); // the page, at once
 }
 
 function bdMount() {
@@ -924,6 +929,13 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
   if (conflict) { fetchOne(art); bdConflict(); } // the draft line learns of the newer version; the review reads its own
 }
 
+// Where the board can be edited, said on another version: its draft's, the latest, or none (a page: this one restored)
+function bdWhere() {
+  if (bd.draft) return t("下書きは v{0} にあります", bd.latest);
+  const top = cur?.versions?.find(x => x.version === bd.latest);
+  return top && kind(top.entry) !== "ボード" ? t("この版に戻すと編集できます") : t("最新の版（v{0}）で編集できます", bd.latest);
+}
+
 // The draft (from which version, whether another came since, its save) or the version just saved; under it, what can
 // be done: to the node selected, or a note added
 function bdBars() {
@@ -958,7 +970,7 @@ function bdBars() {
         return s;
       }));
   };
-  if (!latest) tools.push(el("span", { textContent: d ? t("下書きは最新の版（v{0}）にあります", bd.latest) : t("最新の版（v{0}）で編集できます", bd.latest) }),
+  if (!latest) tools.push(el("span", { textContent: bdWhere() }),
     ...!d && bd.v === bd.want ? [b(t("この版に戻す"), bdRestore)] : []);
   else if (bd.busy) tools.push(el("span", { textContent: t("保存中…") }));
   else if (bd.joining) tools.push(el("span", { textContent: t("つなぐ先をクリック") }), b(t("やめる"), () => { bd.joining = null; bdMarks(); bdBars(); }));
@@ -1091,9 +1103,9 @@ async function bdPaste(file, at) {
   // a save (and the review of its conflict), a drag or a line being joined goes on first (drawing the picture would
   // end it, or change the draft under the review); a note being written is kept
   while (bd?.art === art && (bd.busy || bd.drag || bd.rewire || bd.link || $("dialog[open]:modal"))) await new Promise(r => setTimeout(r, 100));
-  if (bd?.art !== art) return; // another board meanwhile
+  if (bd?.art !== art || !bd.box.isConnected) return; // another board meanwhile, or the page (its draft thrown away)
   bd.writing?.(true);
-  if (!bdOnLatest()) return alert(t("最新の版（v{0}）で編集できます", bd.latest)); // an older version shown meanwhile
+  if (!bdOnLatest()) return alert(bdWhere()); // an older version shown meanwhile
   if (!bdEditable()) return alert(t("この画像は貼り付けられません"));
   const nid = bdNewID(), f = "images/" + nid + (url.startsWith("data:image/webp") ? ".webp" : ".jpg"), s = Math.min(1, 480 / Math.max(w, h));
   const [px, py] = at || [bd.box.clientWidth / 2, bd.box.clientHeight / 2], k = bd.view.k, cx = (px - bd.view.x) / k, cy = (py - bd.view.y) / k;

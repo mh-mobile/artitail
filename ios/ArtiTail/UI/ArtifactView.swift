@@ -54,7 +54,7 @@ struct ArtifactView: View {
                 .sheet(isPresented: $editing) { EditSheet(artifact: a) }
                 .sheet(isPresented: $diffing) { DiffView(id: a.id, version: ver.version) }
                 .adding($add, versionOf: VersionTarget(id: a.id, title: a.title), project: a.project) { added in
-                    if added.id == a.id { version = nil } else { select(added.id) } // its new version, or a new one
+                    if added.id == a.id { version = added.version } else { select(added.id) } // its new version (a page over a draft's board, too), or a new one
                 }
                 .confirmationDialog("「\(a.title)」を削除しますか？", isPresented: $askDelete, titleVisibility: .visible) {
                     if a.versions.count > 1 {
@@ -91,7 +91,7 @@ struct ArtifactView: View {
 
     /// The version shown when none is picked: the latest, or while the latest isn't a board (a page an agent put over
     /// it) the board a draft was made from, so the draft can still be saved (over the page: its review says so) or
-    /// discarded; the newest board for an older one restored over the page (its base: the page)
+    /// discarded; the newest board for a draft whose base is gone
     private func home(_ a: Artifact) -> Int {
         guard Kind(of: a.at(nil)?.entry ?? "") != .board, let d = library.drafts[a.id] else { return a.version }
         let boards = a.versions.filter { Kind(of: $0.entry) == .board }.map(\.version)
@@ -146,7 +146,7 @@ struct ArtifactView: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 if let u = server.url {
-                    Button { openURL(URL(string: "#\(a.id)" + (version.map { "/v\($0)" } ?? ""), relativeTo: u) ?? u) } label: {
+                    Button { openURL(URL(string: "#\(a.id)" + (ver.version == a.version ? "" : "/v\(ver.version)"), relativeTo: u) ?? u) } label: {
                         Label("Web で開く", systemImage: "safari")
                     }
                 }

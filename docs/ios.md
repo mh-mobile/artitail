@@ -44,6 +44,7 @@ While the app is open on the owner's iPhone, a version published (on the Mac, by
 - Apple is given only the artifact's id, the version and "New artifact" or "New version". The phone reads the title and the thumbnail over the tailnet before the notification shows (with Tailscale off it shows without them), and tapping it opens the artifact.
 - To turn them on, make an APNs key on the Apple developer site (Keys → Apple Push Notifications service), put the `AuthKey_<key id>.p8` it gives you in the state folder (`-state`: `~/Library/Application Support/artitail` on a Mac, `~/.config/artitail` on Linux; `chmod 600`) and restart the service. The app asks once whether to allow notifications.
 - With no key nothing is sent (the dev server never sends).
+- The server must be ArtiTail 0.81.0 or later: the app sends its bundle id when it registers, and an older server refuses that registration.
 - Building the app with notifications needs Xcode signed in to the developer account (an App ID with Push Notifications is made for it).
 
 ## Build
@@ -55,6 +56,6 @@ printf 'DEVELOPMENT_TEAM = <your team id>\nARTITAIL_ID = <your bundle id>\n' > C
 open ArtiTail.xcodeproj   # run on your phone
 ```
 
-`ARTITAIL_ID` is the bundle id to build under, such as `com.example.artitail`: Apple keeps each bundle id to the team that registered it, so yours can't be this repository's (`io.github.mh-mobile.artitail`, used when it's left out). The extensions and the keychain group the app shares with them follow it (`<id>.share`, `<id>.widget`, `<id>.notify`, `<id>.shared`), and the app tells the server its id when it registers for notifications, so they are sent to your build. That needs ArtiTail 0.81.0 or later: an older server refuses the registration, and no notification comes.
+`ARTITAIL_ID` is the bundle id to build under, such as `com.example.artitail`: Apple keeps each bundle id to the team that registered it, so yours can't be this repository's (`io.github.mh-mobile.artitail`, used when it's left out). The extensions and the keychain group the app shares with them follow it (`<id>.share`, `<id>.widget`, `<id>.notify`, `<id>.shared`), and the app tells the server its id when it registers for notifications, so they are sent to your build (with a server of 0.81.0 or later: see [Notifications](#notifications)).
 
 The app sends `Artitail-App: 1`, which the server takes as its page for what only the page does (comments, as the browser's `Sec-Fetch-Site: same-origin`). Another site's page can't send that header (it would need CORS).

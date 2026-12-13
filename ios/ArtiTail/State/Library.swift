@@ -306,6 +306,13 @@ import Observation
         keepDrafts()
     }
 
+    /// An older version's board (s, as read) made the draft, to edit and save as a new version: the latest's (its
+    /// pictures the latest's), or over a page the version's own (drawn with its pictures, saved over the page with them)
+    func restore(_ id: String, _ s: BoardDraft, latest: Int) {
+        let page = details[id].map { Kind(of: $0.at(nil)?.entry ?? "") != .board } ?? false
+        keep(id, draft: BoardDraft(base: page ? s.base : latest, name: s.name, board: s.board))
+    }
+
     func conflictRequest(_ id: String, draft: BoardDraft) -> BoardConflictRequest? {
         guard drafts[id] == draft else { return nil }
         return BoardConflictRequest(artifact: id, draft: draft, revision: draftRevisions[id, default: 0])
@@ -327,14 +334,17 @@ import Observation
         guard isCurrent(request) else { throw BoardReviewError.stale }
         let a = try await api.artifact(request.artifact).artifact
         guard a.id == request.artifact, let latest = a.at(a.version) else { throw BoardReviewError.unavailable }
-        // Won't pass by trying again: no comparison, but the draft can still be saved over the latest (not only thrown away)
+        // Compared with the newest board (a page over it: the board under it), saved over the latest. The pictures the
+        // draft shows of its base that the latest hasn't (keep_files keeps the latest's files alone) go with it
         let was = a.at(request.draft.base)
-        guard let base = was, Kind(of: base.entry) == .board, Kind(of: latest.entry) == .board else {
+        let newest = a.versions.filter { Kind(of: $0.entry) == .board }.max { $0.version < $1.version }
+        var carry: [String: URL] = [:]
+        for f in was?.files ?? [] where request.draft.board.shows(f) && request.draft.files[f] == nil && !latest.files.contains(f) {
+            carry[f] = fileURL(files, request.artifact, request.draft.base, f)
+        }
+        // Won't pass by trying again: no comparison, but the draft can still be saved over the latest (not only thrown away)
+        guard let base = was, Kind(of: base.entry) == .board, let newest, newest == latest || newest.version > base.version else {
             guard isCurrent(request) else { throw BoardReviewError.stale }
-            var carry: [String: URL] = [:]
-            for f in was?.files ?? [] where request.draft.board.shows(f) && request.draft.files[f] == nil && !latest.files.contains(f) {
-                carry[f] = fileURL(files, request.artifact, request.draft.base, f)
-            }
             return BoardConflictReview(request: request, latestVersion: latest.version, latest: nil, draft: nil, carry: carry)
         }
         func read(_ version: VersionInfo) async throws -> Board {
@@ -342,12 +352,12 @@ import Observation
             return try BoardChanges.read(Data(text.utf8))
         }
         let baseline = try await read(base)
-        let newest = try await read(latest)
+        let board = try await read(newest)
         try Task.checkCancellation()
         guard isCurrent(request) else { throw BoardReviewError.stale }
         return BoardConflictReview(request: request, latestVersion: latest.version,
-                                   latest: try BoardChanges(base: baseline, changed: newest),
-                                   draft: try BoardChanges(base: baseline, changed: request.draft.board))
+                                   latest: try BoardChanges(base: baseline, changed: board),
+                                   draft: try BoardChanges(base: baseline, changed: request.draft.board), carry: carry, board: newest.version)
     }
 
     func saveReviewed(_ review: BoardConflictReview) async throws -> Artifact {

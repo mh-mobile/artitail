@@ -44,6 +44,7 @@
 - Apple に渡すのは、アーティファクトの ID と版の番号と「新しいアーティファクト」か「新しい版」の文だけです。タイトルとサムネイルは、通知を出す前に iPhone が tailnet 経由で読みにいきます（Tailscale がオフならどちらもなしで出ます）。通知をタップすると、そのアーティファクトが開きます。
 - 使うには、Apple Developer のサイトで APNs の鍵を作り（Keys → Apple Push Notifications service）、もらった `AuthKey_<鍵の ID>.p8` を状態フォルダ（`-state`。Mac では `~/Library/Application Support/artitail`、Linux では `~/.config/artitail`）に置いて `chmod 600` をかけ、サービスを再起動します。アプリは最初に一度、通知を許可するかを聞きます。
 - 鍵がなければ何も送りません（開発用サーバーは送りません）。
+- サーバーは ArtiTail 0.81.0 以降が必要です。アプリは通知を登録するときに自分の bundle id を送り、それより前のサーバーはその登録を断ります。
 - 通知つきでアプリをビルドするには、Xcode に開発者アカウントでサインインしておく必要があります（Push Notifications つきの App ID が作られます）。
 
 ## ビルド
@@ -55,6 +56,6 @@ printf 'DEVELOPMENT_TEAM = <チーム ID>\nARTITAIL_ID = <bundle id>\n' > Config
 open ArtiTail.xcodeproj   # iPhone で実行
 ```
 
-`ARTITAIL_ID` は、ビルドするときの bundle id です（`com.example.artitail` など）。Apple は bundle id を最初に登録したチームのものにするので、このリポジトリの `io.github.mh-mobile.artitail`（書かないときに使われます）は使えません。拡張機能と、アプリがそれらと共有するキーチェーンのグループも、この id に合わせて決まります（`<id>.share`、`<id>.widget`、`<id>.notify`、`<id>.shared`）。アプリは通知を登録するときにサーバーへ自分の id を伝えるので、通知はあなたのビルドに届きます。これには ArtiTail 0.81.0 以降が必要です。それより前のサーバーは登録を断るので、通知が届きません。
+`ARTITAIL_ID` は、ビルドするときの bundle id です（`com.example.artitail` など）。Apple は bundle id を最初に登録したチームのものにするので、このリポジトリの `io.github.mh-mobile.artitail`（書かないときに使われます）は使えません。拡張機能と、アプリがそれらと共有するキーチェーンのグループも、この id に合わせて決まります（`<id>.share`、`<id>.widget`、`<id>.notify`、`<id>.shared`）。アプリは通知を登録するときにサーバーへ自分の id を伝えるので、通知はあなたのビルドに届きます（サーバーは 0.81.0 以降。[通知](#通知)）。
 
 アプリは `Artitail-App: 1` を送ります。サーバーはこれを、ページからしかできない操作（コメントなど）でブラウザの `Sec-Fetch-Site: same-origin` と同じく、ページとして扱います。ほかのサイトのページはこのヘッダーを送れません（CORS が要るため）。

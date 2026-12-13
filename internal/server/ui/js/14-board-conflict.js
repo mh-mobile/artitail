@@ -80,12 +80,14 @@ async function bdConflictRead(art, draft, signal) {
   const m = (await (await get("/api/artifacts/" + encodeURIComponent(art))).json()).artifact;
   const latest = m?.versions?.find(v => v.version === m.version), was = m?.versions?.find(v => v.version === draft.base);
   if (m?.id !== art || !latest || !Number.isInteger(m.version)) throw Error(t("ボードの変更を比較できません"));
-  // These two won't pass by trying again: the error names the latest, to overwrite without the comparison, and the
-  // pictures the draft shows of its base that the latest hasn't (keep_files keeps the latest's alone): sent with it
+  // Compared with the newest board (a page over it: the board under it), saved over the latest. The pictures the
+  // draft shows of its base that the latest hasn't (keep_files keeps the latest's alone): sent with it
+  const board = m.versions.filter(v => /\.canvas$/i.test(v.entry)).at(-1);
   const carry = Object.keys(bdShown(draft.board, Object.fromEntries((was?.files || []).map(f => [f, 1]))))
     .filter(f => !draft.files?.[f] && !latest.files?.includes(f));
+  // These two won't pass by trying again: the error names the latest, to overwrite without the comparison
   const never = text => Object.assign(Error(text), { version: m.version, carry });
-  if (!/\.canvas$/i.test(latest.entry)) throw never(t("最新版はボードではないため比較できません"));
+  if (!board || board !== latest && board.version <= draft.base) throw never(t("最新版はボードではないため比較できません"));
   const read = async v => {
     if (!v || !/\.canvas$/i.test(v.entry)) throw never(t("基準版が見つからないため比較できません"));
     const b = boardRead(await (await get(fileURL(art, v.version, v.entry))).text());
@@ -94,10 +96,10 @@ async function bdConflictRead(art, draft, signal) {
   };
   // Normal drafts keep their true baseline. A restored old board has no `was`: read draft.base, not the restored board.
   const cached = typeof draft.was === "string" ? boardRead(draft.was) : null;
-  const [base, current] = await Promise.all([cached || read(was), read(latest)]);
+  const [base, current] = await Promise.all([cached || read(was), read(board)]);
   const baseName = cached ? draft.name : was.entry;
-  return { version: m.version, current, name: latest.entry,
-    remote: bdChanges(base, current, baseName, latest.entry), local: bdChanges(base, draft.board, baseName, draft.name) };
+  return { version: m.version, board: board.version, current, name: board.entry, carry,
+    remote: bdChanges(base, current, baseName, board.entry), local: bdChanges(base, draft.board, baseName, draft.name) };
 }
 
 function bdConflict() {
@@ -134,7 +136,7 @@ function bdConflict() {
       if (!valid()) return stale();
       if (!confirm(t("下書きを捨てますか？"))) return;
       dialog.close();
-      if (result && bd.latest <= version) {
+      if (result?.board === version && bd.latest <= version) { // the latest board, as compared (a page: shown by bdDiscard)
         bdSeq++; Object.assign(bd, { v: version, latest: version, want: version, name: result.name, read: result.current });
       }
       bdDiscard();
@@ -150,10 +152,11 @@ function bdConflict() {
     if (!dialog.open || ctl.signal.aborted) return;
     if (!valid()) return stale();
     const localKeys = new Set(result.local.map(c => c.key)), shared = new Set(result.remote.filter(r => localKeys.has(r.key)).map(r => r.key));
-    status.textContent = t("基準 v{0} と比較：最新版 v{1} ／ 下書き。同じ対象を両方で変更：{2} 件", draft.base, result.version, shared.size);
+    status.textContent = (result.board !== result.version ? t("最新版 v{0} はボードではないため、ボードの v{1} と比べます。", result.version, result.board) : "") +
+      t("基準 v{0} と比較：最新版 v{1} ／ 下書き。同じ対象を両方で変更：{2} 件", draft.base, result.board, shared.size);
     content.replaceChildren(bdChangeSection(t("最新版の変更（{0} 件）", result.remote.length), result.remote, shared),
       bdChangeSection(t("下書きの変更（{0} 件）", result.local.length), result.local, shared));
-    act(result.version, result);
+    act(result.version, result, result.carry);
   }).catch(error => {
     if (!dialog.open || ctl.signal.aborted) return;
     status.textContent = error.message || t("ボードの変更を比較できません");

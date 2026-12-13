@@ -1207,6 +1207,62 @@ private actor PageOverBoard: Transport {
     #expect(sent.contains(#"filename="handwriting/h.png""#) && sent.contains("PNG-BYTES") && !sent.contains("off.png"))
 }
 
+/// v1 a board with handwriting and a group's background, v2 a board without them, v3 a page (or a board)
+private actor PagesOverBoards: Transport {
+    var posted: Data?
+    var page = true
+    func set(page: Bool) { self.page = page }
+    func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let path = r.url!.path
+        let v1 = #"{"nodes":[{"id":"h","type":"file","file":"handwriting/h.png","x":0,"y":0,"width":10,"height":10},{"id":"g","type":"group","background":"bg.png","x":0,"y":0,"width":10,"height":10}]}"#
+        var body = ""
+        if r.httpMethod == "POST" {
+            posted = r.httpBody
+            body = #"{"artifact":{"id":"a","title":"A","entry":"b.canvas","version":4,"versions":[{"version":4,"entry":"b.canvas","files":["b.canvas"],"created":"2026-12-07T00:00:00Z"}]}}"#
+        } else if path.hasSuffix("/api/artifacts/a") {
+            let top = page ? "index.html" : "b.canvas"
+            body = #"{"artifact":{"id":"a","title":"A","entry":"\#(top)","version":3,"versions":[{"version":1,"entry":"b.canvas","files":["b.canvas","handwriting/h.png","bg.png"],"created":"2026-12-07T00:00:00Z"},{"version":2,"entry":"b.canvas","files":["b.canvas"],"created":"2026-12-07T00:00:00Z"},{"version":3,"entry":"\#(top)","files":["\#(top)"],"created":"2026-12-07T00:00:00Z"}]}}"#
+        } else if path == "/a/v1/b.canvas" {
+            body = v1
+        } else if path == "/a/v2/b.canvas" {
+            body = #"{"nodes":[{"id":"t","type":"text","text":"remote","x":0,"y":0,"width":10,"height":10}]}"#
+        } else if path == "/a/v1/handwriting/h.png" {
+            body = "PNG-BYTES"
+        } else if path == "/a/v1/bg.png" {
+            body = "BG-BYTES"
+        } else {
+            return (Data(), HTTPURLResponse(url: r.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!)
+        }
+        return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+/// An older board restored over a page: the version's own draft (its pictures), compared with the board under the
+/// page, saved over the page with the pictures it shows (a group's background, too)
+@MainActor @Test func boardRestoredOverPageKeepsItsPictures() async throws {
+    let server = PagesOverBoards()
+    let lib = Library(api: API(base: URL(string: "https://api.example")!, transport: server))
+    let board = try Board(Data(#"{"nodes":[{"id":"h","type":"file","file":"handwriting/h.png","x":0,"y":0,"width":10,"height":10},{"id":"g","type":"group","background":"bg.png","x":0,"y":0,"width":10,"height":10}]}"#.utf8))
+    #expect(board.shows("bg.png"))
+    await server.set(page: false)
+    await lib.open("a")
+    lib.restore("a", BoardDraft(base: 1, name: "b.canvas", board: board), latest: 3)
+    #expect(lib.drafts["a"]?.base == 3, "over a board: the latest's draft")
+    lib.keep("a", draft: nil)
+    await server.set(page: true)
+    await lib.open("a")
+    lib.restore("a", BoardDraft(base: 1, name: "b.canvas", board: board), latest: 3)
+    let draft = try #require(lib.drafts["a"])
+    #expect(draft.base == 1, "over a page: the version's own")
+    let request = try #require(lib.conflictRequest("a", draft: draft))
+    let review = try await lib.review(request, files: URL(string: "https://files.example")!)
+    #expect(review.latest != nil && review.board == 2 && review.latestVersion == 3, "compared with the board under the page")
+    #expect(Set(review.carry.keys) == ["handwriting/h.png", "bg.png"])
+    _ = try await lib.saveReviewed(review)
+    let sent = String(decoding: try #require(await server.posted), as: UTF8.self)
+    #expect(sent.contains("PNG-BYTES") && sent.contains("BG-BYTES") && sent.contains(#"name="base_version""#))
+}
+
 @MainActor @Test func boardConflictActionsRejectReplacedDrafts() async throws {
     let server = ConflictServer()
     let lib = Library(api: API(base: URL(string: "https://api.example")!, transport: server))

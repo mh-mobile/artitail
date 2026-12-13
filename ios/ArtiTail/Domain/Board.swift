@@ -91,6 +91,8 @@ struct BoardConflictReview: Sendable {
     /// With nothing to compare: what the draft shows of its base that the latest hasn't, sent with it (keep_files keeps
     /// the latest's files alone: a page's)
     var carry: [String: URL] = [:]
+    /// The board compared as the latest: the latest, or the newest board under a page
+    var board: Int?
     var shared: Set<String> { Set(latest?.items.map(\.id) ?? []).intersection(draft?.items.map(\.id) ?? []) }
 }
 
@@ -399,8 +401,8 @@ struct Board: Sendable, Equatable {
         return id
     }
 
-    /// Whether a node shows the file
-    func shows(_ file: String) -> Bool { nodes.contains { $0.file == file } }
+    /// Whether a node shows the file (a group: as its background)
+    func shows(_ file: String) -> Bool { nodes.contains { $0.file == file || $0.raw["background"]?.string == file } }
 
     /// A node and the edges to and from it
     mutating func delete(_ id: String) {
