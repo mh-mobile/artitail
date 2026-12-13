@@ -32,6 +32,8 @@ const ctx = vm.createContext({console, structuredClone, atob, Set, Map, WeakMap,
   addEventListener: (k,f) => keys[k] = f,
   removeEventListener: (k,f) => { if (keys[k] === f) delete keys[k]; },
   localStorage: {getItem: k => saved.get(k), setItem: (k,v) => { if (failSet) throw Error('quota'); saved.set(k,v); }, removeItem: k => { if (failRemove) throw Error('storage disabled'); saved.delete(k); }}, kind: () => '', fileURL: () => '', cmOnShow: () => {}, cur: {id: 'test'}});
+const shared=fs.readFileSync('ui/js/01-shared.js','utf8');
+vm.runInContext(shared.match(/^const KINDS = .*$/m)[0]+';'+shared.match(/^const kind = .*$/m)[0].replace('const kind','var realKind')+';globalThis.KINDS=KINDS;', ctx);
 vm.runInContext(fs.readFileSync('ui/js/14-board.js','utf8'), ctx);
 vm.runInContext(fs.readFileSync('ui/js/14-board-conflict.js','utf8'), ctx);
 const run = s => vm.runInContext(s,ctx);
@@ -494,11 +496,14 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   // A file node's other file opens in a tab (Markdown and boards as pages); one not in the version, or outside it, doesn't
   const shelf={nodes:[{id:'f1',type:'file',file:'files/a.pdf',x:0,y:0,width:10,height:10},{id:'f2',type:'file',file:'notes.md',x:20,y:0,width:10,height:10},
     {id:'f3',type:'file',file:'gone.pdf',x:40,y:0,width:10,height:10},{id:'f4',type:'file',file:'../x.pdf',x:60,y:0,width:10,height:10}]};
+  ctx.kind=ctx.realKind;
   ctx.cur={id:'test',version:5,versions:[{version:5,entry:'b.canvas',files:['b.canvas','files/a.pdf','notes.md','../x.pdf']}]};ctx.shelf=shelf;
   run('Object.assign(bd,{v:5,want:5,latest:5,newest:5,read:structuredClone(shelf),draft:null,past:[],next:[],busy:false});bd.box.isConnected=true;bdShow()');
   const hrefs=id=>run('bd.els.get('+JSON.stringify(id)+')').querySelectorAll('a').map(x=>x.href);
   assert.deepEqual(hrefs('f1'),['/files/test/5/files/a.pdf']);
   assert.deepEqual(hrefs('f2'),['/files/test/5/notes.md?render'],'Markdown as a page');
+  assert.equal(run('bd.els.get("f2")').querySelectorAll('img').length,0,'no cover for Markdown');
+  assert.equal(run('bd.els.get("f2")').querySelectorAll('small')[0].textContent,'Markdown');
   assert.deepEqual(hrefs('f3'),[],'not in the version');assert.deepEqual(hrefs('f4'),[],'outside the version');
   run('bdSelect("f1")');
   run('bdBars()');assert.ok(run('bd.tools').querySelectorAll('a').some(x=>x.href==='/files/test/5/files/a.pdf'&&x.textContent==='開く'),'Open among the tools');
@@ -519,6 +524,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   run('Object.assign(bd,{v:8,want:8,latest:8,newest:8,draft:{base:7,name:"b.canvas",board:structuredClone(shelf7)}});bdShow()');
   ctx.cur.versions.push({version:8,entry:'b.canvas',files:['b.canvas']});ctx.cur.version=8;run('bdShow()');
   assert.deepEqual(hrefs('g3'),['/files/test/7/sub.canvas?render'],'a draft opens its base\'s files');
+  assert.equal(run('bd.els.get("g2")').querySelectorAll('img')[0].src,'/api/artifacts/test/cover?v=7&f=files%2Fa.pdf','and their covers');
   console.log('Board file nodes: other files open in a tab, Markdown as a page, missing or outside ones not passed.');
 
   // Files put on the board (このボードに置く): where dropped, each in its own files/<id>/, sent with the draft and its
@@ -550,7 +556,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.deepEqual(names.slice(2),put1.map(n=>n.file),'each file sent where its node points');
   assert.match(put1[0].file,/^files\/[0-9a-f]{16}\/a\.pdf$/); assert.ok(put1[1].file.endsWith('/が.mp4'),'the name as NFC');
   assert.notEqual(put1[0].file,put2[0].file,'the same name put twice: two files');
-  assert.deepEqual([put1[0].x,put1[0].y,put1[1].x,put1[1].y],[-30,40,-6,64],'where dropped, a little apart');
+  assert.deepEqual([put1[0].x,put1[0].y,put1[1].x,put1[1].y],[-10,-50,-36,9],'centered where dropped, a little apart');
   assert.deepEqual(JSON.parse(await p1.fd.get('file').text()).nodes.map(n=>n.id),['n1','p',...put1.map(n=>n.id)],'the draft with the nodes');
   ctx.put=()=>{}; ctx.location={hash:'#test/v9'}; ctx.parseHash=()=>({id:'test',v:9});
   run('bdPutDone')('test',{id:'test',version:10,versions:[]},p1);
@@ -560,6 +566,14 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.deepEqual([run('bd.v'),run('bd.latest'),run('bd.saved')],[10,10,10]);
   assert.deepEqual([...run('bd.many')],put1.map(n=>n.id),'the files put, selected');
   ctx.cur.versions=[{version:10,entry:'b.canvas',files:['b.canvas','images/p.webp',...put1.map(n=>n.file)]}];run('bdShow()');
-  assert.deepEqual(run('bd.els.get('+JSON.stringify(put1[0].id)+')').querySelectorAll('a').map(x=>x.textContent),['a.pdf'],'shown by its name');
+  const card=run('bd.els.get('+JSON.stringify(put1[0].id)+')').querySelectorAll('a')[0];
+  assert.deepEqual([card.querySelectorAll('b')[0].textContent,card.querySelectorAll('small')[0].textContent],['a','PDF'],'its card: its name and kind');
+  assert.equal(card.querySelectorAll('img')[0].src,'/api/artifacts/test/cover?v=10&f='+encodeURIComponent(put1[0].file),'a PDF\'s cover, of the version drawn');
+  assert.deepEqual([put1[0].width,put1[0].height,put1[1].width,put1[1].height],[220,300,320,230],'a PDF\'s card tall, a video\'s wide');
+  run('bd.read.nodes.push({id:"zip",type:"file",file:"files/0123456789abcdef/data.zip",x:0,y:0,width:10,height:10})');
+  ctx.cur.versions=[{version:10,entry:'b.canvas',files:['b.canvas','files/0123456789abcdef/data.zip']}];run('bdShow()');
+  assert.deepEqual(run('bd.els.get("zip")').querySelectorAll('small').map(x=>x.textContent),['ZIP'],'a file of no kind: its extension');
+  assert.equal(run('bd.els.get("zip")').querySelectorAll('img').length,0,'no cover');
+  run('bd.read.nodes.pop()');
   console.log('Board files put: offered only on the latest board, sent with the draft in their own places, drawn as saved passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

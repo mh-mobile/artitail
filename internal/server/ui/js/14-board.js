@@ -541,8 +541,7 @@ function bdFace(n) {
       break;
     case "file": {
       const u = !boardPic(n.file) && bdFileURL(n);
-      e.append(boardPic(n.file) ? Object.assign(pic(n.file), { alt: n.file })
-        : u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", textContent: bdName(n.file), draggable: false }) : el("span", { textContent: bdName(n.file) }));
+      e.append(boardPic(n.file) ? Object.assign(pic(n.file), { alt: n.file }) : u ? bdCard(n, u) : el("span", { textContent: bdName(n.file) }));
       break;
     }
     case "link": {
@@ -555,6 +554,19 @@ function bdFace(n) {
   bd.els.set(n.id, e);
   bd.ids.set(e, n.id);
   return e;
+}
+// A file node's card (a file of the version drawn, not a picture): its cover (a PDF's first page, a video's first
+// frame, the server's: none where it can't make one, as on Linux), its name and its kind
+const bdCover = f => /\.pdf$/i.test(f) || kind(f) === "動画";
+function bdCard(n, u) {
+  const f = bdPath(n.file), k = kind(f), name = bdName(f), ext = f.match(/\.([^./]+)$/)?.[1].toUpperCase();
+  const ic = icon(KINDS[k][0]);
+  ic.style.setProperty("--k", `var(--k-${KINDS[k][0]})`);
+  return el("a", { className: "card", href: u, target: "_blank", rel: "noopener noreferrer", draggable: false },
+    ...bdCover(f) ? [el("img", { className: "cover", alt: "", loading: "lazy", draggable: false, onerror: e => e.target.remove(),
+      src: `/api/artifacts/${encodeURIComponent(bd.art)}/cover?v=${bd.dataV}&f=${encodeURIComponent(f)}` })] : [],
+    el("span", { className: "meta" }, ic, el("span", {}, el("b", { textContent: name.replace(/\.[^.]+$/, "") || name }),
+      el("small", { textContent: k === "ファイル" && ext ? ext : t(k) }))));
 }
 const bdPlace = (e, n) => Object.assign(e.style, { left: n.x + "px", top: n.y + "px", width: n.width + "px", height: n.height + "px" });
 // A note's Markdown as the app shows it: a heading's line bold, a list's lines with bullets, the rest as written
@@ -1126,7 +1138,8 @@ function bdPutForm(list) {
   const d = bd.draft, board = structuredClone(bd.data), [x, y] = bdDropAt, ids = [], sent = [];
   for (const [i, { file, name }] of list.entries()) {
     const id = bdNewID(), f = "files/" + id + "/" + name.normalize("NFC");
-    (board.nodes ||= []).push({ id, type: "file", file: f, x: Math.round(x - 130 + i * 24), y: Math.round(y - 60 + i * 24), width: 260, height: 120 });
+    const [w, h] = /\.pdf$/i.test(f) ? [220, 300] : kind(f) === "動画" ? [320, 230] : [260, 120]; // its card: a PDF's cover is tall
+    (board.nodes ||= []).push({ id, type: "file", file: f, x: Math.round(x - w / 2 + i * 24), y: Math.round(y - h / 2 + i * 24), width: w, height: h });
     ids.push(id);
     sent.push([file, f]);
   }

@@ -3,11 +3,14 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
@@ -117,11 +120,57 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	if pic >= 0 && !thumbImage[ext(ver.Files[pic])] || pic < 0 && demux == "" && !page {
 		return "", ErrNotFound
 	}
-	out := filepath.Join(s.dir, id, fmt.Sprintf(thumbFile, v))
+	dir := filepath.Join(s.dir, id, fmt.Sprintf("v%d", v))
+	return s.cached(ctx, id, v, fmt.Sprintf(thumbFile, v), fmt.Sprintf(thumbFailed, v), func(ctx context.Context) ([]byte, error) {
+		if pic >= 0 {
+			return imageThumb(filepath.Join(dir, filepath.FromSlash(ver.Files[pic])))
+		} else if page {
+			return pageThumb(ctx, filepath.Join(dir, filepath.FromSlash(ver.Entry)))
+		}
+		return videoFrame(ctx, filepath.Join(dir, filepath.FromSlash(ver.Entry)), demux, 0.1, "scale=176:176:force_original_aspect_ratio=increase,crop=176:176")
+	})
+}
+
+// Cover returns the path of a picture of version v's file f, for its node on a board: a PDF's first page as Quick
+// Look draws it (qlmanage, macOS's), or a video's first frame (ffmpeg), 640px at most on a side, not cut. Made on
+// first use and kept with the version (covers-v<N>/). ErrNotFound if f isn't a file of v, isn't a PDF or a video,
+// or can't be drawn (no qlmanage, as on Linux, or no ffmpeg).
+func (s *Store) Cover(ctx context.Context, id string, v int, f string) (string, error) {
+	m, err := s.get(id)
+	if err != nil {
+		return "", err
+	}
+	ver, ok := m.At(v)
+	if v < 1 || !ok || !slices.Contains(ver.Files, f) {
+		return "", ErrNotFound
+	}
+	in := filepath.Join(s.dir, id, fmt.Sprintf("v%d", v), filepath.FromSlash(f))
+	var pic func(context.Context) ([]byte, error)
+	switch demux := VideoDemux(f); {
+	case strings.EqualFold(path.Ext(f), ".pdf"):
+		pic = func(ctx context.Context) ([]byte, error) { return pdfCover(ctx, in) }
+	case demux != "":
+		pic = func(ctx context.Context) ([]byte, error) {
+			return videoFrame(ctx, in, demux, 0.1, "scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease")
+		}
+	default:
+		return "", ErrNotFound
+	}
+	h := sha256.Sum256([]byte(f))
+	name := filepath.Join(fmt.Sprintf(coverDir, v), hex.EncodeToString(h[:8]))
+	return s.cached(ctx, id, v, name+".jpg", name+".failed", pic)
+}
+
+// A version's covers (Cover), each named by its file's path
+const coverDir = "covers-v%d"
+
+// cached returns the path of the picture out (in id's folder), made by pic on first use, one at a time; one that
+// failed (failed is written) isn't tried again for thumbRetry.
+func (s *Store) cached(ctx context.Context, id string, v int, out, failed string, pic func(context.Context) ([]byte, error)) (string, error) {
+	out, failed = filepath.Join(s.dir, id, out), filepath.Join(s.dir, id, failed)
 	if _, err := os.Stat(out); err == nil {
 		return out, nil
 	}
-	failed := filepath.Join(s.dir, id, fmt.Sprintf(thumbFailed, v))
 	failedLately := func() bool { fi, err := os.Stat(failed); return err == nil && time.Since(fi.ModTime()) < thumbRetry }
 	if failedLately() { // not ffmpeg on every GET for a video it can't do
 		return "", ErrNotFound
@@ -139,24 +188,16 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	if failedLately() {
 		return "", ErrNotFound
 	}
-	dir := filepath.Join(s.dir, id, fmt.Sprintf("v%d", v))
 	// Made to the end (20 s at most) also when the client goes: else one that keeps giving up (a phone scrolling
 	// past) has it begun again each time, and nothing kept says it failed, while the others wait
-	ctx = context.WithoutCancel(ctx)
-	var b []byte
-	if pic >= 0 {
-		b, err = imageThumb(filepath.Join(dir, filepath.FromSlash(ver.Files[pic])))
-	} else if page {
-		b, err = pageThumb(ctx, filepath.Join(dir, filepath.FromSlash(ver.Entry)))
-	} else {
-		b, err = videoFrame(ctx, filepath.Join(dir, filepath.FromSlash(ver.Entry)), demux, 0.1, "scale=176:176:force_original_aspect_ratio=increase,crop=176:176")
-	}
+	b, err := pic(context.WithoutCancel(ctx))
 	if errors.Is(err, exec.ErrNotFound) {
 		return "", ErrNotFound
 	}
 	if err != nil {
-		log.Printf("thumb %s v%d: %q", id, v, err)                       // quoted: it can carry file names
-		s.InArtifact(id, v, func() { os.WriteFile(failed, nil, 0o600) }) // the file's: bad, no frame or 20 s
+		// quoted: it can carry file names. Kept: the file's own (bad, no frame or 20 s)
+		log.Printf("thumb %s v%d: %q", id, v, err)
+		s.InArtifact(id, v, func() { os.MkdirAll(filepath.Dir(failed), 0o700); os.WriteFile(failed, nil, 0o600) })
 		return "", ErrNotFound
 	}
 	// Written in .tmp, not the artifact dir, so a concurrent Delete can't trip over it.
@@ -170,7 +211,7 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 		return "", err
 	}
 	var rerr error = ErrNotFound
-	s.InArtifact(id, v, func() { rerr = os.Rename(tmp.Name(), out) })
+	s.InArtifact(id, v, func() { os.MkdirAll(filepath.Dir(out), 0o700); rerr = os.Rename(tmp.Name(), out) })
 	return out, rerr
 }
 
@@ -317,6 +358,45 @@ func pageThumb(ctx context.Context, in string) ([]byte, error) {
 		}
 	}
 	return nil, errors.New("a page drawn in one color")
+}
+
+// pdfCover draws the PDF in's first page as Quick Look does (qlmanage, macOS's), 640px at most on a side, on white
+func pdfCover(ctx context.Context, in string) ([]byte, error) {
+	ql, err := exec.LookPath("qlmanage")
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.MkdirTemp("", "artitail-pdf-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	run, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(run, ql, "-t", "-s", "640", "-o", tmp, in).CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("%v: %s", err, out)
+	}
+	pngs, _ := filepath.Glob(filepath.Join(tmp, "*.png"))
+	if len(pngs) != 1 {
+		return nil, errors.New("Quick Look drew nothing")
+	}
+	f, err := os.Open(pngs[0])
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	src, _, err := image.Decode(f)
+	if err != nil {
+		return nil, err
+	}
+	dst := image.NewRGBA(src.Bounds())
+	draw.Draw(dst, dst.Bounds(), image.White, image.Point{}, draw.Src)
+	draw.Draw(dst, dst.Bounds(), src, src.Bounds().Min, draw.Over)
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 85}); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // The largest page drawn: read whole, as Quick Look would

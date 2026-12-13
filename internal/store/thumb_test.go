@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"image"
@@ -324,5 +325,57 @@ func TestPageThumb(t *testing.T) {
 	big := publish(t, s, "", map[string]string{"index.html": "<h1>big</h1>" + strings.Repeat(" ", pageThumbMax)})
 	if _, err := s.Thumb(context.Background(), big.ID, 1); err == nil {
 		t.Error("a page over pageThumbMax was drawn")
+	}
+}
+
+// A PDF on a board gets its first page as a cover, uncut; a file not in the version, or of another kind, none.
+// Deleting the version takes its covers.
+func TestCover(t *testing.T) {
+	if _, err := exec.LookPath("qlmanage"); err != nil {
+		t.Skip("no qlmanage (not macOS)")
+	}
+	pdf := "%PDF-1.4\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj\n" +
+		"3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R>> endobj\n" +
+		"4 0 obj <</Length 26>> stream\n1 0 0 rg 0 0 200 300 re f\nendstream endobj\ntrailer <</Root 1 0 R>>\n%%EOF\n"
+	s := newTestStore(t)
+	m := publish(t, s, "", map[string]string{"b.canvas": `{"nodes":[]}`, "files/0123456789abcdef/r.pdf": pdf, "n.txt": "x"})
+	m = publish(t, s, m.ID, map[string]string{"b.canvas": `{"nodes":[]}`})
+	ctx := context.Background()
+	p, err := s.Cover(ctx, m.ID, 1, "files/0123456789abcdef/r.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := os.Open(p)
+	img, err := jpeg.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := img.Bounds()
+	if b.Dy() != 640 || b.Dx() < 400 || b.Dx() > 450 {
+		t.Errorf("%v: the page as it is, 640 high", b)
+	}
+	if r, g, bl, _ := img.At(b.Dx()/2, b.Dy()/2).RGBA(); r < 0xd000 || g > 0x3000 || bl > 0x3000 {
+		t.Errorf("middle %x %x %x: not the page's red", r, g, bl)
+	}
+	if q, err := s.Cover(ctx, m.ID, 1, "files/0123456789abcdef/r.pdf"); q != p || err != nil {
+		t.Errorf("made again: %q %v", q, err)
+	}
+	for _, c := range []struct {
+		v int
+		f string
+	}{{1, "n.txt"}, {1, "gone.pdf"}, {1, "../r.pdf"}, {2, "files/0123456789abcdef/r.pdf"}, {9, "files/0123456789abcdef/r.pdf"}} {
+		if _, err := s.Cover(ctx, m.ID, c.v, c.f); !errors.Is(err, ErrNotFound) {
+			t.Errorf("v%d %q: %v", c.v, c.f, err)
+		}
+	}
+	if n, old := versionOf("covers-v1"); n != 1 || old {
+		t.Errorf("covers-v1: %d %v (swept as its version's)", n, old)
+	}
+	if _, err := s.DeleteVersion(m.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(p)); !os.IsNotExist(err) {
+		t.Errorf("the deleted version's covers stay: %v", err)
 	}
 }

@@ -153,6 +153,11 @@ struct API: Sendable {
         url("api/artifacts/\(id)/thumb", query: ["v": String(version), "k": "3"])
     }
 
+    /// A PDF's first page or a video's first frame, for its node on a board (file: its path in the version)
+    func coverURL(_ id: String, version: Int, file: String) -> URL {
+        url("api/artifacts/\(id)/cover", query: ["v": String(version), "f": file])
+    }
+
     // MARK: comments (the owner's)
 
     func addComment(_ id: String, version: Int, at: Double?, on spot: CommentSpot? = nil, text: String) async throws -> Artifact {

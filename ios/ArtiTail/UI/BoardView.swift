@@ -217,7 +217,7 @@ struct BoardView: View {
     private func node(_ n: Board.Node, target: String?, hit: Bool) -> some View {
         let r = n.frame, target = target == n.id
         let on = selected == n.id || joining == n.id || many.contains(n.id) || target
-        return NodeFace(node: n, scale: scale, picture: picture(n), drawn: drawn(n))
+        return NodeFace(node: n, scale: scale, picture: picture(n), drawn: drawn(n), card: card(n))
             .frame(width: r.width * scale, height: r.height * scale)
             .overlay {
                 if hit { // as the page's: the one in sight wider
@@ -265,6 +265,13 @@ struct BoardView: View {
               picture(n) == nil, library.details[id]?.at(v)?.files.contains(f) == true else { return nil }
         let u = fileURL(files, id, v, f)
         return [.doc, .board].contains(Kind(of: f)) ? u.appending(queryItems: [URLQueryItem(name: "render", value: nil)]) : u
+    }
+
+    /// A file node's card, for a file of the version shown that isn't a picture: a PDF's or a video's cover (the server's)
+    private func card(_ n: Board.Node) -> NodeFace.Card? {
+        guard opening(n) != nil, let f = n.file, let v = current?.base else { return nil }
+        let k = Kind(of: f)
+        return .init(cover: [.pdf, .video].contains(k) ? library.api.coverURL(id, version: v, file: f) : nil, color: library.color(k))
     }
 
     /// Handwriting not saved yet: the draft's own picture
@@ -1057,6 +1064,11 @@ private struct NodeFace: View {
     let scale: CGFloat
     let picture: URL?
     let drawn: UIImage?
+    let card: Card?
+
+    /// A file of the version shown, not a picture: its cover (none for most kinds, or where the server can't make
+    /// one), and its kind's color
+    struct Card { let cover: URL?; let color: String }
 
     var body: some View {
         let s = scale, tint = Board.hex(node.color).map { Color(hex: $0) }
@@ -1080,9 +1092,10 @@ private struct NodeFace: View {
                             if let i = p.image { i.resizable().scaledToFit() } else if p.error == nil { ProgressView() }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let card {
+                        cardFace(card)
                     } else {
-                        // one put on the board on the web: without its own folder (files/<id>/)
-                        Label((node.file ?? "").replacing(/^files\/[0-9a-f]{16}\//, with: ""), systemImage: "doc").font(.system(size: 14 * s)).padding(10 * s)
+                        Label(name, systemImage: "doc").font(.system(size: 14 * s)).padding(10 * s)
                     }
                 case "link":
                     Label(node.url ?? "", systemImage: "link").font(.system(size: 14 * s)).foregroundStyle(.tint).padding(10 * s)
@@ -1094,6 +1107,35 @@ private struct NodeFace: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .clipShape(shape)
         .overlay { shape.strokeBorder(tint ?? Color(uiColor: .separator), lineWidth: max(1, 2 * s)) }
+    }
+
+    /// A file node's name: one put on the board on the web without its own folder (files/<id>/), as the page shows it
+    private var name: String { (node.file ?? "").replacing(/^files\/[0-9a-f]{16}\//, with: "") }
+
+    /// As the page's card: the cover from its top, under it the kind's symbol, the name and the kind
+    private func cardFace(_ card: Card) -> some View {
+        let s = scale, kind = Kind(of: name), ext = (name as NSString).pathExtension, title = (name as NSString).deletingPathExtension
+        return VStack(spacing: 0) {
+            if let cover = card.cover {
+                CachedImage(url: cover) { p in
+                    if let i = p.image { i.resizable().scaledToFill().background(.white) }
+                    else if p.error == nil { ProgressView() }
+                    else { Image(systemName: kind.symbol).font(.system(size: 40 * s)).foregroundStyle(.secondary) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .clipped()
+                Divider()
+            }
+            HStack(spacing: 8 * s) {
+                Image(systemName: kind.symbol).font(.system(size: 20 * s)).foregroundStyle(Color(hex: card.color))
+                VStack(alignment: .leading, spacing: 1 * s) {
+                    Text(title.isEmpty ? name : title).font(.system(size: 14 * s, weight: .semibold)).lineLimit(1)
+                    Text(kind == .file && !ext.isEmpty ? ext.uppercased() : kind.label).font(.system(size: 12 * s)).foregroundStyle(.secondary)
+                }
+            }
+            .padding(10 * s)
+            .frame(maxWidth: .infinity, maxHeight: card.cover == nil ? .infinity : nil, alignment: .leading)
+        }
     }
 }
 

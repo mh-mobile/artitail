@@ -309,6 +309,19 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "image/jpeg")
 		http.ServeFile(w, r, p)
 	})
+	// A PDF's first page or a video's first frame, for its node on a board (f: the file, by its path in version v)
+	mux.HandleFunc("GET /api/artifacts/{id}/cover", func(w http.ResponseWriter, r *http.Request) {
+		v, _ := strconv.Atoi(r.URL.Query().Get("v"))
+		p, err := a.Store.Cover(r.Context(), r.PathValue("id"), v, r.URL.Query().Get("f"))
+		if err != nil {
+			w.Header().Set("Cache-Control", "no-store")
+			a.httpErr(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Content-Type", "image/jpeg")
+		http.ServeFile(w, r, p)
+	})
 	mux.HandleFunc("POST /api/artifacts", a.upload)
 	// JSON {title?, description?, tags?}: an absent field is kept. A cross-site page can't send this
 	// (PATCH with JSON needs CORS), and csrfGuard refuses other origins anyway.
