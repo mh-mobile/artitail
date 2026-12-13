@@ -6,11 +6,11 @@ const node = () => { const o = function () { return node(); }; o.showModal = () 
   return new Proxy(o, { get: (t, k) => k in t ? t[k] : k === Symbol.toPrimitive ? () => '' : (t[k] = node()) }); };
 const $ = s => els[s] ||= node();
 const ctx = vm.createContext({ console, $, el: node, t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), addEventListener() {},
-  location: { hash: '' }, proj: '', facets: null, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
+  location: { hash: '' }, proj: '', facets: null, canPut: false, bdCanPut: () => ctx.canPut, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
 const kind = fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const kind = .*$/m)[0];
 vm.runInContext(kind + ';var cur = null; function parseHash() { return { id: location.hash.slice(1).split("/")[0] }; }', ctx);
-vm.runInContext(fs.readFileSync('ui/js/07-upload.js', 'utf8') + ';globalThis.ask = ask;', ctx);
-const ask = (cur, hash) => { ctx.cur = cur; ctx.location.hash = hash; els['#up'] = node(); ctx.ask([{ file: {}, name: 'a.pdf' }], ''); return els['#up'].shown; };
+vm.runInContext(fs.readFileSync('ui/js/07-upload.js', 'utf8') + ';globalThis.ask = ask; globalThis.send = send;', ctx);
+const ask = (cur, hash, forV) => { ctx.cur = cur; ctx.location.hash = hash; els['#up'] = node(); ctx.ask([{ file: {}, name: 'a.pdf' }], '', forV); return els['#up'].shown; };
 
 assert.equal(ask(null, ''), true, 'nothing open: the dialog opens');
 assert.equal(els['#up-mode'].hidden, true, 'as a new artifact only');
@@ -18,4 +18,39 @@ assert.equal(ask({ id: 'b', title: 'B', version: 2, versions: [{ version: 2, ent
 assert.match(els['#up-old-t'].textContent, /ボードもほかのファイルも入れ替わる/, 'a board: said it is replaced');
 assert.equal(ask({ id: 'p', title: 'P', version: 1, versions: [{ version: 1, entry: 'index.html' }] }, '#p'), true);
 assert.match(els['#up-old-t'].textContent, /ファイルは全部入れ替わる/, 'another kind: as before');
-console.log('Add dialog: opens with nothing open, a board said to be replaced passed.');
+
+// このボードに置く: only when the board allows it (bdCanPut), never for the viewer's 新しい版
+const board = { id: 'b', title: 'B', version: 2, versions: [{ version: 2, entry: 'b.canvas' }] };
+ctx.canPut = true;
+ask(board, '#b');
+assert.equal(els['#up-put-l'].hidden, false, 'dropped on the board: offered');
+ask(board, '#b', { id: 'b', title: 'B' });
+assert.equal(els['#up-put-l'].hidden, true, 'the viewer\'s 新しい版: not offered');
+ctx.canPut = false;
+ask(board, '#b');
+assert.equal(els['#up-put-l'].hidden, true, 'the board says no: not offered');
+
+// Put refused (409): nothing changes but what is said; the newer version is fetched
+ctx.canPut = true;
+ask(board, '#b');
+let fetched = '', sent = null, closed = false;
+els['#up-put'].checked = true;
+els['#up'].close = () => { closed = true; };
+ctx.bdPutForm = () => ({ fd: 'form' });
+ctx.bdPutDone = () => { throw Error('not put'); };
+ctx.fetchOne = id => { fetched = id; };
+ctx.XMLHttpRequest = class { open() {} send(fd) { sent = fd; xhrs.push(this); } };
+ctx.XMLHttpRequest.prototype.upload = {};
+const xhrs = [];
+ctx.send();
+assert.equal(sent, 'form', 'the board\'s form is sent');
+Object.assign(xhrs[0], { status: 409, responseText: 'conflict' });
+xhrs[0].onload();
+assert.equal(fetched, 'b');
+assert.match(els['#up-err'].textContent, /置いていません/);
+assert.equal(closed, false, 'the dialog stays open');
+ctx.canPut = false;
+ctx.send();
+assert.match(els['#up-err'].textContent, /もう置けません/, 'the board changed meanwhile: not sent');
+assert.equal(xhrs.length, 1);
+console.log('Add dialog: opens with nothing open, a board said to be replaced, このボードに置く offered and refused passed.');

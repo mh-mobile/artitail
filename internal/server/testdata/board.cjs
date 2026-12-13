@@ -520,4 +520,43 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   ctx.cur.versions.push({version:8,entry:'b.canvas',files:['b.canvas']});ctx.cur.version=8;run('bdShow()');
   assert.deepEqual(hrefs('g3'),['/files/test/7/sub.canvas?render'],'a draft opens its base\'s files');
   console.log('Board file nodes: other files open in a tab, Markdown as a page, missing or outside ones not passed.');
+
+  // Files put on the board (このボードに置く): where dropped, each in its own files/<id>/, sent with the draft and its
+  // pictures over the version the draft was made from; the draft and storage untouched till it is saved
+  ctx.cur={id:'test',version:9,versions:[{version:9,entry:'b.canvas',files:['b.canvas']}]};
+  ctx.base9={nodes:[{id:'n1',type:'text',text:'x',x:0,y:0,width:10,height:10}]};
+  run('Object.assign(bd,{art:"test",v:9,want:9,latest:9,newest:9,name:"b.canvas",read:structuredClone(base9),draft:null,past:[],next:[],busy:false,view:{x:100,y:50,k:2}});bdShow()');
+  const dropOn=(type,x=300,y=250)=>run('bdDrop')({clientX:x,clientY:y,dataTransfer:{files:[{type}]}});
+  const canPut=(name='a.pdf',id='test')=>run('bdCanPut')([{name}],id);
+  assert.equal(dropOn('application/pdf',-5),false); assert.equal(canPut(),false,'dropped beside the board: not offered');
+  assert.equal(dropOn('application/pdf'),false,'not an image: to the dialog');
+  assert.deepEqual([...run('bdDropAt')],[100,100],'where it was dropped, on the board');
+  assert.equal(canPut(),true);
+  assert.equal(canPut('dir/a.pdf'),false,'a folder: not offered');
+  assert.equal(canPut('a.pdf','other'),false,'another artifact: not offered');
+  run('bd.busy=true'); assert.equal(canPut(),false,'being saved: not offered'); run('bd.busy=false');
+  run('bd.newest=10'); assert.equal(canPut(),false,'under a page: not offered'); run('bd.newest=9');
+  run('bd.want=8'); assert.equal(canPut(),false,'an older version shown: not offered'); run('bd.want=9');
+  ctx.draft9={base:8,name:'b.canvas',board:structuredClone(ctx.base9)};
+  run('bd.draft=draft9;bdShow()'); assert.equal(canPut(),false,'a draft from an older version: not offered');
+  ctx.draft9={base:9,name:'b.canvas',board:{nodes:[...ctx.base9.nodes,{id:'p',type:'file',file:'images/p.webp',x:0,y:20,width:10,height:10}]},files:{'images/p.webp':'data:image/webp;base64,AAAA'}};
+  run('bd.draft=draft9;bdStore("test",bd.draft);bdShow()'); assert.equal(canPut(),true,'a draft from the latest: offered');
+  const before=saved.get('artitail.board.test');
+  const p1=run('bdPutForm')([{file:new Blob(['%PDF']),name:'a.pdf'},{file:new Blob(['v']),name:'が.mp4'}]), p2=run('bdPutForm')([{file:new Blob(['%PDF']),name:'a.pdf'}]);
+  assert.equal(saved.get('artitail.board.test'),before,'nothing stored till it is saved'); assert.equal(run('bd.draft'),ctx.draft9);
+  assert.equal(p1.fd.get('base_version'),'9'); assert.equal(p1.fd.get('id'),'test'); assert.equal(p1.fd.get('keep_files'),'true'); assert.equal(p1.fd.get('entry'),'b.canvas');
+  const names=p1.fd.getAll('file').map(f=>f.name), put1=p1.board.nodes.slice(2), put2=p2.board.nodes.slice(2);
+  assert.equal(names[0],'b.canvas'); assert.equal(names[1],'images/p.webp','the draft\'s picture goes with it');
+  assert.deepEqual(names.slice(2),put1.map(n=>n.file),'each file sent where its node points');
+  assert.match(put1[0].file,/^files\/[0-9a-f]{16}\/a\.pdf$/); assert.ok(put1[1].file.endsWith('/が.mp4'),'the name as NFC');
+  assert.notEqual(put1[0].file,put2[0].file,'the same name put twice: two files');
+  assert.deepEqual([put1[0].x,put1[0].y,put1[1].x,put1[1].y],[-30,40,-6,64],'where dropped, a little apart');
+  assert.deepEqual(JSON.parse(await p1.fd.get('file').text()).nodes.map(n=>n.id),['n1','p',...put1.map(n=>n.id)],'the draft with the nodes');
+  ctx.put=()=>{};
+  run('bdPutDone')('test',{id:'test',version:10,versions:[]},p1);
+  assert.equal(run('bd.draft'),null); assert.equal(saved.has('artitail.board.test'),false,'the draft went with it');
+  assert.deepEqual(run('bd.data.nodes.map(n=>n.id)'),['n1','p',...put1.map(n=>n.id)],'drawn as saved');
+  assert.deepEqual([run('bd.v'),run('bd.latest'),run('bd.saved')],[10,10,10]);
+  assert.deepEqual([...run('bd.many')],put1.map(n=>n.id),'the files put, selected');
+  console.log('Board files put: offered only on the latest board, sent with the draft in their own places, drawn as saved passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

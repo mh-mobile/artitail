@@ -895,6 +895,18 @@ function bdNudge(dx, dy) {
   });
 }
 
+// A board as sent: a new version of art over base (refused if another came since), its other files kept, with the
+// pictures pasted on it (files: a draft's)
+function bdForm(art, name, base, board, files) {
+  const fd = new FormData();
+  for (const [k, v] of [["id", art], ["entry", name], ["keep_files", "true"], ["base_version", String(base)]]) fd.append(k, v);
+  fd.append("file", new Blob([canon(board) + "\n"], { type: "application/json" }), name);
+  for (const [f, url] of Object.entries(bdShown(board, files))) {
+    const [head, data] = url.split(","), bin = atob(data);
+    fd.append("file", new Blob([Uint8Array.from(bin, ch => ch.charCodeAt(0))], { type: head.slice(5, -7) }), f);
+  }
+  return fd;
+}
 // Saved as a new version of the one it was made from (its other files kept); refused (409) if another came since,
 // till the owner says to save over it (over: the latest they were told of). The comments the versions saved over
 // addressed are open again.
@@ -905,13 +917,7 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
   Object.assign(bd, { sel: null, many: new Set(), lasso: false });
   bdMarks();
   bdBars();
-  const fd = new FormData();
-  for (const [k, v] of [["id", art], ["entry", d.name], ["keep_files", "true"], ["base_version", String(over || d.base)]]) fd.append(k, v);
-  fd.append("file", new Blob([canon(d.board) + "\n"], { type: "application/json" }), d.name);
-  for (const [f, url] of Object.entries(bdShown(d.board, d.files))) {
-    const [head, data] = url.split(","), bin = atob(data);
-    fd.append("file", new Blob([Uint8Array.from(bin, ch => ch.charCodeAt(0))], { type: head.slice(5, -7) }), f);
-  }
+  const fd = bdForm(art, d.name, over || d.base, d.board, d.files);
   let m = null, conflict = false;
   try {
     for (const f of carry) {
@@ -1091,14 +1097,51 @@ addEventListener("paste", e => {
   bdSelect(nid);
 });
 // Pictures dropped on a board being edited: each one pasted where it was dropped (a little apart). Anything else
-// dropped, or a drop beside the board, is added as files are (10-add.js).
+// dropped, or a drop beside the board, is added as files are (10-add.js); dropped on the board, where (bdDropAt, on
+// the board) for the dialog's このボードに置く.
+let bdDropAt = null;
 function bdDrop(e) {
   const files = [...e.dataTransfer.files], r = bd?.box.getBoundingClientRect();
-  if (!bd?.box.isConnected || !bdOnLatest() || !files.length || files.some(f => !f.type.startsWith("image/"))) return false;
+  bdDropAt = null;
+  if (!bd?.box.isConnected || !bdOnLatest() || !files.length) return false;
   const x = e.clientX - r.left, y = e.clientY - r.top;
   if (x < 0 || y < 0 || x > r.width || y > r.height) return false;
+  if (files.some(f => !f.type.startsWith("image/"))) {
+    bdDropAt = [(x - bd.view.x) / bd.view.k, (y - bd.view.y) / bd.view.k];
+    return false;
+  }
   files.forEach((f, i) => bdPaste(f, [x + i * 24, y + i * 24]));
   return true;
+}
+// このボードに置く: offered for files dropped on board id, shown and editable on the latest version (a draft made from it),
+// none in a folder
+const bdCanPut = (list, id) => !!bdDropAt && !!bd?.box.isConnected && bd.art === id && bdEditable() && !bdUnderPage() &&
+  bd.dataV === bd.latest && list.every(x => !x.name.includes("/"));
+// The board with the files put on it, sent at once with its draft (pictures too): each file in files/<id>/ (one of the
+// same name never replaces another), a file node where they were dropped (a little apart)
+function bdPutForm(list) {
+  bd.writing?.(true); // a note being written goes with it
+  const d = bd.draft, board = structuredClone(bd.data), [x, y] = bdDropAt, ids = [], sent = [];
+  for (const [i, { file, name }] of list.entries()) {
+    const id = bdNewID(), f = "files/" + id + "/" + name.normalize("NFC");
+    (board.nodes ||= []).push({ id, type: "file", file: f, x: Math.round(x - 130 + i * 24), y: Math.round(y - 60 + i * 24), width: 260, height: 120 });
+    ids.push(id);
+    sent.push([file, f]);
+  }
+  const fd = bdForm(bd.art, d?.name ?? bd.name, bd.dataV, board, d?.files);
+  for (const [file, f] of sent) fd.append("file", file, f);
+  return { fd, board, ids, files: d?.files };
+}
+// Put: the version saved is the board as sent, its draft in it (the dialog kept it from changing meanwhile)
+function bdPutDone(art, m, p) {
+  bdStore(art, null);
+  if (bd?.art !== art) return put(m);
+  bdSeq++; // drawn at once, not read again
+  for (const f in p.files || {}) delete bd.pics?.[f];
+  Object.assign(bd, { draft: null, undone: null, v: m.version, latest: m.version, newest: m.version, want: m.version, read: p.board, past: [], next: [], saved: m.version });
+  put(m); // the list and the viewer
+  bdShow();
+  bdPick(p.ids);
 }
 // A picture pasted: made 1600 px across at most (WebP, or JPEG where the browser can't make WebP) so the draft
 // stays small enough for this browser's storage, put in the middle of what is seen (or at, where it was dropped),
