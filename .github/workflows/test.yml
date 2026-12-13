@@ -35,10 +35,10 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -vi beta | sort -V | tail -1)" && xcodebuild -version
       - run: brew install xcodegen
       - run: cd ios && xcodegen
-      - name: Tests on the newest iOS simulator's first iPhone
+      - name: Tests on the newest iOS simulator's first iPhone, in Japanese (the tests check the app's own words)
         run: |
           id=$(xcrun simctl list devices available -j | python3 -c '
           import json, re, sys
           d = json.load(sys.stdin)["devices"]
           print(max((tuple(map(int, re.findall(r"\d+", k.split("iOS-")[1]))), -i, x["udid"]) for k, v in d.items() if "SimRuntime.iOS-" in k for i, x in enumerate(v) if x["name"].startswith("iPhone"))[2])')
-          cd ios && xcodebuild test -quiet -scheme ArtiTail -destination "id=$id" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
+          cd ios && xcodebuild test -scheme ArtiTail -destination "id=$id" -testLanguage ja -testRegion JP CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
