@@ -1027,7 +1027,7 @@ function bdBars() {
   // Put in again only when what they show changes: a menu open stays open, and a click that ends the writing of a
   // note (its blur redraws) still lands on what it was pressed on
   const k1 = JSON.stringify([bdUnstored.has(bd.art), d && latest && [d.base, bd.latest, bd.newest, !!bd.busy, !!d.files], !d && latest && bd.next.length > 0, bd.saved]);
-  const k2 = JSON.stringify([latest || [!!d, bd.latest, bd.v === bd.want], !!bd.busy, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), line && [line.id, line.fromEnd, line.toEnd, line.color], n && [n.id, n.type, n.url, n.file, n.color],
+  const k2 = JSON.stringify([latest || [!!d, bd.latest, bd.v === bd.want], !!bd.busy, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), line && [line.id, line.fromEnd, line.toEnd, line.color], n && [n.id, n.type, n.color, n.type === "link" ? httpURL(n.url) : bdFileURL(n)],
     n && (bd.data.edges || []).some(e => e && (e.fromNode === n.id || e.toNode === n.id))]);
   if (k1 !== bd.k1) { bd.k1 = k1; bd.top.replaceChildren(...top); bd.top.hidden = !top.length; }
   const undo = bd.top.querySelector(".undo"); // set in place: the first edit doesn't put the bar in again

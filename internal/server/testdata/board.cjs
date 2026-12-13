@@ -502,5 +502,13 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.deepEqual(hrefs('f3'),[],'not in the version');assert.deepEqual(hrefs('f4'),[],'outside the version');
   run('bdSelect("f1")');
   run('bdBars()');assert.ok(run('bd.tools').querySelectorAll('a').some(x=>x.href==='/files/test/5/files/a.pdf'&&x.textContent==='開く'),'Open among the tools');
+  const opens=()=>run('bd.tools').querySelectorAll('a').filter(x=>x.textContent==='開く').map(x=>x.href);
+  run('bdSelect("f3");bdBars()');assert.deepEqual(opens(),[],'no Open for a file not in the version');
+  run('bdSelect("f4");bdBars()');assert.deepEqual(opens(),[],'nor for one outside it');
+  // A newer version drawn under the same selection: Open follows it (not the version first drawn)
+  run('bdSelect("f1");bdBars()');
+  ctx.cur.versions.push({version:6,entry:'b.canvas',files:['b.canvas','files/a.pdf']});ctx.cur.version=6;
+  run('Object.assign(bd,{v:6,want:6,latest:6,newest:6});bdShow();bdSelect("f1");bdBars()');
+  assert.deepEqual(opens(),['/files/test/6/files/a.pdf'],'Open opens the version drawn');
   console.log('Board file nodes: other files open in a tab, Markdown as a page, missing or outside ones not passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

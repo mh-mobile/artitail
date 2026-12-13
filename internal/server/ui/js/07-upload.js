@@ -101,7 +101,7 @@ function ask(list, title, forV) {
   $("#up-files").textContent = list.length === 1 ? list[0].name : t("{0} 個のファイル：", list.length) + list.slice(0, 3).map(x => x.name).join(t("、")) + (list.length > 3 ? t(" ほか") : "");
   $("#up-mode").hidden = !upTarget;
   // A board replaced too: said so (a drop on a board that isn't all pictures comes here)
-  const board = cur?.id === upTarget?.id && kind(cur.versions?.find(v => v.version === cur.version)?.entry || "") === "ボード";
+  const board = !!upTarget && cur?.id === upTarget.id && kind(cur.versions?.find(v => v.version === cur.version)?.entry || "") === "ボード";
   if (upTarget) $("#up-old-t").textContent = t(board ? "「{0}」の新しい版（ボードもほかのファイルも入れ替わる。今の版は版の一覧に残る）" : "「{0}」の新しい版（ファイルは全部入れ替わる）", upTarget.title);
   $(forV ? "#up-old" : "#up-new").checked = true;
   $("#up-meta").hidden = !!forV;
