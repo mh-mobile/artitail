@@ -339,6 +339,34 @@ func (s *Store) ImportContext(ctx context.Context, r io.ReaderAt, size int64, ke
 	return res, nil
 }
 
+// sameAs says whether zip entry zf holds the bytes of file p, read through (a CRC-32 alike isn't the same file;
+// and so zf is checked as if it were put back).
+func sameAs(zf *zip.File, p string) bool {
+	r, err := zf.Open()
+	if err != nil {
+		return false
+	}
+	defer r.Close()
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	a, b := make([]byte, 64<<10), make([]byte, 64<<10)
+	for {
+		n, rerr := io.ReadFull(r, a)
+		if m, _ := io.ReadFull(f, b[:n]); m != n || !bytes.Equal(a[:n], b[:n]) {
+			return false
+		}
+		if rerr == io.EOF || rerr == io.ErrUnexpectedEOF { // zf read through, its CRC-32 right: f must end too
+			_, ferr := f.Read(b[:1])
+			return ferr == io.EOF
+		} else if rerr != nil {
+			return false
+		}
+	}
+}
+
 func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip.File, keepComments bool) error {
 	var m Meta
 	if err := readJSON(byName[id+"/meta.json"], &m); err != nil {
@@ -362,7 +390,8 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 	}
 	// A file kept into the next version (keep_files) is one file on the disk the backup came from, and in the
 	// zip once per version: put back as a link to the earlier one, it takes the room once here too.
-	// ponytail: the same name, size and CRC-32 as the version before is taken as the same file.
+	// The same name, size and CRC-32 as the version before: counted once below, and linked only if its bytes are
+	// the same (sameAs).
 	entry := func(i int, f string) *zip.File { return byName[fmt.Sprintf("%s/v%d/%s", id, m.Versions[i].Version, f)] }
 	kept := func(i int, f string) bool {
 		if i == 0 || !slices.Contains(m.Versions[i-1].Files, f) {
@@ -425,7 +454,7 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 				return fmt.Errorf("v%d: %q is missing", v.Version, f)
 			}
 			dst := filepath.Join(tmp, fmt.Sprintf("v%d", v.Version), filepath.FromSlash(p))
-			if kept(i, f) {
+			if kept(i, f) && sameAs(zf, filepath.Join(tmp, fmt.Sprintf("v%d", m.Versions[i-1].Version), filepath.FromSlash(p))) {
 				if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 					return err
 				}

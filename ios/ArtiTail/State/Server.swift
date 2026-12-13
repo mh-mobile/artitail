@@ -4,7 +4,7 @@ import WidgetKit
 
 /// Which ArtiTail this app shows: its address, typed once (a tailnet's name is never in the code).
 @MainActor @Observable final class Server {
-    private static let key = "server"
+    private nonisolated static let key = "server"
 
     private(set) var url: URL?
     private(set) var library: Library?
@@ -34,7 +34,8 @@ import WidgetKit
         for k in [Server.key, "filter.project", "filter.device"] { defaults.removeObject(forKey: k) }
         if let url {
             Downloads.shared.cancel(in: Server.saved(url).lastPathComponent) // the videos on their way too
-            for f in [Server.drafts(url), Server.saved(url)] { try? FileManager.default.removeItem(at: f) }
+            try? FileManager.default.removeItem(at: Server.drafts(url))
+            Saved.locked { try? FileManager.default.removeItem(at: Server.saved(url)) } // not while a save ending puts its file there
         }
         share(nil)
         URLCache.artifacts.removeAllCachedResponses()
@@ -55,8 +56,13 @@ import WidgetKit
         URL.applicationSupportDirectory.appending(path: "drafts/\(u.host() ?? "server").json")
     }
 
+    /// The folder (in Saved.root) of the server kept now; none once it is forgotten
+    nonisolated static func folder(_ defaults: UserDefaults = .standard) -> String? {
+        defaults.string(forKey: key).flatMap(URL.init(string:)).map { saved($0).lastPathComponent }
+    }
+
     /// Where a server's videos saved for offline are kept on this phone
-    private static func saved(_ u: URL) -> URL {
+    private nonisolated static func saved(_ u: URL) -> URL {
         Saved.root.appending(path: u.host() ?? "server")
     }
 

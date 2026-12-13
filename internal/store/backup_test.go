@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"io/fs"
 	"os"
@@ -531,11 +532,12 @@ func TestImportKeepsKeptFilesOne(t *testing.T) {
 		return m
 	}
 	big := strings.Repeat("v", 1<<20)
-	m := pub("", map[string]string{"video.mp4": big, "index.html": "1", "data.json": "a"})
+	x, y := crcTwins() // data.json changed to one of its size and CRC-32: still its own file
+	m := pub("", map[string]string{"video.mp4": big, "index.html": "1", "data.json": x})
 	for i := range 4 {
 		m = pub(m.ID, map[string]string{"index.html": fmt.Sprint(i + 2)})
 	}
-	m = pub(m.ID, map[string]string{"data.json": "b"}) // same name, new content
+	m = pub(m.ID, map[string]string{"data.json": y}) // same name, new content
 	var zipped bytes.Buffer
 	if _, err := s.Export(&zipped); err != nil {
 		t.Fatal(err)
@@ -565,8 +567,20 @@ func TestImportKeepsKeptFilesOne(t *testing.T) {
 			t.Errorf("v%d: the video isn't the one file", v)
 		}
 	}
-	if inode(6, "data.json") == inode(5, "data.json") || read(6, "data.json") != "b" || read(5, "data.json") != "a" || read(6, "index.html") != "5" {
+	if inode(6, "data.json") == inode(5, "data.json") || read(6, "data.json") != y || read(5, "data.json") != x || read(6, "index.html") != "5" {
 		t.Errorf("a changed file: %q %q %q", read(5, "data.json"), read(6, "data.json"), read(6, "index.html"))
+	}
+}
+
+// crcTwins are two texts of one size and CRC-32 (a birthday search)
+func crcTwins() (string, string) {
+	seen := map[uint32]string{}
+	for i := uint64(0); ; i++ {
+		s := fmt.Sprintf("%016x", i*0x9e3779b97f4a7c15)
+		if o, ok := seen[crc32.ChecksumIEEE([]byte(s))]; ok && o != s {
+			return o, s
+		}
+		seen[crc32.ChecksumIEEE([]byte(s))] = s
 	}
 }
 

@@ -35,6 +35,17 @@ func TestRelated(t *testing.T) {
 	if _, err := s.Edit(b.ID, Device{}, nil, nil, nil, nil, &[]string{a.ID}); err == nil {
 		t.Error("a bot's artifact named the owner's")
 	}
+	// Still the bot's once its first version is gone (a later one the owner's)
+	d, _ := pub("", nil, bot)
+	pub(d.ID, nil, Device{})
+	if _, err := s.DeleteVersion(d.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	_, edited := s.Edit(d.ID, Device{}, nil, nil, nil, nil, &[]string{a.ID})
+	_, published := pub(d.ID, []string{a.ID}, Device{})
+	if edited == nil || published == nil {
+		t.Errorf("v1 deleted, a bot's artifact named the owner's: %v / %v", edited, published)
+	}
 	if b2, err := pub("", []string{b.ID}, bot); err != nil || !slices.Equal(b2.Related, []string{b.ID}) {
 		t.Errorf("a bot's new one naming its own: %v", err)
 	}

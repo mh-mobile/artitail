@@ -812,12 +812,42 @@ import UniformTypeIdentifiers
     try Data("video".utf8).write(to: tmp)
     let note = Downloads.Note(item: Saved.Item(artifact: "a1", version: 3, title: "T", entry: "c.mp4", bytes: 0), dir: "host")
     let back = try #require(Downloads.Note(String(decoding: JSONEncoder().encode(note), as: UTF8.self))) // as the task's description
-    #expect(!Downloads.keep(tmp, status: 404, back, root: root))
-    #expect(Downloads.keep(tmp, status: 200, back, root: root))
+    #expect(!Downloads.keep(tmp, status: 404, back, root: root, current: "host"))
+    #expect(!Downloads.keep(tmp, status: 200, back, root: root, current: nil)) // its server forgotten meanwhile
+    #expect(!Downloads.keep(tmp, status: 200, back, root: root, current: "other"))
+    #expect(!FileManager.default.fileExists(atPath: root.appending(path: "host").path(percentEncoded: false)))
+    #expect(Downloads.keep(tmp, status: 200, back, root: root, current: "host"))
     let s = Saved(dir: root.appending(path: "host"))
     #expect(s.items.map(\.id) == ["a1/v3"] && s.items.first?.bytes == 5)
     #expect(try String(contentsOf: try #require(s.local("a1", 3)), encoding: .utf8) == "video")
     #expect(!FileManager.default.fileExists(atPath: tmp.path(percentEncoded: false)))
+    // Its list can't be written (a full disk): not kept, its file not left unlisted
+    try FileManager.default.createDirectory(at: root.appending(path: "full/saved.json"), withIntermediateDirectories: true)
+    try Data("video".utf8).write(to: tmp)
+    let full = Downloads.Note(item: note.item, dir: "full")
+    #expect(!Downloads.keep(tmp, status: 200, full, root: root, current: "full"))
+    #expect(!FileManager.default.fileExists(atPath: root.appending(path: "full/\(note.item.file)").path(percentEncoded: false)))
+}
+
+/// Two reads of one artifact at once (a change heard of, and the screen's): the older answer, come last, doesn't
+/// put the artifact back as it was
+@MainActor @Test func openKeepsTheNewest() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var n = 0
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            n += 1
+            let v = n
+            if v == 1 { try await Task.sleep(for: .milliseconds(300)) }
+            let body = #"{"artifact":{"id":"a","title":"a","entry":"i.html","version":\#(v),"versions":[]}}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: Server()))
+    async let first: Void = lib.open("a")
+    try await Task.sleep(for: .milliseconds(50))
+    await lib.open("a")
+    await first
+    #expect(lib.details["a"]?.version == 2)
 }
 
 /// A board's copies, a line's arrows, its other way round and its color, as the file says them

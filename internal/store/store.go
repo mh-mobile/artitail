@@ -59,6 +59,9 @@ type Meta struct {
 	// Creator: the stable id (WhoIs) of the device that made it, so a bot is held to its own. Kept in meta.json
 	// (metaFile), never in a response or a backup. In a publish: the device publishing.
 	Creator string `json:"-"`
+	// CreatorBot: the device that made it is a bot (its first version's, kept when that version is deleted). Kept
+	// in meta.json (metaFile) only
+	CreatorBot bool `json:"-"`
 	// Bot: a publish from a bot (a tagged device): a new version only of what it made; never stored
 	Bot bool `json:"-"`
 	// KeepFiles: a new version also keeps the files of the previous one it isn't sent (MCP keep_files); never stored
@@ -86,13 +89,14 @@ func (m *Meta) Unread() bool { return m.Unseen != 0 && m.Unseen <= m.Version }
 // metaFile is a meta as meta.json holds it: with its creator, which Meta leaves out of everything sent.
 type metaFile struct {
 	*Meta
-	Creator string `json:"creator_node,omitempty"`
-	Unseen  int    `json:"unseen,omitempty"`
+	Creator    string `json:"creator_node,omitempty"`
+	CreatorBot bool   `json:"creator_bot,omitempty"`
+	Unseen     int    `json:"unseen,omitempty"`
 }
 
 // writeMeta writes m as the meta of artifact id (its folder's name: a copied folder's meta holds another).
 func (s *Store) writeMeta(id string, m *Meta) error {
-	return writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), metaFile{m, m.Creator, m.Unseen})
+	return writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), metaFile{m, m.Creator, m.CreatorBot, m.Unseen})
 }
 
 // BotMay says whether a caller (node: its device's stable id) may touch m: anyone but a bot may, a bot only
@@ -443,7 +447,7 @@ func (s *Store) projectSpelling(p, self string, d Device) string {
 	ents, _ := os.ReadDir(s.dir)
 	for _, e := range ents {
 		m, err := s.get(e.Name())
-		if err != nil || !d.may(m) || m.ID == self || !strings.EqualFold(m.Project, p) || !d.Bot && m.Versions[0].Bot {
+		if err != nil || !d.may(m) || m.ID == self || !strings.EqualFold(m.Project, p) || !d.Bot && m.CreatorBot {
 			continue
 		}
 		if m.Project == p {
@@ -682,11 +686,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		m.Tags = t
 	}
 	if in.Related != nil { // nil: kept
-		by := Device{m.Creator, in.Bot} // who made it: a new one's maker is this publish's
-		if len(m.Versions) > 0 {
-			by.Bot = m.Versions[0].Bot
-		}
-		if m.Related, err = s.related(m.ID, in.Related, Device{in.Creator, in.Bot}, by); err != nil {
+		if m.Related, err = s.related(m.ID, in.Related, Device{in.Creator, in.Bot}, Device{m.Creator, m.CreatorBot}); err != nil {
 			return nil, err
 		}
 	}
@@ -926,7 +926,7 @@ func writeJSONAtomic(name string, v any) error {
 // writeMetaSynced writes an artifact's meta.json as WriteJSONSynced does: the one place for meta writes that must
 // know they're synced (a first publish, a version delete).
 func writeMetaSynced(name string, m *Meta) error {
-	return WriteJSONSynced(name, metaFile{m, m.Creator, m.Unseen})
+	return WriteJSONSynced(name, metaFile{m, m.Creator, m.CreatorBot, m.Unseen})
 }
 
 // WriteJSONSynced is writeJSONAtomic that says ErrUnsynced when the folder's sync fails, for callers that remove
@@ -1022,6 +1022,7 @@ func (s *Store) get(id string) (*Meta, error) {
 	if len(m.Versions) == 0 { // written before version history existed (all were v1)
 		m.Versions = []VersionInfo{{Version: m.Version, Entry: m.Entry, Files: m.Files, Created: m.Updated}}
 	}
+	m.CreatorBot = f.CreatorBot || m.Versions[0].Bot // one written before creator_bot (or a backup's): its first version's
 	return &m, nil
 }
 
@@ -1159,7 +1160,7 @@ func (s *Store) Edit(id string, d Device, title, description *string, tags *[]st
 		m.Tags = cleanTags(*tags)
 	}
 	if related != nil {
-		if m.Related, err = s.related(id, *related, d, Device{m.Creator, m.Versions[0].Bot}); err != nil {
+		if m.Related, err = s.related(id, *related, d, Device{m.Creator, m.CreatorBot}); err != nil {
 			return nil, err
 		}
 	}

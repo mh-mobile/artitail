@@ -40,6 +40,8 @@ import Observation
     @ObservationIgnored let api: API
     /// The newest read of the list: an older one's answer (another filter, or overtaken) is dropped
     @ObservationIgnored private var seq = 0
+    /// The newest read or change of each artifact: an open whose answer comes after a newer one's is dropped
+    @ObservationIgnored private var turn: [String: Int] = [:]
     /// The artifacts opened whose latest version the owner hasn't seen (the server says it to the owner only)
     private(set) var unread: Set<String> = []
     /// The version seen here, by artifact: read in a list read before the server heard of it
@@ -150,18 +152,22 @@ import Observation
     }
 
     func open(_ id: String) async {
+        turn[id, default: 0] += 1
+        let t = turn[id]
         do {
             let r = try await api.artifact(id)
+            guard turn[id] == t else { return }
             details[id] = r.artifact
             related[id] = r.related ?? []
             if r.unread == true, (seenHere[id] ?? 0) < r.artifact.version { unread.insert(id) } else { unread.remove(id) }
             detailErrors[id] = nil
         } catch is CancellationError {
         } catch let e as APIError where e.status == 404 {
+            guard turn[id] == t else { return }
             details[id] = nil
             detailErrors[id] = String(localized: "見つかりません")
         } catch {
-            if details[id] == nil { detailErrors[id] = Library.say(error) }
+            if turn[id] == t, details[id] == nil { detailErrors[id] = Library.say(error) }
         }
     }
 
@@ -218,6 +224,7 @@ import Observation
     /// Sends the files; the artifact made (or given a version), read into the list
     func upload(_ files: [UploadFile], as target: UploadTarget, progress: @escaping @Sendable (Double) -> Void) async throws -> Artifact {
         let a = try await api.upload(files, as: target, progress: progress)
+        turn[a.id, default: 0] += 1
         details[a.id] = a
         await refresh()
         return a
@@ -291,6 +298,7 @@ import Observation
                 if let b = try? await api.setDone(id, comment: c.id, done: false) { a = b }
             }
         }
+        turn[a.id, default: 0] += 1
         details[a.id] = a
         Task { await refresh() }
         return a
@@ -379,12 +387,14 @@ import Observation
 
     func delete(_ id: String, latest: Int) async throws {
         try await api.delete(id, latest: latest)
+        turn[id, default: 0] += 1
         details[id] = nil
         rows.removeAll { $0.id == id }
         await refresh()
     }
 
     private func put(_ a: Artifact) {
+        turn[a.id, default: 0] += 1
         details[a.id] = a
         guard let i = rows.firstIndex(where: { $0.id == a.id }) else { return }
         rows[i].openComments = a.openComments
