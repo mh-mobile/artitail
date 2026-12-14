@@ -327,9 +327,10 @@ struct API: Sendable {
         try API.decoder.decode(T.self, from: data)
     }
 
-    /// Go's times: RFC 3339, with fractions of a second or none (and an offset such as +09:00 or Z)
+    /// snake_case keys, and Go's times: RFC 3339, with fractions of a second or none (and an offset such as +09:00 or Z)
     static let decoder: JSONDecoder = {
         let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
         d.dateDecodingStrategy = .custom { dec in
             let s = try dec.singleValueContainer().decode(String.self)
             guard let t = ISO8601DateFormatter.fractional.date(from: s) ?? ISO8601DateFormatter.whole.date(from: s) else {

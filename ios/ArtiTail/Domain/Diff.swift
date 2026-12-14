@@ -11,11 +11,6 @@ struct FileDiff: Hashable, Sendable, Decodable, Identifiable {
     var size: Int64?
     var wasSize: Int64?
 
-    enum CodingKeys: String, CodingKey {
-        case name, was, status, size
-        case wasSize = "was_size"
-    }
-
     /// Text that can be compared line by line (the page's TEXTY)
     var isText: Bool {
         ["html", "htm", "css", "js", "mjs", "cjs", "jsx", "ts", "tsx", "md", "mdx", "markdown", "canvas", "txt", "json", "yml", "yaml", "toml",

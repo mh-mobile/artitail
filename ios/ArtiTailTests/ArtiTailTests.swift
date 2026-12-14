@@ -15,6 +15,7 @@ import UniformTypeIdentifiers
     #expect(l.artifacts.map(\.id) == ["a1", "b2"])
     #expect(l.artifacts[0].openComments == 1)
     #expect(l.colors?["html"] == "#123456")
+    #expect(l.filesURL.absoluteString == "https://files.example")
     #expect(l.artifacts[1].updated == Date(timeIntervalSince1970: 1_796_605_323))
 
     let one = #"""
@@ -1013,8 +1014,6 @@ import UniformTypeIdentifiers
     #expect(try API.decoder.decode(VersionInfo.self, from: Data(old.utf8)).changeNote == nil)
     let v = try API.decoder.decode(VersionInfo.self, from: Data(new.utf8))
     #expect(v.changeNote == "<b>説明</b>")
-    let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(v)) as? [String: Any]
-    #expect(encoded?["change_note"] as? String == v.changeNote)
 }
 
 @Test func deliveryReadsOnlyTheSentComments() async throws {

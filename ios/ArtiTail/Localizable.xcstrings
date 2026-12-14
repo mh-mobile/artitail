@@ -134,16 +134,6 @@
     "· v%lld": {
       "shouldTranslate": false
     },
-    "· v%lld で対応": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "· addressed in v%lld"
-          }
-        }
-      }
-    },
     "⋯ %lld 行": {
       "localizations": {
         "en": {
@@ -530,16 +520,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connect"
-          }
-        }
-      }
-    },
-    "接続先": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Server"
           }
         }
       }

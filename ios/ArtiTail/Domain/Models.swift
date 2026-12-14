@@ -21,11 +21,6 @@ struct Row: Identifiable, Hashable, Sendable, Codable {
     var done: Bool?
     /// The owner hasn't seen the latest version (the server tells the owner only)
     var unread: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case id, title, description, tags, project, device, bot, entry, version, updated, image, related, done, unread
-        case openComments = "open_comments"
-    }
 }
 
 extension Row {
@@ -48,7 +43,7 @@ struct ListResponse: Sendable, Decodable {
 
     enum CodingKeys: String, CodingKey {
         case artifacts, version, colors, next, facets, hits
-        case filesURL = "files_url"
+        case filesURL = "filesUrl" // files_url, as the decoder makes it
     }
 }
 
@@ -61,12 +56,6 @@ struct VersionInfo: Identifiable, Hashable, Sendable, Codable {
     var createdBy: String?
     var bot: Bool?
     var changeNote: String?
-
-    enum CodingKeys: String, CodingKey {
-        case version, entry, files, created, bot
-        case changeNote = "change_note"
-        case createdBy = "created_by"
-    }
 }
 
 struct Comment: Identifiable, Hashable, Sendable, Codable {
@@ -82,11 +71,6 @@ struct Comment: Identifiable, Hashable, Sendable, Codable {
 
     var isOpen: Bool { (doneIn ?? 0) == 0 }
     var spot: CommentSpot? { node.map { .node($0) } ?? edge.map { .edge($0) } }
-
-    enum CodingKeys: String, CodingKey {
-        case id, version, at, node, edge, text, by, created
-        case doneIn = "done_in"
-    }
 }
 
 /// A board's node or edge a comment is about (by its id in that version's .canvas)
@@ -260,9 +244,4 @@ struct CommentDelivery: Decodable, Sendable, Equatable {
     let comments: [String]
     var queued: Bool { state == "queued" }
     func includes(_ comment: Comment) -> Bool { comment.isOpen && comments.contains(comment.id) }
-    enum CodingKeys: String, CodingKey {
-        case state, comments
-        case sentAt = "sent_at"
-        case dispatchedAt = "dispatched_at"
-    }
 }

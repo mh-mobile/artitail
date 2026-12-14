@@ -56,11 +56,6 @@ struct Facets: Equatable, Sendable, Decodable {
     var open = 0
     var done = 0
 
-    enum CodingKeys: String, CodingKey {
-        case all, projects, devices, tags, open, done
-        case noProject = "no_project"
-    }
-
     /// A project as the server spells it (any case is the project)
     func spelled(_ p: String) -> String { projects.first { $0.name.lowercased() == p.lowercased() }?.name ?? p }
 }
