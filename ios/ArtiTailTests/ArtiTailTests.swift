@@ -1008,6 +1008,14 @@ import UniformTypeIdentifiers
     #expect(b.joinable(from: "a", at: CGPoint(x: 700, y: 100))?.id == "h") // another group
 }
 
+@Test func linksOpenTheirArtifact() {
+    #expect(Row.linked(URL(string: "artitail://open?id=0123456789ab")!) == "0123456789ab")
+    #expect(Row.linked(URL(string: "https://artitail.example.ts.net/#0123456789ab")!) == "0123456789ab")
+    #expect(Row.linked(URL(string: "https://artitail.example.ts.net/#0123456789ab/v2")!) == "0123456789ab")
+    #expect(Row.linked(URL(string: "https://artitail.example.ts.net/")!) == nil)
+    #expect(Row.linked(URL(string: "https://artitail.example.ts.net/#../export")!) == nil)
+}
+
 @Test func versionChangeNotesAreOptional() throws {
     let old = #"{"version":1,"entry":"a.html","files":["a.html"],"created":"2026-12-12T00:00:00Z"}"#
     let new = #"{"version":2,"entry":"a.html","files":["a.html"],"created":"2026-12-12T00:00:00Z","change_note":"<b>説明</b>"}"#

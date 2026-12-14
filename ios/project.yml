@@ -47,6 +47,7 @@ targets:
       properties:
         aps-environment: development
         keychain-access-groups: [$(AppIdentifierPrefix)$(ARTITAIL_ID).shared] # the server's address, read by the share extension
+        com.apple.developer.associated-domains: ["applinks:$(ARTITAIL_HOST)?mode=developer"] # universal links: the phone reads the file, as Apple's CDN can't reach a tailnet
     dependencies:
       - target: ArtiTailShare
       - target: ArtiTailWidget

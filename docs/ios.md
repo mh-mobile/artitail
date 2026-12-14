@@ -77,6 +77,15 @@ While the app is open on the owner's iPhone, a version published (on the Mac, by
 - The server must be ArtiTail 0.81.0 or later: the app sends its bundle id when it registers, and an older server refuses that registration.
 - Xcode, signed in to the developer account, makes an App ID with Push Notifications for the app. Every build needs one, with or without a key on the server (see [Build](#build)).
 
+## Links open in the app
+
+A link to your ArtiTail's page (`https://artitail.<tailnet>.ts.net/#<id>`, the `view_url` an agent gives), tapped in another app such as Messages, Slack or Claude, opens that artifact in the app (a universal link). Typed in Safari, or tapped in the page itself, it stays in Safari.
+
+- Write your ArtiTail's address in `Config/Local.xcconfig` as `ARTITAIL_HOST = artitail.<tailnet>.ts.net` before you build (see [Build](#build)).
+- On the iPhone, turn on Settings › Developer › Associated Domains Development, once. Apple's servers can't reach a tailnet, so the phone reads the server's `/.well-known/apple-app-site-association` itself, which iOS allows only for development builds with this switch on.
+- The server names in that file the apps registered for [notifications](#notifications), so it needs an APNs key, and the app opened once since. With none it answers 404, and links stay in Safari.
+- The server must be ArtiTail 0.93.0 or later.
+
 ## Build
 
 The app runs on iOS 26.0 or later and is written in Swift 6, so it needs Xcode 26 or later. Every build has the Push Notifications entitlement (`aps-environment`). To run it on a phone, the team that signs it must be able to use Push Notifications. A paid Apple Developer Program team can, and a free personal team can't.
@@ -84,7 +93,7 @@ The app runs on iOS 26.0 or later and is written in Swift 6, so it needs Xcode 2
 ```sh
 brew install xcodegen
 cd ios && xcodegen        # makes ArtiTail.xcodeproj from project.yml
-printf 'DEVELOPMENT_TEAM = <your team id>\nARTITAIL_ID = <your bundle id>\n' > Config/Local.xcconfig   # not committed
+printf 'DEVELOPMENT_TEAM = <your team id>\nARTITAIL_ID = <your bundle id>\nARTITAIL_HOST = artitail.<tailnet>.ts.net\n' > Config/Local.xcconfig   # not committed
 open ArtiTail.xcodeproj   # run on your phone
 ```
 

@@ -2,6 +2,9 @@
 // under, as Apple keeps each one to the team that registered it, e.g.
 // DEVELOPMENT_TEAM = XXXXXXXXXX
 // ARTITAIL_ID = com.example.artitail
+// and, for links to your ArtiTail's page to open in the app (universal links), its address:
+// ARTITAIL_HOST = artitail.<tailnet>.ts.net
 CODE_SIGN_STYLE = Automatic
 ARTITAIL_ID = io.github.mh-mobile.artitail
+ARTITAIL_HOST = artitail.invalid
 #include? "Local.xcconfig"

@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -130,9 +131,16 @@ func TestPush(t *testing.T) {
 			t.Fatalf("topic %q: %d", bad, c)
 		}
 	}
+	const aasa = "/.well-known/apple-app-site-association"
+	if c := do(app, "GET", aasa, "").Code; c != 404 {
+		t.Fatalf("no app yet: %d", c)
+	}
 	// A: the app built by someone else, under their own bundle id
 	if regTopic("phoneA", tokA, "com.example.mine") != 200 || reg("phoneB", tokB) != 200 {
 		t.Fatal("register")
+	}
+	if b := do(app, "GET", aasa, "").Body.String(); b != `{"applinks":{"details":[{"appIDs":["TEAM123456.com.example.mine","TEAM123456.`+pushTopic+`"],"components":[{"/":"/"}]}]}}`+"\n" {
+		t.Fatalf("universal links: %s", b)
 	}
 
 	next := func() apnsReq {
@@ -227,6 +235,13 @@ func TestPush(t *testing.T) {
 }
 
 // A key on another curve than P-256 is refused when loaded, not a panic at the first push
+func TestPushAppIDs(t *testing.T) {
+	p := &Push{list: []PushTarget{{Team: "TEAM123456"}, {Team: "TEAM123456", Topic: pushTopic}, {Team: "TEAM654321", Topic: "com.example.mine"}}}
+	if got := p.appIDs(); !slices.Equal(got, []string{"TEAM123456." + pushTopic, "TEAM654321.com.example.mine"}) {
+		t.Fatal(got)
+	}
+}
+
 func TestPushKeyCurve(t *testing.T) {
 	dir := t.TempDir()
 	k, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)

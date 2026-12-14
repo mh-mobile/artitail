@@ -77,6 +77,15 @@
 - サーバーは ArtiTail 0.81.0 以降が必要です。アプリは通知を登録するときに自分の bundle id を送り、それより前のサーバーはその登録を断ります。
 - Xcode に開発者アカウントでサインインしておくと、Push Notifications つきの App ID が作られます。サーバーに鍵がなくても、どのビルドにもこの App ID が必要です（[ビルド](#ビルド)）。
 
+## リンクをアプリで開く
+
+ArtiTail のページへのリンク（`https://artitail.<tailnet>.ts.net/#<id>`。エージェントが返す `view_url`）を、メッセージ、Slack、Claude などほかのアプリでタップすると、アプリでその成果物が開きます（ユニバーサルリンク）。Safari でアドレスを打ったときや、ページの中でタップしたときは Safari のままです。
+
+- ビルドの前に `Config/Local.xcconfig` に ArtiTail のアドレスを `ARTITAIL_HOST = artitail.<tailnet>.ts.net` と書きます（[ビルド](#ビルド)）。
+- iPhone の「設定 › デベロッパ › Associated Domains Development」を一度オンにします。Apple のサーバーは tailnet に届かないので、サーバーの `/.well-known/apple-app-site-association` は iPhone が自分で読みます。iOS がそれを許すのは、このスイッチがオンの開発用ビルドだけです。
+- サーバーはこのファイルに、[通知](#通知)に登録したアプリを書きます。APNs の鍵が要り、その後に一度アプリを開いている必要があります。登録がなければ 404 を返し、リンクは Safari のままです。
+- サーバーは ArtiTail 0.93.0 以降が必要です。
+
 ## ビルド
 
 アプリは iOS 26.0 以降で動き、Swift 6 で書いてあるので、Xcode 26 以降が必要です。どのビルドにも Push Notifications の entitlement（`aps-environment`）が入ります。iPhone で実行するには、署名するチームが Push Notifications を使える必要があります。有料の Apple Developer Program のチームは使えますが、無料の個人チームは使えません。
@@ -84,7 +93,7 @@
 ```sh
 brew install xcodegen
 cd ios && xcodegen        # project.yml から ArtiTail.xcodeproj を作る
-printf 'DEVELOPMENT_TEAM = <チーム ID>\nARTITAIL_ID = <bundle id>\n' > Config/Local.xcconfig   # コミットしない
+printf 'DEVELOPMENT_TEAM = <チーム ID>\nARTITAIL_ID = <bundle id>\nARTITAIL_HOST = artitail.<tailnet>.ts.net\n' > Config/Local.xcconfig   # コミットしない
 open ArtiTail.xcodeproj   # iPhone で実行
 ```
 

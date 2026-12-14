@@ -121,6 +121,19 @@ func (p *Push) Add(t PushTarget) error {
 	return p.save(append(list, t))
 }
 
+// appIDs are the apps that registered, as Apple names one (team.bundle id)
+func (p *Push) appIDs() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var ids []string
+	for _, t := range p.list {
+		if id := t.Team + "." + cmp.Or(t.Topic, pushTopic); !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // Under p.mu
 func (p *Push) save(list []PushTarget) error {
 	if err := store.WriteJSONSynced(p.file, list); err != nil && !errors.Is(err, store.ErrUnsynced) {
@@ -229,6 +242,21 @@ func apnsJWT(key *ecdsa.PrivateKey, keyID, team string, now time.Time) (string, 
 }
 
 func (a *App) pushRoutes(mux *http.ServeMux) {
+	// iOS's universal links: a link to the page (with any #id) opens in the apps registered below. The phone reads
+	// this itself (the app's applinks ?mode=developer): Apple's CDN can't reach a tailnet.
+	mux.HandleFunc("GET /.well-known/apple-app-site-association", func(w http.ResponseWriter, r *http.Request) {
+		var ids []string
+		if a.Push != nil {
+			ids = a.Push.appIDs()
+		}
+		if len(ids) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, map[string]any{"applinks": map[string]any{"details": []any{
+			map[string]any{"appIDs": ids, "components": []any{map[string]string{"/": "/"}}},
+		}}})
+	})
 	// The owner's app, on a phone: tell it of what's published. {"on": false}: no key on this Mac.
 	mux.HandleFunc("POST /api/push", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		var t PushTarget

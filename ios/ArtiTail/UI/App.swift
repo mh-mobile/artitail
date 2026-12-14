@@ -96,11 +96,7 @@ struct RootView: View {
                 delegate.opened = nil
             }
         }
-        .onOpenURL { url in // artitail://open?id=<id> (a widget)
-            if let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value, Row.isID(id) {
-                selected = id
-            }
-        }
+        .onOpenURL { url in if let id = Row.linked(url) { selected = id } }
     }
 }
 

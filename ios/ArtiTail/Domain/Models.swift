@@ -27,6 +27,14 @@ extension Row {
     /// An artifact id as the server makes them (12 hex digits). One from outside (a link, a notification) is checked
     /// before it goes into a request's path: "../export" would ask for another route.
     static func isID(_ s: String) -> Bool { s.wholeMatch(of: /[0-9a-fA-F]{12}/) != nil }
+
+    /// The artifact a link opens: artitail://open?id=<id> (a widget), or the page's https://…/#<id>[/v<n>] (a universal link)
+    static func linked(_ url: URL) -> String? {
+        let id = url.scheme == "artitail"
+            ? URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value
+            : url.fragment?.split(separator: "/").first.map(String.init)
+        return id.flatMap { isID($0) ? $0 : nil }
+    }
 }
 
 /// A page of the list (GET /api/artifacts?limit=…). An older server sends every row and none of the rest.
