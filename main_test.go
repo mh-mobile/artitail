@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 
@@ -78,6 +80,22 @@ func TestBotOf(t *testing.T) {
 	} {
 		if id, bot := botOf(c.w); id != c.id || bot != c.want {
 			t.Errorf("%s: %q %v", name, id, bot)
+		}
+	}
+}
+
+// http://artitail/… (the short name, port 80): to the same path and query at the app's https address, never elsewhere
+func TestToApp(t *testing.T) {
+	h := toApp("https://artitail.example.ts.net")
+	for in, want := range map[string]string{
+		"http://artitail/":                "https://artitail.example.ts.net/",
+		"http://artitail/abc/2/?q=x":      "https://artitail.example.ts.net/abc/2/?q=x",
+		"http://artitail//evil.example/a": "https://artitail.example.ts.net//evil.example/a",
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", in, nil))
+		if w.Code != http.StatusFound || w.Header().Get("Location") != want {
+			t.Errorf("%s: %d %q, want %q", in, w.Code, w.Header().Get("Location"), want)
 		}
 	}
 }

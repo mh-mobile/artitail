@@ -37,7 +37,7 @@ The UI is in English, or in Japanese on a device set to Japanese (the screenshot
    codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp                            # Codex
    npx skills add mh-mobile/artitail   # optional: how to make artifacts and answer comments
    ```
-4. Open `https://artitail.<tailnet>.ts.net` on your Mac or iPhone.
+4. Open `https://artitail.<tailnet>.ts.net` on your Mac or iPhone. On a device in the tailnet, `artitail/` in the address bar goes there too (MagicDNS's short name; Safari needs the `/`).
 5. (Optional, recommended) In Settings › Protect your other devices, set up the tailnet policy that stops ArtiTail's keys, if they leak, from reaching your other devices. If you use bots, also narrow what they reach ([Access, bots and security](docs/security.md)).
 
 Upgrade: `brew upgrade artitail`, then `brew services restart artitail`.

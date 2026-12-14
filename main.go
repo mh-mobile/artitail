@@ -114,7 +114,7 @@ func main() {
 			}
 		})}
 
-	var appLn, filesLn net.Listener
+	var appLn, filesLn, shortLn net.Listener
 	if *dev {
 		app.AppURL, app.FilesURL = "http://localhost:8080", "http://localhost:8081"
 		appLn = must(net.Listen("tcp", "localhost:8080"))
@@ -126,6 +126,8 @@ func main() {
 		var appNode, filesNode *tsnet.Server
 		appLn, app.AppURL, appNode = listenTailnet(*hostname, *stateDir)
 		filesLn, app.FilesURL, filesNode = listenTailnet(*hostname+"-files", *stateDir)
+		// MagicDNS's short name (http://artitail/) has no certificate: port 80, on the tailnet only, sends it on
+		shortLn = must(appNode.Listen("tcp", ":80"))
 		lc := must(appNode.LocalClient())
 		app.Who = func(r *http.Request) string {
 			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
@@ -179,6 +181,9 @@ func main() {
 		return (&http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).Serve(ln)
 	}
 	go func() { log.Fatal(serve(filesLn, app.FilesHandler())) }()
+	if shortLn != nil {
+		go func() { log.Fatal(serve(shortLn, toApp(app.AppURL))) }()
+	}
 	app.Share.Resume() // in the background; the app doesn't wait for it
 	log.Fatal(serve(appLn, app.Handler(app.MCPHandler())))
 }
@@ -208,6 +213,13 @@ func isOwnerOf(w *apitype.WhoIsResponse, self *ipnstate.PeerStatus) bool {
 		return w.CapMap.HasCapability(server.OwnerCap)
 	}
 	return self.UserID != 0 && w.Node.User == self.UserID
+}
+
+// toApp sends any request to the same path at the app's own address (its https name)
+func toApp(appURL string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, appURL+r.URL.RequestURI(), http.StatusFound)
+	})
 }
 
 // listenTailnet joins the tailnet as its own node and listens on :443 with a

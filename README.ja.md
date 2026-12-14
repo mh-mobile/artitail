@@ -37,7 +37,7 @@ UI は日本語に設定した端末では日本語、それ以外では英語�
    codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp                            # Codex
    npx skills add mh-mobile/artitail   # 任意: 成果物の作り方とコメントへの対応のしかた
    ```
-4. Mac や iPhone で `https://artitail.<tailnet>.ts.net` を開きます。
+4. Mac や iPhone で `https://artitail.<tailnet>.ts.net` を開きます。tailnet の中の端末なら、アドレス欄に `artitail/` と打ってもそこへ移ります（MagicDNS の短い名前。Safari では `/` が要ります）。
 5. （任意・おすすめ）設定の「ほかの端末を守る」で、ArtiTail の鍵が漏れてもほかの端末に届かないようにできます。ボットを使うなら、ボットが届く先も絞ります（[アクセス、ボット、セキュリティ](docs/ja/security.md)）。
 
 更新するときは、`brew upgrade artitail` のあと `brew services restart artitail` を実行します。

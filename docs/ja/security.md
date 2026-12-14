@@ -4,7 +4,7 @@
 
 ## ホスト
 
-- `https://artitail.<tailnet>.ts.net`: UI（幅の広い画面や開いた折りたたみ端末では 2 ペイン）、JSON API、`/mcp` の MCP。
+- `https://artitail.<tailnet>.ts.net`: UI（幅の広い画面や開いた折りたたみ端末では 2 ペイン）、JSON API、`/mcp` の MCP。ポート 80 は、`http://artitail/…`（証明書のない MagicDNS の短い名前）を、ここの同じパスへ転送するだけです。
 - `https://artitail-files.<tailnet>.ts.net`: 成果物のファイル。別のオリジンで配信します。HTML はサンドボックスの中で動くので（`allow-same-origin` のない iframe と、CSP の `sandbox` ヘッダー）、アプリには届きません。ページが読み込み・送信できるのは TLS（https）の宛先だけです（`default-src https: wss:` と自分のオリジン、インラインのコード、`data:`、`blob:`。フォームは `https:` へ）。見ている端末の `http://localhost` や LAN のサーバーには届きません。TLS の宛先（API、CDN、tailnet のほかのサイト）には届き、ページが開くリンクやポップアップは制限されません。成果物のファイルを読めるのは、その成果物自身のページのスクリプトとアプリだけです。id を知っていても、ほかの成果物のページやほかのサイトのページからは読めません（ページは自分のアドレスをこのホストにだけ送り（`Referrer-Policy: same-origin`）、同じ成果物の下のアドレスから来た読み取りだけを通します）。Range リクエストが使えるので、iOS でも動画をシークできます。
 
 ## だれが何をできるか
