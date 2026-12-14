@@ -61,9 +61,18 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
 
 When the user asks you to wait for their comments (they send them from the app's comments with "Send to your waiting agent"):
 
-1. Call `wait_for_comments` with `start: true` and `project` (the repository you work in, as for `publish_artifact`; then only that project's comments come to you, and the others wait for their own agent). It waits up to 30 seconds; `start` lifts a stop the owner made before. Pass the same `project` on every call, and leave `start` out on the calls after.
-2. For each id in `ids`, address its comments as in "Answering comments" above, and tell the user what you published.
-3. Call it again. Empty `ids` means nothing came yet: keep calling, in the foreground, until the user says stop, the answer has `stop: true` (they stopped it from the app or the page), or about 30 minutes pass with nothing. Then say you stopped, and that they can ask you to wait again.
+`wait_for_comments` waits up to 30 seconds, so waiting means calling it again and again, and each call is a turn that reads the whole conversation of whoever calls. Leave the calling to a watcher whose conversation is short:
+
+1. Start one sub-agent in the background: one that tells you when it ends and can call the `artitail` tools (a lighter, faster model will do; it only waits). Tell it to:
+   - call `wait_for_comments` with `project` (the repository you work in, as for `publish_artifact`; then only that project's comments come to it, and the others wait for their own agent), the same on every call, and `start: true` on its first call if this is the first watcher since the user asked (`start` lifts a stop the owner made before);
+   - call it again while `ids` is empty;
+   - end as soon as `ids` isn't empty, the answer has `stop: true` or the call fails, or after about 30 minutes with nothing, and give you the last answer (or the error) unchanged.
+
+   Keep one watcher per project, and don't call `wait_for_comments` yourself while it runs (a send goes to one waiting call only). End your turn: the user can go on with you meanwhile.
+2. When it gives you `ids`, address each one's comments as in "Answering comments" above, tell the user what you published, and start a watcher again (without `start`).
+3. `stop: true` (the owner stopped it from the app or the page), an error, 30 minutes with nothing, or the user saying stop (stop the watcher too): start no other watcher. Say you stopped (and the error, if any), and that they can ask you to wait again.
+
+If you can't run a sub-agent in the background, be the watcher yourself: call `wait_for_comments` in the foreground, and address what comes between the calls.
 
 Only the owner's agents can wait. A send goes to one waiting agent only.
 
