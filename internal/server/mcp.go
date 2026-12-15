@@ -13,9 +13,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"artitail/internal/store"
@@ -217,8 +219,11 @@ var mcpSpare int64 = 256 << 20
 const mcpMaxBody = 4 << 20
 
 func (a *App) MCPHandler() http.Handler {
-	s := mcp.NewServer(&mcp.Implementation{Name: "artitail", Version: Version}, nil)
+	caps := &mcp.ServerCapabilities{Logging: &mcp.LoggingCapabilities{}} // the SDK's default; it adds tools
+	caps.AddExtension(mcpEventsExt, map[string]any{})
+	s := mcp.NewServer(&mcp.Implementation{Name: "artitail", Version: Version}, &mcp.ServerOptions{Capabilities: caps})
 	s.AddReceivingMiddleware(toolGuard)
+	a.mcpEvents(s)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "publish_artifact",
@@ -583,6 +588,22 @@ var botTools = []string{"publish_artifact", "patch_artifact", "edit_board", "upd
 // A bot calls only botTools; what it's refused is logged, as on the app host.
 func toolGuard(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (res mcp.Result, err error) {
+		if p, ok := pollIn(method, req); ok {
+			h := http.Header{}
+			if e := req.GetExtra(); e != nil && e.Header != nil {
+				h = e.Header
+			}
+			if h.Get(ownerHeader) == "" { // set by the /mcp wrapper
+				refused(h.Get(whoHeader), "MCP events/poll (not the owner's)")
+				return nil, &jsonrpc.Error{Code: -32024, Message: "only the owner's agents get their comments"}
+			}
+			// The spec's routing header, the event's name: a wrong one is refused. A missing one isn't (yet): which
+			// clients send it on events/poll is unknown, and a refusal ends the subscription.
+			if n := h.Get("Mcp-Name"); n != "" && n != p.Name {
+				refused(h.Get(whoHeader), "MCP events/poll: Mcp-Name %q, name %q", n, p.Name)
+				return nil, &jsonrpc.Error{Code: -32020, Message: "the Mcp-Name header isn't params.name"}
+			}
+		}
 		if c, ok := req.(*mcp.CallToolRequest); ok {
 			who, name := "unknown", ""
 			if c.Extra != nil && c.Extra.Header != nil {
@@ -616,6 +637,15 @@ func toolGuard(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		return res, err
 	}
+}
+
+// pollIn: an events/poll's params
+func pollIn(method string, req mcp.Request) (*mcpPollIn, bool) {
+	if method != "events/poll" {
+		return nil, false
+	}
+	p, ok := req.GetParams().(*mcpPollIn)
+	return p, ok
 }
 
 // caller is the device behind a tool call, as the /mcp wrapper says (WhoIs; a client's copy is dropped).
@@ -779,4 +809,121 @@ func applyEdits(text string, edits []Edit) (string, error) {
 		text = text[:at] + e.New + text[at+len(e.Old):]
 	}
 	return text, nil
+}
+
+// MCP events (the io.modelcontextprotocol/events extension, protocol 2026-07-28): the owner's sends as
+// comments.sent, by poll only. A poll that gets a send takes it, as wait_for_comments does: each send reaches one
+// agent, the first to ask. No subscriber polling: nothing changes. Claude Code polls by itself and starts a turn
+// when an event comes, so no model turn waits.
+const mcpEventsExt, mcpEventName = "io.modelcontextprotocol/events", "comments.sent"
+
+type mcpListIn struct {
+	mcp.ParamsBase
+	Cursor string `json:"cursor,omitempty"`
+}
+
+type mcpListOut struct {
+	mcp.ResultBase
+	ResultType string `json:"resultType"` // "complete": the SDK puts it only on its own results
+	Events     []any  `json:"events"`
+}
+
+type mcpPollIn struct {
+	mcp.ParamsBase
+	Name      string `json:"name"`
+	Arguments struct {
+		Project string `json:"project"`
+	} `json:"arguments"`
+	Cursor    *string `json:"cursor"`
+	MaxEvents int     `json:"maxEvents"`
+}
+
+type mcpEvent struct {
+	EventID   string            `json:"eventId"`
+	Name      string            `json:"name"`
+	Timestamp time.Time         `json:"timestamp"`
+	Data      map[string]string `json:"data"`
+}
+
+type mcpPollOut struct {
+	mcp.ResultBase
+	ResultType string     `json:"resultType"`
+	Events     []mcpEvent `json:"events"`
+	Cursor     string     `json:"cursor"`
+	Truncated  bool       `json:"truncated"`
+	HasMore    bool       `json:"hasMore"`
+	NextPollMs int64      `json:"nextPollMs"`
+}
+
+// mcpCursor is the only position: a send leaves the queue when given out, so there is nothing to resume from
+const mcpCursor = "queue"
+
+func (a *App) mcpEvents(s *mcp.Server) {
+	project := map[string]any{"type": "string", "description": "the git repository you are working in, as for publish_artifact: only the comments on that project's artifacts come to you (the others wait for the agent of theirs). Omit to take any"}
+	event := map[string]any{
+		"name":          mcpEventName,
+		"title":         "Comments sent",
+		"description":   `The owner sent you an artifact's open comments from ArtiTail (its "send to agent" button): what they want changed in its next version. Each send comes to one agent only. Read the comments with get_artifact (data.id), address them, and publish a new version with resolves (the ids you addressed). For the owner's agents only.`,
+		"delivery":      []string{"poll"},
+		"inputSchema":   map[string]any{"type": "object", "properties": map[string]any{"project": project}},
+		"payloadSchema": map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string", "description": "the artifact"}, "project": map[string]any{"type": "string"}}, "required": []string{"id"}},
+	}
+	// The log says how the subscribers poll: a new subscription, each send given, and how many polls a minute
+	// (one line a minute at most, not one a poll)
+	var mu sync.Mutex
+	var polls int
+	var since time.Time
+	logPoll := func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		if since.IsZero() {
+			since = time.Now()
+		}
+		if polls++; format != "" || time.Since(since) >= time.Minute {
+			if format == "" {
+				format = "mcp events: %d polls in %s"
+				args = []any{polls, time.Since(since).Round(time.Second)}
+			}
+			log.Printf(format, args...)
+			polls, since = 0, time.Now()
+		}
+	}
+	// Errors only for a standard method's name: these aren't
+	_ = mcp.AddReceivingCustomMethod(s, "events/list", func(context.Context, *mcp.ServerSession, *mcpListIn) (*mcpListOut, error) {
+		return &mcpListOut{ResultType: "complete", Events: []any{event}}, nil
+	})
+	_ = mcp.AddReceivingCustomMethod(s, "events/poll", func(ctx context.Context, _ *mcp.ServerSession, in *mcpPollIn) (*mcpPollOut, error) {
+		if in.Name != mcpEventName {
+			return nil, &jsonrpc.Error{Code: -32023, Message: fmt.Sprintf("no event %q: there is %s only", in.Name, mcpEventName)}
+		}
+		out := &mcpPollOut{ResultType: "complete", Events: []mcpEvent{}, Cursor: mcpCursor, NextPollMs: (waitGap / 4).Milliseconds()}
+		if in.Cursor == nil { // a new subscription: from now (the spec), and a wait the user asked for
+			logPoll("mcp events: a subscription starts (project %q)", in.Arguments.Project)
+			a.sent.subscribe(in.Arguments.Project)
+			return out, nil
+		}
+		got, stop := a.sent.takeSome(ctx, 0, false, in.Arguments.Project, in.MaxEvents, func(id string) bool {
+			m, err := a.Store.Get(id)
+			return err == nil && len(store.OpenComments(m)) > 0 // deleted, or addressed meanwhile: nothing to do
+		})
+		if stop { // the spec ends a poll subscription with an error
+			logPoll("mcp events: a poll told the owner's stop")
+			return nil, &jsonrpc.Error{Code: -32024, Message: "the owner asked you to stop waiting for comments: tell the user, and subscribe again only when they ask"}
+		}
+		for _, t := range got {
+			m, _ := a.Store.Get(t.id)
+			var project string
+			if m != nil {
+				project = m.Project
+			}
+			out.Events = append(out.Events, mcpEvent{fmt.Sprintf("%s-%d", t.id, t.serial), mcpEventName, t.sent, map[string]string{"id": t.id, "project": project}})
+		}
+		out.HasMore = in.MaxEvents > 0 && len(got) == in.MaxEvents
+		if len(got) > 0 {
+			logPoll("mcp events: a poll took %d send(s)", len(got))
+		} else {
+			logPoll("")
+		}
+		return out, nil
+	})
 }

@@ -56,6 +56,16 @@ npx skills add mh-mobile/artitail
 
 `publish_artifact`、`patch_artifact`、`edit_board` は任意の `change_note` を受け取ります。今回の版で変えたことを、改行・制御文字なしの200文字以内で書きます（Unicode のコードポイント数）。HTTP では `-F change_note="比較図を追加しました"` です。説明は `versions[].change_note` に保存され、Web と iOS の表示中の版と、対応済みコメントのそばに出ます。省略した版に前の説明は引き継ぎません。バックアップにも含まれます。説明は公開した人の記述で、実際の差分や持ち主の承認を保証しません。
 
+### コメントを MCP のイベントで受け取る
+
+ArtiTail は、持ち主の送信を MCP のイベント `comments.sent` としても出します（`io.modelcontextprotocol/events` 拡張、MCP 2026-07-28）。届け方は `events/poll` だけです。Claude Code v2.1.345 以降を、ターミナルで対話するセッションとして `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` を付けて起動し（`bypassPermissions` と `dontAsk` のモードでは使えません）、ArtiTail のコメントを購読するよう頼みます。Claude Code は自分で poll し（ArtiTail の求めどおり 5 秒ごと）、イベントが来たときだけターンを始めるので、待つあいだにモデルのターンを使いません。終了するか `/clear` すると、購読も終わります。ほかのエージェントは `wait_for_comments` で待ちます。
+
+- イベントの `data` は `{id, project}` です。コメントは `get_artifact` で読みます。
+- `arguments.project` は、`wait_for_comments` の `project` と同じように働きます。
+- 送信を受け取った poll は、`wait_for_comments` の呼び出しと同じように、それを取ります。1 回の送信は、先に取りに来た 1 つにだけ渡ります。購読の最初の poll（`cursor: null`）は何も取りません。次からは、購読より前に送られた分も含めて、待ち行列にあるものを取ります。カーソルはいつも `"queue"` です。
+- 持ち主の停止が効いているあいだ、poll にはエラー -32024 を返し、購読はそこで終わります。新しく購読すると、`start: true` と同じように停止が解けます。
+- poll できるのは持ち主のエージェントだけです。ほかの呼び出し元には -32024 を返します。
+
 ## HTTP で送る
 
 大きなファイルは MCP ではなく HTTP で送ります。
@@ -94,7 +104,7 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 
 - `PATCH /api/artifacts/{id}/done`（ページかアプリから）: `{"done": true, "latest": <見た版>}` を送ると、完了にします。完了にすると、新しい版が出るまで持ち主の一覧から外れます（`false` で戻します）。`latest` より新しい版が出ていたら 409 です。
 - `POST /api/artifacts/{id}/seen`（ページかアプリから）: `{"version": <表示している版>}` を送ると、それが最新の版なら既読にします。アプリは最新の版を表示したとき、ページは前面のウィンドウで最新の版を 3 秒表示したときに送ります。`"unread": true` を付けると、最新の版を未読に戻します（アプリの一覧から）。結果は 204 です。
-- `POST /api/artifacts/{id}/send`（ページかアプリから）: 未対応のコメントを `wait_for_comments` で待っているエージェントに渡します。いなければ、次に待ちはじめたエージェントに渡ります。結果の `waiting` は、受け取るエージェントが待っているかを表します。未対応のコメントがなければ 409 です。
+- `POST /api/artifacts/{id}/send`（ページかアプリから）: 未対応のコメントを、`wait_for_comments` で待っているか、上の「コメントを MCP のイベントで受け取る」で購読しているエージェントに渡します。いなければ、次に待ちはじめたエージェントに渡ります。結果の `waiting` は、受け取るエージェントが待っているかを表します。未対応のコメントがなければ 409 です。
 - `GET /api/agents/waiting`: `waiting`（いまエージェントが待っている）、`recent`（30 分以内に待っていた。コメントに対応してから、また待つかもしれません）、`stopped`（持ち主が待つのをやめさせた指示が効いている）を返します。
 - `POST /api/agents/stop`（ページかアプリから）: 待っているエージェントと、あとで `start` を付けずにまた呼んだエージェントに、待つのをやめさせます。アプリの設定とページのコメントから送ります。結果は 204 です。
 - `GET /api/events`: サーバー送信イベントの流れです。開いたときと、だれかが版を公開するたびに、`data:` の行を 1 つ送ります。何が変わったかは書かないので、いつもどおり読み直します。15 秒ごとにコメント行を送り、5 分で終わります（また開きます）。同時に開けるのは 32 本までで、それを超えると 503 です。ページは表示されている間、アプリは開いている間これを読みます。
@@ -103,7 +113,7 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 
 ### コメントの配信状況
 
-`GET /api/artifacts/{id}/delivery`（持ち主だけ）は `{ "delivery": null }`、または `delivery` に `state`（`queued` か `dispatched`）、`sent_at`、配信後の `dispatched_at`、`comments`（その送信に含まれ、今も未対応のコメント ID）を返します。`dispatched` は `wait_for_comments` の返答に含めたことを表し、受領・着手の確認ではありません。送り直すと、それまでの記録は新しい送信の記録に替わります。記録と待ち行列はメモリ上だけで、再起動すると消えます。配信済みの記録は24時間で期限切れになります。公開リンクやボットには返しません。
+`GET /api/artifacts/{id}/delivery`（持ち主だけ）は `{ "delivery": null }`、または `delivery` に `state`（`queued` か `dispatched`）、`sent_at`、配信後の `dispatched_at`、`comments`（その送信に含まれ、今も未対応のコメント ID）を返します。`dispatched` は `wait_for_comments` か `events/poll` の返答に含めたことを表し、受領・着手の確認ではありません。送り直すと、それまでの記録は新しい送信の記録に替わります。記録と待ち行列はメモリ上だけで、再起動すると消えます。配信済みの記録は24時間で期限切れになります。公開リンクやボットには返しません。
 
 ### 公開リンク
 

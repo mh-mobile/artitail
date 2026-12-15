@@ -11,7 +11,7 @@
 
 Access control is the tailnet: anyone who can reach the nodes can read, publish and delete, and export backups (a bot only reads and publishes its own, see [Bots](#bots)). Restrict it with tailnet ACLs if needed. Some things are the owner's alone (the tailnet user ArtiTail's node belongs to, or once it is tagged, who the policy names):
 - [share links](sharing.md), and [Ask AI and comments](ask-ai.md)
-- sending comments to a waiting agent: `wait_for_comments`, the delivery status, and seeing whether an agent waits or stopping it
+- sending comments to a waiting agent: `wait_for_comments`, the `comments.sent` event (`events/poll`), the delivery status, and seeing whether an agent waits or stopping it
 - marking an artifact done, read or unread
 - the stream of new versions (`/api/events`)
 - setting the list's icon colors, and registering an iPhone for push notifications

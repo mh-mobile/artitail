@@ -56,6 +56,16 @@ It is [skills/artitail/SKILL.md](../skills/artitail/SKILL.md).
 
 `publish_artifact`, `patch_artifact` and `edit_board` accept an optional `change_note`: plain text describing this version's changes, at most 200 Unicode code points, without line breaks or control characters. For HTTP use `-F change_note="Added the comparison diagram"`. It is stored in `versions[].change_note`, shown beside the selected version and addressed comments on web and iOS, and included in backups. Omitted means no note for that version; the previous note is never inherited. A note is the publisher's description, not proof of the actual changes or the owner's approval.
 
+### Comments as an MCP event
+
+ArtiTail also offers the owner's sends as the MCP event `comments.sent` (the `io.modelcontextprotocol/events` extension, on MCP 2026-07-28), by `events/poll` only. Claude Code v2.1.345 or later subscribes to it when started with `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` in an interactive terminal session, not in `bypassPermissions` or `dontAsk` mode: ask it to subscribe to ArtiTail's comments. It polls by itself (every 5 seconds, as ArtiTail asks) and starts a turn when one comes, so no model turn is spent waiting. Exiting it or `/clear` ends the subscription. Other agents wait with `wait_for_comments`.
+
+- An event's `data` is `{id, project}`: read the comments with `get_artifact`.
+- `arguments.project` works as `project` does in `wait_for_comments`.
+- A poll that gets a send takes it, as a `wait_for_comments` call does: each send goes to one of them, the first to ask. A subscription's first poll (`cursor: null`) takes nothing; the next ones take what is queued, sends made before the subscription included. The cursor is always `"queue"`.
+- While the owner's stop holds, a poll gets the error -32024, which ends the subscription. A new subscription lifts the stop, as `start: true` does.
+- Only the owner's agents can poll; another caller gets -32024.
+
 ## Over HTTP
 
 Large files go over HTTP instead of MCP:
@@ -94,7 +104,7 @@ Only the owner may call these. Another caller gets 403, and a request gets 503 w
 
 - `PATCH /api/artifacts/{id}/done` (page or app only) with `{"done": true, "latest": <version seen>}`: marks the artifact done, which takes it off the owner's list until a new version (`false` undoes it). If a version newer than `latest` was published, 409.
 - `POST /api/artifacts/{id}/seen` (page or app only) with `{"version": <the version shown>}`: makes the artifact read when that version is the latest. The app sends it when it shows the latest version, the page once the latest has been shown 3 seconds in a window in front. With `"unread": true`, it makes the latest version unread again (the app's list). It answers 204.
-- `POST /api/artifacts/{id}/send` (page or app only): gives the artifact's open comments to an agent waiting in `wait_for_comments`, or to the next one that waits. `waiting` in the answer says whether an agent that takes them is waiting. 409 when no comment is open.
+- `POST /api/artifacts/{id}/send` (page or app only): gives the artifact's open comments to an agent waiting in `wait_for_comments` or subscribed to [the event](#comments-as-an-mcp-event), or to the next one that waits. `waiting` in the answer says whether an agent that takes them is waiting. 409 when no comment is open.
 - `GET /api/agents/waiting`: `waiting` (an agent waits now), `recent` (one waited within 30 minutes: it may be addressing comments, to wait again) and `stopped` (the owner's stop holds).
 - `POST /api/agents/stop` (page or app only): tells the agents waiting, and those that call again later without `start`, to stop. The app's settings and the page's comments send it. It answers 204.
 - `GET /api/events`: a stream of server-sent events. It sends a `data:` line when it opens and each time anyone publishes a version. The line says nothing more: read what changed as usual. A comment line comes every 15 s, and the stream ends after 5 minutes (open another). At most 32 streams are open at once. Past that, a new one gets 503. The page reads it while it is in view, the app while it is open.
@@ -103,7 +113,7 @@ Only the owner may call these. Another caller gets 403, and a request gets 503 w
 
 ### Comment delivery status
 
-`GET /api/artifacts/{id}/delivery` (owner only) returns `{ "delivery": null }`, or a `delivery` with `state` (`queued` or `dispatched`), `sent_at`, `dispatched_at` after dispatch, and `comments` (IDs included in that send which are still open). `dispatched` means the comments went into a `wait_for_comments` answer. Nothing confirms that the agent received them or started work. Sending again replaces the last record. Records and the queue are in memory and disappear on restart; dispatched records expire after 24 hours. Bots and public links cannot read them.
+`GET /api/artifacts/{id}/delivery` (owner only) returns `{ "delivery": null }`, or a `delivery` with `state` (`queued` or `dispatched`), `sent_at`, `dispatched_at` after dispatch, and `comments` (IDs included in that send which are still open). `dispatched` means the comments went into a `wait_for_comments` or `events/poll` answer. Nothing confirms that the agent received them or started work. Sending again replaces the last record. Records and the queue are in memory and disappear on restart; dispatched records expire after 24 hours. Bots and public links cannot read them.
 
 ### Share links
 

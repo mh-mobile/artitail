@@ -61,6 +61,8 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
 
 When the user asks you to wait for their comments (they send them from the app's comments with "Send to your waiting agent"):
 
+If you can subscribe to MCP events and ArtiTail offers `comments.sent`, subscribe to it instead, with `project` (as for `publish_artifact`): Claude Code then starts your turn when one comes, and no watcher is needed. For each event, address the comments of its `data.id` as in "Answering comments" above, and tell the user what you published; the subscription goes on. If the subscription ends with an error, the owner stopped it from the app or the page: say so, and that they can ask you to wait again. If you can't subscribe (no tool for events, or it's refused), wait as follows.
+
 `wait_for_comments` waits up to 30 seconds, so waiting means calling it again and again, and each call is a turn that reads the whole conversation of whoever calls. Leave the calling to a watcher whose conversation is short:
 
 1. Start one sub-agent in the background: one that tells you when it ends and can call the `artitail` tools (a lighter, faster model will do; it only waits). Tell it to:

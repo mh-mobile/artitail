@@ -302,10 +302,27 @@ func (s *sent) add(id, project string, comments ...string) bool {
 	return s.waitingFor(func(want string) bool { return takes(want, project) })
 }
 
+// taken: a send take gave out, as it was when taken (a resend after it is another)
+type taken struct {
+	id     string
+	serial uint64
+	sent   time.Time
+}
+
 // take waits up to d for ids and takes them all, those of project only when it isn't "" (the others stay for an
 // agent that takes them); keep drops those with nothing left to do. start: a new wait the user asked for, which lifts
 // the owner's stop. stop: the owner asked the agent to stop waiting.
 func (s *sent) take(ctx context.Context, d time.Duration, start bool, project string, keep func(string) bool) (ids []string, stop bool) {
+	got, stop := s.takeSome(ctx, d, start, project, 0, keep)
+	for _, t := range got {
+		ids = append(ids, t.id)
+	}
+	return ids, stop
+}
+
+// takeSome is take, max at most when it isn't 0 (the rest stay), each as it was when taken. d <= 0: one look, no
+// wait (an MCP event poll).
+func (s *sent) takeSome(ctx context.Context, d time.Duration, start bool, project string, max int, keep func(string) bool) (got []taken, stop bool) {
 	want := strings.ToLower(strings.TrimSpace(project)) // as the store keeps it
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -338,12 +355,12 @@ func (s *sent) take(ctx context.Context, d time.Duration, start bool, project st
 			s.mu.Unlock()
 			return nil, false
 		}
-		ids = nil
+		got = nil
 		var picked []sentID
 		s.queue = slices.DeleteFunc(s.queue, func(e sentID) bool {
 			// one of another project (or none), while an agent of its own waits: left for that one
 			own := strings.ToLower(e.project)
-			if takes(want, e.project) && (want == own || s.waiting[own] == 0 && time.Since(s.last[own]) >= waitGap) {
+			if (max == 0 || len(picked) < max) && takes(want, e.project) && (want == own || s.waiting[own] == 0 && time.Since(s.last[own]) >= waitGap) {
 				picked = append(picked, e)
 				return true
 			}
@@ -376,7 +393,7 @@ func (s *sent) take(ctx context.Context, d time.Duration, start bool, project st
 				retry = append(retry, e)
 			} else {
 				d.State, d.Dispatched = "dispatched", &now
-				ids = append(ids, e.id)
+				got = append(got, taken{e.id, e.serial, d.Sent})
 			}
 		}
 		if len(retry) > 0 {
@@ -387,8 +404,8 @@ func (s *sent) take(ctx context.Context, d time.Duration, start bool, project st
 		if interrupted {
 			return nil, stopped
 		}
-		if len(ids) > 0 {
-			return ids, false
+		if len(got) > 0 || d <= 0 {
+			return got, false
 		}
 		select {
 		case <-wake:
@@ -398,4 +415,16 @@ func (s *sent) take(ctx context.Context, d time.Duration, start bool, project st
 			return nil, false
 		}
 	}
+}
+
+// subscribe: an MCP event subscription starts (its first poll): like a wait the user asked for, it lifts the owner's
+// stop, and project counts as waiting from now (each later poll is a take)
+func (s *sent) subscribe(project string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopped = time.Time{}
+	if s.last == nil {
+		s.waiting, s.last = map[string]int{}, map[string]time.Time{}
+	}
+	s.last[strings.ToLower(strings.TrimSpace(project))] = time.Now()
 }
