@@ -181,6 +181,17 @@ $("#morem").addEventListener("beforetoggle", e => {
   Object.assign($("#morem").style, { right: innerWidth - b.right + "px", top: b.bottom + 4 + "px" });
 });
 $("#morem").addEventListener("click", e => { if (e.target.closest("a, button")) $("#morem").hidePopover(); });
+// 全画面: the viewer alone in this page, not a new tab (which a home-screen app closes only from its back bar); ✕,
+// Esc or another artifact ends it. Several photos keep their own (04-diff.js); ⌘-click still opens a tab.
+const full = on => { document.body.classList.toggle("full", on); $("#unfull").hidden = !on; };
+$("#full").addEventListener("click", e => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || $("#body .gallery")) return;
+  e.preventDefault();
+  full(true);
+});
+$("#unfull").addEventListener("click", () => full(false));
+addEventListener("keydown", e => { if (e.key === "Escape" && document.body.classList.contains("full") && !$("dialog[open]:modal")) full(false); });
+addEventListener("hashchange", () => full(false));
 // A select as wide as its choice, not its longest item (前の版との差分… took the row's room)
 let measure;
 function fitSelect(s) {

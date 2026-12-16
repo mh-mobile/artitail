@@ -34,6 +34,8 @@ struct RootView: View {
     @Environment(AppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var scenePhase
     @State private var selected: Row.ID?
+    @State private var columns = NavigationSplitViewVisibility.automatic
+    @State private var before: NavigationSplitViewVisibility? // the columns as they were, while one is full screen
     @Namespace private var zoom // a row's picture opens into its page
 
     @ViewBuilder private var draftWarning: some View {
@@ -51,7 +53,7 @@ struct RootView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             ListView(selected: $selected, zoom: zoom)
                 .safeAreaInset(edge: .top, spacing: 0) { if selected == nil { draftWarning } }
         } detail: {
@@ -62,6 +64,9 @@ struct RootView: View {
             } else {
                 ContentUnavailableView("左の一覧から選んでください", systemImage: "sidebar.left")
             }
+        }
+        .onPreferenceChange(FullScreen.self) { on in
+            if on, before == nil { before = columns; columns = .detailOnly } else if !on, let b = before { columns = b; before = nil }
         }
         .task {
             // A new artifact or version shows up within half a minute while the app is open (and at once: whether

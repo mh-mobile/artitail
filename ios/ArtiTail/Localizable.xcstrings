@@ -1114,6 +1114,26 @@
         }
       }
     },
+    "全画面": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full Screen"
+          }
+        }
+      }
+    },
+    "全画面を終える": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit Full Screen"
+          }
+        }
+      }
+    },
     "コメントで伝える": {
       "localizations": {
         "en": {

@@ -19,6 +19,7 @@ struct ArtifactView: View {
     @State private var pick = BoardPick()
     @State private var add: AddSource?
     @State private var error: String?
+    @State private var full = false // the page alone on the screen: no bars, no list beside it
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -26,7 +27,7 @@ struct ArtifactView: View {
             if let a = library.details[id], let files = library.filesURL, let ver = a.at(version ?? home(a)) {
                 // The description over the page, as a bar the page scrolls under
                 Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick) { version = nil }
-                    .safeAreaBar(edge: .top) { Header(artifact: a, ver: ver, select: select) }
+                    .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, select: select) } }
                     .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
                     // the latest, shown: read. Not while the app isn't looked at (a video playing, locked): the
                     // 30 s refresh brings a new version in
@@ -35,6 +36,16 @@ struct ArtifactView: View {
                     }
                 .navigationSubtitle(subtitle(a, ver)) // under the title, as Mail's: the page gets the rest
                 .toolbar { toolbar(a, ver) }
+                .toolbar(full ? .hidden : .automatic, for: .navigationBar)
+                .statusBarHidden(full)
+                .persistentSystemOverlays(full ? .hidden : .automatic)
+                .overlay(alignment: .topLeading) {
+                    if full {
+                        Button { withAnimation { full = false } } label: { Label("全画面を終える", systemImage: "xmark").labelStyle(.iconOnly).frame(width: 36, height: 36) }
+                            .buttonStyle(.glass).buttonBorderShape(.circle).padding(8)
+                    }
+                }
+                .preference(key: FullScreen.self, value: full)
                 .overlay(alignment: .bottom) {
                     if let f = library.saved.saving["\(a.id)/v\(ver.version)"] {
                         ProgressView(value: f) {
@@ -162,6 +173,9 @@ struct ArtifactView: View {
                         } label: { Label("オフライン用に保存", systemImage: "arrow.down.circle") }
                     }
                 }
+                if ![.video, .file].contains(Kind(of: ver.entry)) { // a video has the player's own
+                    Button { withAnimation { full = true } } label: { Label("全画面", systemImage: "arrow.up.left.and.arrow.down.right") }
+                }
                 if library.isOwner { // off the list until a new version (the list's 完了 shows it), or back
                     let on = a.done == true
                     Button { run { try await library.markDone(a.id, latest: a.version, done: !on) } } label: {
@@ -180,6 +194,12 @@ struct ArtifactView: View {
             do { try await f() } catch { self.error = Library.say(error) }
         }
     }
+}
+
+/// An artifact shown full screen: the list beside it hides too (RootView)
+struct FullScreen: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 /// What it is and from where: its kind, version, when, who, its project and tags

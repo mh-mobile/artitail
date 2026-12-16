@@ -256,6 +256,8 @@ const EN = {
   "中身のテキストを表示": "Show the text inside",
   "ソース": "Source",
   "全画面で開く": "Open full screen",
+  "全画面を終える": "Exit full screen",
+  "全画面を終える（Esc）": "Exit full screen (Esc)",
   "やり直す": "Redo",
   "ドラッグしてつなぐ": "Drag to connect",
   "複製": "Duplicate",

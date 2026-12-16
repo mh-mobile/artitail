@@ -73,6 +73,28 @@ struct WebView: UIViewRepresentable {
             if inPlace, u.scheme == home?.scheme, u.host() == home?.host(), u.port == home?.port { webView.load(action.request) } else { UIApplication.shared.open(u) }
             return nil
         }
+
+        // A page's alert and confirm (a whiteboard's 全部消す asks first): WebKit shows none by itself, and a confirm
+        // nobody answers is false, so the button did nothing
+        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
+            _ = await ask(webView, message, cancel: nil)
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async -> Bool {
+            await ask(webView, message, cancel: String(localized: "キャンセル"))
+        }
+
+        /// The message with OK (true) and cancel (false) when given; nothing to show it on: false
+        private func ask(_ webView: WKWebView, _ message: String, cancel: String?) async -> Bool {
+            guard var top = webView.window?.rootViewController else { return false }
+            while let p = top.presentedViewController { top = p }
+            return await withCheckedContinuation { done in
+                let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+                if let cancel { a.addAction(UIAlertAction(title: cancel, style: .cancel) { _ in done.resume(returning: false) }) }
+                a.addAction(UIAlertAction(title: "OK", style: .default) { _ in done.resume(returning: true) })
+                top.present(a, animated: true)
+            }
+        }
     }
 }
 
