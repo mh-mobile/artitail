@@ -122,6 +122,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
   const svg = svgEl("svg", { class: "inkplane" }), world = svgEl("g", {}), lines = svgEl("g", {}), over = svgEl("g", {});
   world.append(lines, over);
   svg.append(world);
+  if (readOnly) svg.dataset.tool = "hand";
   const ring = el("div", { className: "inkring", hidden: true });
   host.append(svg, ring);
   const draw = () => { lines.replaceChildren(...P.strokes.map(inkPath)); marks(); };
@@ -274,37 +275,13 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
   };
 }
 
-// The editor: the whole window, strokes drawn on till 完了 (done(strokes): saved, true; else it stays open) or
-// キャンセル (asked first if anything changed). key: where its strokes are kept in this browser while it is open
-// (a whiteboard's draft), or none.
-function inkEdit(strokes, { title, done, key, recovered = false }) {
-  const d = el("dialog", { className: "inked" }), stage = el("div", { className: "inkstage" });
-  const start = inkText(strokes);
-  let busy = false, unkept = false;
-  const keep = ss => {
-    if (key) try { localStorage.setItem(key.name, JSON.stringify({ base: key.base, entry: key.entry, text: inkText(ss) })); } catch {
-      if (!unkept) alert(t("このブラウザに下書きを残せません。閉じる前に保存してください。"));
-      unkept = true;
-    }
-  };
-  const p = inkPlane(stage, strokes, { change: ss => { keep(ss); bars(); } });
+// The tools over the strokes, in body: pen … hand, colors, widths, ↩ ↪ and 全部消す below; 複製 … over a selection;
+// the zoom at the top right. change(strokes) after each change. keys(e, letters): a key pressed (letters: P M E L H
+// pick a tool, not where E is the app's 完了).
+function inkTools(body, strokes, change) {
+  const stage = el("div", { className: "inkstage" });
+  const p = inkPlane(stage, strokes, { change: ss => { change(ss); bars(); } });
   const btn = (label, f, cls = "", tip = label) => el("button", { type: "button", className: cls, textContent: label, title: tip, ariaLabel: tip, onclick: f });
-  const ok = btn(t("完了"), async () => {
-    if (busy) return;
-    if (!inkRead(inkText(p.P.strokes))) return alert(t("線か点が多すぎて保存できません（線は 20000 本、点は 50 万個まで）"));
-    busy = body.inert = true; ok.textContent = t("保存中…"); ok.disabled = true; // nothing drawn while it is sent
-    const saved = await done(p.P.strokes).catch(e => { alert(t("保存できませんでした：{0}", e.message)); return false; });
-    busy = body.inert = false; ok.textContent = t("完了"); ok.disabled = false;
-    if (saved) { if (key) try { localStorage.removeItem(key.name); } catch {} d.close(); }
-  }, "go");
-  const cancel = () => {
-    if (busy) return;
-    if ((recovered || inkText(p.P.strokes) !== start) && !confirm(t("書いたものを捨てますか？"))) return;
-    if (key) try { localStorage.removeItem(key.name); } catch {}
-    d.close();
-  };
-  d.addEventListener("cancel", e => { e.preventDefault(); cancel(); }); // Esc
-  d.addEventListener("close", () => d.remove());
   const tools = el("div", { className: "inktools", role: "toolbar", ariaLabel: t("道具") });
   const sub = el("div", { className: "inksub", hidden: true });
   const sel = el("div", { className: "inksel", hidden: true },
@@ -323,33 +300,60 @@ function inkEdit(strokes, { title, done, key, recovered = false }) {
   });
   const wds = INK_WIDTHS.map(w => { const b = btn("", () => { p.P.width = w; bars(); }, "wd", t("太さ {0}", w)); b.append(el("span", { style: `height:${Math.max(2, w)}px` })); b.dataset.w = w; return b; });
   const undo = btn("↩", () => p.undo(), "iconbtn", t("取り消し")), redo = btn("↪", () => p.redo(), "iconbtn", t("やり直す"));
+  const clear = btn(t("全部消す"), () => { if (p.P.strokes.length && confirm(t("全部消しますか？"))) p.edit(() => []); }, "tool"); // ↩ brings them back
   const erases = [["stroke", t("線ごと消す")], ["part", t("なぞった所だけ消す")]].map(([m, label]) => { const b = btn(label, () => { p.P.erase = m; bars(); }); b.dataset.m = m; return b; });
   sub.append(...erases);
-  tools.append(...Object.values(toolBtns), el("span", { className: "sep" }), ...sws, el("span", { className: "sep" }), ...wds, el("span", { className: "sep" }), undo, redo);
+  tools.append(...Object.values(toolBtns), el("span", { className: "sep" }), ...sws, el("span", { className: "sep" }), ...wds, el("span", { className: "sep" }), undo, redo, clear);
   function bars() {
     for (const [n, b] of Object.entries(toolBtns)) b.classList.toggle("on", p.P.tool === n);
     for (const s of sws) s.classList.toggle("on", s.dataset.c === p.P.color);
     for (const w of wds) w.classList.toggle("on", +w.dataset.w === p.P.width);
     for (const b of erases) b.classList.toggle("on", b.dataset.m === p.P.erase);
     sub.hidden = p.P.tool !== "eraser";
-    undo.disabled = !p.P.past.length; redo.disabled = !p.P.next.length;
+    undo.disabled = !p.P.past.length; redo.disabled = !p.P.next.length; clear.disabled = !p.P.strokes.length;
   }
-  const body = el("div", { className: "inkbody" }, stage, sel, sub, tools,
-      el("div", { className: "inkzoom" }, btn("−", () => { const r = stage.getBoundingClientRect(); p.zoom(0.8, r.left + r.width / 2, r.top + r.height / 2); }, "", t("縮小")),
-        btn(t("全体"), () => p.fit(), "", t("全体を表示")),
-        btn("+", () => { const r = stage.getBoundingClientRect(); p.zoom(1.25, r.left + r.width / 2, r.top + r.height / 2); }, "", t("拡大"))));
-  d.append(el("div", { className: "inktop" }, btn(t("キャンセル"), cancel), el("b", { textContent: title }), ok), body);
-  d.addEventListener("keydown", e => {
-    if (busy || e.target.closest("input, textarea")) return;
+  body.append(stage, sel, sub, tools,
+    el("div", { className: "inkzoom" }, btn("−", () => { const r = stage.getBoundingClientRect(); p.zoom(0.8, r.left + r.width / 2, r.top + r.height / 2); }, "", t("縮小")),
+      btn(t("全体"), () => p.fit(), "", t("全体を表示")),
+      btn("+", () => { const r = stage.getBoundingClientRect(); p.zoom(1.25, r.left + r.width / 2, r.top + r.height / 2); }, "", t("拡大"))));
+  const keys = (e, letters) => {
+    if (e.target.closest?.("input, textarea, select")) return;
     const k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey;
-    if (mod && k === "z") { e.preventDefault(); e.shiftKey ? p.redo() : p.undo(); bars(); }
-    else if (!mod && (e.key === "Backspace" || e.key === "Delete") && p.P.sel.size) p.deleteSel();
+    if (mod && k === "z") { e.preventDefault(); e.shiftKey ? p.redo() : p.undo(); }
+    else if (!mod && (e.key === "Backspace" || e.key === "Delete") && p.P.sel.size) { e.preventDefault(); p.deleteSel(); }
     else if (e.key === " " && !e.repeat) { e.preventDefault(); p.hold(true); }
-    else if (!mod && { p: 1, m: 1, e: 1, l: 1, h: 1 }[k]) { p.tool = { p: "pen", m: "marker", e: "eraser", l: "lasso", h: "hand" }[k]; bars(); }
-  });
-  d.addEventListener("keyup", e => { if (e.key === " ") p.hold(false); });
+    else if (letters && !mod && { p: 1, m: 1, e: 1, l: 1, h: 1 }[k]) { p.tool = { p: "pen", m: "marker", e: "eraser", l: "lasso", h: "hand" }[k]; bars(); }
+  };
   p.tool = "pen";
   bars();
+  return { p, keys, btn };
+}
+
+// The editor: the whole window, strokes drawn on till 完了 (done(strokes): saved, true; else it stays open) or
+// キャンセル (asked first if anything changed): a board's handwriting
+function inkEdit(strokes, { title, done }) {
+  const d = el("dialog", { className: "inked" }), body = el("div", { className: "inkbody" });
+  const start = inkText(strokes);
+  let busy = false;
+  const { p, keys, btn } = inkTools(body, strokes, () => {});
+  const ok = btn(t("完了"), async () => {
+    if (busy) return;
+    if (!inkRead(inkText(p.P.strokes))) return alert(t("線か点が多すぎて保存できません（線は 20000 本、点は 50 万個まで）"));
+    busy = body.inert = true; ok.textContent = t("保存中…"); ok.disabled = true; // nothing drawn while it is sent
+    const saved = await done(p.P.strokes).catch(e => { alert(t("保存できませんでした：{0}", e.message)); return false; });
+    busy = body.inert = false; ok.textContent = t("完了"); ok.disabled = false;
+    if (saved) d.close();
+  }, "go");
+  const cancel = () => {
+    if (busy) return;
+    if (inkText(p.P.strokes) !== start && !confirm(t("書いたものを捨てますか？"))) return;
+    d.close();
+  };
+  d.addEventListener("cancel", e => { e.preventDefault(); cancel(); }); // Esc
+  d.addEventListener("close", () => d.remove());
+  d.append(el("div", { className: "inktop" }, btn(t("キャンセル"), cancel), el("b", { textContent: title }), ok), body);
+  d.addEventListener("keydown", e => { if (!busy) keys(e, true); });
+  d.addEventListener("keyup", e => { if (e.key === " ") p.hold(false); });
   document.body.append(d);
   d.showModal();
   return d;
@@ -367,7 +371,9 @@ function inkMerge(base, mine, theirs) {
   return [...theirs.filter(s => !tm.has(s.id) || mine1.has(s.id)).map(s => tm.has(s.id) ? mine1.get(s.id) : s), ...mine.filter(s => !B.has(s.id) && !T.has(s.id))];
 }
 
-// A whiteboard (an artifact whose entry is .ink), shown: its strokes, moved and zoomed; 編集 on the latest version
+// A whiteboard (an artifact whose entry is .ink): drawn on where it is shown, as the latest version; 保存 makes a new
+// version of it. What is drawn and not saved is kept in this browser (a draft, of this file: the entry another, it
+// isn't this one's) till then, or 変更を捨てる. An older version is only looked at; この版から書く makes it the draft.
 async function whiteboard(a, ver) {
   const url = fileURL(a.id, ver.version, ver.entry);
   $("#full").href = url + "?render";
@@ -376,27 +382,66 @@ async function whiteboard(a, ver) {
   if (shown !== a.id + "/" + ver.version) return; // another was asked for meanwhile
   const strokes = text == null ? null : inkRead(text);
   if (!strokes) return $("#body").replaceChildren(fileLink(url + "?source", ver.entry, "ホワイトボード"));
-  const box = el("div", { className: "inkv" }), stage = el("div", { className: "inkstage" });
-  box.append(stage);
-  const p = inkPlane(stage, strokes, { readOnly: true });
-  // The draft kept in this browser (of this file: the entry another, it isn't this one's), read at each open
-  const key = "artitail.ink." + a.id, latest = ver.version === a.version;
+  const box = el("div", { className: "inkv" }), key = "artitail.ink." + a.id;
   const kept = () => {
     try { const k = JSON.parse(localStorage.getItem(key)), ss = k && Number.isInteger(k.base) && k.entry === ver.entry && typeof k.text === "string" && inkRead(k.text); return ss ? { base: k.base, strokes: ss } : null; } catch { return null; }
   };
-  const go = el("button", { type: "button", className: "go", onclick: () => edit() });
-  const label = () => { go.textContent = t(kept() ? "下書きを開く" : "編集"); };
+  if (ver.version !== a.version) {
+    const stage = el("div", { className: "inkstage" }), p = inkPlane(stage, strokes, { readOnly: true });
+    const write = el("button", { type: "button", className: "go", textContent: t("この版から書く"), onclick: () => {
+      if (kept() && !confirm(t("今の下書きを、この版の線で置き換えますか？"))) return;
+      try { localStorage.setItem(key, JSON.stringify({ base: a.version, entry: ver.entry, text: inkText(strokes) })); }
+      catch { return alert(t("このブラウザに下書きを残せません。閉じる前に保存してください。")); }
+      globalThis.webkit?.messageHandlers?.artitail?.postMessage("latest"); // the app picks the latest too
+      location.hash = a.id;
+    } });
+    const top = a.versions?.find(v => v.version === a.version);
+    box.append(stage, el("div", { className: "inkbar" }, ...top?.entry === ver.entry ? [write] : [], el("button", { type: "button", onclick: () => p.fit(), textContent: t("全体") })));
+    return void $("#body").replaceChildren(box);
+  }
   // from: the version the strokes were made from (base, as read: a draft's is read again on a conflict)
-  const edit = () => {
-    const draft = kept(), from = draft ? { base: draft.base, strokes: draft.base === ver.version ? strokes : null } : { base: ver.version, strokes };
-    inkEdit(draft?.strokes || strokes, { title: a.title, key: { name: key, base: from.base, entry: ver.entry }, recovered: !!draft, done: ss => inkSave(a.id, ver.entry, from, ss) })
-      .addEventListener("close", label);
+  const draft = kept(), from = draft ? { base: draft.base, strokes: draft.base === ver.version ? strokes : null } : { base: ver.version, strokes };
+  const body = el("div", { className: "inkbody" }), orig = inkText(strokes);
+  let busy = false, unkept = false, drafted = !!draft;
+  const keep = ss => {
+    const text = inkText(ss);
+    drafted = text !== orig || from.base !== ver.version; // drawn back to what is saved: no draft
+    try { if (drafted) localStorage.setItem(key, JSON.stringify({ base: from.base, entry: ver.entry, text })); else localStorage.removeItem(key); } catch {
+      if (!unkept) alert(t("このブラウザに下書きを残せません。閉じる前に保存してください。"));
+      unkept = true;
+    }
+    state();
   };
-  label();
-  box.append(el("div", { className: "inkbar" },
-    ...latest ? [go] : [el("span", { textContent: t("最新の版（v{0}）で編集できます", a.version) })],
-    el("button", { type: "button", onclick: () => p.fit(), textContent: t("全体") })));
+  const { p, keys, btn } = inkTools(body, draft?.strokes || strokes, keep);
+  const again = () => { if (parseHash().v) location.hash = a.id; else { shown = ""; show(); } }; // saved from #id/vN: the one saved
+  const save = btn(t("保存"), async () => {
+    if (busy || !drafted) return;
+    if (!inkRead(inkText(p.P.strokes))) return alert(t("線か点が多すぎて保存できません（線は 20000 本、点は 50 万個まで）"));
+    busy = body.inert = true; save.textContent = t("保存中…"); // nothing drawn while it is sent
+    const saved = await inkSave(a.id, ver.entry, from, p.P.strokes).catch(e => { alert(t("保存できませんでした：{0}", e.message)); return false; });
+    busy = body.inert = false; save.textContent = t("保存");
+    if (!saved) return;
+    try { localStorage.removeItem(key); } catch {}
+    globalThis.webkit?.messageHandlers?.artitail?.postMessage("saved"); // the app (its web view) reads the new version
+    again();
+  }, "go");
+  const toss = btn(t("変更を捨てる"), () => {
+    if (busy || !confirm(t("書いたものを捨てますか？"))) return;
+    try { localStorage.removeItem(key); } catch {}
+    shown = ""; show();
+  });
+  function state() { save.disabled = !drafted; toss.hidden = !drafted; }
+  state();
+  body.append(el("div", { className: "inksave" }, toss, save));
+  box.append(body);
   $("#body").replaceChildren(box);
+  const down = e => {
+    if (!box.isConnected) return removeEventListener("keydown", down), removeEventListener("keyup", up);
+    if (!busy && !$("dialog[open]:modal")) keys(e, false);
+  };
+  const up = e => { if (e.key === " ") p.hold(false); };
+  addEventListener("keydown", down);
+  addEventListener("keyup", up);
 }
 // Saved as a new version of from.base; one saved meanwhile (409) is merged with when nothing is touched by both
 // (from.strokes: base's, read here when not given), else the owner says (overwrite it, or keep editing). true once saved.

@@ -748,5 +748,28 @@ async function inkTests() {
   assert.equal(await run('inkSave("w", "wb.ink", {base:1, strokes:null}, mine)'), true);
   assert.equal(bodies[1][0], '3');
   same(run('inkRead')(bodies[1][1]).map(s => s.id), ['a', 't', 'n'], 'their delete of b and add of t, my add of n');
-  console.log('Ink: read as the server reads it, bounded and drawn alike, merged by stroke, cut into pieces, handwriting edited into a new file passed.');
+  // A whiteboard drawn on where it is shown: 保存 only with something to save (a draft), 変更を捨てる throws it away; an
+  // older version only looked at, この版から書く its strokes as the latest's draft
+  const two = run('inkText')([S('a')]), page = new Element();
+  Object.assign(ctx, {$: s => s === '#body' ? page : new Element(), shown: 'w/2', fetch: async () => ({ok:true, text:async () => two}), requestAnimationFrame: () => {},
+    parseHash: () => ({id:'w'}), location: {hash:'#w/v1'}, show: () => { ctx.reshown = (ctx.reshown || 0) + 1; }, confirm: () => true});
+  const W = {id:'w', version:2, title:'W', versions:[{version:1, entry:'wb.ink'}, {version:2, entry:'wb.ink'}]};
+  const bar = () => Object.fromEntries(page.querySelector('.inksave').children.map(b => [b.textContent, b]));
+  saved.delete('artitail.ink.w');
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  assert.ok(bar()['保存'].disabled && bar()['変更を捨てる'].hidden, 'nothing drawn: nothing to save');
+  assert.ok(!page.querySelector('.inkbar'), 'no 編集: drawn on as it is');
+  saved.set('artitail.ink.w', JSON.stringify({base:2, entry:'wb.ink', text:run('inkText')([S('a'), S('n')])}));
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  assert.ok(!bar()['保存'].disabled && !bar()['変更を捨てる'].hidden, 'a draft: to save, or throw away');
+  assert.equal(page.querySelector('.inkplane').children[0].children[0].children.length, 2, 'drawn from the draft');
+  bar()['変更を捨てる'].onclick();
+  assert.ok(!saved.has('artitail.ink.w') && ctx.reshown === 1, 'thrown away, shown again');
+  ctx.shown = 'w/1';
+  await run('whiteboard')(W, {version:1, entry:'wb.ink'});
+  assert.ok(!page.querySelector('.inksave') && !page.querySelector('.inktools'), 'an older version: looked at');
+  page.querySelector('.inkbar').children.find(b => b.textContent === 'この版から書く').onclick();
+  assert.equal(JSON.parse(saved.get('artitail.ink.w')).base, 2, 'its strokes, a draft of the latest');
+  assert.equal(ctx.location.hash, 'w', 'and the latest shown');
+  console.log('Ink: read as the server reads it, bounded and drawn alike, merged by stroke, cut into pieces, handwriting edited into a new file, a whiteboard drawn on in place passed.');
 }

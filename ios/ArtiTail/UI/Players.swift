@@ -12,24 +12,36 @@ struct WebView: UIViewRepresentable {
     var inPlace = false
     /// The page loaded, or failed to
     var loaded: () -> Void = {}
+    /// The app's own page (the web app, not an artifact's): its storage kept (a whiteboard's draft), no swipe back
+    /// (a stroke from the edge), and what it says (webkit.messageHandlers.artitail.postMessage) answered here
+    var said: (@MainActor (Any) async throws -> Any?)?
+    /// Run once the page has loaded (the app's page only)
+    var then: String?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
+        config.websiteDataStore = said == nil ? .nonPersistent() : .default()
         config.allowsInlineMediaPlayback = true
-        let v = WKWebView(frame: .zero, configuration: config)
+        if said != nil { config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "artitail") }
+        let v = said == nil ? WKWebView(frame: .zero, configuration: config) : AppPage(frame: .zero, configuration: config)
         v.navigationDelegate = context.coordinator
         v.uiDelegate = context.coordinator
-        v.allowsBackForwardNavigationGestures = true
+        v.allowsBackForwardNavigationGestures = said == nil
         v.isInspectable = false
         inset(v)
         v.load(URLRequest(url: url))
         context.coordinator.home = url
         context.coordinator.loaded = loaded
         context.coordinator.inPlace = inPlace
+        context.coordinator.said = said
+        context.coordinator.then = then
         return v
+    }
+
+    static func dismantleUIView(_ v: WKWebView, coordinator: Coordinator) {
+        v.configuration.userContentController.removeAllScriptMessageHandlers() // it holds the coordinator
     }
 
     func updateUIView(_ v: WKWebView, context: Context) {
@@ -46,12 +58,23 @@ struct WebView: UIViewRepresentable {
         if v.obscuredContentInsets != i { v.obscuredContentInsets = i }
     }
 
-    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
         var home: URL?
         var inPlace = false
         var loaded: () -> Void = {}
+        var said: (@MainActor (Any) async throws -> Any?)?
+        var then: String?
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded() }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            loaded()
+            if let s = then { then = nil; webView.evaluateJavaScript(s) }
+        }
+
+        // From the app's page only: not a frame in it, nor another site it went to
+        func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) async -> (Any?, String?) {
+            guard let said, m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == home?.host(), m.frameInfo.securityOrigin.port == home?.port ?? 0 else { return (nil, "refused") }
+            do { return (try await said(m.body), nil) } catch { return (nil, Library.say(error)) }
+        }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { loaded() }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { loaded() }
 
@@ -95,6 +118,24 @@ struct WebView: UIViewRepresentable {
                 top.present(a, animated: true)
             }
         }
+    }
+}
+
+/// The app's page: drawn on, so what a stroke would set off around it is off while it is shown: the swipe back from
+/// anywhere (iOS 26's), and the swipe that closes a page opened with a zoom. The edge's swipe back stays.
+final class AppPage: WKWebView {
+    private var off: [UIGestureRecognizer] = []
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        for g in off { g.isEnabled = true }
+        off = []
+        guard window != nil else { return }
+        let nav = sequence(first: self as UIResponder, next: \.next).lazy.compactMap { $0 as? UINavigationController }.first
+        let around = sequence(first: superview, next: { $0?.superview }).compactMap { $0 }.flatMap { $0.gestureRecognizers ?? [] }
+        off = (around + [nav?.interactiveContentPopGestureRecognizer].compactMap { $0 })
+            .filter { $0.isEnabled && $0 is UIPanGestureRecognizer && !($0 is UIScreenEdgePanGestureRecognizer) }
+        for g in off { g.isEnabled = false }
     }
 }
 

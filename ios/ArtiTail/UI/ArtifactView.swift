@@ -285,7 +285,7 @@ private struct Content: View {
         case .board:
             BoardView(id: id, ver: ver, latest: latest, files: files, pick: pick, toLatest: toLatest)
         case .whiteboard:
-            WhiteboardView(id: id, ver: ver, files: files, title: title)
+            WhiteboardView(id: id, ver: ver, latest: latest, toLatest: toLatest)
         case .video:
             VideoView(url: library.saved.local(id, ver.version) ?? url, playhead: playhead) // saved here: from the phone
                 .ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture

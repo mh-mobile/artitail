@@ -1,6 +1,5 @@
 import Foundation
 import ImageIO
-import PencilKit
 import Testing
 import UniformTypeIdentifiers
 @testable import ArtiTail
@@ -1584,15 +1583,6 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(Ink.parse(Ink.data(odd)) == odd, "as they are: one not drawn here comes back as it came (one drawn here is to a tenth already)")
 }
 
-/// As the page's inkMerge: each stroke touched on one side at most, else the owner is asked
-@Test func inkMergesByStroke() {
-    func s(_ id: String, _ x: Double = 0) -> InkStroke { InkStroke(id: id, tool: "pen", color: "ink", width: 4, points: [x, 0, x + 10, 0]) }
-    let m = Ink.merge(base: [s("a"), s("b"), s("c")], mine: [s("a", 5), s("c"), s("n")], theirs: [s("a"), s("b"), s("c"), s("t")])
-    #expect(m?.map { $0.id + "\(Int($0.points[0]))" } == ["a5", "c0", "t0", "n0"], "my move, my delete, my add and theirs")
-    #expect(Ink.merge(base: [s("a"), s("b")], mine: [s("a", 5), s("b")], theirs: [s("b")]) == nil, "moved here, deleted there: asked")
-    #expect(Ink.merge(base: [s("a")], mine: [s("x"), s("y")], theirs: [s("z")]) == nil, "erased on both sides: asked")
-}
-
 /// A board's handwriting edited: a new file on the same node, its scale kept, moved as its strokes' box moved
 @Test func boardHandwritingEditedStaysStill() throws {
     var b = try Board(Data(#"{"nodes":[{"id":"h","type":"file","file":"handwriting/old.ink","x":10,"y":20,"width":52,"height":27}],"edges":[]}"#.utf8))
@@ -1607,46 +1597,3 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(b.nodes.last?.id == n && b.nodes.last?.frame.width == 480 && b.nodes.last?.frame.height == 9)
 }
 
-/// Our strokes into PencilKit and back: those not touched as they went in, a moved one with its id, a copy with its own
-@MainActor @Test func inkThroughPencilKit() throws {
-    let ss = [InkStroke(id: "a", tool: "pen", color: "ink", width: 4, points: [0, 0, 30, 10, 60, 0, 90, 10]),
-              InkStroke(id: "b", tool: "marker", color: "5", width: 18, points: [10, 10]),
-              InkStroke(id: "c", tool: "pen", color: "#A0B1C2", width: 0.5, points: [-50, -50, -20, -30, 9, 1])]
-    let seed = InkPK.Seed(strokes: ss)
-    #expect(InkPK.strokes(seed.drawing.strokes, seed) == ss, "untouched: as they went in, below and left of 0 0 too")
-    #expect(seed.drawing.strokes.allSatisfy { $0.renderBounds.minX >= 0 && $0.renderBounds.minY >= 0 }, "on the canvas")
-    let canvas = PKCanvasView()
-    canvas.drawing = seed.drawing
-    #expect(InkPK.strokes(canvas.drawing.strokes, seed) == ss, "through the canvas: its seeds kept")
-    #expect(InkPK.strokes(try PKDrawing(data: seed.drawing.dataRepresentation()).strokes, seed) == ss, "and through PencilKit's data (monoline read back as pen)")
-
-    var pk = seed.drawing.strokes
-    pk[0].transform = CGAffineTransform(translationX: 20, y: 5)
-    pk[2].transform = CGAffineTransform(translationX: -100, y: -100)
-    var copy = pk[1]
-    copy.transform = CGAffineTransform(translationX: 24, y: 24)
-    pk.append(copy)
-    let out = InkPK.strokes(pk, seed)
-    #expect(out.map(\.id).prefix(3) == ["a", "b", "c"] && out.count == 4 && out[3].id != "b" && out[1] == ss[1])
-    let a = out[0].pairs
-    #expect(out[0].tool == "pen" && out[0].color == "ink" && out[0].width == 4)
-    #expect(out[0].points == [20, 5, 50, 15, 80, 5, 110, 15], "moved: its own points, moved: \(a)")
-    let c = out[2].pairs
-    #expect(abs(c[0].x + 150) < 2 && abs(c[0].y + 150) < 2 && out[2].color == "#a0b1c2" && out[2].width == 0.5, "negative, moved: \(c)")
-    #expect(out[3].tool == "marker" && out[3].color == "5" && abs(out[3].pairs[0].x - 34) < 2, "the copy")
-    #expect(Ink.parse(Ink.data(out)) != nil, "the server would take it")
-
-    // Resized: wider by the scale; a stroke drawn here: an id of its own, its color as ours
-    var big = seed.drawing.strokes[0]
-    big.transform = CGAffineTransform(scaleX: 2, y: 2)
-    let drawn = PKStroke(ink: PKInk(.monoline, color: InkPK.color("1")), path: InkPK.path(ss[0], seed.shift), randomSeed: 999_999)
-    let more = InkPK.strokes([big, drawn], seed)
-    #expect(more[0].id == "a" && more[0].width == 8)
-    #expect(more[1].id != "a" && more[1].color == "1" && more[1].id.wholeMatch(of: /[0-9a-f]{16}/) != nil)
-    // A long path drawn (back and forth across the plane): read again in 20000 points at most, not millions
-    let far = InkStroke(id: "f", tool: "pen", color: "ink", width: 4, points: (0..<40).flatMap { [$0 % 2 == 0 ? -900_000 : 900_000, 0] })
-    let start = Date.now
-    let long = InkPK.strokes([PKStroke(ink: PKInk(.monoline, color: .black), path: InkPK.path(far, seed.shift), randomSeed: 888_888)], seed)
-    #expect(Date.now.timeIntervalSince(start) < 3 && long.count == 1 && long[0].points.count < 200, "\(Date.now.timeIntervalSince(start)) s")
-    #expect(InkPK.id(.black) == "ink" && InkPK.id(UIColor(white: 0.12, alpha: 1)) == "ink" && InkPK.id(InkPK.color("3")) == "3" && InkPK.id(UIColor(red: 0, green: 0, blue: 1, alpha: 1)) == "#0000ff")
-}

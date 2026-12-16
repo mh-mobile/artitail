@@ -15,7 +15,7 @@ struct InkStroke: Sendable, Hashable {
 }
 
 /// The .ink format (internal/store/ink.go, ui/js/15-ink.js): read only as the server would take it, written the same,
-/// bounded and drawn alike, merged by stroke
+/// bounded and drawn alike
 enum Ink {
     static let empty = Data(#"{"ink":1,"strokes":[]}"#.utf8 + [0x0a])
     static let maxBytes = 4 << 20, maxStrokes = 20000, maxPoints = 500_000, maxCoord = 1e6
@@ -79,38 +79,6 @@ enum Ink {
 
     /// A stroke's color as #rrggbb; nil for ink (the text's color, dark or light)
     static func hex(_ color: String) -> String? { color == "ink" ? nil : Board.hex(color) }
-
-    /// Distance from p to the segment a–b
-    private static func distance(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
-        let dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy
-        let t = l > 0 ? max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0
-        return hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
-    }
-
-    /// Fewer points, the line kept within eps (Ramer–Douglas–Peucker, without recursion)
-    static func simplify(_ pts: [CGPoint], _ eps: CGFloat) -> [CGPoint] {
-        guard pts.count > 2 else { return pts }
-        var keep = [Bool](repeating: false, count: pts.count), stack = [(0, pts.count - 1)]
-        keep[0] = true; keep[pts.count - 1] = true
-        while let (i, j) = stack.popLast() {
-            var far: CGFloat = 0, at = -1
-            for k in (i + 1)..<j { let d = distance(pts[k], pts[i], pts[j]); if d > far { far = d; at = k } }
-            if far > eps { keep[at] = true; stack += [(i, at), (at, j)] }
-        }
-        return pts.indices.filter { keep[$0] }.map { pts[$0] }
-    }
-
-    /// Three ways merged (as the page's inkMerge): base (what the editor opened), mine (the editor's), theirs (the
-    /// latest). Each stroke touched (added, removed or changed) on one side at most, else nil (the owner is asked).
-    /// The result: theirs, less what I removed, mine where I changed, then what I added.
-    static func merge(base: [InkStroke], mine: [InkStroke], theirs: [InkStroke]) -> [InkStroke]? {
-        func map(_ l: [InkStroke]) -> [String: InkStroke] { Dictionary(l.map { ($0.id, $0) }) { a, _ in a } }
-        let b = map(base), m = map(mine), t = map(theirs)
-        func touched(_ x: [String: InkStroke]) -> Set<String> { Set(b.keys).union(x.keys).filter { b[$0] != x[$0] } }
-        let tm = touched(m), tt = touched(t)
-        guard tm.isDisjoint(with: tt) else { return nil }
-        return theirs.compactMap { tm.contains($0.id) ? m[$0.id] : $0 } + mine.filter { b[$0.id] == nil && t[$0.id] == nil }
-    }
 
     /// Where a board's handwriting node goes once its strokes changed from was to now (their bounds): the same scale,
     /// moved as the strokes' box moved, so the strokes kept stay still
