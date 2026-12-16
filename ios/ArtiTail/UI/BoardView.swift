@@ -46,6 +46,8 @@ struct BoardView: View {
     @GestureState private var pinching = false
     @GestureState private var panning = false
     @State private var past: [Board] = []
+    /// Files made here (handwriting) till saved: an undo back to the version (no draft) and a redo bring them back
+    @State private var pics: [String: Data] = [:]
     @State private var next: [Board] = [] // undone: done again (やり直す) till another change
     @State private var linking: (from: String, side: String, at: CGPoint)? // a line being drawn from a dot, to where the finger is
     @GestureState private var drawing = false
@@ -55,7 +57,7 @@ struct BoardView: View {
     @State private var lasso: (from: CGPoint, to: CGPoint)? // that drag, on the screen
     @State private var joining: String? // the node an arrow goes from, till the one it goes to is tapped
     @State private var writing: Writing?
-    @State private var inking = false
+    @State private var inking: Inking? // the editor, on new handwriting or a node's
     @State private var line: String? // an edge selected (its words written, or taken off)
     private struct Reconnection {
         let edge: String
@@ -173,7 +175,7 @@ struct BoardView: View {
                 if let from = w.from, draft?.board == from.board { library.keep(id, draft: nil) } // written as the app went away, on the one read
             }
         }
-        .fullScreenCover(isPresented: $inking) { BoardInk { png, size in ink(png, size) } }
+        .fullScreenCover(item: $inking) { e in InkEditor(title: String(localized: "手書き"), strokes: e.strokes) { ss, _ in try inked(ss, e); return .close } }
         .sheet(item: $opened) { OpenedFileSheet(file: $0) }
         .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil, pick: pick) }
         .sheet(item: $conflict) { request in
@@ -218,7 +220,7 @@ struct BoardView: View {
     private func node(_ n: Board.Node, target: String?, hit: Bool) -> some View {
         let r = n.frame, target = target == n.id
         let on = selected == n.id || joining == n.id || many.contains(n.id) || target
-        return NodeFace(node: n, scale: scale, picture: picture(n), drawn: drawn(n), card: card(n))
+        return NodeFace(node: n, scale: scale, ink: ink(n), picture: picture(n), drawn: drawn(n), card: card(n))
             .frame(width: r.width * scale, height: r.height * scale)
             .overlay {
                 if hit { // as the page's: the one in sight wider
@@ -241,7 +243,8 @@ struct BoardView: View {
             .accessibilityActions {
                 if editable {
                     if n.type == "text" || n.type == "group" { Button("書く") { write(n) } }
-                    if n.type == "file", picture(n) == nil, drawn(n) == nil { Button("名前") { write(n) } }
+                    if n.type == "file", picture(n) == nil, drawn(n) == nil, ink(n) == nil { Button("名前") { write(n) } }
+                    if ink(n) != nil { Button("手書きを編集") { editInk(n) } }
                     Button("つなぐ") { joining = n.id; selected = nil }
                     ForEach(current?.board.edges.filter { $0.from == n.id || $0.to == n.id } ?? []) { e in // its lines: not tapped with VoiceOver
                         Button("線の文字：\(other(e, n.id))") { writing = Writing(id: e.id, text: e.label ?? "", from: draft == nil ? stored : nil, line: true) }
@@ -256,15 +259,15 @@ struct BoardView: View {
     /// An image a file node names, of the version the board was read from; nil for another file, or a name that
     /// would leave the version (/x, ../x)
     private func picture(_ n: Board.Node) -> URL? {
-        guard n.type == "file", let f = n.file, let v = current?.base, !f.hasPrefix("/"),
+        guard n.type == "file", let f = n.file, let v = version(of: f), !f.hasPrefix("/"),
               !f.split(separator: "/").contains(".."), Kind(of: f) == .image, !f.lowercased().hasSuffix(".svg") else { return nil }
         return fileURL(files, id, v, f)
     }
 
     /// A file node's other file, in the version shown: opened in the app, Markdown and boards as pages (as board.go links it)
     private func opening(_ n: Board.Node) -> URL? {
-        guard n.type == "file", let f = n.file, let v = current?.base, !f.hasPrefix("/"), !f.split(separator: "/").contains(".."),
-              picture(n) == nil, library.details[id]?.at(v)?.files.contains(f) == true else { return nil }
+        guard n.type == "file", let f = n.file, let v = version(of: f), !f.hasPrefix("/"), !f.split(separator: "/").contains(".."),
+              picture(n) == nil, Kind(of: f) != .whiteboard, library.details[id]?.at(v)?.files.contains(f) == true else { return nil }
         let u = fileURL(files, id, v, f)
         return [.doc, .board].contains(Kind(of: f)) ? u.appending(queryItems: [URLQueryItem(name: "render", value: nil)]) : u
     }
@@ -276,7 +279,24 @@ struct BoardView: View {
         return .init(cover: [.pdf, .video].contains(k) ? library.api.coverURL(id, version: v, file: f) : nil, color: library.color(k))
     }
 
-    /// Handwriting not saved yet: the draft's own picture
+    /// A file node's ink (.ink: handwriting): the draft's own, not saved yet, else the version's file; nil for another
+    /// file, or a name that would leave the version
+    private func ink(_ n: Board.Node) -> InkFace.Source? {
+        guard n.type == "file", let f = n.file, Kind(of: f) == .whiteboard, !f.hasPrefix("/"), !f.split(separator: "/").contains("..") else { return nil }
+        if let d = current?.files[f] { return BoardInks.strokes(f, d).map { .strokes($0) } }
+        return version(of: f).map { .url(fileURL(files, id, $0, f)) }
+    }
+
+    /// The version a file the board shows is read from: the one it was read from, or a restored draft's (この版に戻す)
+    /// for one the latest left out (handwriting edited since)
+    private func version(of f: String) -> Int? {
+        guard let d = current else { return nil }
+        let has = { (v: Int) in library.details[id]?.at(v)?.files.contains(f) == true }
+        if showsDraft, let r = d.restored, !has(d.base), has(r) { return r }
+        return d.base
+    }
+
+    /// Handwriting not saved yet, from before it was ink: the draft's own picture
     private func drawn(_ n: Board.Node) -> UIImage? {
         guard n.type == "file", let f = n.file, let png = current?.files[f] else { return nil }
         return BoardInks.of(f, png)
@@ -622,12 +642,36 @@ struct BoardView: View {
         feel = Feel(.impact(weight: .light))
     }
 
-    /// Handwriting (a PNG, its size in points) in the middle of what is seen, as written, its long side 480 at
-    /// most; selected, to move. Saved with the board, in handwriting/.
-    private func ink(_ png: Data, _ size: CGSize) {
-        let k = min(1, 480 / max(size.width, size.height)), name = Board.handwriting + Board.newID() + ".png"
+    /// The handwriting editor on a node's strokes (read first, once saved)
+    private func editInk(_ n: Board.Node) {
+        switch ink(n) {
+        case .strokes(let ss): inking = Inking(node: n.id, file: n.file, strokes: ss)
+        case .url(let u):
+            Task {
+                if let ss = await InkFiles.strokes(u, library.api) { inking = Inking(node: n.id, file: n.file, strokes: ss) }
+                else { error = String(localized: "この手書きを読み込めませんでした") }
+            }
+        case nil: break
+        }
+    }
+
+    /// Handwriting written: a new file (handwriting/<id>.ink: a version's file never changes) the node shows, saved
+    /// with the board. A new one in the middle of what is seen, 480 across at most; a node's keeps its id and scale,
+    /// moved as its strokes' box moved, so the strokes kept stay still (from where it is now: moved or resized
+    /// meanwhile too). Gone meanwhile, or showing another file: the strokes a new node, that one left alone. Selected,
+    /// to move. All erased: the node goes. Not editable now (an older version picked): said, the editor stays open.
+    private func inked(_ ss: [InkStroke], _ e: Inking) throws {
+        guard ss != e.strokes else { return } // nothing written, or nothing changed
+        guard editable, current != nil else { throw InkRefused() }
+        let node = e.node.flatMap { id in current?.board.nodes.first { $0.id == id && $0.type == "file" && $0.file == e.file } }
+        if ss.isEmpty {
+            if let node { edit { $0.delete(node.id) }; selected = nil }
+            return
+        }
+        let name = Board.handwriting + Board.newID() + ".ink", now = Ink.bounds(ss)
+        let r = node.map { Ink.moved($0.frame, was: Ink.bounds(e.strokes), now: now) } ?? Ink.placed(now, at: middle)
         var n = ""
-        edit({ n = $0.addFile(name, size: CGSize(width: size.width * k, height: size.height * k), at: middle) }, files: [name: png])
+        edit({ n = $0.putInk(name, r, node: node?.id) }, files: [name: Ink.data(ss)])
         selected = n
         feel = Feel(.impact(weight: .light))
     }
@@ -645,6 +689,7 @@ struct BoardView: View {
         f(&d.board)
         guard d.board != before else { return }
         d.files.merge(files) { $1 }
+        pics.merge(files) { $1 }
         past.append(before)
         if past.count > 100 { past.removeFirst() }
         next = []
@@ -657,7 +702,8 @@ struct BoardView: View {
     /// goes on from the version saved
     private func put(_ d: BoardDraft, was before: Board? = nil) {
         let was = draft == nil ? before : draft?.was
-        let next = BoardDraft(base: draft?.base ?? stored?.base ?? d.base, name: d.name, board: d.board, files: d.files, was: was, top: draft?.top)
+        let files = d.files.merging(pics.filter { d.board.shows($0.key) }) { a, _ in a }
+        let next = BoardDraft(base: draft?.base ?? stored?.base ?? d.base, name: d.name, board: d.board, files: files, was: was, top: draft?.top, restored: draft?.restored)
         // under a page (home), it stays till saved or thrown away: gone, the page would take the board's place
         let underPage = (library.details[id]?.version ?? latest) > latest
         library.keep(id, draft: !underPage && (next.board == stored?.board || next.board == was) ? nil : next)
@@ -744,6 +790,7 @@ struct BoardView: View {
                 if let review { a = try await library.saveReviewed(review) }
                 else { a = try await library.save(artifact, d) }
                 library.settle(artifact, d, saved: a.version) // edits made while it was sent go on the version saved
+                for f in d.files.keys { pics[f] = nil } // in the version now
                 // At once, with the draft settled: not the version before (nor the draft with the new number
                 // beside it) while the new one is read. Not over a newer one read meanwhile.
                 if (stored?.base ?? 0) < a.version { stored = BoardDraft(base: a.version, name: d.name, board: d.board) }
@@ -929,7 +976,7 @@ struct BoardView: View {
             } else if let s = selected, let n = b.nodes.first(where: { $0.id == s }) {
                 fitting { picked(n, b) }
             } else {
-                Button { inking = true } label: { Label("手書き", systemImage: "scribble.variable") }
+                Button { inking = Inking(node: nil, file: nil, strokes: []) } label: { Label("手書き", systemImage: "scribble.variable") }
                     .labelStyle(.titleAndIcon).padding(.horizontal, 8) // a squiggle alone wasn't found
                 if !b.nodes.isEmpty { Button { lassoing = true } label: { Label("囲む", systemImage: "rectangle.dashed") } }
                 if !b.nodes.isEmpty, finding == nil { Button { finding = "" } label: { Label("ボード内を検索", systemImage: "magnifyingglass") } }
@@ -963,8 +1010,11 @@ struct BoardView: View {
         if n.type == "text" || n.type == "group" {
             Button { write(n) } label: { Label("書く", systemImage: "pencil") }
         }
-        if n.type == "file", picture(n) == nil, drawn(n) == nil { // the name on its card
+        if n.type == "file", picture(n) == nil, drawn(n) == nil, ink(n) == nil { // the name on its card
             Button { write(n) } label: { Label("名前", systemImage: "character.cursor.ibeam") }
+        }
+        if ink(n) != nil {
+            Button { editInk(n) } label: { Label("手書きを編集", systemImage: "pencil.tip.crop.circle") }
         }
         if n.type == "link", let u = n.url.flatMap(URL.init(string:)), ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
             Button { openURL(u) } label: { Label("開く", systemImage: "safari") }
@@ -1029,6 +1079,18 @@ private struct BoardTool: LabelStyle {
     }
 }
 
+/// The handwriting editor open: on a node's strokes (and the file it showed), or none (new handwriting)
+private struct Inking: Identifiable {
+    let id = UUID()
+    let node: String?
+    let file: String?
+    let strokes: [InkStroke]
+}
+
+private struct InkRefused: LocalizedError {
+    var errorDescription: String? { String(localized: "いまはこのボードを編集できません（新しい版を読み込み中か、最新の版ではありません）。少し待って、もう一度「完了」を押してください。") }
+}
+
 private struct Writing: Identifiable {
     let id: String
     let text: String
@@ -1083,6 +1145,7 @@ private struct BoardText: View {
 private struct NodeFace: View {
     let node: Board.Node
     let scale: CGFloat
+    let ink: InkFace.Source?
     let picture: URL?
     let drawn: UIImage?
     let card: Card?
@@ -1106,7 +1169,9 @@ private struct NodeFace: View {
                 case "group":
                     Text(node.label ?? "").font(.system(size: 17 * s, weight: .semibold)).padding(10 * s)
                 case "file":
-                    if let drawn {
+                    if let ink {
+                        InkFace(source: ink, name: name)
+                    } else if let drawn {
                         Image(uiImage: drawn).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if let picture {
                         CachedImage(url: picture) { p in
@@ -1163,9 +1228,18 @@ private struct NodeFace: View {
     }
 }
 
-/// Handwriting not saved yet, read once (a pinch draws each node again at every step); a name is one picture
+/// Handwriting not saved yet, read once (a pinch draws each node again at every step); a name is one file
 @MainActor private enum BoardInks {
     private static let kept = NSCache<NSString, UIImage>()
+    private final class Box { let strokes: [InkStroke]?; init(_ s: [InkStroke]?) { strokes = s } }
+    private static let inks = NSCache<NSString, Box>()
+
+    static func strokes(_ name: String, _ data: Data) -> [InkStroke]? {
+        if let b = inks.object(forKey: name as NSString) { return b.strokes }
+        let s = Ink.parse(data)
+        inks.setObject(Box(s), forKey: name as NSString)
+        return s
+    }
 
     static func of(_ name: String, _ png: Data) -> UIImage? {
         if let i = kept.object(forKey: name as NSString) { return i }

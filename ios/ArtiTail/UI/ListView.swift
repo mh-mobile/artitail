@@ -475,7 +475,7 @@ struct Lead: View {
             .fill(Color(hex: library.color(kind)).gradient)
             .overlay { Image(systemName: kind.symbol).font(.title3).foregroundStyle(.white).accessibilityHidden(true) }
         Group {
-            if row.image != nil || kind == .video || kind == .html {
+            if row.image != nil || [.video, .html, .whiteboard].contains(kind) { // a whiteboard's: drawn by the server
                 CachedImage(url: library.api.thumbURL(row.id, version: row.version), now: true) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() } else { icon }
                 }

@@ -288,14 +288,21 @@ import Observation
     /// after the draft's addressed are open again (what addressed them isn't in it). The draft stays till the
     /// caller settles it.
     func save(_ id: String, _ d: BoardDraft, over latest: Int? = nil) async throws -> Artifact {
+        var d = d
+        if let r = d.restored, let a = details[id], let files = filesURL { // what the restored version showed that the latest hasn't
+            let have = Set(a.at(nil)?.files ?? [])
+            for f in a.at(r)?.files ?? [] where d.board.shows(f) && d.files[f] == nil && f != d.name && !have.contains(f) {
+                d.files[f] = try await api.data(fileURL(files, id, r, f))
+            }
+        }
         let tmp = FileManager.default.temporaryDirectory.appending(path: "board-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
         var files = [UploadFile(url: tmp.appending(path: "board"), name: d.name)]
         try d.board.data().write(to: files[0].url)
-        for (name, png) in d.files where d.board.shows(name) { // one drawn, then deleted: not sent
+        for (name, data) in d.files where d.board.shows(name) { // one drawn, then deleted: not sent
             let f = tmp.appending(path: "\(files.count)")
-            try png.write(to: f)
+            try data.write(to: f)
             files.append(UploadFile(url: f, name: name))
         }
         var a = try await api.upload(files, as: .board(of: id, entry: d.name, base: latest ?? d.base)) { _ in }
@@ -324,7 +331,7 @@ import Observation
     /// pictures the latest's), or over a page the version's own (drawn with its pictures, saved over the page with them)
     func restore(_ id: String, _ s: BoardDraft, latest: Int) {
         let page = details[id].map { Kind(of: $0.at(nil)?.entry ?? "") != .board } ?? false
-        keep(id, draft: BoardDraft(base: page ? s.base : latest, name: s.name, board: s.board, top: page ? details[id]?.version : nil))
+        keep(id, draft: BoardDraft(base: page ? s.base : latest, name: s.name, board: s.board, top: page ? details[id]?.version : nil, restored: s.base))
     }
 
     func conflictRequest(_ id: String, draft: BoardDraft) -> BoardConflictRequest? {

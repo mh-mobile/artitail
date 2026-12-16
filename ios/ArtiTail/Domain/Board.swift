@@ -37,25 +37,29 @@ struct BoardDraft: Sendable, Equatable {
     let base: Int
     let name: String
     var board: Board
-    /// Images made here (handwriting, as PNG), by name, till saved with the board: those it shows go with it
+    /// Files made here (handwriting: .ink, or a PNG in a draft kept from before), by name, till saved with the board: those it shows go with it
     var files: [String: Data] = [:]
     /// The board it was made from (none in one kept before it was there): back to it, it is no draft
     var was: Board?
     /// Restored over a page: the latest then. Saved over it, the comments done up to it stay done; till then the banner
     /// says it is from its base, not that a newer version came
     var top: Int?
+    /// Made from this older version (この版に戻す): saved, the files it shows of that version which the version saved
+    /// over no longer has go with it (keep_files keeps the latest's, and the server drops handwriting a board stopped showing)
+    var restored: Int?
 }
 
 /// Kept on the phone as the board's own JSON and its images (base64): a draft outlives the app being closed
 extension BoardDraft: Codable {
-    private enum Keys: String, CodingKey { case base, name, board, files, was, top }
+    private enum Keys: String, CodingKey { case base, name, board, files, was, top, restored }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         self.init(base: try c.decode(Int.self, forKey: .base), name: try c.decode(String.self, forKey: .name),
                   board: try Board(c.decode(Data.self, forKey: .board)),
                   files: try c.decodeIfPresent([String: Data].self, forKey: .files) ?? [:],
-                  was: try c.decodeIfPresent(Data.self, forKey: .was).map(Board.init), top: try c.decodeIfPresent(Int.self, forKey: .top))
+                  was: try c.decodeIfPresent(Data.self, forKey: .was).map(Board.init), top: try c.decodeIfPresent(Int.self, forKey: .top),
+                  restored: try c.decodeIfPresent(Int.self, forKey: .restored))
     }
 
     func encode(to encoder: Encoder) throws {
@@ -66,6 +70,7 @@ extension BoardDraft: Codable {
         try c.encode(files, forKey: .files)
         try c.encodeIfPresent(was?.data(), forKey: .was)
         try c.encodeIfPresent(top, forKey: .top)
+        try c.encodeIfPresent(restored, forKey: .restored)
     }
 }
 
@@ -414,6 +419,21 @@ struct Board: Sendable, Equatable {
         n.put(CGRect(origin: CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2), size: size), least: Board.minSize)
         nodes.append(n)
         return id
+    }
+
+    /// Handwriting (a .ink file) shown at r, whole pixels, one at least (not a note's least: short strokes aren't
+    /// stretched): on node id, its id kept, or a new node on top; its id
+    @discardableResult
+    mutating func putInk(_ file: String, _ r: CGRect, node id: String? = nil) -> String {
+        if let id, let i = nodes.firstIndex(where: { $0.id == id }) {
+            nodes[i].raw["file"] = .string(file)
+            nodes[i].put(r)
+            return id
+        }
+        var n = Node(raw: ["id": .string(Board.newID()), "type": .string("file"), "file": .string(file)])
+        n.put(r)
+        nodes.append(n)
+        return n.id
     }
 
     /// Whether a node shows the file (a group: as its background)

@@ -18,20 +18,23 @@ private struct Adding: Identifiable {
 /// Where files to add come from. A menu sets it (AddItems); the view that has .adding(…) shows the picker, then
 /// asks what they become. (A picker or sheet inside a menu would go away with the menu.)
 enum AddSource: Identifiable {
-    case photos, files, paste, board
+    case photos, files, paste, board, whiteboard
     var id: Self { self }
 }
 
 /// The menu items: photos, files, or text copied from a chat app
 struct AddItems: View {
     @Binding var source: AddSource?
-    var board = false // 新しいボード too (a new artifact: not in a version's menu)
+    var board = false // 新しいボード and 新しいホワイトボード too (a new artifact: not in a version's menu)
 
     var body: some View {
         Button { source = .photos } label: { Label("写真やビデオを選ぶ", systemImage: "photo.on.rectangle") }
         Button { source = .files } label: { Label("ファイルを選ぶ", systemImage: "folder") }
         Button { source = .paste } label: { Label("コピーした HTML や画像を貼り付け", systemImage: "doc.on.clipboard") }
-        if board { Button { source = .board } label: { Label("新しいボード", systemImage: "rectangle.on.rectangle") } }
+        if board {
+            Button { source = .board } label: { Label("新しいボード", systemImage: "rectangle.on.rectangle") }
+            Button { source = .whiteboard } label: { Label("新しいホワイトボード", systemImage: Kind.whiteboard.symbol) }
+        }
     }
 }
 
@@ -72,9 +75,13 @@ private struct AddFlow: ViewModifier {
                 }
             }
             .onChange(of: source) { _, s in
-                guard s == .board else { return }
-                source = nil
-                Task { await take(title: String(localized: "新しいボード")) { [try Picked.text(#"{"edges":[],"nodes":[]}"# + "\n", name: "board.canvas")] } }
+                if s == .board {
+                    source = nil
+                    Task { await take(title: String(localized: "新しいボード")) { [try Picked.text(#"{"edges":[],"nodes":[]}"# + "\n", name: "board.canvas")] } }
+                } else if s == .whiteboard { // an empty one, the same way (編集 then draws on it)
+                    source = nil
+                    Task { await take(title: String(localized: "新しいホワイトボード")) { [try Picked.text(String(decoding: Ink.empty, as: UTF8.self), name: "whiteboard.ink")] } }
+                }
             }
             .sheet(item: $adding) { a in
                 UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "", onAdded: onAdded)

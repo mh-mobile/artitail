@@ -261,6 +261,8 @@ private struct Content: View {
             page(url.appending(queryItems: [URLQueryItem(name: "render", value: nil)]))
         case .board:
             BoardView(id: id, ver: ver, latest: latest, files: files, pick: pick, toLatest: toLatest)
+        case .whiteboard:
+            WhiteboardView(id: id, ver: ver, files: files, title: title)
         case .video:
             VideoView(url: library.saved.local(id, ver.version) ?? url, playhead: playhead) // saved here: from the phone
                 .ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture

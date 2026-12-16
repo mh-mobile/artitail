@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import PencilKit
 import Testing
 import UniformTypeIdentifiers
 @testable import ArtiTail
@@ -52,6 +53,7 @@ import UniformTypeIdentifiers
     #expect(Kind(of: "plan.Canvas") == .board)
     #expect(Kind(of: "p.heic") == .image)
     #expect(Kind(of: "data.csv") == .file)
+    #expect(Kind(of: "handwriting/a.INK") == .whiteboard && Kind.whiteboard.rawValue == "whiteboard")
 }
 
 @Test func fileURLsEscapeEachPart() {
@@ -754,6 +756,36 @@ import UniformTypeIdentifiers
     lib.keep("a", draft: later)
     lib.settle("a", d, saved: 2)
     #expect(lib.drafts["a"]?.base == 2 && lib.drafts["a"]?.files == [gone: Data("PNG2".utf8)])
+}
+
+/// An older board restored (この版に戻す) and saved: the handwriting it shows that the latest no longer has goes with
+/// it, read from that version (the server keeps the latest's files, not one a board stopped showing)
+@MainActor @Test func boardRestoredSendsItsHandwriting() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var body = "", fetched: [String] = []
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let path = r.url?.path() ?? "", ok = { (s: String) in (Data(s.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!) }
+            if r.httpMethod == "POST" { body = String(decoding: r.httpBody ?? Data(), as: UTF8.self) }
+            if r.url?.host() == "f.example" { fetched.append(path); return ok("INK1") }
+            if path == "/api/artifacts", r.httpMethod != "POST" { return ok(#"{"files_url":"https://f.example","artifacts":[]}"#) }
+            return ok(#"{"artifact":{"id":"a","title":"a","entry":"b.canvas","version":3,"versions":[{"version":1,"entry":"b.canvas","files":["b.canvas","handwriting/old.ink","handwriting/x.png"],"created":"2026-12-06T00:00:00Z"},{"version":3,"entry":"b.canvas","files":["b.canvas","handwriting/kept.ink"],"created":"2026-12-07T00:00:00Z"}]}}"#)
+        }
+    }
+    let server = Server()
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
+    await lib.refresh()
+    await lib.open("a")
+    var b = try Board(Data(#"{"nodes":[]}"#.utf8))
+    b.putInk("handwriting/old.ink", CGRect(x: 0, y: 0, width: 50, height: 20))
+    b.putInk("handwriting/kept.ink", CGRect(x: 0, y: 40, width: 50, height: 20))
+    lib.restore("a", BoardDraft(base: 1, name: "b.canvas", board: b), latest: 3)
+    let d = try #require(lib.drafts["a"])
+    #expect(d.base == 3 && d.restored == 1)
+    #expect(try JSONDecoder().decode(BoardDraft.self, from: JSONEncoder().encode(d)) == d, "kept on the phone with it")
+    _ = try await lib.save("a", d)
+    #expect(server.fetched == ["/a/v1/handwriting/old.ink"], "only what it shows and the latest lacks")
+    #expect(server.body.contains("filename=\"handwriting/old.ink\"\r\nContent-Type: application/octet-stream\r\n\r\nINK1\r\n"))
+    #expect(!server.body.contains("x.png") && !server.body.contains("filename=\"handwriting/kept.ink\""))
 }
 
 /// The server's word that a version was published reads the list again, each time; a stream it refuses (not the
@@ -1502,4 +1534,119 @@ private actor PagesOverBoards: Transport {
     #expect(b.find(" ログイン ") == ["a"])
     #expect(b.find("x.webp") == ["f"])
     #expect(b.find("  ").isEmpty && b.find("ない").isEmpty)
+}
+
+// MARK: ink (.ink: whiteboards, a board's handwriting), as internal/store/ink.go and ui/js/15-ink.js
+
+private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink","width":4,"points":[0,0,100,0]},{"id":"b-2_","tool":"marker","color":"5","width":18,"points":[10,10]},{"id":"c","tool":"pen","color":"#A0B1C2","width":0.5,"points":[-5,-5,5,5,9,1]}]}"##
+
+/// Read only as the server takes it: a file a backup brought back unchecked is a file, not a crash
+@Test func inkReadsAsTheServer() throws {
+    let ss = try #require(Ink.parse(Data(inkOK.utf8)))
+    #expect(ss.map(\.id) == ["a1", "b-2_", "c"] && ss[2].points == [-5, -5, 5, 5, 9, 1] && ss[1].tool == "marker" && ss[2].color == "#A0B1C2")
+    #expect(Ink.bounds(ss) == CGRect(x: -21.25, y: -21.25, width: 139.25, height: 56.25), "as store.InkBounds")
+    #expect(Ink.bounds([]) == CGRect(x: 0, y: 0, width: 1, height: 1))
+    #expect(Ink.parse(Ink.empty) == [] && Ink.parse(Data(#"{"ink":1}"#.utf8)) == [], "a new whiteboard")
+    #expect(Ink.parse(Data(#"{"ink":1.0,"strokes":[]}"#.utf8)) == [], "1.0 is 1")
+    #expect(Ink.parse(Data(#"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[\#(Array(repeating: "100000.5", count: 500_000).joined(separator: ","))]}]}"#.utf8)) == nil, "4 MB at most")
+    let g = #""tool":"pen","color":"ink","width":4,"points":[0,0]"#
+    for bad in [#"{"strokes":[]}"#, #"{"ink":2,"strokes":[]}"#, #"{"ink":"1","strokes":[]}"#, #"{"ink":1,"strokes":[],"svg":1}"#,
+                #"{"ink":1,"strokes":[{"id":"a",\#(g),"d":"M"}]}"#, #"{"ink":1,"strokes":[{\#(g)}]}"#,
+                #"{"ink":1,"strokes":[{"id":"a",\#(g)},{"id":"a",\#(g)}]}"#, #"{"ink":1,"strokes":[{"id":"a b",\#(g)}]}"#,
+                #"{"ink":1,"strokes":[{"id":"\#(String(repeating: "x", count: 65))",\#(g)}]}"#, #"{"ink":1,"strokes":[{"id":7,\#(g)}]}"#,
+                #"{"ink":1,"strokes":[{"id":"a","tool":"brush","color":"ink","width":4,"points":[0,0]}]}"#,
+                #"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"red","width":4,"points":[0,0]}]}"#,
+                #"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"7","width":4,"points":[0,0]}]}"#,
+                #"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":0,"points":[0,0]}]}"#,
+                #"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":201,"points":[0,0]}]}"#,
+                #"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":"4","points":[0,0]}]}"#,
+                #"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[0,0,1]}]}"#,
+                #"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[]}]}"#,
+                #"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[0,1e7]}]}"#,
+                #"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[0,"1"]}]}"#,
+                #"{"ink":1,"strokes":{}}"#, #"{"ink":1,"strokes":null}"#, #"{"ink":null,"strokes":[]}"#, #"{"ink":1,"strokes":[null]}"#,
+                #"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[0,null]}]}"#,
+                #"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":null,"width":4,"points":[0,0]}]}"#,
+                #"{"ink":1,"strokes":[]} x"#, #"{"ink":1,"strokes":[]}{}"#, "[1]", "x", ""] {
+        #expect(Ink.parse(Data(bad.utf8)) == nil, "\(bad)")
+    }
+    let many = (0...20000).map { #"{"id":"s\#($0)",\#(g)}"# }.joined(separator: ",")
+    #expect(Ink.parse(Data(#"{"ink":1,"strokes":[\#(many)]}"#.utf8)) == nil, "20000 strokes at most")
+    let points = Array(repeating: "0", count: 1_000_002).joined(separator: ",")
+    #expect(Ink.parse(Data(#"{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[\#(points)]}]}"#.utf8)) == nil, "500000 points at most")
+}
+
+@Test func inkWrittenReadsBack() throws {
+    let ss = try #require(Ink.parse(Data(inkOK.utf8)))
+    #expect(Ink.parse(Ink.data(ss)) == ss)
+    #expect(String(decoding: Ink.data([ss[0]]), as: UTF8.self) == #"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink","width":4,"points":[0,0,100,0]}]}"# + "\n")
+    let odd = [InkStroke(id: "x", tool: "pen", color: "ink", width: 2.04, points: [0.04, -0.04, 1.26, 3])]
+    #expect(Ink.parse(Ink.data(odd)) == odd, "as they are: one not drawn here comes back as it came (one drawn here is to a tenth already)")
+}
+
+/// As the page's inkMerge: each stroke touched on one side at most, else the owner is asked
+@Test func inkMergesByStroke() {
+    func s(_ id: String, _ x: Double = 0) -> InkStroke { InkStroke(id: id, tool: "pen", color: "ink", width: 4, points: [x, 0, x + 10, 0]) }
+    let m = Ink.merge(base: [s("a"), s("b"), s("c")], mine: [s("a", 5), s("c"), s("n")], theirs: [s("a"), s("b"), s("c"), s("t")])
+    #expect(m?.map { $0.id + "\(Int($0.points[0]))" } == ["a5", "c0", "t0", "n0"], "my move, my delete, my add and theirs")
+    #expect(Ink.merge(base: [s("a"), s("b")], mine: [s("a", 5), s("b")], theirs: [s("b")]) == nil, "moved here, deleted there: asked")
+    #expect(Ink.merge(base: [s("a")], mine: [s("x"), s("y")], theirs: [s("z")]) == nil, "erased on both sides: asked")
+}
+
+/// A board's handwriting edited: a new file on the same node, its scale kept, moved as its strokes' box moved
+@Test func boardHandwritingEditedStaysStill() throws {
+    var b = try Board(Data(#"{"nodes":[{"id":"h","type":"file","file":"handwriting/old.ink","x":10,"y":20,"width":52,"height":27}],"edges":[]}"#.utf8))
+    let old = [InkStroke(id: "s1", tool: "pen", color: "ink", width: 4, points: [0, 0, 68, 18])]
+    let now = old + [InkStroke(id: "s2", tool: "pen", color: "1", width: 4, points: [-40, -10])]
+    let r = Ink.moved(b.nodes[0].frame, was: Ink.bounds(old), now: Ink.bounds(now))
+    #expect(b.putInk("handwriting/new.ink", r, node: "h") == "h")
+    #expect(b.nodes.count == 1 && b.nodes[0].file == "handwriting/new.ink" && b.nodes[0].frame == CGRect(x: -10, y: 15, width: 72, height: 32))
+    // A new one: in the middle, 480 across at most, not stretched to a note's size
+    let wide = Ink.placed(Ink.bounds([InkStroke(id: "w", tool: "pen", color: "ink", width: 4, points: [0, 0, 1968, 0])]), at: CGPoint(x: 0, y: 0))
+    let n = b.putInk("handwriting/w.ink", wide)
+    #expect(b.nodes.last?.id == n && b.nodes.last?.frame.width == 480 && b.nodes.last?.frame.height == 9)
+}
+
+/// Our strokes into PencilKit and back: those not touched as they went in, a moved one with its id, a copy with its own
+@MainActor @Test func inkThroughPencilKit() throws {
+    let ss = [InkStroke(id: "a", tool: "pen", color: "ink", width: 4, points: [0, 0, 30, 10, 60, 0, 90, 10]),
+              InkStroke(id: "b", tool: "marker", color: "5", width: 18, points: [10, 10]),
+              InkStroke(id: "c", tool: "pen", color: "#A0B1C2", width: 0.5, points: [-50, -50, -20, -30, 9, 1])]
+    let seed = InkPK.Seed(strokes: ss)
+    #expect(InkPK.strokes(seed.drawing.strokes, seed) == ss, "untouched: as they went in, below and left of 0 0 too")
+    #expect(seed.drawing.strokes.allSatisfy { $0.renderBounds.minX >= 0 && $0.renderBounds.minY >= 0 }, "on the canvas")
+    let canvas = PKCanvasView()
+    canvas.drawing = seed.drawing
+    #expect(InkPK.strokes(canvas.drawing.strokes, seed) == ss, "through the canvas: its seeds kept")
+    #expect(InkPK.strokes(try PKDrawing(data: seed.drawing.dataRepresentation()).strokes, seed) == ss, "and through PencilKit's data (monoline read back as pen)")
+
+    var pk = seed.drawing.strokes
+    pk[0].transform = CGAffineTransform(translationX: 20, y: 5)
+    pk[2].transform = CGAffineTransform(translationX: -100, y: -100)
+    var copy = pk[1]
+    copy.transform = CGAffineTransform(translationX: 24, y: 24)
+    pk.append(copy)
+    let out = InkPK.strokes(pk, seed)
+    #expect(out.map(\.id).prefix(3) == ["a", "b", "c"] && out.count == 4 && out[3].id != "b" && out[1] == ss[1])
+    let a = out[0].pairs
+    #expect(out[0].tool == "pen" && out[0].color == "ink" && out[0].width == 4)
+    #expect(out[0].points == [20, 5, 50, 15, 80, 5, 110, 15], "moved: its own points, moved: \(a)")
+    let c = out[2].pairs
+    #expect(abs(c[0].x + 150) < 2 && abs(c[0].y + 150) < 2 && out[2].color == "#a0b1c2" && out[2].width == 0.5, "negative, moved: \(c)")
+    #expect(out[3].tool == "marker" && out[3].color == "5" && abs(out[3].pairs[0].x - 34) < 2, "the copy")
+    #expect(Ink.parse(Ink.data(out)) != nil, "the server would take it")
+
+    // Resized: wider by the scale; a stroke drawn here: an id of its own, its color as ours
+    var big = seed.drawing.strokes[0]
+    big.transform = CGAffineTransform(scaleX: 2, y: 2)
+    let drawn = PKStroke(ink: PKInk(.monoline, color: InkPK.color("1")), path: InkPK.path(ss[0], seed.shift), randomSeed: 999_999)
+    let more = InkPK.strokes([big, drawn], seed)
+    #expect(more[0].id == "a" && more[0].width == 8)
+    #expect(more[1].id != "a" && more[1].color == "1" && more[1].id.wholeMatch(of: /[0-9a-f]{16}/) != nil)
+    // A long path drawn (back and forth across the plane): read again in 20000 points at most, not millions
+    let far = InkStroke(id: "f", tool: "pen", color: "ink", width: 4, points: (0..<40).flatMap { [$0 % 2 == 0 ? -900_000 : 900_000, 0] })
+    let start = Date.now
+    let long = InkPK.strokes([PKStroke(ink: PKInk(.monoline, color: .black), path: InkPK.path(far, seed.shift), randomSeed: 888_888)], seed)
+    #expect(Date.now.timeIntervalSince(start) < 3 && long.count == 1 && long[0].points.count < 200, "\(Date.now.timeIntervalSince(start)) s")
+    #expect(InkPK.id(.black) == "ink" && InkPK.id(UIColor(white: 0.12, alpha: 1)) == "ink" && InkPK.id(InkPK.color("3")) == "3" && InkPK.id(UIColor(red: 0, green: 0, blue: 1, alpha: 1)) == "#0000ff")
 }

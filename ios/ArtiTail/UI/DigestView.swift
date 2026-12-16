@@ -278,7 +278,7 @@ struct Cover: View {
     var body: some View {
         ZStack {
             Rectangle().fill(Color(hex: library.color(kind)).gradient)
-            if picture || kind == .video || kind == .html {
+            if picture || [.video, .html, .whiteboard].contains(kind) {
                 // The list's 176 px picture: sharp small, and its colors spread behind
                 CachedImage(url: library.api.thumbURL(id, version: version), now: true) { phase in
                     if let image = phase.image {

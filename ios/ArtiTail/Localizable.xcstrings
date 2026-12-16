@@ -2100,16 +2100,6 @@
         }
       }
     },
-    "手書きを捨てますか？": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Discard the handwriting?"
-          }
-        }
-      }
-    },
     "捨てる": {
       "localizations": {
         "en": {
@@ -3088,6 +3078,116 @@
           "stringUnit": {
             "state": "translated",
             "value": "Base v%lld → v%lld"
+          }
+        }
+      }
+    },
+    "いまはこのボードを編集できません（新しい版を読み込み中か、最新の版ではありません）。少し待って、もう一度「完了」を押してください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This board can't be edited right now (a new version is loading, or this isn't the latest). Wait a moment, then tap Done again."
+          }
+        }
+      }
+    },
+    "この手書きを読み込めませんでした": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't read this handwriting"
+          }
+        }
+      }
+    },
+    "ほかで新しい版 v%lld が保存されています。この下書きで上書きしますか？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A newer version (v%lld) was saved elsewhere. Overwrite it with this draft?"
+          }
+        }
+      }
+    },
+    "ホワイトボード": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whiteboard"
+          }
+        }
+      }
+    },
+    "ホワイトボードとして読めません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't be read as a whiteboard"
+          }
+        }
+      }
+    },
+    "上書き": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overwrite"
+          }
+        }
+      }
+    },
+    "全体": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fit"
+          }
+        }
+      }
+    },
+    "手書きを編集": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit handwriting"
+          }
+        }
+      }
+    },
+    "新しいホワイトボード": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New whiteboard"
+          }
+        }
+      }
+    },
+    "書いたものを捨てますか？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard what you drew?"
+          }
+        }
+      }
+    },
+    "線か点が多すぎて保存できません（線は 20000 本、点は 50 万個まで）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many strokes or points to save (20,000 strokes and 500,000 points at most)"
           }
         }
       }

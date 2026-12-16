@@ -27,7 +27,7 @@ extension API {
                           color: p.colors?[kind.rawValue] ?? kind.defaultColor, thumb: had["\(r.id)/\(r.version)"])
         }
         await withTaskGroup(of: (Int, Data?).self) { g in
-            for (i, r) in p.artifacts.enumerated() where out[i].thumb == nil && (r.image != nil || [.video, .html].contains(Kind(of: r.entry))) {
+            for (i, r) in p.artifacts.enumerated() where out[i].thumb == nil && (r.image != nil || [.video, .html, .whiteboard].contains(Kind(of: r.entry))) {
                 g.addTask { (i, try? shrink(await send(request("GET", thumbURL(r.id, version: r.version))), side: side)) }
             }
             for await (i, d) in g { out[i].thumb = d }
