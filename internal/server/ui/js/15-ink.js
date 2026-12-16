@@ -29,9 +29,10 @@ function inkRead(text) {
     });
   } catch { return null; }
 }
-// The file of strokes (points to a tenth of a pixel)
-const inkR = v => Math.round(v * 10) / 10 || 0;
-const inkText = strokes => JSON.stringify({ ink: 1, strokes: strokes.map(s => ({ id: s.id, tool: s.tool, color: s.color, width: inkR(s.width), points: s.pts.flatMap(([x, y]) => [inkR(x), inkR(y)]) })) }) + "\n";
+// The file of strokes, their numbers as they are: one drawn here is to a tenth of a pixel already (inkR), one not
+// touched as it came
+const inkR = v => Math.round(v * 10) / 10 || 0, inkRP = ([x, y]) => [inkR(x), inkR(y)];
+const inkText = strokes => JSON.stringify({ ink: 1, strokes: strokes.map(s => ({ id: s.id, tool: s.tool, color: s.color, width: s.width, points: s.pts.flat() })) }) + "\n";
 const inkDataURL = strokes => "data:application/json;base64," + btoa(inkText(strokes)); // the text is ASCII: ids, names, numbers
 // The box the strokes take, their widths and 16 around (as store.InkBounds: a board's node maps it onto its own)
 function inkBounds(strokes) {
@@ -82,21 +83,25 @@ function inkSimplify(pts, eps) {
   return pts.filter((_, i) => keep[i]);
 }
 // The part of s under the eraser at p (a circle of r, and the stroke's half width) cut out: each segment cut where it
-// crosses the circle, what is left in pieces (each a stroke of its own, a new id). Its points stay; two at most are
-// added a cut. Missed (only touched): s itself.
+// enters the circle's inside and where it leaves, what is left in pieces (each a stroke of its own, a new id). Its
+// points stay; two at most are added a cut. Missed (only touched, on its edge): s itself.
 function inkCut(s, p, r) {
+  if (s.pts.length === 1) return []; // a dot hit
   const rr = r + s.width / 2, out = [];
-  let run = Math.hypot(s.pts[0][0] - p[0], s.pts[0][1] - p[1]) > rr ? [s.pts[0]] : [], cut = !run.length;
+  let run = [], cut = false;
   const end = () => { if (run.length > 1) out.push({ ...s, id: bdNewID(), pts: run }); run = []; };
   for (let i = 1; i < s.pts.length; i++) {
     const a = s.pts[i - 1], b = s.pts[i], dx = b[0] - a[0], dy = b[1] - a[1], fx = a[0] - p[0], fy = a[1] - p[1];
     const A = dx * dx + dy * dy, B = 2 * (fx * dx + fy * dy), C = fx * fx + fy * fy - rr * rr, disc = B * B - 4 * A * C;
-    const at = t0 => [a[0] + dx * t0, a[1] + dy * t0];
-    if (!A || disc <= 0) { if (C > 0) run.push(b); continue; } // the segment misses the circle (or is a point)
-    const t1 = (-B - Math.sqrt(disc)) / (2 * A), t2 = (-B + Math.sqrt(disc)) / (2 * A); // in, out
-    if (t2 <= 0 || t1 >= 1) { run.push(b); continue; } // the circle before a or past b
+    const at = t0 => inkRP([a[0] + dx * t0, a[1] + dy * t0]);
+    const t1 = A && disc > 0 ? (-B - Math.sqrt(disc)) / (2 * A) : 0, t2 = A && disc > 0 ? (-B + Math.sqrt(disc)) / (2 * A) : 0; // in, out
+    if (!A ? C >= 0 : disc <= 0 || t2 <= 0 || t1 >= 1) { // outside, but for its ends on the edge
+      if (A) { if (!run.length) run.push(a); run.push(b); }
+      continue;
+    }
     cut = true;
-    if (t1 > 0) { run.push(at(t1)); end(); } // goes in
+    if (t1 > 0) { if (!run.length) run.push(a); run.push(at(t1)); } // goes in
+    end();
     if (t2 < 1) run = [at(t2), b]; // comes out
   }
   if (!cut) return [s];
@@ -223,7 +228,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
     else if (act.kind === "move") {
       const w = toPlane(e.clientX, e.clientY), dx = w[0] - act.from[0], dy = w[1] - act.from[1];
       act.from = w; act.moved = true;
-      P.strokes = P.strokes.map(s => P.sel.has(s.id) ? { ...s, pts: s.pts.map(([x, y]) => [x + dx, y + dy]) } : s);
+      P.strokes = P.strokes.map(s => P.sel.has(s.id) ? { ...s, pts: s.pts.map(([x, y]) => inkRP([x + dx, y + dy])) } : s);
       draw();
     }
   });
@@ -233,7 +238,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
     if (act.kind === "pinch") { if (!down.size) act = null; return; }
     const a = act;
     act = null;
-    if (a.kind === "draw") { a.el.remove(); a.s.pts = inkSimplify(a.s.pts, 0.35 / P.view.k); const before = P.strokes; P.strokes = [...P.strokes, a.s]; commit(before); }
+    if (a.kind === "draw") { a.el.remove(); a.s.pts = inkSimplify(a.s.pts, 0.35 / P.view.k).map(inkRP); const before = P.strokes; P.strokes = [...P.strokes, a.s]; commit(before); }
     else if (a.kind === "erase" && a.changed) commit(a.before);
     else if (a.kind === "move" && a.moved) commit(a.before);
     else if (a.kind === "lasso") {
@@ -262,7 +267,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
     deleteSel: () => edit(ss => ss.filter(s => !P.sel.has(s.id))),
     duplicateSel: () => {
       const ids = new Set();
-      edit(ss => [...ss, ...ss.filter(s => P.sel.has(s.id)).map(s => { const n = { ...s, id: bdNewID(), pts: s.pts.map(([x, y]) => [x + 24, y + 24]) }; ids.add(n.id); return n; })]);
+      edit(ss => [...ss, ...ss.filter(s => P.sel.has(s.id)).map(s => { const n = { ...s, id: bdNewID(), pts: s.pts.map(([x, y]) => inkRP([x + 24, y + 24])) }; ids.add(n.id); return n; })]);
       P.sel = ids; marks();
     },
     colorSel: c => edit(ss => ss.map(s => P.sel.has(s.id) ? { ...s, color: c } : s)),
@@ -277,7 +282,7 @@ function inkEdit(strokes, { title, done, key, recovered = false }) {
   const start = inkText(strokes);
   let busy = false, unkept = false;
   const keep = ss => {
-    if (key) try { localStorage.setItem(key.name, JSON.stringify({ base: key.base, text: inkText(ss) })); } catch {
+    if (key) try { localStorage.setItem(key.name, JSON.stringify({ base: key.base, entry: key.entry, text: inkText(ss) })); } catch {
       if (!unkept) alert(t("このブラウザに下書きを残せません。閉じる前に保存してください。"));
       unkept = true;
     }
@@ -286,6 +291,7 @@ function inkEdit(strokes, { title, done, key, recovered = false }) {
   const btn = (label, f, cls = "", tip = label) => el("button", { type: "button", className: cls, textContent: label, title: tip, ariaLabel: tip, onclick: f });
   const ok = btn(t("完了"), async () => {
     if (busy) return;
+    if (!inkRead(inkText(p.P.strokes))) return alert(t("線か点が多すぎて保存できません（線は 20000 本、点は 50 万個まで）"));
     busy = body.inert = true; ok.textContent = t("保存中…"); ok.disabled = true; // nothing drawn while it is sent
     const saved = await done(p.P.strokes).catch(e => { alert(t("保存できませんでした：{0}", e.message)); return false; });
     busy = body.inert = false; ok.textContent = t("完了"); ok.disabled = false;
@@ -373,16 +379,22 @@ async function whiteboard(a, ver) {
   const box = el("div", { className: "inkv" }), stage = el("div", { className: "inkstage" });
   box.append(stage);
   const p = inkPlane(stage, strokes, { readOnly: true });
-  const key = "artitail.ink." + a.id, kept = (() => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } })();
-  const draft = kept && Number.isInteger(kept.base) && typeof kept.text === "string" && inkRead(kept.text);
-  const latest = ver.version === a.version;
+  // The draft kept in this browser (of this file: the entry another, it isn't this one's), read at each open
+  const key = "artitail.ink." + a.id, latest = ver.version === a.version;
+  const kept = () => {
+    try { const k = JSON.parse(localStorage.getItem(key)), ss = k && Number.isInteger(k.base) && k.entry === ver.entry && typeof k.text === "string" && inkRead(k.text); return ss ? { base: k.base, strokes: ss } : null; } catch { return null; }
+  };
+  const go = el("button", { type: "button", className: "go", onclick: () => edit() });
+  const label = () => { go.textContent = t(kept() ? "下書きを開く" : "編集"); };
   // from: the version the strokes were made from (base, as read: a draft's is read again on a conflict)
   const edit = () => {
-    const from = draft ? { base: kept.base, strokes: kept.base === ver.version ? strokes : null } : { base: ver.version, strokes };
-    inkEdit(draft || strokes, { title: a.title, key: { name: key, base: from.base }, recovered: !!draft, done: ss => inkSave(a.id, ver.entry, from, ss) });
+    const draft = kept(), from = draft ? { base: draft.base, strokes: draft.base === ver.version ? strokes : null } : { base: ver.version, strokes };
+    inkEdit(draft?.strokes || strokes, { title: a.title, key: { name: key, base: from.base, entry: ver.entry }, recovered: !!draft, done: ss => inkSave(a.id, ver.entry, from, ss) })
+      .addEventListener("close", label);
   };
+  label();
   box.append(el("div", { className: "inkbar" },
-    ...latest ? [el("button", { type: "button", className: "go", onclick: edit, textContent: t(draft ? "下書きを開く" : "編集") })] : [el("span", { textContent: t("最新の版（v{0}）で編集できます", a.version) })],
+    ...latest ? [go] : [el("span", { textContent: t("最新の版（v{0}）で編集できます", a.version) })],
     el("button", { type: "button", onclick: () => p.fit(), textContent: t("全体") })));
   $("#body").replaceChildren(box);
 }

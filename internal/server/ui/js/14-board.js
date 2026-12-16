@@ -24,11 +24,17 @@ const bdPath = f => {
   const c = p.join("/");
   return c.startsWith(".") || c.includes("/.") ? "" : c;
 };
+// The version a file the board drawn shows is read from: the one drawn, or a restored draft's (この版に戻す) for one
+// the latest left out (handwriting edited since)
+const bdVerOf = f => {
+  const has = v => cur?.id === bd.art && cur.versions?.find(x => x.version === v)?.files?.includes(f), r = bdOnLatest() && bd.draft?.restored;
+  return r && !has(bd.dataV) && has(r) ? r : bd.dataV;
+};
 // A file node's other file, in the version drawn: opened in a tab, Markdown and boards as pages (as board.go links it)
 const bdFileURL = n => {
   const f = n?.type === "file" ? bdPath(n.file) : "";
-  if (!f || bdPicLike(f) || !cur?.versions?.find(v => v.version === bd.dataV)?.files?.includes(f)) return "";
-  return fileURL(bd.art, bd.dataV, f) + (/\.(md|markdown|canvas)$/i.test(f) ? "?render" : "");
+  if (!f || bdPicLike(f) || !cur?.versions?.find(v => v.version === bdVerOf(f))?.files?.includes(f)) return "";
+  return fileURL(bd.art, bdVerOf(f), f) + (/\.(md|markdown|canvas)$/i.test(f) ? "?render" : "");
 };
 // A file node's name as shown: one put here (このボードに置く) without the folder of its own (files/<id>/)
 const bdName = f => String(f ?? "").replace(/^files\/[0-9a-f]{16}\//, "");
@@ -118,7 +124,10 @@ function bdLoad(art) {
   if (bdUnstored.has(art)) return bdUnstored.get(art);
   try {
     const d = JSON.parse(localStorage.getItem(bdKey(art)));
-    if (d?.files !== undefined && !bdFilesOK(d.files)) delete d.files; // the board stays; a picture it shows can be pasted again
+    if (d?.files !== undefined) { // one the server would refuse dropped (the board stays; it can be put again), the others kept
+      d.files = d.files && typeof d.files === "object" && !Array.isArray(d.files) ? Object.fromEntries(Object.entries(d.files).filter(([k, v]) => bdFilesOK({ [k]: v }))) : {};
+      if (!Object.keys(d.files).length) delete d.files;
+    }
     return d && Number.isInteger(d.base) && (d.top === undefined || Number.isInteger(d.top)) && (d.restored === undefined || Number.isInteger(d.restored)) && typeof d.name === "string" && ["undefined", "string"].includes(typeof d.was) && boardRead(JSON.stringify(d.board)) ? d : null;
   } catch { return null; }
 }
@@ -539,7 +548,7 @@ function bdFace(n) {
   const c = boardColor(n.color);
   if (c) e.style.setProperty("--c", c);
   const own = f => bdOnLatest() && bd.draft?.files?.[f]; // pasted, not saved yet
-  const pic = f => el("img", { src: own(f) || fileURL(bd.art, bd.dataV, f), alt: "", loading: "lazy", draggable: false });
+  const pic = f => el("img", { src: own(f) || fileURL(bd.art, bdVerOf(f), f), alt: "", loading: "lazy", draggable: false });
   switch (n.type) {
     case "group":
       if (boardPic(n.background)) e.append(Object.assign(pic(n.background), { className: "bg" }));
@@ -817,7 +826,7 @@ async function bdInk(nid) {
   const n = nid && bdNode(bd.data, nid), art = bd.art;
   let strokes = [];
   if (n) {
-    strokes = bdInkOf(bd.draft?.files?.[n.file]) || await bdInkRead(bd.art, bd.dataV, n.file);
+    strokes = bdInkOf(bd.draft?.files?.[n.file]) || await bdInkRead(bd.art, bdVerOf(n.file), n.file);
     if (!strokes) return alert(t("この手書きを読み込めませんでした"));
   }
   const was = inkBounds(strokes);
@@ -852,7 +861,7 @@ function bdInkRead(art, v, f) {
 // ponytail: a cap a file, not a board's; add one if boards of many heavy handwritings come
 const BD_INK_POINTS = 5000;
 function bdInkFace(f, own) {
-  const box = el("div", { className: "ink" }), ss = own && bdInkOf(own), art = bd.art, v = bd.dataV;
+  const box = el("div", { className: "ink" }), ss = own && bdInkOf(own), art = bd.art, v = bdVerOf(f);
   const face = x => x.reduce((n, s) => n + s.pts.length, 0) > BD_INK_POINTS ? el("img", { src: fileURL(art, v, f) + "?render", alt: "" }) : inkPicture(x);
   if (ss) box.append(inkPicture(ss));
   else bdInkRead(art, v, f).then(x => box.replaceChildren(x ? face(x) : el("span", { textContent: bdName(f) })));

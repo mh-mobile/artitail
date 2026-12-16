@@ -141,6 +141,22 @@ func TestInkImage(t *testing.T) {
 	} else if img := InkImage(l, 1000, false); img.Bounds().Dx() >= 1000 {
 		t.Errorf("%v: the strokes' boxes not counted", img.Bounds())
 	}
+	// One wide stroke over a tiny place, 500000 points: as small as fits the budget, below 32 too
+	var dense strings.Builder
+	dense.WriteString(`{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":200,"points":[`)
+	for k := range 500000 {
+		fmt.Fprintf(&dense, `%s%d,0`, map[bool]string{true: ",", false: ""}[k > 0], k%2)
+	}
+	dense.WriteString(`]}]}`)
+	if l, err := ParseInk([]byte(dense.String())); err != nil {
+		t.Fatal(err)
+	} else if s := 1568.0; inkWork(l, s/233, s, s) > inkRasterBudget {
+		start := time.Now()
+		img := InkImage(l, 1568, false)
+		if w, h := float64(img.Bounds().Dx()), float64(img.Bounds().Dy()); inkWork(l, w/233, w, h) > inkRasterBudget {
+			t.Errorf("%v in %v: drawn past the budget", img.Bounds(), time.Since(start))
+		}
+	}
 }
 
 // A board sent with keep_files doesn't carry the owner's handwriting it no longer shows (an edit writes a new

@@ -218,7 +218,7 @@ func InkImage(d *Ink, side int, square bool) *image.RGBA {
 		if !square {
 			w, h = max(1, int(math.Round(bw*scale))), max(1, int(math.Round(bh*scale)))
 		}
-		if side <= 32 || inkWork(d, scale, float64(w*h)) <= inkRasterBudget {
+		if side <= 1 || inkWork(d, scale, float64(w), float64(h)) <= inkRasterBudget {
 			break
 		}
 		side /= 2
@@ -234,12 +234,12 @@ func InkImage(d *Ink, side int, square bool) *image.RGBA {
 	return img
 }
 
-// inkWork: about how many pixels drawing d at scale on an image of area pixels visits: each segment's box, and
-// each stroke's box twice (its coverage made, then laid on).
-func inkWork(d *Ink, scale, area float64) float64 {
+// inkWork: about how many pixels drawing d at scale on a w × h image visits: each segment's box, and each stroke's
+// box (cut to the image) twice, its coverage made, then laid on.
+func inkWork(d *Ink, scale, w, h float64) float64 {
 	var n float64
 	for _, s := range d.Strokes {
-		r := s.Width*scale/2 + 1
+		r := max(s.Width*scale/2, 0.5) + 1
 		p := s.Points
 		x0, y0, x1, y1 := p[0], p[1], p[0], p[1]
 		for i := 0; i+1 < len(p); i += 2 {
@@ -247,7 +247,7 @@ func inkWork(d *Ink, scale, area float64) float64 {
 			n += (math.Abs(p[i]-p[j])*scale + 2*r) * (math.Abs(p[i+1]-p[j+1])*scale + 2*r)
 			x0, y0, x1, y1 = min(x0, p[i]), min(y0, p[i+1]), max(x1, p[i]), max(y1, p[i+1])
 		}
-		n += 2 * min((x1-x0)*scale+2*r, math.Sqrt(area)*2) * min((y1-y0)*scale+2*r, math.Sqrt(area)*2)
+		n += 2 * min((x1-x0)*scale+2*r, w) * min((y1-y0)*scale+2*r, h)
 	}
 	return n
 }

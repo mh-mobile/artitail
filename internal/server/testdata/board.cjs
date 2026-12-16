@@ -655,6 +655,15 @@ async function inkTests() {
   same(r6(run('inkCut(s,[15,0],1)')), [[[0,0],[10,0],[12,0]],[[18,0],[20,0],[30,0]]], 'its points kept, the cut between two');
   same(r6(run('inkCut(s,[0,0],1)')), [[[3,0],[10,0],[20,0],[30,0]]], 'from its start');
   same(run('inkCut(s,[30,10],1)'), [run('s')], 'missed: the stroke itself, its id the same');
+  ctx.s = {id:'x', tool:'pen', color:'ink', width:4, pts:[[-10,0],[-3,0],[0,0],[3,0],[10,0]]}; // points on the circle's edge
+  same(r6(run('inkCut(s,[0,0],1)')), [[[-10,0],[-3,0]],[[3,0],[10,0]]], 'ends on the edge: cut there, not joined across');
+  ctx.s = {id:'x', tool:'pen', color:'ink', width:4, pts:[[0,0],[3,0],[10,0]]};
+  same(r6(run('inkCut(s,[0,0],1)')), [[[3,0],[10,0]]], 'from inside out through a point on the edge: the rest kept');
+  ctx.s = {id:'x', tool:'pen', color:'ink', width:4, pts:[[-10,3],[0,3],[10,3]]}; // a vertex touching it from outside
+  same(run('inkCut(s,[0,0],1)'), [run('s')], 'only touched: the stroke itself');
+  // Numbers as they came: a stroke not drawn here is written back as read
+  ctx.x = '{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":0.55,"points":[0.04,0.03,1.25,2]}]}';
+  assert.equal(run('inkText(inkRead(x))'), ctx.x + '\n', 'not rounded');
   // Handwriting on a board: edited, a new file; the node keeps its id and scale, moved as its strokes' box moved
   setup({nodes:[{id:'h', type:'file', file:'handwriting/old.ink', x:10, y:20, width:52, height:27}]});
   ctx.oldInk = [{id:'s1', tool:'pen', color:'ink', width:4, pts:[[0,0],[68,18]]}]; // bounds -18 -18 104 54: scale 0.5
@@ -717,6 +726,16 @@ async function inkTests() {
   await run('bdSave()');
   same(got, ['/files/test/1/handwriting/a.ink'], 'read from the version restored');
   assert.ok(sent.includes('handwriting/a.ink'), 'and sent');
+  // A restored board's handwriting the latest left out: drawn from the version restored, while edited too
+  ctx.cur = {id:'test', version:3, versions:[{version:1, entry:'b.canvas', files:['b.canvas','handwriting/a.ink']},
+    {version:3, entry:'b.canvas', files:['b.canvas','handwriting/b.ink']}]};
+  setup({nodes:[{id:'h', type:'file', file:'handwriting/a.ink', x:0, y:0, width:10, height:10}]});
+  run('Object.assign(bd, {v:1, want:1, latest:3, newest:3, draft:null, past:[], next:[], busy:false}); bdRestore(); bd.v = bd.want = 3; bdShow()');
+  assert.equal(run('bdVerOf("handwriting/a.ink")'), 1, 'from v1'); assert.equal(run('bdVerOf("b.canvas")'), 3, 'the latest has it: from it');
+  // A draft file the server would refuse dropped alone; the others kept
+  saved.set('artitail.board.t2', JSON.stringify({base:1, name:'b.canvas', board:{nodes:[]}, files:{'handwriting/x.ink':'data:application/json;base64,' + btoa('{"ink":1,"strokes":[{"id":"<x>"}]}'),
+    'handwriting/y.ink':'data:application/json;base64,' + btoa('{"ink":1,"strokes":[]}')}}));
+  same(Object.keys(run('bdLoad("t2")').files), ['handwriting/y.ink'], 'the good one kept');
   // A draft found again (made from v1) merged on a conflict with v1 as read, not with itself
   ctx.base = [S('a'), S('b')]; ctx.mine = [S('a'), S('b'), S('n')]; ctx.theirs = [S('a'), S('t')];
   let bodies = [];
