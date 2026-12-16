@@ -39,10 +39,13 @@ struct ArtifactView: View {
                 .toolbar(full ? .hidden : .automatic, for: .navigationBar)
                 .statusBarHidden(full)
                 .persistentSystemOverlays(full ? .hidden : .automatic)
-                .overlay(alignment: .topLeading) {
+                .safeAreaInset(edge: .top, spacing: 0) { // a strip of its own: over the page it covered the page's title
                     if full {
-                        Button { withAnimation { full = false } } label: { Label("全画面を終える", systemImage: "xmark").labelStyle(.iconOnly).frame(width: 36, height: 36) }
-                            .buttonStyle(.glass).buttonBorderShape(.circle).padding(8)
+                        HStack {
+                            Spacer()
+                            Button { withAnimation { full = false } } label: { Label("全画面を終える", systemImage: "xmark").labelStyle(.iconOnly).frame(width: 44, height: 32) }
+                        }
+                        .background(.bar)
                     }
                 }
                 .preference(key: FullScreen.self, value: full)
