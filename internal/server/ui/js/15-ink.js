@@ -434,9 +434,11 @@ async function whiteboard(a, ver) {
     const sent = inkText(p.P.strokes), saved = await inkSave(a.id, ver.entry, from, p.P.strokes).catch(e => { alert(t("保存できませんでした：{0}", e.message)); return null; });
     busy = body.inert = false; save.textContent = t("保存");
     if (!saved) return;
-    if (inkKept(key)?.text === sent) inkStore(key, null); // not one drawn meanwhile (a version came, and it was drawn on again)
+    const dropped = inkKept(key)?.text === sent; // not one drawn meanwhile (a version came, and it was drawn on again)
+    if (dropped) inkStore(key, null);
     globalThis.webkit?.messageHandlers?.artitail?.postMessage("saved"); // the app (its web view) reads the new version
     if (box.isConnected && parseHash().v) location.hash = a.id; // saved from #id/vN: the one saved. Not from another looked at now
+    else if (dropped && !box.isConnected && parseHash().id === a.id) shown = ""; // shown again meanwhile from that draft: built again
     put(saved); // shown once, as the latest (show())
   }, "go");
   const toss = btn(t("変更を捨てる"), () => {

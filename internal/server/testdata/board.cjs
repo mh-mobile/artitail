@@ -786,6 +786,14 @@ async function inkTests() {
   release({id:'w', version:3}); await new Promise(r => setTimeout(r));
   assert.equal(saved.get('artitail.ink.w'), later, 'the draft drawn meanwhile kept');
   assert.equal(puts.length, 1, 'put'); assert.equal(ctx.reshown, 1, 'and shown by it alone');
+  assert.equal(ctx.shown, 'w/2/2', 'the one drawn on meanwhile not built again');
+  // The version saved came before the answer: shown again from the draft, not drawn on; the draft dropped, so built again
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'}); saved.delete('artitail.ink.w'); draw(10);
+  const sv = page.querySelector('.inkv'); bar()['保存'].onclick();
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'}); sv.isConnected = false;
+  release({id:'w', version:3}); await new Promise(r => setTimeout(r));
+  assert.ok(!saved.has('artitail.ink.w') && ctx.shown === '', 'built again by put: no 保存 left on for what is saved');
+  ctx.shown = 'w/2/2';
   ctx.location = {hash:'#other/v1'}; ctx.parseHash = () => ({id:'other', v:1});
   await run('whiteboard')(W, {version:2, entry:'wb.ink'});
   const third = page.querySelector('.inkv'); bar()['保存'].onclick(); third.isConnected = false; // another artifact looked at
