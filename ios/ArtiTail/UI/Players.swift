@@ -26,6 +26,7 @@ struct WebView: UIViewRepresentable {
         config.allowsInlineMediaPlayback = true
         if said != nil { config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "artitail") }
         let v = said == nil ? WKWebView(frame: .zero, configuration: config) : AppPage(frame: .zero, configuration: config)
+        if said != nil { v.isOpaque = false; v.backgroundColor = .clear; v.scrollView.backgroundColor = .clear } // no white till the page draws (dark mode)
         v.navigationDelegate = context.coordinator
         v.uiDelegate = context.coordinator
         v.allowsBackForwardNavigationGestures = said == nil
@@ -124,18 +125,27 @@ struct WebView: UIViewRepresentable {
 /// The app's page: drawn on, so what a stroke would set off around it is off while it is shown: the swipe back from
 /// anywhere (iOS 26's), and the swipe that closes a page opened with a zoom. The edge's swipe back stays.
 final class AppPage: WKWebView {
-    private var off: [UIGestureRecognizer] = []
+    /// Turned off, by how many pages shown (one comes into the window before the one it replaces leaves)
+    private static var held: [ObjectIdentifier: (g: UIGestureRecognizer, n: Int)] = [:]
+    private var mine: [ObjectIdentifier] = []
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        for g in off { g.isEnabled = true }
-        off = []
+        for k in mine {
+            guard var h = Self.held[k] else { continue }
+            h.n -= 1
+            if h.n == 0 { h.g.isEnabled = true; Self.held[k] = nil } else { Self.held[k] = h }
+        }
+        mine = []
         guard window != nil else { return }
         let nav = sequence(first: self as UIResponder, next: \.next).lazy.compactMap { $0 as? UINavigationController }.first
         let around = sequence(first: superview, next: { $0?.superview }).compactMap { $0 }.flatMap { $0.gestureRecognizers ?? [] }
-        off = (around + [nav?.interactiveContentPopGestureRecognizer].compactMap { $0 })
-            .filter { $0.isEnabled && $0 is UIPanGestureRecognizer && !($0 is UIScreenEdgePanGestureRecognizer) }
-        for g in off { g.isEnabled = false }
+        for g in around + [nav?.interactiveContentPopGestureRecognizer].compactMap({ $0 }) where g is UIPanGestureRecognizer && !(g is UIScreenEdgePanGestureRecognizer) {
+            let k = ObjectIdentifier(g)
+            guard !mine.contains(k) else { continue }
+            if let h = Self.held[k] { Self.held[k] = (h.g, h.n + 1) } else if g.isEnabled { g.isEnabled = false; Self.held[k] = (g, 1) } else { continue }
+            mine.append(k)
+        }
     }
 }
 
