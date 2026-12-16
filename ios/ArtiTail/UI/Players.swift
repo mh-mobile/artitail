@@ -47,6 +47,7 @@ struct WebView: UIViewRepresentable {
 
     func updateUIView(_ v: WKWebView, context: Context) {
         inset(v)
+        context.coordinator.said = said // another artifact's (the view kept, its id another): said to the one shown
         guard context.coordinator.home != url else { return }
         context.coordinator.home = url
         v.load(URLRequest(url: url))
@@ -68,12 +69,13 @@ struct WebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             loaded()
-            if let s = then { then = nil; webView.evaluateJavaScript(s) }
+            if let s = then, let u = webView.url, sameOrigin(home, u.scheme, u.host(), u.port) { then = nil; webView.evaluateJavaScript(s) }
         }
 
         // From the app's page only: not a frame in it, nor another site it went to
         func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) async -> (Any?, String?) {
-            guard let said, m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == home?.host(), m.frameInfo.securityOrigin.port == home?.port ?? 0 else { return (nil, "refused") }
+            let o = m.frameInfo.securityOrigin
+            guard let said, m.frameInfo.isMainFrame, sameOrigin(home, o.protocol, o.host, o.port) else { return (nil, "refused") }
             do { return (try await said(m.body), nil) } catch { return (nil, Library.say(error)) }
         }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { loaded() }
@@ -120,6 +122,12 @@ struct WebView: UIViewRepresentable {
             }
         }
     }
+}
+
+/// Of home's origin: its scheme, host and port (none or 0: the scheme's own)
+func sameOrigin(_ home: URL?, _ scheme: String?, _ host: String?, _ port: Int?) -> Bool {
+    guard let home else { return false }
+    return scheme == home.scheme && host == home.host() && (port ?? 0) == (home.port ?? 0)
 }
 
 /// The app's page: drawn on, so what a stroke would set off around it is off while it is shown: the swipe back from

@@ -10,9 +10,10 @@ The app keeps these on the phone:
 - The thumbnails and photos it has shown, so they aren't sent again. They are in the app's cache, 500 MB at most, not backed up and unreadable while the phone is locked.
 - For the widget, the titles and thumbnails of the last few artifacts.
 - Board drafts and the videos saved for offline. Both are kept per server and not backed up.
+- Whiteboard drafts, in the storage of the app's web view.
 - The project and the device picked in the list's filters.
 
-The app doesn't keep pages or the list. **Settings** › **Connect to another ArtiTail** leaves the server and deletes everything in that list from the phone. That includes board drafts you haven't saved. Nothing on the server is deleted.
+The app doesn't keep pages or the list. **Settings** › **Connect to another ArtiTail** leaves the server and deletes everything in that list from the phone. That includes board and whiteboard drafts you haven't saved. Nothing on the server is deleted.
 
 ## What it does
 

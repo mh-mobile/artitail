@@ -29,7 +29,7 @@ let failSet = false, failRemove = false;
 const ctx = vm.createContext({console, structuredClone, atob, btoa, TextEncoder, TextDecoder, Set, Map, WeakMap, URL, Uint8Array,
   FormData, Blob, AbortController, crypto: require('crypto').webcrypto, document: {createElementNS: (_,tag) => new Element(tag), body, activeElement: body},
   $: s => s === '#body' ? body : null, el: (...args) => new Element(...args), icon: () => new Element(), t: (s,...args) => s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),
-  addEventListener: (k,f) => keys[k] = f,
+  addEventListener: (k,f) => { const g = keys[k]; keys[k] = k === 'beforeunload' && g ? e => { g(e); f(e); } : f; }, // the board's and the whiteboard's both asked
   removeEventListener: (k,f) => { if (keys[k] === f) delete keys[k]; },
   localStorage: {getItem: k => saved.get(k), setItem: (k,v) => { if (failSet) throw Error('quota'); saved.set(k,v); }, removeItem: k => { if (failRemove) throw Error('storage disabled'); saved.delete(k); }}, kind: () => '', fileURL: () => '', cmOnShow: () => {}, cur: {id: 'test'}});
 const shared=fs.readFileSync('ui/js/01-shared.js','utf8');
@@ -745,7 +745,7 @@ async function inkTests() {
     return {ok:true, text:async () => run('inkText')(url === '/files/w/1/wb.ink' ? ctx.base : ctx.theirs)};
   };
   ctx.confirm = () => { throw Error('asked'); };
-  assert.equal(await run('inkSave("w", "wb.ink", {base:1, strokes:null}, mine)'), true);
+  assert.equal((await run('inkSave("w", "wb.ink", {base:1, strokes:null}, mine)')).version, 4, 'the artifact saved');
   assert.equal(bodies[1][0], '3');
   same(run('inkRead')(bodies[1][1]).map(s => s.id), ['a', 't', 'n'], 'their delete of b and add of t, my add of n');
   // A whiteboard drawn on where it is shown: 保存 only with something to save (a draft), 変更を捨てる throws it away; an
@@ -771,5 +771,40 @@ async function inkTests() {
   page.querySelector('.inkbar').children.find(b => b.textContent === 'この版から書く').onclick();
   assert.equal(JSON.parse(saved.get('artitail.ink.w')).base, 2, 'its strokes, a draft of the latest');
   assert.equal(ctx.location.hash, 'w', 'and the latest shown');
+  // Saved: the draft dropped only if it is the one sent (not one drawn on a whiteboard shown again meanwhile); shown
+  // once, by put, and not pulled back to from another artifact looked at now
+  const draw = n => { const pl = page.querySelector('.inkplane'); pl.listeners.pointerdown({button:0, pointerId:1, clientX:n, clientY:n, preventDefault(){}, target:pl});
+    pl.listeners.pointermove({pointerId:1, clientX:n + 30, clientY:n, preventDefault(){}}); pl.listeners.pointerup({pointerId:1, clientX:n + 30, clientY:n, preventDefault(){}}); };
+  let release, puts = [];
+  Object.assign(ctx, {put: x => puts.push(x), inkSave: () => new Promise(r => { release = r; })});
+  saved.delete('artitail.ink.w'); ctx.shown = 'w/2/2'; ctx.location = {hash:'#w'};
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  draw(10); assert.ok(!bar()['保存'].disabled, 'drawn: to save');
+  const first = page.querySelector('.inkv'); bar()['保存'].onclick();
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'}); // a version came meanwhile: shown again, from the draft
+  first.isConnected = false; draw(200); const later = saved.get('artitail.ink.w');
+  release({id:'w', version:3}); await new Promise(r => setTimeout(r));
+  assert.equal(saved.get('artitail.ink.w'), later, 'the draft drawn meanwhile kept');
+  assert.equal(puts.length, 1, 'put'); assert.equal(ctx.reshown, 1, 'and shown by it alone');
+  ctx.location = {hash:'#other/v1'}; ctx.parseHash = () => ({id:'other', v:1});
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  const third = page.querySelector('.inkv'); bar()['保存'].onclick(); third.isConnected = false; // another artifact looked at
+  release({id:'w', version:3}); await new Promise(r => setTimeout(r));
+  assert.equal(ctx.location.hash, '#other/v1', 'not pulled back from another');
+  assert.ok(!saved.has('artitail.ink.w'), 'the draft sent dropped');
+  ctx.parseHash = () => ({id:'w'});
+  // Storage refused: the draft held here, drawn from when shown again (a version came)
+  failSet = true; ctx.alert = () => {};
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  draw(10); failSet = false;
+  assert.ok(!saved.has('artitail.ink.w'), 'not in storage');
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  assert.equal(page.querySelector('.inkplane').children[0].children[0].children.length, 2, 'drawn from the draft held');
+  // The keys of the one shown before let go: one keydown at a time
+  const live = new Set(), [ad, rm] = [ctx.addEventListener, ctx.removeEventListener];
+  Object.assign(ctx, {addEventListener: (k,f) => k === 'keydown' && live.add(f), removeEventListener: (k,f) => k === 'keydown' && live.delete(f)});
+  for (let i = 0; i < 3; i++) await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  assert.equal(live.size, 1, 'shown three times: the last one\'s keys alone');
+  Object.assign(ctx, {addEventListener: ad, removeEventListener: rm});
   console.log('Ink: read as the server reads it, bounded and drawn alike, merged by stroke, cut into pieces, handwriting edited into a new file, a whiteboard drawn on in place passed.');
 }

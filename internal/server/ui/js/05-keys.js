@@ -58,6 +58,7 @@ addEventListener("message", e => {
 });
 // ↑/↓ or j/k move through the list (not while typing).
 addEventListener("keydown", e => {
+  if (document.body.classList.contains("embed")) return; // the app's: one artifact, its own list and buttons
   if (e.metaKey || e.ctrlKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)
     || document.activeElement?.tagName === "VIDEO" && !e.altKey) return; // a video's own keys, but ⌥E / ⌥U
   // e 完了 / u 未読に戻す (あとで), on the one open, as the owner: then the next in the list (or none), so it isn't read again.

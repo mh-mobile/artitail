@@ -114,8 +114,10 @@ function show() {
     return void board(a, ver, fresh);
   }
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
-  if (shown === a.id + "/" + ver.version + (src ? "/src" : "")) return;
-  shown = a.id + "/" + ver.version + (src ? "/src" : "");
+  // A whiteboard's: by the latest too, as it is drawn on only as the latest
+  const key = a.id + "/" + ver.version + (src ? "/src" : kind(ver.entry) === "ホワイトボード" ? "/" + a.version : "");
+  if (shown === key) return;
+  shown = key;
   if (src) {
     // The server's page of the escaped text: no scripts, nothing of the artifact runs
     const u = fileURL(a.id, ver.version, ver.entry) + "?source";

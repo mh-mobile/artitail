@@ -20,25 +20,45 @@ struct WhiteboardView: View {
 }
 
 /// A board's handwriting drawn on: the web app's editor (inkEdit), its 完了 the strokes given to done (thrown: said
-/// there, and the editor stays open), its キャンセル closing this
+/// there, and the editor stays open), its キャンセル closing this. Till it is open (the page not come, or the strokes
+/// too many for it), 閉じる here.
 struct InkWeb: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
     let strokes: [InkStroke]
     let done: @MainActor ([InkStroke]) throws -> Void
+    @State private var open = false
+    @State private var unread = false
 
     var body: some View {
         let text = String(decoding: (try? JSONEncoder().encode(String(decoding: Ink.data(strokes), as: UTF8.self))) ?? Data(#""""#.utf8), as: UTF8.self)
         WebView(url: inkPage(library.api.base, nil), said: { m in
-            guard let d = m as? [String: Any], let t = d["ink"] as? String else { dismiss(); return nil }
-            guard let ss = Ink.parse(Data(t.utf8)) else { throw InkUnread() }
-            try done(ss)
-            return true
+            switch m as? String {
+            case "open": open = true
+            case "unread": unread = true
+            case "closed": dismiss()
+            default:
+                guard let t = (m as? [String: Any])?["ink"] as? String else { return nil }
+                guard let ss = Ink.parse(Data(t.utf8)) else { throw InkUnread() }
+                try done(ss)
+                return true
+            }
+            return nil
         }, then: """
-            void inkEdit(inkRead(\(text)) || [], { title: t("手書き"), done: async ss => (await webkit.messageHandlers.artitail.postMessage({ ink: inkText(ss) })) === true })
-              .addEventListener("close", () => webkit.messageHandlers.artitail.postMessage("closed"))
+            { const ss = inkRead(\(text)), say = m => webkit.messageHandlers.artitail.postMessage(m);
+              if (!ss) say("unread"); // not opened empty: its 完了 would throw them away
+              else { inkEdit(ss, { title: t("手書き"), done: async ss => (await say({ ink: inkText(ss) })) === true }).addEventListener("close", () => say("closed")); say("open"); } }
             """)
         .ignoresSafeArea() // the page keeps to the safe areas itself
+        .overlay {
+            if !open {
+                VStack(spacing: 16) {
+                    if unread { Text("この手書きは大きすぎて、ここでは開けません").multilineTextAlignment(.center) } else { ProgressView() }
+                    Button("閉じる") { dismiss() }.buttonStyle(.bordered)
+                }
+                .padding()
+            }
+        }
         .interactiveDismissDisabled()
     }
 

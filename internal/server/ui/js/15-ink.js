@@ -371,6 +371,19 @@ function inkMerge(base, mine, theirs) {
   return [...theirs.filter(s => !tm.has(s.id) || mine1.has(s.id)).map(s => tm.has(s.id) ? mine1.get(s.id) : s), ...mine.filter(s => !B.has(s.id) && !T.has(s.id))];
 }
 
+// Drafts this browser refused to keep (storage full, or off): held here till the page goes, asked about then
+const inkUnstored = new Map();
+function inkStore(key, d) { // d null: removed. False: only held here
+  inkUnstored.set(key, d);
+  try { if (d) localStorage.setItem(key, JSON.stringify(d)); else localStorage.removeItem(key); inkUnstored.delete(key); return true; } catch { return false; }
+}
+function inkKept(key) {
+  if (inkUnstored.has(key)) return inkUnstored.get(key);
+  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+}
+addEventListener("beforeunload", e => { if ([...inkUnstored.values()].some(Boolean)) { e.preventDefault(); e.returnValue = ""; } });
+let inkOff = null; // the keys of the whiteboard shown last
+
 // A whiteboard (an artifact whose entry is .ink): drawn on where it is shown, as the latest version; 保存 makes a new
 // version of it. What is drawn and not saved is kept in this browser (a draft, of this file: the entry another, it
 // isn't this one's) till then, or 変更を捨てる. An older version is only looked at; この版から書く makes it the draft.
@@ -378,20 +391,21 @@ async function whiteboard(a, ver) {
   const url = fileURL(a.id, ver.version, ver.entry);
   $("#full").href = url + "?render";
   $("#body").replaceChildren(el("div", { className: "empty", textContent: t("読み込み中…") }));
-  const text = await fetch(url).then(r => r.ok ? r.text() : null).catch(() => null);
-  if (shown !== a.id + "/" + ver.version) return; // another was asked for meanwhile
+  const at = shown, text = await fetch(url).then(r => r.ok ? r.text() : null).catch(() => null);
+  if (shown !== at) return; // another was asked for meanwhile
+  inkOff?.(); inkOff = null;
   const strokes = text == null ? null : inkRead(text);
   if (!strokes) return $("#body").replaceChildren(fileLink(url + "?source", ver.entry, "ホワイトボード"));
   const box = el("div", { className: "inkv" }), key = "artitail.ink." + a.id;
   const kept = () => {
-    try { const k = JSON.parse(localStorage.getItem(key)), ss = k && Number.isInteger(k.base) && k.entry === ver.entry && typeof k.text === "string" && inkRead(k.text); return ss ? { base: k.base, strokes: ss } : null; } catch { return null; }
+    const k = inkKept(key), ss = k && Number.isInteger(k.base) && k.entry === ver.entry && typeof k.text === "string" && inkRead(k.text);
+    return ss ? { base: k.base, strokes: ss } : null;
   };
   if (ver.version !== a.version) {
     const stage = el("div", { className: "inkstage" }), p = inkPlane(stage, strokes, { readOnly: true });
     const write = el("button", { type: "button", className: "go", textContent: t("この版から書く"), onclick: () => {
       if (kept() && !confirm(t("今の下書きを、この版の線で置き換えますか？"))) return;
-      try { localStorage.setItem(key, JSON.stringify({ base: a.version, entry: ver.entry, text: inkText(strokes) })); }
-      catch { return alert(t("このブラウザに下書きを残せません。閉じる前に保存してください。")); }
+      if (!inkStore(key, { base: a.version, entry: ver.entry, text: inkText(strokes) })) alert(t("このブラウザに下書きを残せません。閉じる前に保存してください。"));
       globalThis.webkit?.messageHandlers?.artitail?.postMessage("latest"); // the app picks the latest too
       location.hash = a.id;
     } });
@@ -406,28 +420,28 @@ async function whiteboard(a, ver) {
   const keep = ss => {
     const text = inkText(ss);
     drafted = text !== orig || from.base !== ver.version; // drawn back to what is saved: no draft
-    try { if (drafted) localStorage.setItem(key, JSON.stringify({ base: from.base, entry: ver.entry, text })); else localStorage.removeItem(key); } catch {
-      if (!unkept) alert(t("このブラウザに下書きを残せません。閉じる前に保存してください。"));
+    if (!inkStore(key, drafted ? { base: from.base, entry: ver.entry, text } : null) && drafted && !unkept) { // held here: kept through a version coming
+      alert(t("このブラウザに下書きを残せません。閉じる前に保存してください。"));
       unkept = true;
     }
     state();
   };
   const { p, keys, btn } = inkTools(body, draft?.strokes || strokes, keep);
-  const again = () => { if (parseHash().v) location.hash = a.id; else { shown = ""; show(); } }; // saved from #id/vN: the one saved
   const save = btn(t("保存"), async () => {
     if (busy || !drafted) return;
     if (!inkRead(inkText(p.P.strokes))) return alert(t("線か点が多すぎて保存できません（線は 20000 本、点は 50 万個まで）"));
     busy = body.inert = true; save.textContent = t("保存中…"); // nothing drawn while it is sent
-    const saved = await inkSave(a.id, ver.entry, from, p.P.strokes).catch(e => { alert(t("保存できませんでした：{0}", e.message)); return false; });
+    const sent = inkText(p.P.strokes), saved = await inkSave(a.id, ver.entry, from, p.P.strokes).catch(e => { alert(t("保存できませんでした：{0}", e.message)); return null; });
     busy = body.inert = false; save.textContent = t("保存");
     if (!saved) return;
-    try { localStorage.removeItem(key); } catch {}
+    if (inkKept(key)?.text === sent) inkStore(key, null); // not one drawn meanwhile (a version came, and it was drawn on again)
     globalThis.webkit?.messageHandlers?.artitail?.postMessage("saved"); // the app (its web view) reads the new version
-    again();
+    if (box.isConnected && parseHash().v) location.hash = a.id; // saved from #id/vN: the one saved. Not from another looked at now
+    put(saved); // shown once, as the latest (show())
   }, "go");
   const toss = btn(t("変更を捨てる"), () => {
     if (busy || !confirm(t("書いたものを捨てますか？"))) return;
-    try { localStorage.removeItem(key); } catch {}
+    inkStore(key, null);
     shown = ""; show();
   });
   function state() { save.disabled = !drafted; toss.hidden = !drafted; }
@@ -435,16 +449,15 @@ async function whiteboard(a, ver) {
   body.append(el("div", { className: "inksave" }, toss, save));
   box.append(body);
   $("#body").replaceChildren(box);
-  const down = e => {
-    if (!box.isConnected) return removeEventListener("keydown", down), removeEventListener("keyup", up);
-    if (!busy && !$("dialog[open]:modal")) keys(e, false);
-  };
+  const down = e => { if (box.isConnected && !busy && !$("dialog[open]:modal")) keys(e, false); };
   const up = e => { if (e.key === " ") p.hold(false); };
   addEventListener("keydown", down);
   addEventListener("keyup", up);
+  inkOff = () => { removeEventListener("keydown", down); removeEventListener("keyup", up); };
 }
 // Saved as a new version of from.base; one saved meanwhile (409) is merged with when nothing is touched by both
-// (from.strokes: base's, read here when not given), else the owner says (overwrite it, or keep editing). true once saved.
+// (from.strokes: base's, read here when not given), else the owner says (overwrite it, or keep editing). The artifact
+// saved (the caller puts it), else null.
 async function inkSave(id, name, from, mine) {
   const post = (v, ss) => {
     const fd = new FormData();
@@ -459,12 +472,11 @@ async function inkSave(id, name, from, mine) {
     const base = theirs && (from.strokes || inkRead(await fetch(fileURL(id, from.base, name)).then(x => x.ok ? x.text() : "").catch(() => "")));
     let ss = base && inkMerge(base, mine, theirs);
     if (!ss) {
-      if (!confirm(t("ほかで新しい版 v{0} が保存されています。この下書きで上書きしますか？", m?.version))) return false;
+      if (!confirm(t("ほかで新しい版 v{0} が保存されています。この下書きで上書きしますか？", m?.version))) return null;
       ss = mine;
     }
     r = await post(m.version, ss);
   }
   if (!r.ok) throw new Error((await r.text()).trim() || r.status);
-  put((await r.json()).artifact);
-  return true;
+  return (await r.json()).artifact;
 }

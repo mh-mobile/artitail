@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WebKit
 import WidgetKit
 
 /// Which ArtiTail this app shows: its address, typed once (a tailnet's name is never in the code).
@@ -28,8 +29,8 @@ import WidgetKit
         use(u)
     }
 
-    /// Leaves the server, and what this phone kept of it: the list's filters, board drafts, videos saved, the images read, and
-    /// the widget's last artifacts (it drops them when it finds no address)
+    /// Leaves the server, and what this phone kept of it: the list's filters, board and whiteboard drafts, videos saved, the
+    /// images read, and the widget's last artifacts (it drops them when it finds no address)
     func forget() {
         for k in [Server.key, "filter.project", "filter.device"] { defaults.removeObject(forKey: k) }
         if let url {
@@ -40,6 +41,7 @@ import WidgetKit
         share(nil)
         URLCache.artifacts.removeAllCachedResponses()
         URLCache.shared.removeAllCachedResponses()
+        WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {} // the web app's: whiteboard drafts
         WidgetCenter.shared.reloadAllTimelines()
         url = nil
         library = nil

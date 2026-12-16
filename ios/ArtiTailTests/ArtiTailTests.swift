@@ -1597,3 +1597,15 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(b.nodes.last?.id == n && b.nodes.last?.frame.width == 480 && b.nodes.last?.frame.height == 9)
 }
 
+
+/// What the app's page says is heard from its own origin only: the scheme too, not the host and port alone
+@Test func theAppsPageByItsOrigin() {
+    let home = URL(string: "https://a.example.ts.net/?embed#w")
+    #expect(sameOrigin(home, "https", "a.example.ts.net", 0))
+    #expect(sameOrigin(home, "https", "a.example.ts.net", nil))
+    #expect(!sameOrigin(home, "http", "a.example.ts.net", 0))
+    #expect(!sameOrigin(home, "https", "b.example.ts.net", 0))
+    #expect(!sameOrigin(home, "https", "a.example.ts.net", 8443))
+    #expect(sameOrigin(URL(string: "http://127.0.0.1:8180/"), "http", "127.0.0.1", 8180))
+    #expect(!sameOrigin(nil, "https", "a.example.ts.net", 0))
+}
