@@ -24,7 +24,7 @@ var etagKey = func() (k [32]byte) { rand.Read(k[:]); return }()
 
 func init() {
 	// Not in Go's builtin table; without them, hosts lacking a system MIME DB serve octet-stream (nosniff => won't play/render).
-	for ext, typ := range map[string]string{".mov": "video/quicktime", ".m4v": "video/mp4", ".md": "text/markdown; charset=utf-8", ".markdown": "text/markdown; charset=utf-8", ".canvas": "application/json; charset=utf-8"} {
+	for ext, typ := range map[string]string{".mov": "video/quicktime", ".m4v": "video/mp4", ".md": "text/markdown; charset=utf-8", ".markdown": "text/markdown; charset=utf-8", ".canvas": "application/json; charset=utf-8", ".ink": "application/json; charset=utf-8"} {
 		mime.AddExtensionType(ext, typ)
 	}
 }
@@ -116,13 +116,17 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 		r.URL.RawQuery = "" // not ?render or ?source: the file as it is
 	}
 	_, render := r.URL.Query()["render"]
-	render = render && (isMarkdown(name) || store.IsBoard(name))
+	render = render && (isMarkdown(name) || store.IsBoard(name) || store.IsInk(name))
 	_, source := r.URL.Query()["source"]
 	if (render || source) && cache != "no-store" {
 		cache = "no-cache"
 	}
 	if cache != "" {
 		w.Header().Set("Cache-Control", cache)
+	}
+	if render && store.IsInk(name) { // drawn from its strokes, whatever its size (store.InkMax: an SVG of them)
+		serveInk(w, r, f, title)
+		return
 	}
 	if (render || source) && st.Size() > mdMax { // not the file as it is: HTML would run instead of showing its text
 		n := mdMax >> 20

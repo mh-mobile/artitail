@@ -190,6 +190,11 @@ func TestBoardScriptMakesNoMarkup(t *testing.T) {
 		t.Fatal(err)
 	}
 	b = append(b, conflicts...)
+	ink, err := jsFiles.ReadFile("ui/js/15-ink.js") // whiteboards and handwriting, the same rules
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = append(b, ink...)
 	for _, w := range []string{`innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document\.write`, `createContextualFragment`, `DOMParser`,
 		`\.id\s*=[^=]`, `el\("\w+", \{[^}]*\bid:`, `setAttribute\("id"`, "querySelector\\w*\\(`", `\beval\(`, `new Function`, `javascript:`, `setAttribute\("on`, `srcdoc`} {
 		if regexp.MustCompile(w).Match(b) {

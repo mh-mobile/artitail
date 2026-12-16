@@ -15,6 +15,13 @@ $("#addm-board").addEventListener("click", () => {
   upTarget = null;
   $("#up-mode").hidden = true;
 });
+// An empty whiteboard, the same way (編集 then draws on it)
+$("#addm-ink").addEventListener("click", () => {
+  $("#addm").close();
+  ask([{ file: new File(['{"ink":1,"strokes":[]}\n'], "whiteboard.ink", { type: "application/json" }), name: "whiteboard.ink" }], t("新しいホワイトボード"));
+  upTarget = null;
+  $("#up-mode").hidden = true;
+});
 // A copied code block may keep its ``` fence; the page is what is inside
 const unfence = t => t.trim().match(/^```[\w-]*\n([\s\S]*?)\n```$/)?.[1] ?? t.trim();
 const kindOf = t => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t) ? "svg" : /<!doctype html|<html[\s>]|<body[\s>]|<\/(div|p|script|style)>/i.test(t) ? "html" : "md";

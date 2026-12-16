@@ -26,9 +26,10 @@ func TestAskInput(t *testing.T) {
 		"big page": {"p.html", "<style>" + strings.Repeat("a{}", 100_000) + "</style><script>" + strings.Repeat("var x=1;", 60_000) +
 			`</script><script>document.title="own"</script><img src="data:image/png;base64,` + strings.Repeat("QUJD", 50_000) + `"><svg><path d="` + strings.Repeat("l1.1.1", 200) + `"/></svg><h1>本題はここ</h1>`,
 			[]string{"本題はここ", `document.title=\"own\"`, "置き換えています"}, []string{"var x=1;", "a{}a{}", "QUJDQUJD", "l1.1.1l1.1.1", "KB を超える"}},
-		"image": {"p.png", "\x89PNG....", []string{`"type":"image"`, `"media_type":"image/png"`}, nil},
-		"pdf":   {"d.pdf", "%PDF-1.4", []string{`"type":"document"`, `"media_type":"application/pdf"`}, nil},
-		"video": {"v.mp4", "\x00\x00\x00 ftyp", []string{"渡せませんでした"}, []string{"ftyp"}},
+		"image":      {"p.png", "\x89PNG....", []string{`"type":"image"`, `"media_type":"image/png"`}, nil},
+		"pdf":        {"d.pdf", "%PDF-1.4", []string{`"type":"document"`, `"media_type":"application/pdf"`}, nil},
+		"video":      {"v.mp4", "\x00\x00\x00 ftyp", []string{"渡せませんでした"}, []string{"ftyp"}},
+		"whiteboard": {"w.ink", `{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[0,0,90,40]}]}`, []string{`"media_type":"image/png"`, "ホワイトボード"}, []string{`points`}},
 	} {
 		m := pub(t, app, map[string]string{"title": "t"}, map[string]string{c.file: c.content})
 		ver, _ := m.At(1)

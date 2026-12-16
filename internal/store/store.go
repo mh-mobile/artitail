@@ -599,9 +599,15 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	}
 	// a board the app couldn't draw or edit is refused here, not found broken there; shows: a file a board sent
 	// shows (folded), and that board
-	shows := map[string]string{}
+	shows, boards := map[string]string{}, 0
 	for _, p := range files {
+		if IsInk(p) {
+			if _, err := readInk(filepath.Join(tmp, filepath.FromSlash(p))); err != nil {
+				return nil, err
+			}
+		}
 		if IsBoard(p) {
+			boards++
 			s, err := checkBoard(filepath.Join(tmp, filepath.FromSlash(p)))
 			if err != nil {
 				return nil, err
@@ -656,7 +662,14 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 			return nil, fmt.Errorf("%w (the latest is v%d)", ErrBehind, m.Version)
 		}
 		if in.KeepFiles {
-			if err := s.keep(m, tmp, seen, &files); err != nil {
+			// The owner's handwriting a board sent no longer shows isn't kept: an edit writes a new file and a
+			// deleted one is gone, so neither piles up in later versions (nor in their shares). Only when every
+			// board of the version was sent: a kept one's handwriting is what it shows.
+			old := func(f string) bool { return false }
+			if boards > 0 && !slices.ContainsFunc(m.Files, func(f string) bool { return IsBoard(f) && !seen[FoldName(f)] }) {
+				old = func(f string) bool { _, shown := shows[FoldName(f)]; return IsHandwriting(f) && !shown }
+			}
+			if err := s.keep(m, tmp, seen, old, &files); err != nil {
 				return nil, err
 			}
 			if len(files) > MaxFiles {
@@ -778,10 +791,11 @@ func (s *Store) create(m *Meta, tmp string) error {
 // keep adds the files of m's latest version that weren't sent (seen holds those, folded) to tmp, as hard links:
 // a version's files never change, so they can share them, and take no more room. Under the lock, so it is the
 // version the new one follows.
-func (s *Store) keep(m *Meta, tmp string, seen map[string]bool, files *[]string) error {
+// skip: a file not to keep.
+func (s *Store) keep(m *Meta, tmp string, seen map[string]bool, skip func(string) bool, files *[]string) error {
 	n := len(*files)
 	for _, f := range m.Files {
-		if seen[FoldName(f)] {
+		if seen[FoldName(f)] || skip(f) {
 			continue
 		}
 		dst := filepath.Join(tmp, filepath.FromSlash(f))
@@ -869,10 +883,12 @@ func pickEntry(want string, files []string) string {
 			return 0
 		case f == "index.html":
 			return 1
+		case IsInk(f):
+			return 2
 		}
 		for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg .heic .heif .avif"} {
 			if strings.Contains(exts+" ", strings.ToLower(path.Ext(f))+" ") && path.Ext(f) != "" {
-				return 2 + i
+				return 3 + i
 			}
 		}
 		return 9

@@ -63,8 +63,8 @@ function show() {
   $("#cmt .n").hidden = !open; $("#cmt .n").textContent = open;
   $("#cmt").setAttribute("aria-label", open ? t("コメント（未対応 {0}）", open) : t("コメント"));
   if (cm && $("#ai").open) renderCm();
-  // HTML, Markdown, boards and SVG can also be read as text. On until another artifact is opened.
-  const canSrc = ver && (["HTML", "Markdown", "ボード"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
+  // HTML, Markdown, boards, whiteboards and SVG can also be read as text. On until another artifact is opened.
+  const canSrc = ver && (["HTML", "Markdown", "ボード", "ホワイトボード"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
   const src = canSrc && srcFor === a.id;
   $("#src").hidden = !canSrc;
   $("#src").setAttribute("aria-pressed", String(!!src));
@@ -128,6 +128,7 @@ function show() {
   // Markdown is viewed through the server's script-free rendering.
   const url = fileURL(a.id, ver.version, ver.entry) + (kind(ver.entry) === "Markdown" ? "?render" : "");
   $("#full").href = url;
+  if (kind(ver.entry) === "ホワイトボード") return void whiteboard(a, ver); // drawn here (15-ink.js)
   let v;
   switch (kind(ver.entry)) {
     // A link it opens in a new tab is an ordinary page there, not one in this sandbox (blank or broken). Safe: a page

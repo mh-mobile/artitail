@@ -122,8 +122,12 @@ func boardPage(d *store.Board, title, up string) []byte {
 			switch {
 			case p == "":
 				b.WriteString(html.EscapeString(n.File))
-			case isImage(p):
-				b.WriteString(`<img loading="lazy" alt="` + html.EscapeString(p) + `" src="` + html.EscapeString(up+"./"+escapePath(p)) + `">`)
+			case isImage(p), store.IsInk(p): // ink: its SVG (serveInk)
+				q := ""
+				if store.IsInk(p) {
+					q = "?render"
+				}
+				b.WriteString(`<img loading="lazy" alt="` + html.EscapeString(p) + `" src="` + html.EscapeString(up+"./"+escapePath(p)+q) + `">`)
 			default:
 				q := ""
 				if isMarkdown(p) || store.IsBoard(p) {

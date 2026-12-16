@@ -114,7 +114,7 @@ func (a *App) ShareHandler(base string) http.Handler {
 				return
 			}
 			to := "/s/" + token + "/" + escapePath(v.Entry)
-			if isMarkdown(v.Entry) || store.IsBoard(v.Entry) {
+			if isMarkdown(v.Entry) || store.IsBoard(v.Entry) || store.IsInk(v.Entry) {
 				to += "?render"
 			}
 			http.Redirect(w, r, to, http.StatusFound)

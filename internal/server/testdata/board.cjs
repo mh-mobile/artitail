@@ -26,7 +26,7 @@ class Element {
 }
 const body = new Element(), keys = {}, saved = new Map();
 let failSet = false, failRemove = false;
-const ctx = vm.createContext({console, structuredClone, atob, Set, Map, WeakMap, URL, Uint8Array,
+const ctx = vm.createContext({console, structuredClone, atob, btoa, TextEncoder, TextDecoder, Set, Map, WeakMap, URL, Uint8Array,
   FormData, Blob, AbortController, crypto: require('crypto').webcrypto, document: {createElementNS: (_,tag) => new Element(tag), body, activeElement: body},
   $: s => s === '#body' ? body : null, el: (...args) => new Element(...args), icon: () => new Element(), t: (s,...args) => s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),
   addEventListener: (k,f) => keys[k] = f,
@@ -36,6 +36,7 @@ const shared=fs.readFileSync('ui/js/01-shared.js','utf8');
 vm.runInContext(shared.match(/^const KINDS = .*$/m)[0]+';'+shared.match(/^const kind = .*$/m)[0].replace('const kind','var realKind')+';globalThis.KINDS=KINDS;', ctx);
 vm.runInContext(fs.readFileSync('ui/js/14-board.js','utf8'), ctx);
 vm.runInContext(fs.readFileSync('ui/js/14-board-conflict.js','utf8'), ctx);
+vm.runInContext(fs.readFileSync('ui/js/15-ink.js','utf8'), ctx);
 const run = s => vm.runInContext(s,ctx);
 ctx.realBars = run('bdBars');
 run('bdBars = () => {}');
@@ -610,4 +611,123 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.equal(cov().length,1,'a minute later: asked for again (the server may have been restarting)');
   for(const f of ['/abs/r.pdf','../x.pdf']) assert.equal(run('bdTitle')({file:f}),f,'no path of a version: its name as written');
   console.log('Board files put: offered only on the latest board, sent with the draft in their own places, drawn as saved passed.');
+  await inkTests();
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Ink (15-ink.js): read as the server reads it, drawn and bounded the same, merged by stroke, cut in pieces of their
+// own; a board's handwriting edited into a new file, its strokes kept still
+async function inkTests() {
+  const same = (a, b, msg) => assert.equal(JSON.stringify(a), JSON.stringify(b), msg); // values of the vm's realm
+  ctx.inkOK = '{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink","width":4,"points":[0,0,100,0]},{"id":"b-2_","tool":"marker","color":"5","width":18,"points":[10,10]},{"id":"c","tool":"pen","color":"#A0B1C2","width":0.5,"points":[-5,-5,5,5,9,1]}]}';
+  const ss = run('inkRead(inkOK)');
+  assert.equal(ss.length, 3); same(ss[2].pts, [[-5,-5],[5,5],[9,1]]);
+  same(run('inkBounds(inkRead(inkOK))'), {x:-21.25, y:-21.25, w:139.25, h:56.25}, 'bounds as store.InkBounds');
+  assert.equal(run('inkD([[-5,-5],[5,5],[9,1]])'), 'M-5.0 -5.0Q5.0 5.0 7.0 3.0L9.0 1.0', 'the path as store.inkPath');
+  assert.equal(run('inkD([[10,10]])'), 'M10.0 10.0l0 0');
+  same(run('inkRead(inkText(inkRead(inkOK)))'), ss, 'written and read again');
+  assert.ok(run('inkRead(\'{"ink":1,"strokes":[]}\')').length === 0, 'an empty whiteboard');
+  const g = '"tool":"pen","color":"ink","width":4,"points":[0,0]';
+  for (const bad of ['{"strokes":[]}', '{"ink":2,"strokes":[]}', '{"ink":1,"strokes":[],"svg":1}', `{"ink":1,"strokes":[{"id":"a",${g},"d":"M"}]}`,
+    `{"ink":1,"strokes":[{${g}}]}`, `{"ink":1,"strokes":[{"id":"a",${g}},{"id":"a",${g}}]}`, `{"ink":1,"strokes":[{"id":"a b",${g}}]}`,
+    '{"ink":1,"strokes":[{"id":"a","tool":"brush","color":"ink","width":4,"points":[0,0]}]}', '{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"red","width":4,"points":[0,0]}]}',
+    '{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":0,"points":[0,0]}]}', '{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[0,0,1]}]}',
+    '{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[0,1e7]}]}', '[1]', 'x',
+    '{"ink":1,"strokes":null}', '{"ink":1,"strokes":[]}' + ' '.repeat(4 << 20)]) {
+    ctx.x = bad; assert.equal(run('inkRead(x)'), null, bad);
+  }
+  // Merged when no stroke is touched by both: theirs, less what I removed, with mine added or changed
+  const S = (id, x = 0) => ({id, tool:'pen', color:'ink', width:4, pts:[[x,0],[x+10,0]]});
+  ctx.m = {base:[S('a'),S('b'),S('c')], mine:[S('a',5),S('c'),S('n')], theirs:[S('a'),S('b'),S('c'),S('t')]};
+  same(run('inkMerge(m.base,m.mine,m.theirs)').map(s => s.id + s.pts[0][0]), ['a5','c0','t0','n0'], 'my move, my delete, my add and theirs');
+  ctx.m = {base:[S('a'),S('b')], mine:[S('a',5),S('b')], theirs:[S('b')]};
+  assert.equal(run('inkMerge(m.base,m.mine,m.theirs)'), null, 'moved here, deleted there: asked');
+  ctx.m = {base:[S('a')], mine:[S('x'),S('y')], theirs:[S('z')]}; // both erased part of a: each made its own pieces
+  assert.equal(run('inkMerge(m.base,m.mine,m.theirs)'), null, 'erased on both sides: asked');
+  // An eraser through the middle: two pieces, new ids, cut where the circle (5, and the half width 2) crosses
+  ctx.s = {id:'x', tool:'pen', color:'ink', width:4, pts:[[0,0],[100,0]]};
+  const ps = run('inkCut(s,[50,0],5)');
+  assert.equal(ps.length, 2); assert.ok(ps.every(p => p.id !== 'x' && /^[0-9a-f]{16}$/.test(p.id)) && ps[0].id !== ps[1].id, 'pieces get ids of their own');
+  const r6 = l => l.map(p => p.pts.map(q => q.map(v => +v.toFixed(6))));
+  same(r6(ps), [[[0,0],[43,0]],[[57,0],[100,0]]], 'the part under the eraser is gone, the rest kept');
+  ctx.s = {id:'x', tool:'pen', color:'ink', width:4, pts:[[0,0],[1e6,0]]};
+  assert.ok(run('inkCut(s,[5e5,0],1)').every(p => p.pts.length === 2), 'a long line cut without a million points');
+  ctx.s = {id:'x', tool:'pen', color:'ink', width:4, pts:[[0,0],[10,0],[20,0],[30,0]]};
+  same(r6(run('inkCut(s,[15,0],1)')), [[[0,0],[10,0],[12,0]],[[18,0],[20,0],[30,0]]], 'its points kept, the cut between two');
+  same(r6(run('inkCut(s,[0,0],1)')), [[[3,0],[10,0],[20,0],[30,0]]], 'from its start');
+  same(run('inkCut(s,[30,10],1)'), [run('s')], 'missed: the stroke itself, its id the same');
+  // Handwriting on a board: edited, a new file; the node keeps its id and scale, moved as its strokes' box moved
+  setup({nodes:[{id:'h', type:'file', file:'handwriting/old.ink', x:10, y:20, width:52, height:27}]});
+  ctx.oldInk = [{id:'s1', tool:'pen', color:'ink', width:4, pts:[[0,0],[68,18]]}]; // bounds -18 -18 104 54: scale 0.5
+  run('bdInkRead = async () => oldInk; inkEdit = (ss, o) => { globalThis.edited = {ss, o}; }');
+  await run('bdInk("h")');
+  same(run('edited.ss'), ctx.oldInk, 'opened on its strokes');
+  ctx.newInk = [...ctx.oldInk, {id:'s2', tool:'pen', color:'1', width:4, pts:[[-40,-10]]}]; // bounds -58 -28 144 64
+  assert.equal(await run('edited.o.done(newInk)'), true);
+  const h = run('bdNode(bd.data,"h")');
+  assert.match(h.file, /^handwriting\/[0-9a-f]{16}\.ink$/, 'a new file');
+  same([h.x, h.y, h.width, h.height], [-10, 15, 72, 32], 'strokes kept still: moved by the box, same scale');
+  same(Object.keys(run('bd.draft.files')), [h.file], 'the draft sends the new file, not the old');
+  assert.ok(run('bdFilesOK(bd.draft.files)'), 'and keeps it through a reload');
+  same(run('bdInkOf(bd.draft.files[bdNode(bd.data,"h").file])'), ctx.newInk, 'as drawn');
+  ctx.bad = {'handwriting/x.ink': 'data:application/json;base64,' + btoa('{"ink":1,"strokes":[{"id":"<x>"}]}')};
+  assert.ok(!run('bdFilesOK(bad)'), 'a draft file the server would refuse: not kept');
+  run('bdSelect("h"); realBars()');
+  assert.ok(run('bd.tools').querySelectorAll('button').some(x => x.textContent === '手書きを編集'), '手書きを編集 among its tools');
+  assert.ok(!run('bd.tools').querySelectorAll('button').some(x => x.textContent === '名前'), 'not 名前: it is a picture');
+  // A new one: in the middle, 480 across at most
+  run('bdSelect(null)'); await run('bdInk(null)');
+  ctx.wide = [{id:'w', tool:'pen', color:'ink', width:4, pts:[[0,0],[1968,0]]}]; // bounds 2004 wide
+  await run('edited.o.done(wide)');
+  const w = run('bd.data.nodes.at(-1)');
+  assert.equal(w.width, 480); assert.equal(w.type, 'file');
+  // Done after the node changed: its handwriting another file now, or the node gone, the strokes are a new node
+  setup({nodes:[{id:'h', type:'file', file:'handwriting/old.ink', x:10, y:20, width:52, height:27}]});
+  run('bdInkRead = async () => oldInk'); await run('bdInk("h")');
+  run('bdEdit(b => { b.nodes[0].file = "handwriting/other.ink"; })');
+  await run('edited.o.done(newInk)');
+  assert.equal(run('bdNode(bd.data,"h").file'), 'handwriting/other.ink', 'the node changed meanwhile is left as it is');
+  assert.equal(run('bd.data.nodes.length'), 2, 'the strokes a new node');
+  await run('bdInk("h")'); run('bdEdit(b => { b.nodes[0].x = 110; })');
+  await run('edited.o.done(oldInk)');
+  assert.equal(run('bdNode(bd.data,"h").x'), 110, 'moved meanwhile: placed from where it is now');
+  let told = 0; ctx.alert = () => { told++; };
+  await run('bdInk("h")'); run('bd.busy = true');
+  assert.equal(await run('edited.o.done(newInk)'), false, 'not while it is saved'); assert.equal(told, 1, 'and said');
+  run('bd.busy = false; bd.art = "other"');
+  assert.equal(await run('edited.o.done(newInk)'), false, 'not on another board'); assert.equal(told, 2);
+  run('bd.art = "test"');
+  // Heavy handwriting: the server's picture of it, not thousands of paths
+  ctx.heavy = [{id:'k', tool:'pen', color:'ink', width:4, pts:Array.from({length:6000}, (_, i) => [i, i % 7])}];
+  run('bdInkRead = async () => heavy'); const face = run('bdInkFace("handwriting/k.ink")'); await new Promise(r => setTimeout(r));
+  assert.equal(face.querySelectorAll('img')[0]?.src, '/files/test/1/handwriting/k.ink?render', 'a picture of it');
+  // An older board restored: its handwriting the latest no longer has (edited since) goes with the save, from it
+  setup({nodes:[{id:'h', type:'file', file:'handwriting/a.ink', x:0, y:0, width:10, height:10}]});
+  ctx.cur = {id:'test', version:3, versions:[{version:1, entry:'b.canvas', files:['b.canvas','handwriting/a.ink']},
+    {version:3, entry:'b.canvas', files:['b.canvas','handwriting/b.ink']}]};
+  ctx.kind = f => /\.canvas$/.test(f) ? 'ボード' : 'x'; ctx.location = {};
+  run('Object.assign(bd, {v:1, want:1, latest:3, newest:3, draft:null, past:[], next:[], busy:false}); bdRestore()');
+  assert.equal(run('bd.draft.restored'), 1, 'restored from v1');
+  run('bd.v = bd.want = 3; bdEdit(b => { b.nodes[0].x = 5; })');
+  assert.equal(run('bd.draft.restored'), 1, 'kept through an edit');
+  let got = [], sent = [];
+  ctx.fetch = async (url, o = {}) => {
+    if (o.method === 'POST') { sent = o.body.getAll('file').map(f => f.name); return {ok:true, status:200, json:async () => ({artifact:{id:'test', version:4}})}; }
+    got.push(url); return {ok:true, status:200, blob:async () => new Blob(['{}'])};
+  };
+  await run('bdSave()');
+  same(got, ['/files/test/1/handwriting/a.ink'], 'read from the version restored');
+  assert.ok(sent.includes('handwriting/a.ink'), 'and sent');
+  // A draft found again (made from v1) merged on a conflict with v1 as read, not with itself
+  ctx.base = [S('a'), S('b')]; ctx.mine = [S('a'), S('b'), S('n')]; ctx.theirs = [S('a'), S('t')];
+  let bodies = [];
+  ctx.fetch = async (url, o = {}) => {
+    if (o.method === 'POST') { bodies.push([o.body.get('base_version'), await o.body.get('file').text()]); return bodies.length === 1 ? {ok:false, status:409} : {ok:true, status:200, json:async () => ({artifact:{id:'w', version:4}})}; }
+    if (url === '/api/artifacts/w') return {ok:true, json:async () => ({artifact:{id:'w', version:3, versions:[{version:3, entry:'wb.ink'}]}})};
+    return {ok:true, text:async () => run('inkText')(url === '/files/w/1/wb.ink' ? ctx.base : ctx.theirs)};
+  };
+  ctx.confirm = () => { throw Error('asked'); };
+  assert.equal(await run('inkSave("w", "wb.ink", {base:1, strokes:null}, mine)'), true);
+  assert.equal(bodies[1][0], '3');
+  same(run('inkRead')(bodies[1][1]).map(s => s.id), ['a', 't', 'n'], 'their delete of b and add of t, my add of n');
+  console.log('Ink: read as the server reads it, bounded and drawn alike, merged by stroke, cut into pieces, handwriting edited into a new file passed.');
+}

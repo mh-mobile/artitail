@@ -8,6 +8,8 @@ const boardColor = c => typeof c !== "string" ? "" : Object.hasOwn(BOARD_PRESETS
 const isNum = v => typeof v === "number" && Number.isFinite(v);
 // A file node's picture: an image of the version, by its path from the version's top (as the app's picture())
 const boardPic = f => typeof f === "string" && !!f && !f.startsWith("/") && !f.split("/").includes("..") && kind(f) === "画像" && !/\.svg$/i.test(f);
+// A picture on the board: an image, or the owner's handwriting (ink, 15-ink.js)
+const bdPicLike = f => boardPic(f) || boardInk(f);
 // A node's path as the server cleans it (store.BoardFile): "" for one outside the version or a dot name
 const bdPath = f => {
   if (typeof f !== "string" || !f) return "";
@@ -25,7 +27,7 @@ const bdPath = f => {
 // A file node's other file, in the version drawn: opened in a tab, Markdown and boards as pages (as board.go links it)
 const bdFileURL = n => {
   const f = n?.type === "file" ? bdPath(n.file) : "";
-  if (!f || boardPic(f) || !cur?.versions?.find(v => v.version === bd.dataV)?.files?.includes(f)) return "";
+  if (!f || bdPicLike(f) || !cur?.versions?.find(v => v.version === bd.dataV)?.files?.includes(f)) return "";
   return fileURL(bd.art, bd.dataV, f) + (/\.(md|markdown|canvas)$/i.test(f) ? "?render" : "");
 };
 // A file node's name as shown: one put here (このボードに置く) without the folder of its own (files/<id>/)
@@ -117,13 +119,15 @@ function bdLoad(art) {
   try {
     const d = JSON.parse(localStorage.getItem(bdKey(art)));
     if (d?.files !== undefined && !bdFilesOK(d.files)) delete d.files; // the board stays; a picture it shows can be pasted again
-    return d && Number.isInteger(d.base) && (d.top === undefined || Number.isInteger(d.top)) && typeof d.name === "string" && ["undefined", "string"].includes(typeof d.was) && boardRead(JSON.stringify(d.board)) ? d : null;
+    return d && Number.isInteger(d.base) && (d.top === undefined || Number.isInteger(d.top)) && (d.restored === undefined || Number.isInteger(d.restored)) && typeof d.name === "string" && ["undefined", "string"].includes(typeof d.was) && boardRead(JSON.stringify(d.board)) ? d : null;
   } catch { return null; }
 }
 
 // A draft's pictures (pasted here, till saved with it): by path in the version, each a data: URL of an image
 const bdPicURL = s => typeof s === "string" && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]*={0,2}$/.test(s);
-const bdFilesOK = f => !!f && typeof f === "object" && !Array.isArray(f) && Object.entries(f).every(([k, v]) => boardPic(k) && bdPicURL(v));
+// …or of handwriting written here: its strokes (15-ink.js), as the server would read them
+const bdInkOf = s => { try { return typeof s === "string" && /^data:application\/json;base64,[A-Za-z0-9+/]*={0,2}$/.test(s) ? inkRead(new TextDecoder().decode(Uint8Array.from(atob(s.slice(29)), c => c.charCodeAt(0)))) : null; } catch { return null; } };
+const bdFilesOK = f => !!f && typeof f === "object" && !Array.isArray(f) && Object.entries(f).every(([k, v]) => boardPic(k) && bdPicURL(v) || boardInk(k) && !!bdInkOf(v));
 // The pictures board b shows, of those given
 const bdShown = (b, files) => Object.fromEntries(Object.entries(files || {}).filter(([f]) => (b.nodes || []).some(n => n?.file === f || n?.background === f)));
 
@@ -159,7 +163,7 @@ const bdEditable = () => bdOnLatest() && !bd.busy;
 function bdKeep(b, before, added) {
   const from = bd.draft || bd.undone, base = from?.base ?? bd.dataV, was = from ? from.was : before, c = canon(b);
   const files = bdShown(b, Object.assign(bd.pics ||= {}, bd.draft?.files, added));
-  bd.draft = !bdUnderPage() && (c === was || c === canon(bd.read)) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...from?.top ? { top: from.top } : {}, ...Object.keys(files).length ? { files } : {} };
+  bd.draft = !bdUnderPage() && (c === was || c === canon(bd.read)) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...from?.top ? { top: from.top } : {}, ...from?.restored ? { restored: from.restored } : {}, ...Object.keys(files).length ? { files } : {} };
   bd.undone = bd.draft ? null : from;
   bd.saved = 0;
   if (!bd.draft) bd.past = [];
@@ -197,14 +201,15 @@ function bdRedo() {
   bdKeep(JSON.parse(bd.next.pop()), now);
   bdShow();
 }
-// The version shown (an older one, as read) made the latest's draft, to edit and save as a new version. ponytail: its
-// pictures are the latest's (a file the latest left out isn't brought back; it never drops one a board shows). Over a
+// The version shown (an older one, as read) made the latest's draft, to edit and save as a new version (restored:
+// that version, whose files the board shows that the latest left out, such as handwriting edited since, are sent
+// with it; bdSave). Over a
 // page, it is the draft of the version itself: drawn with its pictures, and saved over the page with them (bdConflict);
 // top: that page (the comments done up to it stay done, the banner says the draft is from the old version)
 function bdRestore() {
   if (bd.draft || bd.v !== bd.want) return;
   const top = cur?.versions?.find(x => x.version === bd.newest), page = top && kind(top.entry) !== "ボード";
-  bd.draft = { base: page ? bd.v : bd.latest, ...page ? { top: top.version } : {}, name: bd.name, board: structuredClone(bd.read) };
+  bd.draft = { base: page ? bd.v : bd.latest, ...page ? { top: top.version } : { restored: bd.v }, name: bd.name, board: structuredClone(bd.read) };
   bdStore(bd.art, bd.draft);
   bd.past = []; bd.next = [];
   location.hash = bd.art;
@@ -541,6 +546,7 @@ function bdFace(n) {
       if (typeof n.label === "string") e.append(el("b", { textContent: n.label }));
       break;
     case "file": {
+      if (boardInk(n.file)) { e.append(bdInkFace(n.file, own(n.file))); break; }
       const u = !boardPic(n.file) && bdFileURL(n);
       e.append(boardPic(n.file) ? Object.assign(pic(n.file), { alt: n.file }) : u ? bdCard(n, u) : el("span", { textContent: n.label?.trim?.() || bdName(n.file) }));
       break;
@@ -723,7 +729,7 @@ function bdMarks() {
 function bdSpot(c, b = bd?.box.isConnected && bd.art === cur?.id ? bd.data : null) {
   const short = w => (w = w.split("\n")[0].trim()).length > 24 ? w.slice(0, 24) + "…" : w;
   if (c.edge) { const e = b && bdLine(b, c.edge), w = typeof e?.label === "string" ? short(e.label) : ""; return w ? t("線「{0}」", w) : t("線"); }
-  const n = b && bdNode(b, c.node), w = n ? short(n.type === "file" && !boardPic(n.file) ? bdTitle(n) : bdWords(n)) : "";
+  const n = b && bdNode(b, c.node), w = n ? short(n.type === "file" && !bdPicLike(n.file) ? bdTitle(n) : bdWords(n)) : "";
   if (!n) return t("ボードの要素");
   const kind = t(n.type === "group" ? "グループ" : n.type === "file" ? "ファイル" : n.type === "link" ? "リンク" : "メモ");
   return w ? t("{0}「{1}」", kind, w) : kind;
@@ -754,7 +760,7 @@ function bdWrite(nid, added, lid) {
     set = (x, v) => { const m = bdLine(x, lid); if (m) { if (v.trim()) m.label = v; else delete m.label; } };
   } else {
     const n = bd.at.get(nid);
-    file = n?.type === "file" && !boardPic(n.file);
+    file = n?.type === "file" && !bdPicLike(n.file);
     if (!n || !["text", "group"].includes(n.type) && !file) return;
     const key = n.type === "text" ? "text" : "label"; // a file's: the name on its card, none for its file's
     box = file ? { x: n.x, y: n.y + Math.max(0, n.height - 52), width: n.width, height: Math.min(52, n.height) } : n;
@@ -800,6 +806,57 @@ function bdAdd() {
   bdEdit(b => { (b.nodes ||= []).push({ id: nid, type: "text", text: "", x: Math.round(cx - 130), y: Math.round(cy - 60), width: 260, height: 120 }); });
   bdSelect(nid);
   bdWrite(nid, true);
+}
+// Handwriting: the editor (15-ink.js) on a new one (nid null), or on node nid's; done, its strokes are a new file
+// (handwriting/<id>.ink, a file a version never changes) the node shows, placed so the strokes kept stay where
+// they were: its scale the same, its box moved by how much the strokes' box moved. A new one: in the middle,
+// 480 px across at most.
+// done on the board it was opened on: its node as it is then (moved or resized meanwhile), or a new one when that
+// node is gone or shows another file now.
+async function bdInk(nid) {
+  const n = nid && bdNode(bd.data, nid), art = bd.art;
+  let strokes = [];
+  if (n) {
+    strokes = bdInkOf(bd.draft?.files?.[n.file]) || await bdInkRead(bd.art, bd.dataV, n.file);
+    if (!strokes) return alert(t("この手書きを読み込めませんでした"));
+  }
+  const was = inkBounds(strokes);
+  inkEdit(strokes, { title: t("手書き"), done: async ss => {
+    if (bd?.art !== art) { alert(t("ボードが替わったため、ここには置けません。")); return false; }
+    if (!bdEditable()) { alert(t("いまはこのボードを編集できません。最新の版で、保存が終わってから完了を押してください。")); return false; }
+    const m0 = n && bdNode(bd.data, n.id), on = m0?.type === "file" && m0.file === n.file ? m0 : null;
+    if (!ss.length) { if (on) bdDelete(on.id); return true; }
+    const f = "handwriting/" + bdNewID() + ".ink", now = inkBounds(ss), id = on?.id || bdNewID(), k = bd.view.k;
+    const s = on ? on.width / was.w : Math.min(1, 480 / Math.max(now.w, now.h));
+    const x = on ? on.x + (now.x - was.x) * s : (bd.box.clientWidth / 2 - bd.view.x) / k - now.w * s / 2;
+    const y = on ? on.y + (now.y - was.y) * s : (bd.box.clientHeight / 2 - bd.view.y) / k - now.h * s / 2;
+    bdEdit(b => {
+      const m = on ? bdNode(b, on.id) : ((b.nodes ||= []).push({ id, type: "file" }), b.nodes.at(-1));
+      if (m) Object.assign(m, { file: f, x: Math.round(x), y: Math.round(y), width: Math.max(1, Math.round(now.w * s)), height: Math.max(1, Math.round(now.h * s)) });
+    }, false, { [f]: inkDataURL(ss) });
+    bdSelect(id);
+    return true;
+  } });
+}
+// Handwriting's strokes as saved (a version's file never changes: read once; the last 200 kept)
+const bdInks = new Map();
+function bdInkRead(art, v, f) {
+  const k = art + "/" + v + "/" + f;
+  if (bdInks.size >= 200 && !bdInks.has(k)) bdInks.delete(bdInks.keys().next().value);
+  if (!bdInks.has(k)) bdInks.set(k, fetch(fileURL(art, v, f)).then(r => r.ok ? r.text() : null).then(x => x == null ? null : inkRead(x)).catch(() => null)
+    .then(ss => { if (!ss) bdInks.delete(k); return ss; }));
+  return bdInks.get(k);
+}
+// A handwriting node's face: its strokes drawn in the text's color (own: written here, not saved yet); one of many
+// points the server's picture of it (on paper), not as many paths on the board
+// ponytail: a cap a file, not a board's; add one if boards of many heavy handwritings come
+const BD_INK_POINTS = 5000;
+function bdInkFace(f, own) {
+  const box = el("div", { className: "ink" }), ss = own && bdInkOf(own), art = bd.art, v = bd.dataV;
+  const face = x => x.reduce((n, s) => n + s.pts.length, 0) > BD_INK_POINTS ? el("img", { src: fileURL(art, v, f) + "?render", alt: "" }) : inkPicture(x);
+  if (ss) box.append(inkPicture(ss));
+  else bdInkRead(art, v, f).then(x => box.replaceChildren(x ? face(x) : el("span", { textContent: bdName(f) })));
+  return box;
 }
 // The middle of a node's side
 const bdSidePoint = (n, side) => side === "top" ? [n.x + n.width / 2, n.y] : side === "bottom" ? [n.x + n.width / 2, n.y + n.height]
@@ -938,9 +995,13 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
   bdBars();
   const fd = bdForm(art, d.name, over || d.base, d.board, d.files);
   let m = null, conflict = false;
+  // A restored board's files the version saved over doesn't have (handwriting edited since: not kept), from it
+  const vs = (cur?.id === art && cur.versions) || [], has = vs.find(v => v.version === (over || d.base))?.files || [];
+  const back = d.restored ? Object.keys(bdShown(d.board, Object.fromEntries((vs.find(v => v.version === d.restored)?.files || []).map(f => [f, 1]))))
+    .filter(f => !d.files?.[f] && !has.includes(f) && !carry.includes(f)) : [];
   try {
-    for (const f of carry) {
-      const r = await fetch(fileURL(art, d.base, f));
+    for (const f of [...carry, ...back]) {
+      const r = await fetch(fileURL(art, back.includes(f) ? d.restored : d.base, f));
       if (!r.ok) throw new Error(t("{0} を読み込めませんでした（HTTP {1}）", f, r.status));
       fd.append("file", await r.blob(), f);
     }
@@ -1052,7 +1113,8 @@ function bdBars() {
   else if (n) {
     tools.push(b("✕", () => bdSelect(null), "iconbtn", tip(t("選択をやめる"))));
     if (n.type === "text" || n.type === "group") tools.push(b(t("書く"), () => bdWrite(n.id)));
-    if (n.type === "file" && !boardPic(n.file)) tools.push(b(t("名前"), () => bdWrite(n.id)));
+    if (n.type === "file" && !bdPicLike(n.file)) tools.push(b(t("名前"), () => bdWrite(n.id)));
+    if (n.type === "file" && boardInk(n.file)) tools.push(b(t("手書きを編集"), () => bdInk(n.id)));
     const u = n.type === "link" ? httpURL(n.url) : bdFileURL(n);
     if (u) tools.push(el("a", { className: "btn", href: u, target: "_blank", rel: "noopener noreferrer", textContent: t("開く") }));
     tools.push(colors([n]));
@@ -1062,6 +1124,7 @@ function bdBars() {
       tools.push(b(t("線を外す"), () => { bd.cutting = true; bdBars(); }));
     tools.push(b(t("削除"), () => bdDelete(n.id), "danger"));
   } else tools.push(b(t("囲む"), () => { bd.lasso = true; bdBars(); }, "", tip(t("囲んで選ぶ（Shift＋ドラッグでも）"))),
+    b(t("手書き"), () => bdInk(null)),
     el("button", { type: "button", className: "go", onclick: bdAdd }, icon("add"), t("メモを追加")));
   // Put in again only when what they show changes: a menu open stays open, and a click that ends the writing of a
   // note (its blur redraws) still lands on what it was pressed on

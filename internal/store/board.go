@@ -72,7 +72,7 @@ func BoardColor(c string) string {
 }
 
 // ParseBoard reads a board, refusing one that can't be drawn, or that the app would read otherwise (see
-// scanBoard): ids missing or taken twice, a node with no size or past the plane, a color that isn't one. Ids in
+// scanJSON): ids missing or taken twice, a node with no size or past the plane, a color that isn't one. Ids in
 // its words are cut to 40 characters (they go to the log too).
 func ParseBoard(b []byte) (*Board, error) {
 	bad := func(ja, en string, a ...any) error {
@@ -87,7 +87,7 @@ func ParseBoard(b []byte) (*Board, error) {
 	if loneSurrogate(b) {
 		return nil, bad("対になっていない \\u エスケープ（サロゲート）があります", "a \\u escape is half a surrogate pair")
 	}
-	if err := scanBoard(b, bad); err != nil {
+	if err := scanJSON(b, bad, boardShape); err != nil {
 		return nil, err
 	}
 	var d Board
@@ -120,17 +120,37 @@ func ParseBoard(b []byte) (*Board, error) {
 	return &d, nil
 }
 
-// scanBoard walks b once, building nothing, so that what can't be a board costs little (it is drawn on every
-// request): a JSON object; each object's keys once (Go reads a key given twice by its last value, the app by its
-// first: they would draw two boards) and those JSON Canvas names spelled as it spells them (Go would take "ID"
-// as id); numbers a float64 holds (the app can't read 1e400); nesting and an object's keys bounded; no more
-// nodes or edges than a page shows, counted as they come.
-func scanBoard(b []byte, bad func(ja, en string, a ...any) error) error {
-	names := map[string][]string{
+// jsonShape is what scanJSON checks a file's JSON against: names holds the keys spelled exactly, by what holds
+// them ("top", or a list's element: "node" for "nodes"); lists the top's arrays of objects, with their most
+// elements; many the refusal of a list past that.
+type jsonShape struct {
+	names  map[string][]string
+	lists  map[string]int
+	many   func(bad func(ja, en string, a ...any) error) error
+	what   string // the format, in "not <what>"
+	noNull bool   // null nowhere (Go reads it as 0 or "", JavaScript as null: the apps would differ)
+}
+
+var boardShape = jsonShape{
+	names: map[string][]string{
 		"top":  strings.Fields("nodes edges"),
 		"node": strings.Fields("id type x y width height color text file url label background"),
 		"edge": strings.Fields("id fromNode fromSide fromEnd toNode toSide toEnd color label"),
-	}
+	},
+	lists: map[string]int{"nodes": boardMaxNodes, "edges": boardMaxEdges},
+	many: func(bad func(ja, en string, a ...any) error) error {
+		return bad("ノードは %d 個、線は %d 本までです", "%d nodes and %d edges at most", boardMaxNodes, boardMaxEdges)
+	},
+	what: "JSON Canvas",
+}
+
+// scanJSON walks b once, building nothing, so that what can't be read costs little (a board is drawn on every
+// request): a JSON object; each object's keys once (Go reads a key given twice by its last value, the app by its
+// first: they would draw two pictures) and the shape's names spelled as it spells them (Go would take "ID" as
+// id); numbers a float64 holds (the app can't read 1e400); nesting and an object's keys bounded; no more list
+// elements than the shape allows, counted as they come.
+func scanJSON(b []byte, bad func(ja, en string, a ...any) error, shape jsonShape) error {
+	names := shape.names
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	// in: what the value is: the board ("top"), its nodes or edges (an array), one of them, or anything else ("")
@@ -141,6 +161,10 @@ func scanBoard(b []byte, bad func(ja, en string, a ...any) error) error {
 			return err
 		}
 		switch t := t.(type) {
+		case nil:
+			if shape.noNull {
+				return bad("null は書けません", "null isn't allowed")
+			}
 		case json.Number:
 			if _, err := strconv.ParseFloat(string(t), 64); err != nil {
 				return bad("数 %.40s は大きすぎます", "number %.40s out of range", string(t))
@@ -152,8 +176,8 @@ func scanBoard(b []byte, bad func(ja, en string, a ...any) error) error {
 			}
 			if t == '[' {
 				for n := 1; dec.More(); n++ {
-					if in == "nodes" && n > boardMaxNodes || in == "edges" && n > boardMaxEdges {
-						return bad("ノードは %d 個、線は %d 本までです", "%d nodes and %d edges at most", boardMaxNodes, boardMaxEdges)
+					if most, ok := shape.lists[in]; ok && n > most {
+						return shape.many(bad)
 					}
 					if err := value(depth+1, strings.TrimSuffix(in, "s")); err != nil {
 						return err
@@ -180,7 +204,7 @@ func scanBoard(b []byte, bad func(ja, en string, a ...any) error) error {
 						}
 					}
 					child := ""
-					if in == "top" && (key == "nodes" || key == "edges") {
+					if _, ok := shape.lists[key]; ok && in == "top" {
 						child = key
 					}
 					if err := value(depth+1, child); err != nil {
@@ -194,13 +218,16 @@ func scanBoard(b []byte, bad func(ja, en string, a ...any) error) error {
 		return nil
 	}
 	if !bytes.HasPrefix(bytes.TrimLeft(b, " \t\r\n"), []byte("{")) {
-		return bad("JSON Canvas として読めません（JSON のオブジェクトではありません）", "not JSON Canvas (not a JSON object)")
+		return bad("%s として読めません（JSON のオブジェクトではありません）", "not %s (not a JSON object)", shape.what)
 	}
 	if err := value(1, "top"); err != nil {
 		if _, ok := err.(Words); ok {
 			return err
 		}
-		return bad("JSON Canvas として読めません（%v）", "not JSON Canvas (%v)", err)
+		return bad("%s として読めません（%v）", "not %s (%v)", shape.what, err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return bad("JSON のあとに続きがあります", "more after the JSON")
 	}
 	return nil
 }

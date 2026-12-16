@@ -245,6 +245,11 @@ function makeLead(a) {
     i.onerror = () => { i.onerror = () => { i.remove(); forget(); }; i.src = fileURL(a.id, a.version, img); };
     return el("div", { className: "lead" }, i);
   }
+  if (kind(a.entry) === "ホワイトボード") { // the server's still of it (thumb.go), else its drawing
+    const i = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=3`, alt: "", loading: "lazy" });
+    i.onerror = () => { i.onerror = () => { i.remove(); forget(); }; i.src = fileURL(a.id, a.version, a.entry) + "?render"; };
+    return el("div", { className: "lead" }, i);
+  }
   if (kind(a.entry) === "動画") {
     // Server-rendered still (cached forever per version). Without ffmpeg on the server it 404s; fall back to the video's first frame.
     const box = el("div", { className: "lead" });

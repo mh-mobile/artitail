@@ -21,7 +21,7 @@ It is [skills/artitail/SKILL.md](../skills/artitail/SKILL.md).
 
 ## MCP tools
 
-- `publish_artifact`: a new artifact, or a new version when `id` is given. One call carries about 3 MB of files, base64 included (a request over 4 MB gets 413). Larger files go over HTTP (below).
+- `publish_artifact`: a new artifact, or a new version when `id` is given. One call carries about 3 MB of files, base64 included (a request over 4 MB gets 413). Larger files go over HTTP (below). An agent draws on a whiteboard by publishing its `.ink` with strokes of its own added (new ids; the owner's kept as they are); the tool's description has the format, and one the server can't read is refused, saying why. Files under `handwriting/` are the owner's: agents don't change them.
   - `project` (required): the git repository the agent works in (the tool's description says how to find it), or an empty string outside a repository. A new version ignores it: move an artifact with `update_artifact`.
   - `files` (required): the version's files, each `{path, content, base64}`. `path` is relative to the artifact's top and may hold directories (`assets/app.js`). `content` is UTF-8 text, or base64 when `base64` is `true`.
   - `entry`: the file the viewer opens. By default it is a board (`.canvas`), else `index.html`, else a page, a video, a PDF, Markdown or the first photo, in that order. With `keep_files`, the default is the previous version's entry.
@@ -48,7 +48,7 @@ It is [skills/artitail/SKILL.md](../skills/artitail/SKILL.md).
   - Pass `start: true` on the first call after the user asks the agent to wait.
   - `stop: true` in the answer means the owner stopped the waiting, in the app's settings or the page's comments. Don't call it again until the user asks. The stop holds for 30 minutes for calls without `start`.
   - Only the owner's agents can call it. Another caller gets an error.
-- `get_artifact`: an artifact's metadata, the text of one file for revisions, and the open comments. `version` reads an earlier version (by default the latest), and `path` another file (by default that version's entry). `lines` (`120-180`, `120`, `120-`) returns only those lines, of a file of up to 16 MB.
+- `get_artifact`: an artifact's metadata, the text of one file for revisions, and the open comments. `version` reads an earlier version (by default the latest), and `path` another file (by default that version's entry). `lines` (`120-180`, `120`, `120-`) returns only those lines, of a file of up to 16 MB. For a `.ink` file (a whiteboard, or the owner's handwriting under `handwriting/`) the answer also has its picture (a PNG, as an image content), so an agent can look at it.
   - The answer has `artifact` (its `versions` list every version, with the files of only the one read), `version`, `path`, `view_url`, `files_url` (the version's base URL: add a file's path), `text` (UTF-8 under 1 MB, or the lines asked for), `lines`, `total_lines` (how many lines the file has) and `comments` (the open ones).
   - `no_text` says why `text` is left out: a binary file, or a file too large. Fetch such a file from `files_url` plus its path.
 

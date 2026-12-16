@@ -113,6 +113,18 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	if v < 1 || !ok {
 		return "", ErrNotFound
 	}
+	dir := filepath.Join(s.dir, id, fmt.Sprintf("v%d", v))
+	if IsInk(ver.Entry) { // a whiteboard: drawn here, whole (not cut to the square)
+		return s.cached(ctx, id, v, fmt.Sprintf(thumbFile, v), fmt.Sprintf(thumbFailed, v), func(context.Context) ([]byte, error) {
+			d, err := readInk(filepath.Join(dir, filepath.FromSlash(ver.Entry)))
+			if err != nil {
+				return nil, err
+			}
+			var buf bytes.Buffer
+			err = jpeg.Encode(&buf, InkImage(d, 176, true), &jpeg.Options{Quality: 85})
+			return buf.Bytes(), err
+		}, "")
+	}
 	ext := func(f string) string { return strings.ToLower(path.Ext(f)) }
 	pic := LeadImage(ver.Entry, ver.Files)
 	demux := VideoDemux(ver.Entry)
@@ -120,7 +132,6 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 	if pic >= 0 && !thumbImage[ext(ver.Files[pic])] || pic < 0 && demux == "" && !page {
 		return "", ErrNotFound
 	}
-	dir := filepath.Join(s.dir, id, fmt.Sprintf("v%d", v))
 	return s.cached(ctx, id, v, fmt.Sprintf(thumbFile, v), fmt.Sprintf(thumbFailed, v), func(ctx context.Context) ([]byte, error) {
 		if pic >= 0 {
 			return imageThumb(filepath.Join(dir, filepath.FromSlash(ver.Files[pic])))

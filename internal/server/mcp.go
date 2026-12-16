@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -236,7 +237,8 @@ project groups artifacts by the repository they came from. Pass the main checkou
   d=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && basename "$(dirname "$d")"
 Copy it exactly. In a monorepo, the repository, not the package. Empty string when not in a git repository. A new version (id given) never changes the project; move an artifact with update_artifact.
 Markdown (.md) is shown rendered (GitHub-flavored; raw HTML is dropped; relative images work; mermaid code fences become diagrams).
-A board (a whiteboard: notes, images and links on a plane, joined by arrows) is a .canvas file in JSON Canvas 1.0: {"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":260,"height":120,"text":"Markdown"}],"edges":[{"id":"e1","fromNode":"a","toNode":"b","label":"…"}]}. Node types: text (text), file (file: a file of the same version, by its path from the version's top; an image shows), link (url), group (label; drawn behind). Optional: color ("1"–"6" or "#RRGGBB"), fromSide/toSide (top, right, bottom, left), fromEnd/toEnd (none, arrow). Integers in pixels; ids unique. To change one, edit_board (by operations) is safer than sending it again; sending it again, keep the ids of what stays. An image under handwriting/ is the owner's handwriting, one under images/ a picture they pasted (a screenshot, say): fetch it (files_url + its path) and look at it. A version that leaves out a file of the last one that the board still shows is refused: send the board with keep_files (or patch_artifact). One that can't be drawn is refused, saying why.
+A board (notes, images and links on a plane, joined by arrows) is a .canvas file in JSON Canvas 1.0: {"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":260,"height":120,"text":"Markdown"}],"edges":[{"id":"e1","fromNode":"a","toNode":"b","label":"…"}]}. Node types: text (text), file (file: a file of the same version, by its path from the version's top; an image shows), link (url), group (label; drawn behind). Optional: color ("1"–"6" or "#RRGGBB"), fromSide/toSide (top, right, bottom, left), fromEnd/toEnd (none, arrow). Integers in pixels; ids unique. To change one, edit_board (by operations) is safer than sending it again; sending it again, keep the ids of what stays. A file under handwriting/ is the owner's handwriting: .ink (older ones .png); read it with get_artifact (path) to see it as a picture. Never change or send one: write your own notes as text nodes. An image under images/ is a picture they pasted (a screenshot, say): fetch it (files_url + its path) and look at it. A version that leaves out a file of the last one that the board still shows is refused: send the board with keep_files (or patch_artifact). One that can't be drawn is refused, saying why.
+A whiteboard (freehand strokes) is a .ink file, JSON: {"ink":1,"strokes":[{"id":"s1","tool":"pen","color":"ink","width":4,"points":[0,0,40,10,80,0]}]}. tool: pen or marker (35%% opacity); color: "ink" (dark on paper, light on a dark screen), "1"–"6" (the board's) or "#RRGGBB"; width 0.5–200; points x0,y0,x1,y1,… in pixels; ids unique ([A-Za-z0-9_-], 64 at most). get_artifact on one returns its picture too. To draw on the owner's, add strokes with new ids and keep theirs as they are. One that can't be read is refused, saying why.
 For a video or image, also include the files it was made from (e.g. Remotion .tsx), a script or narration (.md) or subtitles (.vtt/.srt): the owner's "Ask AI" reads a version's text files, and of a video only the frame being looked at.
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
 One call carries about 3 MB of files at most, base64 included (a request over 4 MB is refused). For more (videos, big PDFs), upload with HTTP POST /api/artifacts instead:
@@ -502,6 +504,21 @@ comments are the owner's open comments: what they want changed, each written whi
 			}
 			out.Text = string(b[start:end])
 			out.Lines = fmt.Sprintf("%d-%d", from, to)
+		}
+		if store.IsInk(out.Path) { // handwriting or a whiteboard: its picture too, which an agent can look at
+			g, err := a.Store.Open(m.ID, v.Version, out.Path)
+			if err != nil {
+				return nil, GetOut{}, err
+			}
+			defer g.Close()
+			if p := inkPNG(g, 1568); p != nil {
+				j, err := json.Marshal(out)
+				if err != nil {
+					return nil, GetOut{}, err
+				}
+				// Content set: the SDK no longer adds the JSON as text on its own
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(j)}, &mcp.ImageContent{Data: p, MIMEType: "image/png"}}}, out, nil
+			}
 		}
 		return nil, out, nil
 	})

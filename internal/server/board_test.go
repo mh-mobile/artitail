@@ -289,8 +289,12 @@ func TestEditBoard(t *testing.T) {
 	if len(got.Edges) != 1 || got.Edges[0]["fromNode"] != "c" || got.Edges[0]["label"] != "l" || len(got.Edges[0]["id"].(string)) != 16 {
 		t.Errorf("edges (e1 goes with b): %v", got.Edges)
 	}
-	if read(2, "handwriting/x.png") != "\x89PNG\x00" || read(2, "other.txt") != "o" || read(1, "b.canvas") != board {
+	if read(2, "other.txt") != "o" || read(1, "b.canvas") != board || read(1, "handwriting/x.png") != "\x89PNG\x00" {
 		t.Error("the other files, or v1, changed")
+	}
+	if f, err := a.Store.Open(m.ID, 2, "handwriting/x.png"); err == nil { // its node deleted: the handwriting isn't carried on (v1 has it)
+		f.Close()
+		t.Error("v2 kept the handwriting its board no longer shows")
 	}
 	if again, e := edit(map[string]any{"base_version": 1, "request_id": "r1", "ops": ops(map[string]any{"op": "delete_node", "id": "b"})}); e != "" || again.Version != 2 {
 		t.Errorf("retry: %+v %s", again, e)

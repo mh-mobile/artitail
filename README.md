@@ -48,7 +48,8 @@ On Linux, build it from source as [Development › Linux](docs/development.md#li
 
 - **Browse**: a list by day, narrowed by project, device or tag, and searched by title or by the files' text; every version, the changes between two, and "done" to clear the list. [Using ArtiTail](docs/usage.md)
 - **Publish from agents** over MCP or HTTP; with `base_version`, a new version doesn't overwrite one published meanwhile. [Agents and the API](docs/api.md)
-- **Boards** (JSON Canvas whiteboards) that you edit on the web and in the iPhone app, and agents change with `edit_board`. [Boards](docs/usage.md#boards)
+- **Boards** (notes, images and links joined by arrows, in JSON Canvas) that you edit on the web and in the iPhone app, and agents change with `edit_board`. [Boards](docs/usage.md#boards)
+- **Whiteboards**: freehand strokes you draw, erase and edit again, versioned like the rest; the same editor writes a board's handwriting. Agents see them as pictures. [Whiteboards](docs/usage.md#whiteboards)
 - **iPhone app**: the list and the viewer, boards with handwriting, the unread one card at a time, videos saved for offline, the share sheet, a home screen widget and notifications. [iPhone app](docs/ios.md)
 - **Ask AI** about what you're looking at, and leave **comments** for the next version, which you can send to an agent waiting for them. [Ask AI and comments](docs/ask-ai.md)
 - **Share links** show one version to someone without Tailscale. [Share links](docs/sharing.md)

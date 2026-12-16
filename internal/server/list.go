@@ -101,6 +101,8 @@ func kindWords(entry string) string {
 		return "markdown"
 	case e == ".canvas":
 		return "ボード board"
+	case e == ".ink":
+		return "ホワイトボード whiteboard"
 	case slices.Contains([]string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".heif", ".avif"}, e):
 		return "画像 image"
 	}
