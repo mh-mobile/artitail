@@ -124,9 +124,9 @@ import Observation
             // ponytail: read again as far as it was read, 200 at most (as the page): past that, the rest comes again
             // as the end comes in sight
             let p = try await api.list(f, limit: f == shown ? min(200, max(50, rows.count)) : 50)
+            guard s == seq else { return } // an older answer, come last: none of it
             filesURL = p.filesURL
             colors = p.colors ?? [:]
-            guard s == seq else { return }
             rows = p.artifacts.map(readHere)
             next = p.next?.isEmpty == false ? p.next : nil // the last page: "" (or none)
             facets = p.facets ?? Facets()
@@ -256,12 +256,20 @@ import Observation
         }
     }
     @ObservationIgnored private var draftsWrite: Task<Void, Never>?
+    @ObservationIgnored private var closed = false
+
+    /// The server left (Server.forget): nothing written to the phone after it, by a write waiting or a save ending
+    func close() {
+        closed = true
+        draftsWrite?.cancel()
+        draftsWrite = nil
+    }
 
     /// The drafts written to the phone, in the app's own files
     func keepDrafts() {
         draftsWrite?.cancel()
         draftsWrite = nil
-        guard let draftsFile else { return }
+        guard !closed, let draftsFile else { return }
         do {
             if drafts.isEmpty {
                 do { try FileManager.default.removeItem(at: draftsFile) }

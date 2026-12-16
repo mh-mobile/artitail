@@ -259,6 +259,9 @@ func (s *Store) replayed(in *Meta, early bool) (m *Meta, ok bool, err error) {
 	if m, err = s.get(d.id); err != nil {
 		return nil, false, nil // deleted since: published again
 	}
+	if !BotMay(m, in.Creator, in.Bot) { // a bot now (tagged since, or its artifact restored as no one's): not told of it
+		return nil, true, ErrNotYours
+	}
 	i := slices.IndexFunc(m.Versions, func(x VersionInfo) bool { return x.Version == d.v })
 	if i < 0 {
 		return nil, false, nil

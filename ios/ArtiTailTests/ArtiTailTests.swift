@@ -1609,3 +1609,34 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(sameOrigin(URL(string: "http://127.0.0.1:8180/"), "http", "127.0.0.1", 8180))
     #expect(!sameOrigin(nil, "https", "a.example.ts.net", 0))
 }
+
+/// Two list reads at once: the older answer, come last, changes nothing (not the colors either)
+@MainActor @Test func olderListAnswerIgnored() async {
+    final class Server: Transport, @unchecked Sendable {
+        var n = 0
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            n += 1
+            let first = n == 1
+            if first { try await Task.sleep(for: .milliseconds(300)) }
+            let body = #"{"files_url":"https://f.example","colors":{"html":"\#(first ? "#111111" : "#222222")"},"artifacts":[]}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: Server()))
+    async let older: Void = lib.load(Filter())
+    try? await Task.sleep(for: .milliseconds(50))
+    await lib.load(Filter(query: "x"))
+    await older
+    #expect(lib.colors["html"] == "#222222" && lib.shown == Filter(query: "x"))
+}
+
+/// The server left: its drafts aren't written to the phone again, by a write waiting or one asked for after
+@MainActor @Test func closedLibraryWritesNoDrafts() throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "drafts-\(UUID().uuidString)/a.json")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let lib = Library(api: API(base: URL(string: "https://a.example")!), drafts: file)
+    lib.keep("a", draft: BoardDraft(base: 1, name: "b.canvas", board: Board(nodes: [], edges: [], rest: [:])))
+    lib.close()
+    lib.keepDrafts()
+    #expect(!FileManager.default.fileExists(atPath: file.path()))
+}

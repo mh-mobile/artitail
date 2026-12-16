@@ -114,11 +114,11 @@ async function isoStatus() {
   $("#set-iso-nodes").replaceChildren(...j.nodes.map(n => el("div", { className: "r" },
     el("span", { className: "grow", textContent: n.name }), el("span", { className: n.lost ? "val err" : "val", textContent: say(n) }))));
   const left = j.nodes.filter(n => !n.tagged && !n.new).length, done = !left, lost = j.nodes.some(n => n.lost);
-  $("#set-iso-sum").textContent = lost ? t("タグが外れたノードがあります") : done ? t("完了")
+  // Tags alone: what the policy lets them reach isn't told here (tests in it are checked as it is saved)
+  $("#set-iso-sum").textContent = lost ? t("タグが外れたノードがあります") : done ? t("タグあり")
     : left === j.nodes.filter(n => !n.new).length ? t("未設定") : t("途中（あと {0} 台）", left);
   $("#set-iso-sum").className = lost ? "val err" : "val";
-  $("#set-iso-st").textContent = done ? t("完了しています。ArtiTail からはほかの端末に届きません。") : "";
-  $("#set-iso-steps").hidden = done;
+  $("#set-iso-st").textContent = done ? t("すべてのノードにタグが付きました。ほかの端末に届かなくなるのは、下のポリシーを Access controls に足して、src が \"*\" のルールを残していないときです。ここではそこまで確かめられません。") : "";
   $("#set-iso-steps").replaceChildren(...[
     t("下のポリシーをコピーして、Tailscale の管理画面の Access controls に足します。保存できなければ、何も変わりません。"),
     t("Machines で、{0} と {1} に tag:artitail を、{2} に tag:artitail-share を付けます。", app.name, files.name, share.name),

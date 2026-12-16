@@ -323,7 +323,7 @@ const EN = {
   "止まっています（公開リンクをオンにすると確かめます）": "Stopped (checked when share links are turned on)",
   "タグあり": "Tagged",
   "タグなし": "Not tagged",
-  "完了しています。ArtiTail からはほかの端末に届きません。": "Done: ArtiTail can't reach your other devices.",
+  "すべてのノードにタグが付きました。ほかの端末に届かなくなるのは、下のポリシーを Access controls に足して、src が \"*\" のルールを残していないときです。ここではそこまで確かめられません。": "Every node is tagged. ArtiTail stops reaching your other devices only once the policy below is in Access controls, with no rule whose src is \"*\" left. This page can't check that.",
   "下のポリシーをコピーして、Tailscale の管理画面の Access controls に足します。保存できなければ、何も変わりません。": "Copy the policy below and add it in Access controls in the Tailscale admin console. If it won't save, nothing has changed.",
   "Machines で、{0} と {1} に tag:artitail を、{2} に tag:artitail-share を付けます。": "In Machines, tag {0} and {1} with tag:artitail, and {2} with tag:artitail-share.",
   "公開リンクがオンなら、オフにしてからオンに戻します（{0} は、公開リンクを初めてオンにしたときに参加します）。": "If share links are on, turn them off and on again ({0} joins the first time share links are turned on).",

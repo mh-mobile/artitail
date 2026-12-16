@@ -47,6 +47,27 @@ func TestRequestIDReplays(t *testing.T) {
 	}
 }
 
+// A replay is answered only to a device that may still see the artifact: one tagged a bot since, sending again
+// what it published on another's artifact, isn't told of it (its comments since), as a publish wouldn't tell it.
+func TestRequestIDReplayAskedAgainAsBot(t *testing.T) {
+	s := newTestStore(t)
+	pub := func(id, req, node string, bot bool) (*Meta, error) {
+		return s.Publish(&Meta{ID: id, RequestID: req, Creator: node, Bot: bot, CreatedBy: "x"}, func(put func(string, io.Reader) error) error {
+			return put("index.html", strings.NewReader("x"))
+		})
+	}
+	a, _ := pub("", "", "n2", false)
+	if _, err := pub(a.ID, "r1", "n1", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pub(a.ID, "r1", "n1", true); !errors.Is(err, ErrNotYours) {
+		t.Errorf("a bot now, sent again: %v", err)
+	}
+	if b, err := pub(a.ID, "r1", "n1", false); err != nil || b.Version != 2 {
+		t.Errorf("a person, sent again: %v %+v", err, b)
+	}
+}
+
 // A replay answers as its version was: who published it, not who published the latest (a bot is shown
 // created_by of its own versions only: ForBot).
 func TestRequestIDReplaysItsPublisher(t *testing.T) {

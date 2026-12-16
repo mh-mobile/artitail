@@ -2050,16 +2050,6 @@
         }
       }
     },
-    "サーバーの中身は消えません。アドレスを入れ直せば戻れます。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nothing on the server is deleted. Enter the address again to come back."
-          }
-        }
-      }
-    },
     "未読": {
       "localizations": {
         "en": {
@@ -3218,6 +3208,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "This handwriting is too large to open here"
+          }
+        }
+      }
+    },
+    "保存していない下書きと、オフライン用に保存した動画は、この iPhone から消えます。サーバーの中身は消えず、アドレスを入れ直せば戻れます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drafts you haven't saved and videos saved for offline are deleted from this iPhone. Nothing on the server is deleted; enter the address again to come back."
           }
         }
       }

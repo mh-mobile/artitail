@@ -92,7 +92,7 @@ struct SettingsView: View {
                     .confirmationDialog("この ArtiTail から離れますか？", isPresented: $leaving, titleVisibility: .visible) {
                         Button("離れる", role: .destructive) { dismiss(); server.forget() }
                     } message: {
-                        Text("サーバーの中身は消えません。アドレスを入れ直せば戻れます。")
+                        Text("保存していない下書きと、オフライン用に保存した動画は、この iPhone から消えます。サーバーの中身は消えず、アドレスを入れ直せば戻れます。")
                     }
                 }
             }
