@@ -387,9 +387,23 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .m .cmn .ic svg { width:13px; height:13px; }
 #ai .aif { display:flex; align-items:flex-end; gap:8px; padding:10px 12px 12px; border-top:1px solid var(--line); }
 #ai-q, #cm-q { flex:1; min-width:0; min-height:40px; max-height:120px; field-sizing:content; resize:none; padding:9px 10px; border:0; border-radius:8px; background:var(--fill); color:var(--fg); font:inherit; font-size:16px; }
+/* A comment's pictures: small in the list, and over the field while it is written */
+.cm-i, #cm-pics { display:flex; flex-wrap:wrap; gap:8px; }
+.cm-i { margin:6px 0; }
+#cm-pics { padding:10px 12px 0; border-top:1px solid var(--line); }
+#cm-pics:empty, #ai.min #cm-pics { display:none; }
+#cm-pics:not(:empty) + .aif { border-top:0; }
+.cm-i button { padding:0; border-radius:8px; cursor:zoom-in; }
+.cm-i img, #cm-pics img { display:block; width:56px; height:56px; object-fit:cover; border-radius:8px; background:var(--fill); }
+#cm-pics span { position:relative; }
+#cm-pics button { position:absolute; top:-6px; right:-6px; width:24px; height:24px; padding:0; border-radius:12px; background:var(--fg); color:var(--card); font-size:11px; line-height:24px; text-align:center; }
+#cm-pic { position:relative; flex:none; height:40px; cursor:pointer; }
+#cm-pic input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:0; }
+#cm-pic:focus-within { outline:2px solid var(--accent); outline-offset:1px; }
+.ptr #cm-pic:focus-within { outline:none; }
 /* A comment is often a few lines: three to start with, six at most, then it scrolls (the comments above stay in view) */
 #cm-q { min-height:88px; max-height:160px; }
-@media (max-height: 500px) { #cm-q { min-height:40px; max-height:88px; } }
+@media (max-height: 500px) { #cm-q { min-height:40px; max-height:88px; } .cm-i img, #cm-pics img { width:40px; height:40px; } }
 #ai-go, #cm-go { height:40px; padding:0 14px; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; }
 /* A video ends where the panel starts, so its controls stay in view (--aih: the panel's height, set by the script, panelVars) */
 @media (min-width: 641px) { /* left of the open panel, above it when folded */

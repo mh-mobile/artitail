@@ -49,6 +49,7 @@ function aiReset(key) {
   // Comments are the artifact's: what the panel said about them stays when only the version changes (a deleted one)
   if (!($("#ai").dataset.mode === "cm" && idOf(key) === idOf(aiFor))) $("#ai-st").textContent = "";
   aiCtl = null; aiFor = key; aiHist = [];
+  cmPicsShow();
   $("#ai-log").replaceChildren();
   $("#ai-go").textContent = t("送る");
 }

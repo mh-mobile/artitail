@@ -160,15 +160,21 @@ struct API: Sendable {
 
     // MARK: comments (the owner's)
 
-    func addComment(_ id: String, version: Int, at: Double?, on spot: CommentSpot? = nil, text: String) async throws -> Artifact {
-        struct In: Encodable { let version: Int; let at: Double?; var node: String?; var edge: String?; let text: String }
-        var body = In(version: version, at: at, text: text)
+    /// images: JPEGs (commentPicture's), 4 at most
+    func addComment(_ id: String, version: Int, at: Double?, on spot: CommentSpot? = nil, text: String, images: [Data] = []) async throws -> Artifact {
+        struct In: Encodable { let version: Int; let at: Double?; var node: String?; var edge: String?; let text: String; let images: [Data]? }
+        var body = In(version: version, at: at, text: text, images: images.isEmpty ? nil : images)
         switch spot {
         case .node(let n): body.node = n
         case .edge(let e): body.edge = e
         case nil: break
         }
-        return try await write("POST", "api/artifacts/\(id)/comments", body)
+        return try await write("POST", "api/artifacts/\(id)/comments", body, timeout: images.isEmpty ? 30 : 120) // pictures: a while, on a slow line
+    }
+
+    /// A comment's pictures, small enough to be shown as they are
+    func imageURLs(_ id: String, _ c: Comment) -> [URL] {
+        (0..<max(0, c.images ?? 0)).map { url("api/artifacts/\(id)/comments/\(c.id)/images/\($0 + 1)") }
     }
 
     func setDone(_ id: String, comment: String, done: Bool) async throws -> Artifact {
@@ -304,8 +310,9 @@ struct API: Sendable {
     }
 
     /// A JSON write; the server answers with the artifact as it is now
-    private func write<In: Encodable>(_ method: String, _ path: String, _ body: In?) async throws -> Artifact {
+    private func write<In: Encodable>(_ method: String, _ path: String, _ body: In?, timeout: TimeInterval = 30) async throws -> Artifact {
         var r = request(method, url(path))
+        r.timeoutInterval = timeout
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let body { r.httpBody = try JSONEncoder().encode(body) }
         return try (decode(await send(r)) as ArtifactResponse).artifact

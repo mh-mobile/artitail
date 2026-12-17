@@ -1640,3 +1640,49 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     lib.keepDrafts()
     #expect(!FileManager.default.fileExists(atPath: file.path()))
 }
+
+/// A comment's pictures: how many it has (and their addresses), sent in base64, and drawn again before that: JPEG,
+/// 1600 pixels at most, under the server's limit, with nothing of where the photo was taken
+@Test func commentsTakePictures() async throws {
+    final class Seen: Transport, @unchecked Sendable {
+        var request: URLRequest?
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            request = r
+            let body = #"{"artifact":{"id":"a1","title":"T","entry":"i.html","version":1,"files":[],"versions":[],"comments":[{"id":"c1","version":1,"text":"","by":"me","created":"2026-12-12T00:00:00Z","images":2},{"id":"c2","version":1,"text":"z","by":"me","created":"2026-12-12T00:00:00Z"}]}}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let seen = Seen(), api = API(base: URL(string: "https://a.example")!, transport: seen)
+    let cs = try #require(try await api.addComment("a1", version: 1, at: nil, text: "", images: [Data("ab".utf8), Data("c".utf8)]).comments)
+    #expect(try JSONSerialization.jsonObject(with: seen.request?.httpBody ?? Data()) as? [String: AnyHashable] == ["version": 1, "text": "", "images": ["YWI=", "Yw=="]])
+    #expect(seen.request?.timeoutInterval == 120)
+    #expect(api.imageURLs("a1", cs[0]).map(\.absoluteString) == ["https://a.example/api/artifacts/a1/comments/c1/images/1", "https://a.example/api/artifacts/a1/comments/c1/images/2"])
+    #expect(api.imageURLs("a1", cs[1]).isEmpty)
+
+    // Noise, which JPEG makes large, with a place in it; its left half is clear
+    let w = 2400, h = 1800
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    for y in 0..<h { for x in w / 2..<w { for c in 0..<3 { px[(y * w + x) * 4 + c] = .random(in: 0...255) }; px[(y * w + x) * 4 + 3] = 255 } }
+    let img = try #require(CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: CGDataProvider(data: Data(px) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+    let file = NSMutableData()
+    let dst = try #require(CGImageDestinationCreateWithData(file, "public.png" as CFString, 1, nil))
+    CGImageDestinationAddImage(dst, img, [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 35.5, kCGImagePropertyGPSLatitudeRef: "N"]] as CFDictionary)
+    #expect(CGImageDestinationFinalize(dst))
+    func said(_ d: Data) -> [CFString: Any] { CGImageSourceCreateWithData(d as CFData, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) } as? [CFString: Any] ?? [:] }
+    #expect(said(file as Data)[kCGImagePropertyGPSDictionary] != nil)
+
+    let p = try #require(await Pic.make(file as Data))
+    #expect(p.jpeg.prefix(2) == Data([0xFF, 0xD8]) && p.jpeg.count < 1_000_000)
+    #expect(said(p.jpeg)[kCGImagePropertyGPSDictionary] == nil)
+    let side = try #require(said(p.jpeg)[kCGImagePropertyPixelWidth] as? Int)
+    #expect(side <= 1600 && side >= 1100)
+    // What was clear is white, as a page shows it: dark letters on nothing stay readable
+    let out = try #require(CGImageSourceCreateWithData(p.jpeg as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+    var one = [UInt8](repeating: 0, count: 4)
+    let ctx = try #require(CGContext(data: &one, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    ctx.draw(out, in: CGRect(x: -100, y: -100, width: out.width, height: out.height))
+    #expect(one[0] > 250 && one[1] > 250 && one[2] > 250)
+
+    #expect(await Pic.make(Data("not a picture".utf8)) == nil)
+}

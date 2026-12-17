@@ -156,7 +156,10 @@ func (s *Store) usedBy(node string) int64 {
 		if m, err := s.get(e.Name()); err != nil || m.Creator != node {
 			continue
 		}
-		filepath.WalkDir(filepath.Join(s.dir, e.Name()), func(_ string, d fs.DirEntry, err error) error {
+		filepath.WalkDir(filepath.Join(s.dir, e.Name()), func(p string, d fs.DirEntry, err error) error {
+			if err == nil && p == filepath.Join(s.dir, e.Name(), commentDir) {
+				return filepath.SkipDir // the owner's pictures, not the bot's
+			}
 			if err == nil && !d.IsDir() {
 				if i, err := d.Info(); err == nil {
 					if st, ok := i.Sys().(*syscall.Stat_t); ok {
@@ -392,6 +395,7 @@ func (s *Store) sweep() {
 				}
 			}
 		}
+		s.sweepComments(m)
 	}
 }
 

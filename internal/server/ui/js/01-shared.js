@@ -55,7 +55,7 @@ const ICONS = {
   comment: `<svg ${P}><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>`,
 };
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
-for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#addv", "newver"], ["#reload", "reload"], ["#vreload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#unr", "unread"], ["#del", "trash"], ["#more", "more"], ["#ask", "sparkle"], ["#cmt", "comment"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).prepend(icon(name)); // before a label (the ⋯ menu's)
+for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#addv", "newver"], ["#reload", "reload"], ["#vreload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#unr", "unread"], ["#del", "trash"], ["#more", "more"], ["#ask", "sparkle"], ["#cmt", "comment"], ["#cm-pic", "image"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).prepend(icon(name)); // before a label (the ⋯ menu's)
 $("[data-icon=search]").innerHTML = ICONS.search;
 
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], ボード: ["board", "#f59e0b"], ホワイトボード: ["whiteboard", "#14b8a6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };

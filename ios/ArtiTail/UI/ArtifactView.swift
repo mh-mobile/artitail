@@ -360,7 +360,7 @@ private struct Photos: View {
 }
 
 /// The photos full screen, one at a time as in Photos: swipe for the next, pinch or double-tap to zoom
-private struct PhotoPager: View {
+struct PhotoPager: View {
     let urls: [URL]
     @State var page: URL
     @Environment(\.dismiss) private var dismiss

@@ -1240,32 +1240,39 @@ function bdPutDone(art, m, p) {
   bdShow();
   bdPick(p.ids);
 }
-// A picture pasted: made 1600 px across at most (WebP, or JPEG where the browser can't make WebP) so the draft
-// stays small enough for this browser's storage, put in the middle of what is seen (or at, where it was dropped),
-// 480 across at most, selected. It goes in images/ with the board when saved.
-async function bdPaste(file, at) {
-  const art = bd.art;
-  let url = "", w = 0, h = 0;
+// A picture made smaller, drawn anew: tries are [longest side, quality], each in turn till its data: URL has most
+// characters or fewer. WebP where webp and the browser makes it, else JPEG, on white. url "": not a picture this browser
+// reads; big: too much at every try.
+async function shrunkPic(file, tries, most, webp) {
+  let url = "", img;
   try {
-    const img = await createImageBitmap(file);
-    // ponytail: a picture's data: URL in the draft in localStorage (about 5M characters for this site): 1.5M at most,
-    // so two or three fit; IndexedDB if more are wanted before a save. A detailed photo made JPEG (Safari makes no
-    // WebP) can be more at 1600 px: once more, smaller
-    for (const [max, q] of [[1600, 0.85], [1100, 0.75]]) {
+    img = await createImageBitmap(file);
+    for (const [max, q] of tries) {
       const k = Math.min(1, max / Math.max(img.width, img.height));
       const c = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
       const g = c.getContext("2d");
       const blob = type => new Promise(r => c.toBlob(r, type, q));
       g.drawImage(img, 0, 0, c.width, c.height);
-      let b = await blob("image/webp");
+      let b = webp ? await blob("image/webp") : null;
       if (b?.type !== "image/webp") { g.globalCompositeOperation = "destination-over"; g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); b = await blob("image/jpeg"); }
       url = await new Promise((ok, no) => Object.assign(new FileReader(), { onload: e => ok(e.target.result), onerror: no }).readAsDataURL(b));
-      if (url.length <= 1.5e6) break;
+      if (url.length <= most) break;
     }
-    [w, h] = [img.width, img.height];
-  } catch {}
-  if (!bdPicURL(url)) return alert(t("この画像は貼り付けられません"));
-  if (url.length > 1.5e6) return alert(t("画像が大きすぎます"));
+  } catch { url = ""; }
+  if (!bdPicURL(url)) return { url: "" };
+  return url.length > most ? { url: "", big: true } : { url, w: img.width, h: img.height };
+}
+// A picture pasted: made 1600 px across at most (WebP, or JPEG where the browser can't make WebP) so the draft
+// stays small enough for this browser's storage, put in the middle of what is seen (or at, where it was dropped),
+// 480 across at most, selected. It goes in images/ with the board when saved.
+async function bdPaste(file, at) {
+  const art = bd.art;
+  // ponytail: a picture's data: URL in the draft in localStorage (about 5M characters for this site): 1.5M at most,
+  // so two or three fit; IndexedDB if more are wanted before a save. A detailed photo made JPEG (Safari makes no
+  // WebP) can be more at 1600 px: once more, smaller
+  const { url, w, h, big } = await shrunkPic(file, [[1600, 0.85], [1100, 0.75]], 1.5e6, true);
+  if (big) return alert(t("画像が大きすぎます"));
+  if (!url) return alert(t("この画像は貼り付けられません"));
   // a save (and the review of its conflict), a drag or a line being joined goes on first (drawing the picture would
   // end it, or change the draft under the review); a note being written is kept
   while (bd?.art === art && (bd.busy || bd.drag || bd.rewire || bd.link || $("dialog[open]:modal"))) await new Promise(r => setTimeout(r, 100));

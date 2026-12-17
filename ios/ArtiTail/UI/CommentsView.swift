@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// The owner's comments on an artifact, for their agent to address: open ones first, marked done or deleted
@@ -17,6 +18,11 @@ struct CommentsView: View {
     @State private var deliveryFailed = false
     @State private var deliverySequence = 0
     @State private var text = ""
+    @State private var pics: [Pic] = []
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var reading = 0 // pictures on their way: a photo may still come from iCloud
+    @State private var canPaste = false
+    @State private var viewed: Viewed?
     @State private var sending = false
     @State private var error: String?
     @State private var sent: LocalizedStringKey?
@@ -78,7 +84,15 @@ struct CommentsView: View {
             .alert("送りました", isPresented: Binding(get: { sent != nil }, set: { if !$0 { sent = nil } })) {} message: { Text(sent ?? "") }
             .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
             .feels(feel, error: error)
+            .fullScreenCover(item: $viewed) { PhotoPager(urls: $0.urls, page: $0.id) }
         }
+        .onChange(of: picked) { _, items in
+            guard !items.isEmpty else { return }
+            picked = []
+            attach(items.count) { try await items[$0].loadTransferable(type: Data.self) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in canPaste = UIPasteboard.general.hasImages }
+        .onChange(of: phase, initial: true) { canPaste = UIPasteboard.general.hasImages } // copied in another app
         .task(id: phase == .active) {
             guard phase == .active else { return }
             repeat {
@@ -120,7 +134,7 @@ struct CommentsView: View {
     }
 
     private func row(_ c: Comment) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: c.text.isEmpty ? .top : .firstTextBaseline, spacing: 12) {
             // As Reminders: the circle marks it done (and back)
             Button { toggle(c) } label: {
                 Image(systemName: c.isOpen ? "circle" : "checkmark.circle.fill")
@@ -130,7 +144,8 @@ struct CommentsView: View {
             .buttonStyle(.borderless)
             .accessibilityLabel(Text(c.isOpen ? "対応済みにする" : "未対応に戻す"))
             VStack(alignment: .leading, spacing: 6) {
-                Text(c.text).foregroundStyle(c.isOpen ? .primary : .secondary)
+                if !c.text.isEmpty { Text(c.text).foregroundStyle(c.isOpen ? .primary : .secondary) }
+                if (c.images ?? 0) > 0 { thumbs(library.api.imageURLs(id, c)) }
                 HStack(spacing: 6) {
                     chip("v\(c.version)")
                     if let at = c.at { chip(Duration.seconds(at).formatted(.time(pattern: .minuteSecond))) }
@@ -198,23 +213,96 @@ struct CommentsView: View {
                 }
                 .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
             }
+            if !pics.isEmpty || reading > 0 || canPaste { strip }
             composeBar
+        }
+    }
+
+    /// A comment's pictures; one tapped is shown full screen, the others a swipe away
+    private func thumbs(_ urls: [URL]) -> some View {
+        HStack(spacing: 8) {
+            ForEach(Array(urls.enumerated()), id: \.element) { i, u in
+                Button { viewed = Viewed(id: u, urls: urls) } label: {
+                    CachedImage(url: u) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill() } else { Rectangle().fill(.fill.tertiary) }
+                    }
+                    .frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 8))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(Text("画像 \(i + 1)"))
+                .accessibilityHint(Text("大きく見る"))
+            }
+        }
+    }
+
+    /// The pictures of the comment being written, each taken off by its ×, and the system's paste while a picture is copied
+    private var strip: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 10) {
+                ForEach(Array(pics.enumerated()), id: \.element.id) { i, p in
+                    Image(uiImage: p.image).resizable().scaledToFill()
+                        .frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 8))
+                        .accessibilityLabel(Text("画像 \(i + 1)"))
+                        .overlay(alignment: .topTrailing) {
+                            Button { pics.removeAll { $0.id == p.id } } label: {
+                                Image(systemName: "xmark.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
+                                    .frame(width: 32, height: 32).contentShape(.rect)
+                            }
+                            .offset(x: 8, y: -8)
+                            .accessibilityLabel(Text("画像 \(i + 1) を外す"))
+                        }
+                        .opacity(sending ? 0.5 : 1)
+                }
+                if reading > 0 || sending && !pics.isEmpty { ProgressView().frame(width: 40, height: 56) }
+                if canPaste, pics.count + reading < Pic.most {
+                    PasteButton(supportedContentTypes: [.image]) { providers in
+                        nonisolated(unsafe) let ps = providers // handed over: the paste button doesn't touch them again
+                        attach(ps.count) { try await ps[$0].data(.image) }
+                    }
+                    .labelStyle(.titleAndIcon).buttonBorderShape(.capsule)
+                }
+            }
+            .padding(.horizontal).padding(.top, 8)
+        }
+        .scrollIndicators(.hidden)
+        .disabled(sending)
+    }
+
+    /// Reads n pictures and puts them on the comment, made small; one that can't be read, or is past the most, is said
+    private func attach(_ n: Int, _ read: @escaping (Int) async throws -> Data?) {
+        let room = max(0, Pic.most - pics.count - reading), take = min(n, room)
+        if n > room { error = String(localized: "1 つのコメントに付けられる画像は \(Pic.most) 枚までです") }
+        reading += take
+        Task {
+            for i in 0..<take {
+                if let d = try? await read(i), let p = await Pic.make(d) { pics.append(p) } else { error = String(localized: "この画像は付けられません") }
+                reading -= 1
+            }
         }
     }
 
     private var composeBar: some View {
         ComposeBar(text: $text, prompt: Text("v\(shown) へのコメント（次の版への要望）"), lines: 3...6) {
-            RoundButton(symbol: "arrow.up", label: "送る") {
-                let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                sending = true
-                run {
-                    defer { sending = false }
-                    try await library.addComment(id, version: shown, at: playhead?.seconds, on: dropped ? nil : target, text: t)
-                    text = ""
-                    feel = Feel(.impact(weight: .light))
+            VStack(spacing: 8) {
+                PhotosPicker(selection: $picked, maxSelectionCount: max(1, Pic.most - pics.count - reading), matching: .images) {
+                    Image(systemName: "photo").font(.body).frame(width: 26, height: 26)
                 }
+                .buttonStyle(.glass).buttonBorderShape(.circle)
+                .disabled(sending || pics.count + reading >= Pic.most)
+                .accessibilityLabel(Text("画像を付ける"))
+                RoundButton(symbol: "arrow.up", label: "送る") {
+                    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    sending = true
+                    run {
+                        defer { sending = false }
+                        try await library.addComment(id, version: shown, at: playhead?.seconds, on: dropped ? nil : target, text: t, images: pics.map(\.jpeg))
+                        if text.trimmingCharacters(in: .whitespacesAndNewlines) == t { text = "" } // written on meanwhile: kept
+                        pics = []
+                        feel = Feel(.impact(weight: .light))
+                    }
+                }
+                .disabled(sending || reading > 0 || pics.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .focused($typing)
     }
@@ -223,5 +311,28 @@ struct CommentsView: View {
         Task {
             do { try await f() } catch { self.error = Library.say(error) }
         }
+    }
+}
+
+/// The pictures of a comment, shown full screen from one of them
+private struct Viewed: Identifiable {
+    let id: URL
+    let urls: [URL]
+}
+
+/// A picture for the comment being written
+struct Pic: Identifiable {
+    static let most = 4
+    let id = UUID()
+    let jpeg: Data
+    let image: UIImage
+
+    /// JPEG, which every agent's model reads, 1600 pixels on its long side at most and under 1 MB (the server takes 1.5)
+    @concurrent static func make(_ data: Data) async -> Pic? {
+        for (side, quality) in [(1600, 0.8), (1100, 0.7), (1100, 0.4)] {
+            guard let jpeg = shrink(data, side: side, quality: quality) else { return nil }
+            if jpeg.count < 1_000_000, let small = shrink(jpeg, side: 200).flatMap(UIImage.init(data:)) { return Pic(jpeg: jpeg, image: small) }
+        }
+        return nil
     }
 }

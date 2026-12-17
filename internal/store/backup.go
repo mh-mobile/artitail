@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// A backup is a zip of <id>/meta.json and <id>/v<N>/<file> for every artifact. Only what meta lists goes in:
+// A backup is a zip of <id>/meta.json, <id>/v<N>/<file> and <id>/comments/<picture> for every artifact. Only what meta lists goes in:
 // no thumbnails (made again), no tsnet state (node keys live elsewhere), no leftovers.
 
 // Limits for reading a backup, so a crafted zip can't fill the disk or memory. Not on the whole backup's
@@ -158,6 +158,12 @@ func (s *Store) Export(w io.Writer) (int, error) {
 		}
 		m.Versions = kept
 		reconcileDone(m)
+		comments, lost, err := s.exportCommentImages(z, m)
+		if err != nil {
+			return n, err
+		}
+		m.Comments = comments
+		left = append(left, lost...)
 		// After its files, so it lists only versions that are in the zip. Compact: what checkMeta measures.
 		b, _ := json.Marshal(m)
 		if err := add(z, m.ID+"/meta.json", m.Updated, func(w io.Writer) error { _, err := w.Write(b); return err }); err != nil {
@@ -211,6 +217,41 @@ func (s *Store) exportVersion(z *zip.Writer, id string, v VersionInfo) (missing,
 		}
 	}
 	return nil, nil
+}
+
+// exportCommentImages adds the pictures of m's comments. It returns the comments to list: one deleted meanwhile (its
+// pictures gone) is left out; one whose pictures can't be read is listed without them, and said (lost).
+func (s *Store) exportCommentImages(z *zip.Writer, m *Meta) (list []Comment, lost []string, err error) {
+	for _, c := range m.Comments {
+		var pics [][]byte
+		for i := range c.Images {
+			b, err := os.ReadFile(filepath.Join(s.dir, m.ID, commentDir, commentImageName(c.ID, i+1)))
+			if err != nil {
+				if now, gerr := s.get(m.ID); errors.Is(gerr, ErrNotFound) || gerr == nil && !slices.ContainsFunc(now.Comments, func(x Comment) bool { return x.ID == c.ID }) {
+					c.ID = ""
+					break
+				}
+				log.Printf("export: %s: a picture of comment %s left out: %q", m.ID, c.ID, err)
+				lost = append(lost, fmt.Sprintf("%s comment %s", m.ID, c.ID))
+				pics, c.Images = nil, 0
+				if strings.TrimSpace(c.Text) == "" { // nothing left of it: import would refuse the artifact for it
+					c.ID = ""
+				}
+				break
+			}
+			pics = append(pics, b)
+		}
+		if c.ID == "" {
+			continue
+		}
+		for i, b := range pics {
+			if err := add(z, m.ID+"/"+commentDir+"/"+commentImageName(c.ID, i+1), c.Created, func(w io.Writer) error { _, err := w.Write(b); return err }); err != nil {
+				return nil, nil, err
+			}
+		}
+		list = append(list, c)
+	}
+	return list, lost, nil
 }
 
 // ZipVersion writes one version's files under a folder named after the title, for opening as they are.
@@ -417,6 +458,9 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 			}
 		}
 	}
+	for _, c := range m.Comments {
+		size += uint64(c.Images) * CommentImageMax // few (checkMeta) and small (read to that much, below)
+	}
 	if free, ok := FreeSpace(s.dir); ok && free-int64(size) < DiskSpare {
 		return fmt.Errorf("not enough free disk for it (%d MB)", size>>20)
 	}
@@ -468,6 +512,21 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 				}
 			}
 			if err := extract(ctx, zf, dst, room); err != nil {
+				return err
+			}
+		}
+	}
+	for _, c := range m.Comments {
+		for i := range c.Images {
+			name := commentImageName(c.ID, i+1)
+			b, err := readCommentImage(byName[id+"/"+commentDir+"/"+name])
+			if err != nil {
+				return fmt.Errorf("a picture of comment %s: %w", c.ID, err)
+			}
+			if err := os.MkdirAll(filepath.Join(tmp, commentDir), 0o700); err != nil {
+				return err
+			}
+			if err := os.WriteFile(filepath.Join(tmp, commentDir, name), b, 0o600); err != nil {
 				return err
 			}
 		}
@@ -538,6 +597,23 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 		log.Printf("import: sync %s: %v", id, err)
 	}
 	return nil
+}
+
+// readCommentImage reads a picture of a comment from a backup, held to what writing one is.
+func readCommentImage(f *zip.File) ([]byte, error) {
+	if f == nil {
+		return nil, errors.New("missing")
+	}
+	r, err := f.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	b, err := io.ReadAll(io.LimitReader(r, CommentImageMax+1))
+	if err != nil {
+		return nil, err
+	}
+	return b, checkCommentImage(b)
 }
 
 func readJSON(f *zip.File, v any) error {

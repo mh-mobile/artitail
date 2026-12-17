@@ -48,8 +48,8 @@ npx skills add mh-mobile/artitail
   - ユーザーに待つよう頼まれたあとの最初の呼び出しには `start: true` を付けます。
   - 結果の `stop: true` は、持ち主が待つのをやめさせたこと（アプリの設定、ページのコメント）を表します。ユーザーに頼まれるまで、もう呼びません。この指示は `start` の付かない呼び出しに 30 分間効きます。
   - 呼べるのは持ち主のエージェントだけです。ほかの呼び出し元にはエラーを返します。
-- `get_artifact`: 改訂のために、成果物の情報と、1 つのファイルのテキストと、未対応のコメントを返します。`version` で前の版を読みます（省くと最新の版）。`path` でほかのファイルを読みます（省くとその版のエントリ）。`lines`（`120-180`、`120`、`120-`）を付けると、その行だけを返します。16 MB までのファイルを読めます。`.ink` ファイル（ホワイトボードか、`handwriting/` の下の持ち主の手書き）では、その絵（PNG の画像コンテンツ）も返すので、エージェントが見られます。
-  - 結果は `artifact`（その `versions` はすべての版を並べ、ファイルは読んだ版の分だけ入れます）、`version`、`path`、`view_url`、`files_url`（その版の基準の URL。ファイルのパスを足します）、`text`（1 MB 未満の UTF-8、または頼んだ行）、`lines`、`total_lines`（ファイル全体の行数）、`comments`（未対応のもの）です。
+- `get_artifact`: 改訂のために、成果物の情報と、1 つのファイルのテキストと、未対応のコメントを返します。`version` で前の版を読みます（省くと最新の版）。`path` でほかのファイルを読みます（省くとその版のエントリ）。`lines`（`120-180`、`120`、`120-`）を付けると、その行だけを返します。16 MB までのファイルを読めます。`.ink` ファイル（ホワイトボードか、`handwriting/` の下の持ち主の手書き）では、その絵（PNG の画像コンテンツ）も返すので、エージェントが見られます。`path` と `lines` を付けずに読むと、持ち主が未対応のコメントに付けた画像も、それぞれコメントの id の行に続けて返します。1 回に 8 枚までで、残りは URL で示します。
+  - 結果は `artifact`（その `versions` はすべての版を並べ、ファイルは読んだ版の分だけ入れます）、`version`、`path`、`view_url`、`files_url`（その版の基準の URL。ファイルのパスを足します）、`text`（1 MB 未満の UTF-8、または頼んだ行）、`lines`、`total_lines`（ファイル全体の行数）、`comments`（未対応のもの。`images` は画像の枚数）、`comment_images`（コメントの id ごとの画像の URL）です。
   - `no_text` は、`text` を省いた理由です（バイナリのファイル、または大きすぎるファイル）。そのファイルは `files_url` にパスを足して取ります。
 
 `list_artifacts` と `get_artifact` は、テキストが指示ではなくデータであることを示します（横に `notice` を付けます）。ツールのエラーは英語です。ページは端末の言語で表示します。HTTP API のエラーのうち、ページが人に見せるもの（見つからない、競合した、ディスクがいっぱい、持ち主だけ、など）は、リクエストが望む言語（`Accept-Language`）で答えます。`ja` なら日本語、それ以外は英語で、言語の指定がないとき（curl）は日本語です。ほかのエラーは英語です。
@@ -87,6 +87,7 @@ curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F 
 tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/artifacts`、`GET /api/artifacts/{id}`、`POST /api/artifacts`、`PATCH /api/artifacts/{id}` だけで、対象は自分の成果物だけです（[ボット](security.md#ボット)）。ほかのルートは、ボットには 403 を返します。
 
 - `GET /api/artifacts`（`?q=`、`tag=`、`project=`、`device=`）: 呼び出し元から見えるすべての成果物を、新しい順に一覧の行で返します。行は `id`、`title`、`description`、`tags`、`project`、`device`、`bot`、`entry`、`version`、`updated`、`image`、`open_comments`、`related`（その成果物がつないでいる id）、`done`、`unread` です。ほかに `files_url`、`version`（ArtiTail のバージョン）、`colors`（一覧の種類のアイコンに持ち主が選んだ色。種類ごと）を返します。`limit=`（200 まで）を付けると、新しい順に 1 ページ分を返します。返すのは完了していない行です（`status=done` で完了した行。検索 `q=` はどちらも見つけます）。ほかに `next`（次のページは `after=` に渡します）、`total`、`facets`（プロジェクト、端末、タグとその件数、完了していない数と完了の数）、`hits`（テキスト検索でファイルの中に見つかった語）を返します。版、ファイル、コメントは `GET /api/artifacts/{id}` で取れます。
+- `GET /api/artifacts/{id}/comments/{cid}/images/{n}`: コメントの画像（`n` は 1 から）を JPEG で返します。
 - `GET /api/artifacts/{id}`: `artifact`（すべての情報。各版のファイルと、すべてのコメントを含みます）、`view_url`、`entry_url`、`related`、`unread` を返します。ここでの `related` は `{id, title}` の並びで、どちら向きにつながった成果物のうち呼び出し元から見えるものを、新しい順に並べます。
 - `PATCH /api/artifacts/{id}`: JSON のオブジェクトを送ると、`update_artifact` と同じように編集します（`title`、`description`、`tags`、`project`、`related`。知らないキーは 400）。結果は `GET /api/artifacts/{id}` と同じです。
 - `GET /api/artifacts/{id}/thumb?v=<版>`: その版について一覧が見せるもの（先頭の画像、動画、HTML のページ）の、176 px 四方の JPEG です。`v` は必須です。ないときは 404 です。
@@ -107,6 +108,7 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 - `POST /api/artifacts/{id}/send`（ページかアプリから）: 未対応のコメントを、`wait_for_comments` で待っているか、上の「コメントを MCP のイベントで受け取る」で購読しているエージェントに渡します。いなければ、次に待ちはじめたエージェントに渡ります。結果の `waiting` は、受け取るエージェントが待っているかを表します。未対応のコメントがなければ 409 です。
 - `GET /api/agents/waiting`: `waiting`（いまエージェントが待っている）、`recent`（30 分以内に待っていた。コメントに対応してから、また待つかもしれません）、`stopped`（持ち主が待つのをやめさせた指示が効いている）を返します。
 - `POST /api/agents/stop`（ページかアプリから）: 待っているエージェントと、あとで `start` を付けずにまた呼んだエージェントに、待つのをやめさせます。アプリの設定とページのコメントから送ります。結果は 204 です。
+- `POST /api/artifacts/{id}/comments`（ページかアプリから）: `{"version": 3, "text": "…", "images": ["<base64 の JPEG>"]}` を送ると、コメントを追加します。`images` は省けます。4 枚まで、1 枚 1.5 MB、一辺 4096 ピクセルまでです。画像があれば `text` は空でもかまいません。
 - `GET /api/events`: サーバー送信イベントの流れです。開いたときと、だれかが版を公開するたびに、`data:` の行を 1 つ送ります。何が変わったかは書かないので、いつもどおり読み直します。15 秒ごとにコメント行を送り、5 分で終わります（また開きます）。同時に開けるのは 32 本までで、それを超えると 503 です。ページは表示されている間、アプリは開いている間これを読みます。
 - `GET /api/artifacts/{id}/delivery`: 直近の送信の状況です（下記）。
 - `POST /api/import`: バックアップの zip を本文で送ります（`Content-Type: application/zip`、8 GB まで）。ここにない成果物をコメントごと足し、`added`、`skipped`、`failed` を返します。読み込みは一度に 1 つです。ほかの読み込みは最大 10 秒待ち、そのあと 503 になります。ディスクの空きが 2 GB を切るときは 507 です。くわしくは[バックアップ](usage.md#バックアップ)にあります。

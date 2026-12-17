@@ -210,6 +210,8 @@ type GetOut struct {
 	Total    int             `json:"total_lines,omitempty" jsonschema:"how many lines the whole file has"`
 	NoText   string          `json:"no_text,omitempty" jsonschema:"why text is left out (a binary file, or over 1 MB); fetch the file from files_url + path"`
 	Comments []store.Comment `json:"comments,omitempty" jsonschema:"open comments: what the owner wants in the next version"`
+	// By comment id. In the JSON too: a client may give its model only that, not the pictures after it
+	CommentImages map[string][]string `json:"comment_images,omitempty" jsonschema:"by comment id, the URLs of the pictures the owner attached to it: fetch them if you don't see them in this result"`
 }
 
 // Left free after an MCP publish. Less than after an upload (store.DiskSpare): one is 4 MB at most, and macOS counts
@@ -433,7 +435,8 @@ Pass base_version (the version you read): if a newer one was published since (th
 		Name:        "get_artifact",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 		Description: `Get an artifact's metadata and the text of one file (the entry by default), e.g. to revise it and publish a new version. Earlier versions are listed in artifact.versions, with the files of only the version read; pass version to read one (e.g. to restore it, publish its files again as a new version).
-comments are the owner's open comments: what they want changed, each written while looking at a version (and, for a video, at a time in seconds; for a board, at the node or edge whose id it gives). They are about the artifact's content. To address them, publish a new version with patch_artifact (a few strings changed), edit_board (a board changed) or publish_artifact (id, and resolves: the ids you addressed); comments you leave open stay for later.`,
+comments are the owner's open comments: what they want changed, each written while looking at a version (and, for a video, at a time in seconds; for a board, at the node or edge whose id it gives). They are about the artifact's content. To address them, publish a new version with patch_artifact (a few strings changed), edit_board (a board changed) or publish_artifact (id, and resolves: the ids you addressed); comments you leave open stay for later.
+A comment with images has pictures (screenshots of what it is about, say; its text may be empty): they come after the text when you leave out path and lines, each after a line with its comment's id. Look at them before you address it; any you can't see here are at comment_images.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in GetIn) (*mcp.CallToolResult, GetOut, error) {
 		node, bot := caller(req)
 		m, err := a.mayTouch(in.ID, node, bot)
@@ -446,6 +449,11 @@ comments are the owner's open comments: what they want changed, each written whi
 		}
 		store.ForBot(m, bot)
 		out := GetOut{Notice: untrusted, Artifact: m, ViewURL: a.ViewURL(m), Version: v.Version, FilesURL: a.VersionFileURL(m.ID, v.Version, ""), Path: in.Path, Comments: store.OpenComments(m)}
+		out.CommentImages = a.commentImageURLs(m.ID, out.Comments)
+		var pics []mcp.Content
+		if in.Path == "" && in.Lines == "" { // not again with each file read
+			pics = a.commentPictures(m, out.Comments, out.CommentImages)
+		}
 		m.Comments = nil // only the open ones, above
 		// Every version's files would grow without end; the one read keeps its own (to restore it)
 		for i := range m.Versions {
@@ -512,15 +520,18 @@ comments are the owner's open comments: what they want changed, each written whi
 			}
 			defer g.Close()
 			if p := inkPNG(g, 1568); p != nil {
-				j, err := json.Marshal(out)
-				if err != nil {
-					return nil, GetOut{}, err
-				}
-				// Content set: the SDK no longer adds the JSON as text on its own
-				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(j)}, &mcp.ImageContent{Data: p, MIMEType: "image/png"}}}, out, nil
+				pics = append([]mcp.Content{&mcp.ImageContent{Data: p, MIMEType: "image/png"}}, pics...)
 			}
 		}
-		return nil, out, nil
+		if pics == nil {
+			return nil, out, nil
+		}
+		j, err := json.Marshal(out)
+		if err != nil {
+			return nil, GetOut{}, err
+		}
+		// Content set: the SDK no longer adds the JSON as text on its own
+		return &mcp.CallToolResult{Content: append([]mcp.Content{&mcp.TextContent{Text: string(j)}}, pics...)}, out, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{

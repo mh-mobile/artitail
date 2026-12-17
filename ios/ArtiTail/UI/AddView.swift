@@ -411,9 +411,9 @@ struct EditSheet: View {
     }
 }
 
-private extension NSItemProvider {
+extension NSItemProvider {
     /// What it holds as type t (a pasted image)
-    func data(_ t: UTType) async throws -> Data {
+    nonisolated(nonsending) func data(_ t: UTType) async throws -> Data {
         try await withCheckedThrowingContinuation { c in
             _ = loadDataRepresentation(for: t) { d, e in
                 if let d { c.resume(returning: d) } else { c.resume(throwing: e ?? CocoaError(.fileReadUnknown)) }

@@ -1,10 +1,16 @@
 package store
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"image/jpeg"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,6 +28,7 @@ type Comment struct {
 	Node    string    `json:"node,omitempty" jsonschema:"the id of the board node it's about (in that version's .canvas)"`
 	Edge    string    `json:"edge,omitempty" jsonschema:"the id of the board edge it's about (in that version's .canvas)"`
 	Text    string    `json:"text"`
+	Images  int       `json:"images,omitempty" jsonschema:"how many pictures the owner attached to it (screenshots, say); its text may be empty then"`
 	By      string    `json:"by"`
 	Created time.Time `json:"created"`
 	DoneIn  int       `json:"done_in,omitempty" jsonschema:"the version that addressed it; absent while open"`
@@ -32,13 +39,26 @@ const (
 	CommentMaxText = 1000 // runes
 	commentMaxOn   = 256  // bytes of a node's or edge's id
 	videoMaxSec    = 24 * 60 * 60
+
+	CommentMaxImages    = 4
+	CommentImageMax     = 3 << 19 // 1.5 MB each: the page and the app make them 1600 px JPEGs, under 1 MB
+	commentImageMaxSide = 4096
 )
+
+// A comment's pictures are <id>/comments/<comment id>-<1…>.jpg: beside the versions, so nothing that serves, shares
+// or zips a version's files finds them. Comment.Images says how many there are.
+const commentDir = "comments"
+
+func commentImageName(cid string, n int) string { return fmt.Sprintf("%s-%d.jpg", cid, n) }
 
 var commentID = regexp.MustCompile(`^[0-9a-f]{8}$`)
 
 var (
 	ErrTooManyComments = fmt.Errorf("%d comments at most: delete some first", CommentsMax)
-	ErrCommentText     = fmt.Errorf("a comment is empty or over %d characters", CommentMaxText)
+	ErrCommentImage    = Words{
+		fmt.Sprintf("コメントに付けられる画像は、JPEG で %d 枚までです（1 枚 1.5 MB、縦横 %d px まで）", CommentMaxImages, commentImageMaxSide),
+		fmt.Sprintf("a comment takes %d JPEG pictures at most (1.5 MB and %d px a side each)", CommentMaxImages, commentImageMaxSide)}
+	ErrCommentText = fmt.Errorf("a comment is empty or over %d characters", CommentMaxText)
 )
 
 // checkComments: the same limits for writing them here and for a backup that brings them.
@@ -52,7 +72,9 @@ func checkComments(m *Meta) error {
 		switch {
 		case !commentID.MatchString(c.ID) || ids[c.ID]:
 			return fmt.Errorf("comment id %q is malformed or repeated", c.ID)
-		case strings.TrimSpace(c.Text) == "" || !utf8.ValidString(c.Text) || utf8.RuneCountInString(c.Text) > CommentMaxText:
+		case c.Images < 0 || c.Images > CommentMaxImages:
+			return ErrCommentImage
+		case strings.TrimSpace(c.Text) == "" && c.Images == 0 || !utf8.ValidString(c.Text) || utf8.RuneCountInString(c.Text) > CommentMaxText:
 			return ErrCommentText
 		case c.Version < 1 || c.Version > top || c.DoneIn < 0 || c.DoneIn > top:
 			return errors.New("a comment names a version that never was")
@@ -160,9 +182,19 @@ type Spot struct {
 // AddComment adds a comment on version v; at (seconds) is kept only when that version is a video, a node or an
 // edge only when it is a board. ponytail: the id isn't looked for in the board (a 2 MB parse in the lock): the
 // agent reads that version's board and finds it, or not.
-func (s *Store) AddComment(id string, v int, on Spot, text, by string) (*Meta, error) {
+// images: its pictures (JPEG). On the disk before the meta counts them; a comment refused leaves none.
+func (s *Store) AddComment(id string, v int, on Spot, text, by string, images ...[]byte) (*Meta, error) {
 	text = strings.TrimSpace(text)
-	return s.change(id, func(m *Meta) error {
+	if len(images) > CommentMaxImages {
+		return nil, ErrCommentImage
+	}
+	for _, b := range images {
+		if err := checkCommentImage(b); err != nil {
+			return nil, err
+		}
+	}
+	var cid string
+	m, err := s.change(id, func(m *Meta) error {
 		ver, ok := m.At(v)
 		if v < 1 || !ok {
 			return ErrNotFound
@@ -173,15 +205,88 @@ func (s *Store) AddComment(id string, v int, on Spot, text, by string) (*Meta, e
 		if !IsBoard(ver.Entry) {
 			on.Node, on.Edge = "", ""
 		}
-		c := Comment{Version: v, At: on.At, Node: on.Node, Edge: on.Edge, Text: text, By: by, Created: time.Now().UTC()}
+		c := Comment{Version: v, At: on.At, Node: on.Node, Edge: on.Edge, Text: text, Images: len(images), By: by, Created: time.Now().UTC()}
 		for c.ID == "" || slices.ContainsFunc(m.Comments, func(x Comment) bool { return x.ID == c.ID }) {
 			b := make([]byte, 4)
 			rand.Read(b)
 			c.ID = hex.EncodeToString(b)
 		}
 		m.Comments = append(m.Comments, c)
+		if len(images) == 0 {
+			return nil
+		}
+		if free, ok := FreeSpace(s.dir); ok && free < DiskSpare {
+			return ErrDiskFull
+		}
+		// Under the lock, the artifact there: a folder made for one just deleted would be files without a meta.json
+		cid = c.ID
+		dir := filepath.Join(s.dir, id, commentDir)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		for i, b := range images {
+			if err := WriteFileSynced(filepath.Join(dir, commentImageName(cid, i+1)), b); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
+	if err != nil && cid != "" {
+		s.removeCommentImages(id, cid, len(images))
+	}
+	return m, err
+}
+
+// checkCommentImage: a JPEG of a sane size, as the page and the app send (they shrink it, and drop where a photo was
+// taken). One kind: every agent's model reads it.
+func checkCommentImage(b []byte) error {
+	if len(b) > CommentImageMax {
+		return ErrCommentImage
+	}
+	c, err := jpeg.DecodeConfig(bytes.NewReader(b))
+	if err != nil || c.Width < 1 || c.Height < 1 || c.Width > commentImageMaxSide || c.Height > commentImageMaxSide {
+		return ErrCommentImage
+	}
+	return nil
+}
+
+// CommentImage reads the nth (from 1) picture of a comment of m.
+func (s *Store) CommentImage(m *Meta, cid string, n int) ([]byte, error) {
+	i := slices.IndexFunc(m.Comments, func(c Comment) bool { return c.ID == cid })
+	if i < 0 || n < 1 || n > m.Comments[i].Images {
+		return nil, ErrNotFound
+	}
+	b, err := os.ReadFile(filepath.Join(s.dir, m.ID, commentDir, commentImageName(cid, n)))
+	if errors.Is(err, fs.ErrNotExist) { // deleted meanwhile
+		return nil, ErrNotFound
+	}
+	return b, err
+}
+
+// removeCommentImages: those of a comment no meta lists any more. One that can't be removed goes on the next start
+// (sweepComments).
+func (s *Store) removeCommentImages(id, cid string, n int) {
+	for i := range n {
+		if err := os.Remove(filepath.Join(s.dir, id, commentDir, commentImageName(cid, i+1))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("comment %s/%s: %q", id, cid, err)
+		}
+	}
+}
+
+var commentImageFile = regexp.MustCompile(`^([0-9a-f]{8})-([1-9])\.jpg(\.tmp)?$`)
+
+// sweepComments removes the pictures no comment of m lists (a crash between writing them and the meta, or between a
+// comment's deletion and theirs), and nothing the store didn't make.
+func (s *Store) sweepComments(m *Meta) {
+	files, _ := os.ReadDir(filepath.Join(s.dir, m.ID, commentDir))
+	for _, f := range files {
+		p := commentImageFile.FindStringSubmatch(f.Name())
+		if p == nil || p[3] == "" && slices.ContainsFunc(m.Comments, func(c Comment) bool { return c.ID == p[1] && int(p[2][0]-'0') <= c.Images }) {
+			continue
+		}
+		log.Printf("start: removing %s/%s/%s (no such comment)", m.ID, commentDir, f.Name())
+		os.Remove(filepath.Join(s.dir, m.ID, commentDir, f.Name()))
+	}
 }
 
 // SetCommentDone marks a comment addressed (by the latest version) or open again.
@@ -200,16 +305,23 @@ func (s *Store) SetCommentDone(id, cid string, done bool) (*Meta, error) {
 	})
 }
 
+// DeleteComment removes a comment, then its pictures.
 func (s *Store) DeleteComment(id, cid string) (*Meta, error) {
-	return s.change(id, func(m *Meta) error {
+	images := 0
+	m, err := s.change(id, func(m *Meta) error {
 		for i, c := range m.Comments {
 			if c.ID == cid {
+				images = c.Images
 				m.Comments = slices.Delete(m.Comments, i, i+1)
 				return nil
 			}
 		}
 		return ErrNotFound
 	})
+	if err == nil {
+		s.removeCommentImages(id, cid, images)
+	}
+	return m, err
 }
 
 // Resolved splits ids into those m's latest version addressed and the rest (unknown, done before, or not the owner's call).

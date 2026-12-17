@@ -36,8 +36,9 @@ extension API {
     }
 }
 
-/// A JPEG no wider or taller than side pixels: a widget refuses large images
-func shrink(_ data: Data, side: Int) -> Data? {
+/// A JPEG no wider or taller than side pixels: a widget refuses large images. A new picture: nothing the photo's
+/// file said (where it was taken) is in it
+func shrink(_ data: Data, side: Int, quality: Double = 0.8) -> Data? {
     guard let src = CGImageSourceCreateWithData(data as CFData, nil),
           let img = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                                                  kCGImageSourceThumbnailMaxPixelSize: side,
@@ -45,6 +46,6 @@ func shrink(_ data: Data, side: Int) -> Data? {
     else { return nil }
     let out = NSMutableData()
     guard let dst = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-    CGImageDestinationAddImage(dst, img, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+    CGImageDestinationAddImage(dst, img, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
     return CGImageDestinationFinalize(dst) ? out as Data : nil
 }

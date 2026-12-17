@@ -1,5 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 class Element { constructor(tag='div',props={},...children){Object.assign(this,{tag,children,hidden:false,textContent:'',listeners:{},dataset:{mode:'cm'},classList:{contains:()=>false}},props)} addEventListener(k,f){this.listeners[k]=f} replaceChildren(...c){this.children=c} }
+process.exitCode=1; // till the end is reached: an await never answered ends node quietly
 const elements=new Map(), pending=[];
 let poll;
 const $=k=>{if(!elements.has(k))elements.set(k,new Element());return elements.get(k)};
@@ -52,5 +53,31 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  ctx.bd.line=null;ctx.bd.sel='n1';assert.equal(evalJS('JSON.stringify(cmOn())'),'{"node":"n1"}','another one selected after 指定をやめる');
  ctx.bd.sel=null;ctx.bd.line='e1';assert.equal(evalJS('JSON.stringify(cmOn())'),'{"edge":"e1"}','the dropped one selected again');
  ctx.cur.comments=[{id:'c9',version:2,node:'n1',text:'x',created:'2026-12-12'}];evalJS('renderCm()');assert.match(flat($('#cm-log')),/メモ「n1」/);
+ // Pictures: kept for the artifact they were added on, sent with its comment, shown with it
+ const alerts=[], seen=[];
+ Object.assign(ctx,{alert:s=>alerts.push(s),load(){},put(){},videoAt:()=>null,drafts:new Map(),bd:null,viewPhotos:(i,l)=>seen.push([i,l.length]),
+  shrunkPic:async f=>f.name==='bad'?{url:''}:{url:'data:image/jpeg;base64,'+f.name}});
+ const strip=()=>$('#cm-pics').children.map(c=>c.children[0].src.split(',')[1]).join(), file=name=>({name,type:'image/png'});
+ ctx.aiFor='a/2';ctx.cur={...base,id:'a'};ctx.files=['p1','bad','p2'].map(file);
+ await evalJS('cmPicAdd(files)');assert.equal(strip(),'p1,p2');assert.equal(alerts.length,1,'one that is no picture: said, the others added');
+ $('#cm-pics').children[0].children[1].onclick();assert.equal(strip(),'p2','one taken off');
+ ctx.files=['p3','p4','p5','p6','p7'].map(file);await evalJS('cmPicAdd(files)');assert.equal(strip(),'p2,p3,p4,p5');assert.equal(alerts.length,2,'four at most, said once');
+ ctx.aiFor='b/2';evalJS('cmPicsShow()');assert.equal(strip(),'','not on another artifact');
+ $('#cm-q').value=' ';pending.length=0;await evalJS('cmAdd()');assert.equal(pending.length,0,'nothing to send');
+ ctx.aiFor='a/2';evalJS('cmPicsShow()');assert.equal(strip(),'p2,p3,p4,p5','kept for its own');
+ let adding=evalJS('cmAdd()');let req=pending.pop();assert.deepEqual(JSON.parse(req.opts.body),{version:2,text:'',images:['p2','p3','p4','p5']});
+ req.resolve({ok:false,status:500,text:async()=>'no'});await adding;assert.equal(strip(),'p2,p3,p4,p5','not sent: kept');
+ $('#cm-pics').children[3].children[1].onclick();adding=evalJS('cmAdd()');req=pending.pop();
+ ctx.files=[file('late')];await evalJS('cmPicAdd(files)');
+ req.resolve({ok:true,json:async()=>({artifact:ctx.cur})});await adding;assert.equal(strip(),'late','sent ones go, one added meanwhile stays');
+ const paste=(files,text)=>{let no=false;$('#cm-q').listeners.paste({clipboardData:{files,getData:()=>text},preventDefault(){no=true}});return no};
+ assert.equal(paste([file('x')],'a\tb\nc'),false,'lines with a picture of themselves: text');assert.equal(paste([],'a'),false);assert.equal(paste([file('x')],''),true);await flush();assert.equal(strip(),'late,x');
+ const drop=mode=>{$('#ai').dataset.mode=mode;let own=false;$('#ai').listeners.drop({dataTransfer:{types:['Files'],files:[]},preventDefault(){},stopPropagation(){own=true}});return own};
+ assert.equal(drop('cm'),true);assert.equal(drop('ask'),false,'dropped on a question: added, as anywhere');
+ ctx.cur.comments=[{id:'c7',version:2,text:'',images:2,created:'2026-12-12'}];evalJS('renderCm()');
+ const thumbs=$('#cm-log').children[0].children.find(c=>c.className==='cm-i').children;
+ assert.equal(thumbs.map(b=>b.children[0].src).join(),'/api/artifacts/a/comments/c7/images/1,/api/artifacts/a/comments/c7/images/2');
+ thumbs[1].onclick();assert.equal(seen.join(),'1,2');assert.equal($('#cm-log').children[0].children.some(c=>c.className==='cm-t'),false,'no empty line for no text');
+ process.exitCode=0;
  console.log('Comment UI: sent-comment labels, stale responses, literal version notes and artifact switching passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});

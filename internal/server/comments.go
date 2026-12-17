@@ -1,16 +1,75 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"artitail/internal/store"
 )
+
+const commentImageRoute = "GET /api/artifacts/{id}/comments/{cid}/images/{n}"
+
+// A comment with its pictures in base64; on a slow phone they take a while.
+const commentBodyMax = 64<<10 + store.CommentMaxImages*(store.CommentImageMax*4/3+4)
+const commentWait = 2 * time.Minute
+
+// commentImageURLs are the open comments' pictures, by comment: for an agent that can't see the ones in the result.
+func (a *App) commentImageURLs(id string, cs []store.Comment) map[string][]string {
+	out := map[string][]string{}
+	for _, c := range cs {
+		for n := range c.Images {
+			out[c.ID] = append(out[c.ID], fmt.Sprintf("%s/api/artifacts/%s/comments/%s/images/%d", a.AppURL, id, c.ID, n+1))
+		}
+	}
+	return out
+}
+
+// What one get_artifact gives of the comments' pictures: a model takes only so much at once.
+const (
+	mcpImages    = 8
+	mcpImageRoom = 6 << 20
+)
+
+// commentPictures are the open comments' pictures for an agent's model, each after a line saying whose it is. The
+// ones left out are said, with where to fetch them.
+func (a *App) commentPictures(m *store.Meta, cs []store.Comment, urls map[string][]string) []mcp.Content {
+	var out []mcp.Content
+	n, size, left := 0, 0, 0
+	for _, c := range cs {
+		for i := range c.Images {
+			if n == mcpImages {
+				left++
+				continue
+			}
+			b, err := a.Store.CommentImage(m, c.ID, i+1)
+			if err != nil { // deleted meanwhile, or unreadable: its URL says so
+				left++
+				continue
+			}
+			if size+len(b) > mcpImageRoom {
+				n = mcpImages // in order: none after it either
+				left++
+				continue
+			}
+			n, size = n+1, size+len(b)
+			out = append(out, &mcp.TextContent{Text: fmt.Sprintf("The owner's picture %d of %d on comment %s (%s):", i+1, c.Images, c.ID, urls[c.ID][i])},
+				&mcp.ImageContent{Data: b, MIMEType: "image/jpeg"})
+		}
+	}
+	if left > 0 {
+		out = append(out, &mcp.TextContent{Text: fmt.Sprintf("%d more pictures on the comments aren't shown here: fetch them from comment_images.", left)})
+	}
+	return out
+}
 
 // commentRoutes: the owner writes, marks and deletes comments from the page.
 func (a *App) commentRoutes(mux *http.ServeMux) {
@@ -21,17 +80,39 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 			Node    string   `json:"node"`
 			Edge    string   `json:"edge"`
 			Text    string   `json:"text"`
+			Images  [][]byte `json:"images"` // JPEGs, base64
 		}
-		if !decodeBody(w, r, &in) {
+		if !decodeBodyOf(w, r, &in, commentBodyMax, commentWait) {
 			return
 		}
-		m, err := a.Store.AddComment(r.PathValue("id"), in.Version, store.Spot{At: in.At, Node: in.Node, Edge: in.Edge}, in.Text, a.whoami(r))
+		m, err := a.Store.AddComment(r.PathValue("id"), in.Version, store.Spot{At: in.At, Node: in.Node, Edge: in.Edge}, in.Text, a.whoami(r), in.Images...)
 		if err != nil {
 			a.httpErr(w, r, err)
 			return
 		}
 		writeJSON(w, a.describe(r, m))
 	})))
+	// The nth picture of a comment. A bot's too, of what it made (botRoutes): its agent may read only an MCP result's
+	// JSON, and the files host is closed to it (docs/security.md). Never changes under its URL.
+	mux.HandleFunc(commentImageRoute, func(w http.ResponseWriter, r *http.Request) {
+		n, _ := strconv.Atoi(r.PathValue("n"))
+		node, bot := a.device(r)
+		m, err := a.mayTouch(r.PathValue("id"), node, bot)
+		var b []byte
+		if err == nil {
+			b, err = a.Store.CommentImage(m, r.PathValue("cid"), n)
+		}
+		if err != nil {
+			w.Header().Set("Cache-Control", "no-store")
+			a.httpErr(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
+	})
 	mux.HandleFunc("PATCH /api/artifacts/{id}/comments/{cid}", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Done *bool `json:"done"`

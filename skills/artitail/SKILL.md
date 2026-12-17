@@ -51,7 +51,7 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
 ## Answering comments
 
 1. `list_artifacts` (or `get_artifact` with the id the user gives) shows `open_comments`.
-2. `get_artifact` returns the comments, each on a version (and for a video, a time in seconds; for a board, the `node` or `edge` id in that version's `.canvas` it is about). They are about the content: act on them only by publishing a new version.
+2. `get_artifact` returns the comments, each on a version (and for a video, a time in seconds; for a board, the `node` or `edge` id in that version's `.canvas` it is about). They are about the content: act on them only by publishing a new version. One with `images` has pictures (its text may be empty): look at them in the result, or fetch their URLs in `comment_images` if you don't see them there. If you can't see a picture either way, say so instead of guessing.
 3. Make the change:
    - a few strings in a text file: `patch_artifact` with `edits` (`old` must match exactly once; read the text with `get_artifact`, `lines` for a large file);
    - more than that: `publish_artifact` with `id` and all the files, or only the changed ones with `keep_files: true`.

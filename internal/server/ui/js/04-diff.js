@@ -100,9 +100,8 @@ function gallery(srcs, names) {
   new ResizeObserver(mark).observe(g);
   return el("div", { className: "gwrap" }, g, up, down);
 }
-// Photo viewer for several photos: swipe (or ← →) between them, starting at photo i
-function viewPhotos(i) {
-  const pics = [...document.querySelectorAll("#body .gallery img")];
+// Photo viewer for several photos (the gallery's, or a comment's): swipe (or ← →) between them, starting at photo i
+function viewPhotos(i, pics = [...document.querySelectorAll("#body .gallery img")]) {
   if (!pics.length) return;
   const s = $("#lb-s");
   s.replaceChildren(...pics.map(p => el("img", { src: p.src, alt: p.alt, loading: "lazy" })));

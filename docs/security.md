@@ -29,9 +29,9 @@ A tailnet device that joined with a tag is a bot: Grok Bot as `tag:grokbot`, say
 
 Whether a request is the owner's is asked of the tailnet too. When that lookup fails, the owner-only routes answer 503 the same way, not "owner only". Everywhere else, the request counts as not the owner's: over MCP, `wait_for_comments` refuses it ("only the owner's agents…"), and over MCP or HTTP, a publish's `resolves` marks nothing, and `why` gives the reason for a caller that isn't the owner. `unread` is left out too.
 
-- A bot may publish new artifacts, and list, read, edit and publish new versions of the ones it made. Over MCP it may call `publish_artifact`, `patch_artifact`, `edit_board`, `update_artifact`, `list_artifacts` and `get_artifact`. Over HTTP it may call `GET /api/artifacts`, `GET /api/artifacts/{id}`, `POST /api/artifacts` and `PATCH /api/artifacts/{id}`. Every other route answers it 403. The creator is recorded by node identity (the device's stable ID, which outlives renames). Artifacts from before this, and ones restored from a backup, belong to no bot.
+- A bot may publish new artifacts, and list, read, edit and publish new versions of the ones it made. Over MCP it may call `publish_artifact`, `patch_artifact`, `edit_board`, `update_artifact`, `list_artifacts` and `get_artifact`. Over HTTP it may call `GET /api/artifacts`, `GET /api/artifacts/{id}`, `GET /api/artifacts/{id}/comments/{cid}/images/{n}`, `POST /api/artifacts` and `PATCH /api/artifacts/{id}`. Every other route answers it 403. The creator is recorded by node identity (the device's stable ID, which outlives renames). Artifacts from before this, and ones restored from a backup, belong to no bot.
 - A bot may not delete, comment, share, use Ask AI, or import or export backups. It also can't get a version's diff, a thumbnail or a version's zip, or use `GET /api/search`. It can search the text of its own artifacts with `list_artifacts`' `in_files` or `GET /api/artifacts?q=`.
-- What a bot made stays its own to read, also the versions you publish of it later and your open comments on it. A bot is told no device names but its own: those of your versions and comments are left out.
+- What a bot made stays its own to read, also the versions you publish of it later and your open comments on it, with their pictures. A bot is told no device names but its own: those of your versions and comments are left out.
 - A version a bot published is marked with a robot in the list (left out while the list is narrowed to that bot) and "bot" in the viewer: the device name next to it is whatever the bot calls itself.
 - Bots are bounded. All of them together make one upload and two MCP calls at a time (more wait up to 10 s, then get 503). A bot's upload is 1 GB at most, and each bot's artifacts take 4 GB of disk at most, every version counted (a file kept into a later version with `keep_files` counts once, as it takes the room once): past that, it publishes nothing until you delete some.
 - In the tailnet ACL, allow bots only the app host on port 443. The files host keeps a bot to its own artifacts too, but has nothing a bot needs.
@@ -40,7 +40,7 @@ Whether a request is the owner's is asked of the tailnet too. When that lookup f
     {"action": "accept", "src": ["tag:grokbot"], "dst": ["<app host IP or hosts alias>:443"]}
   ]
   ```
-  Rules add up: a `"src": ["*"]` rule would still let the bot reach everything. With this ACL, `files_url` and `entry_url` don't open for a bot, nor does the artifact at `view_url`; `get_artifact`'s `text` is what it reads. To let a bot open its own artifacts' file URLs, also allow it the files host on port 443.
+  Rules add up: a `"src": ["*"]` rule would still let the bot reach everything. With this ACL, `files_url` and `entry_url` don't open for a bot, nor does the artifact at `view_url`; `get_artifact`'s `text` is what it reads, and the comments' pictures come from the app host. To let a bot open its own artifacts' file URLs, also allow it the files host on port 443.
 
 ## Protect your other devices
 

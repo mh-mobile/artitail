@@ -72,10 +72,11 @@ struct Comment: Identifiable, Hashable, Sendable, Codable {
     var at: Double?
     var node: String? // a board's node or edge it is about
     var edge: String?
-    let text: String
+    let text: String // "" for pictures alone
     let by: String
     let created: Date
     var doneIn: Int?
+    var images: Int? // its pictures: how many
 
     var isOpen: Bool { (doneIn ?? 0) == 0 }
     var spot: CommentSpot? { node.map { .node($0) } ?? edge.map { .edge($0) } }

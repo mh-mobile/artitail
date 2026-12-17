@@ -463,5 +463,13 @@ const EN = {
   "{0} へのコメントになります": "This comment will be about {0}",
   "指定をやめる": "Clear",
   "この画像は貼り付けられません": "This image can't be pasted",
-  "画像が大きすぎます": "The image is too large"
+  "画像が大きすぎます": "The image is too large",
+  "画像を付ける": "Attach images",
+  "画像を付ける（4 枚まで。貼り付けかドロップでも）": "Attach images (4 at most; or paste or drop them)",
+  "画像 {0}": "Image {0}",
+  "画像 {0} を外す": "Remove image {0}",
+  "大きく見る": "See it larger",
+  "1 つのコメントに付けられる画像は {0} 枚までです": "A comment takes {0} images at most",
+  "この画像は付けられません": "This image can't be attached",
+  "送っています…": "Sending…"
 };

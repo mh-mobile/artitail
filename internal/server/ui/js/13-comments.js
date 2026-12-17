@@ -17,7 +17,8 @@ function renderCm() {
       el("span", { id: "cm-delivery-" + c.id, className: "pill", hidden: true }),
       ...(c.done_in ? [el("span", { className: "pill ok", textContent: t("v{0} で対応", c.done_in) })] : []),
       el("span", { className: "when", textContent: ago(c.created) })),
-    el("p", { className: "cm-t", textContent: c.text }),
+    ...(c.text ? [el("p", { className: "cm-t", textContent: c.text })] : []),
+    ...(c.images ? [cmThumbs(a.id, c)] : []),
     ...(a.versions.find(v => v.version === c.done_in)?.change_note ? [el("p", { className: "cm-note", textContent: t("v{0} の変更説明：{1}", c.done_in, a.versions.find(v => v.version === c.done_in).change_note) })] : []),
     el("div", { className: "cm-a" },
       el("button", { type: "button", disabled: cmBusy.has(c.id), textContent: t(c.done_in ? "未対応に戻す" : "対応済みにする"), onclick: () => cmAct(c, "PATCH", { done: !c.done_in }) }),
@@ -135,12 +136,55 @@ function cmOnShow() {
   if (on) $("#cm-on span").textContent = t("{0} へのコメントになります", bdSpot(on, bd.read)); // named as in the version it is about, not as the draft has it
 }
 $("#cm-on button").addEventListener("click", () => { cmOff = cmKey(cmSelected()); cmOnShow(); });
+// A comment's pictures, small; one clicked is seen whole, with the others beside it
+function cmThumbs(id, c) {
+  const imgs = Array.from({ length: c.images }, (_, i) => el("img", { src: `/api/artifacts/${encodeURIComponent(id)}/comments/${c.id}/images/${i + 1}`, alt: t("画像 {0}", i + 1), loading: "lazy" }));
+  return el("div", { className: "cm-i" }, ...imgs.map((img, i) => el("button", { type: "button", title: t("大きく見る"), onclick: () => viewPhotos(i, imgs) }, img)));
+}
+// Pictures for the comment being written, till it is sent: by artifact, as its text is (drafts)
+const cmPics = new Map(), cmPicsMax = 4;
+function cmPicsShow() {
+  const id = idOf(aiFor), list = cmPics.get(id) || [];
+  $("#cm-pics").replaceChildren(...list.map((p, i) => el("span", {}, el("img", { src: p.url, alt: t("画像 {0}", i + 1) }),
+    el("button", { type: "button", textContent: "✕", ariaLabel: t("画像 {0} を外す", i + 1), onclick: () => { cmPics.set(id, (cmPics.get(id) || []).filter(x => x !== p)); cmPicsShow(); } }))));
+}
+// JPEG, which every agent's model reads, and a new picture: nothing of where a photo was taken goes with it.
+// A server's limit is 1.5 MB: 1.3M characters of base64 are under 1
+async function cmPicAdd(files) {
+  const id = idOf(aiFor);
+  for (const f of files) {
+    const { url } = (cmPics.get(id) || []).length < cmPicsMax ? await shrunkPic(f, [[1600, 0.85], [1100, 0.75], [1100, 0.5]], 1.3e6, false) : {};
+    const list = cmPics.get(id) || [];
+    if (list.length >= cmPicsMax) { alert(t("1 つのコメントに付けられる画像は {0} 枚までです", cmPicsMax)); break; }
+    if (!url) { alert(t("この画像は付けられません")); continue; }
+    cmPics.set(id, [...list, { url }]);
+    if (idOf(aiFor) === id) cmPicsShow();
+  }
+}
+$("#cm-pick").addEventListener("change", () => { const i = $("#cm-pick"), files = [...i.files]; i.value = ""; cmPicAdd(files); }); // the same one can be picked again
+// Text with a picture of itself (Excel, Word copy both) is pasted as text: lines of it
+$("#cm-q").addEventListener("paste", e => {
+  const pics = [...e.clipboardData?.files || []].filter(f => f.type.startsWith("image/"));
+  if (!pics.length || e.clipboardData.getData("text/plain").includes("\n")) return;
+  e.preventDefault();
+  cmPicAdd(pics);
+});
+// Dropped on the panel: the comment's, not a new artifact (10-add.js, which takes a drop anywhere else)
+for (const ev of ["dragenter", "dragleave", "dragover", "drop"]) $("#ai").addEventListener(ev, e => {
+  if ($("#ai").dataset.mode !== "cm" || !e.dataTransfer?.types.includes("Files")) return;
+  e.stopPropagation();
+  if (ev !== "dragleave") e.preventDefault();
+  if (ev === "drop") cmPicAdd([...e.dataTransfer.files]);
+});
 async function cmAdd() {
-  const text = $("#cm-q").value.trim(), key = aiFor, v = +key.split("/")[1], at = videoAt(), on = cmOn();
-  if (!text || !v || $("#cm-go").disabled) return;
+  const text = $("#cm-q").value.trim(), key = aiFor, v = +key.split("/")[1], at = videoAt(), on = cmOn(), pics = cmPics.get(idOf(key)) || [];
+  if (!text && !pics.length || !v || $("#cm-go").disabled) return;
   $("#cm-go").disabled = true;
+  if (pics.length) $("#ai-st").textContent = t("送っています…"); // a while, on a slow line
   try {
-    if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }), ...on })) {
+    if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) })) {
+      cmPics.set(idOf(key), (cmPics.get(idOf(key)) || []).filter(p => !pics.includes(p))); // one added meanwhile stays
+      cmPicsShow();
       if (idOf(aiFor) === idOf(key)) $("#cm-q").value = ""; else drafts.delete(idOf(key) + "#cm-q"); // sent: not kept as a draft
     }
   } finally { $("#cm-go").disabled = false; }

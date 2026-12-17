@@ -3221,6 +3221,66 @@
           }
         }
       }
+    },
+    "画像を付ける": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attach images"
+          }
+        }
+      }
+    },
+    "画像 %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image %lld"
+          }
+        }
+      }
+    },
+    "画像 %lld を外す": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove image %lld"
+          }
+        }
+      }
+    },
+    "大きく見る": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See it larger"
+          }
+        }
+      }
+    },
+    "1 つのコメントに付けられる画像は %lld 枚までです": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A comment takes %lld images at most"
+          }
+        }
+      }
+    },
+    "この画像は付けられません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This image can't be attached"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -121,7 +121,7 @@ func (a *App) visibleTo(r *http.Request, list []*store.Meta) []*store.Meta {
 }
 
 // botRoutes are all a bot may reach of the app host's API and MCP; the handlers keep it to what it made.
-var botRoutes = []string{"GET /api/artifacts", "GET /api/artifacts/{id}", "POST /api/artifacts", "PATCH /api/artifacts/{id}", "/mcp"}
+var botRoutes = []string{"GET /api/artifacts", "GET /api/artifacts/{id}", "POST /api/artifacts", "PATCH /api/artifacts/{id}", commentImageRoute, "/mcp"}
 
 // unknownDevice answers 503 when the lookup failed: a real device, bot or person, always has a node id.
 func unknownDevice(w http.ResponseWriter, r *http.Request, node string, bot bool) bool {
@@ -360,9 +360,14 @@ func readBy(w http.ResponseWriter, d time.Duration, read func() error) error {
 }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeBodyOf(w, r, v, 64<<10, bodyWait)
+}
+
+// decodeBodyOf is decodeBody for a body of up to max bytes, in up to wait.
+func decodeBodyOf(w http.ResponseWriter, r *http.Request, v any, max int64, wait time.Duration) bool {
 	var raw json.RawMessage
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	err := readBy(w, bodyWait, func() error { return dec.Decode(&raw) })
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, max))
+	err := readBy(w, wait, func() error { return dec.Decode(&raw) })
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return false
