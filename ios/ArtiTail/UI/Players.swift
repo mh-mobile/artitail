@@ -188,20 +188,55 @@ struct SoundView: View {
     let url: URL
     let title: String
     let playhead: Playhead
+    var script: URL? = nil // what is said, under the buttons
     @State private var sound: Sound?
+    @State private var lines: [ScriptLine] = []
     @State private var dragged: Double? // where the slider is held
 
     var body: some View {
+        VStack(spacing: 0) {
+            controls
+            if !lines.isEmpty {
+                Divider()
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+                            VStack(alignment: .leading, spacing: 2) {
+                                if !l.who.isEmpty { Text(l.who).font(l.text.isEmpty ? .headline : .caption.weight(.semibold)).foregroundStyle(l.text.isEmpty ? .primary : .secondary) }
+                                if !l.text.isEmpty { Text(l.text).textSelection(.enabled) }
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .frame(maxWidth: 680, alignment: .leading).padding(20)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .onAppear {
+            if sound == nil { sound = Sound(url, title: title) } // its first url: one saved meanwhile plays on
+            playhead.player = sound?.player
+        }
+        .onDisappear { sound?.player.pause() }
+        .task(id: script) {
+            guard let script, let (d, r) = try? await URLSession.artitail.data(from: script), (r as? HTTPURLResponse)?.statusCode == 200 else { return }
+            lines = scriptLines(String(decoding: d, as: UTF8.self))
+        }
+    }
+
+    private var controls: some View {
         // The player says where it is when asked: asked four times a second, nothing to observe
         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
             let item = sound?.player.currentItem
             let length = item.map { $0.duration.seconds }.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
             let at = min(dragged ?? sound?.player.currentTime().seconds ?? 0, length ?? 0)
             let playing = sound.map { $0.player.timeControlStatus != .paused } ?? false
-            VStack(spacing: 28) {
-                Image(systemName: Kind.audio.symbol)
-                    .font(.system(size: 64)).foregroundStyle(.tint)
-                    .accessibilityHidden(true)
+            VStack(spacing: lines.isEmpty ? 28 : 8) {
+                if lines.isEmpty { // else the room is the script's
+                    Image(systemName: Kind.audio.symbol)
+                        .font(.system(size: 64)).foregroundStyle(.tint)
+                        .accessibilityHidden(true)
+                }
                 if item?.status == .failed {
                     Text("再生できませんでした").foregroundStyle(.secondary)
                     ShareLink(item: url) { Text("開く・共有") }
@@ -221,7 +256,7 @@ struct SoundView: View {
                     }
                     HStack(spacing: 32) {
                         Button("15 秒戻る", systemImage: "gobackward.15") { sound?.skip(-Sound.step) }.font(.title)
-                        Button(playing ? "一時停止" : "再生", systemImage: playing ? "pause.circle.fill" : "play.circle.fill") { sound?.toggle() }.font(.system(size: 72))
+                        Button(playing ? "一時停止" : "再生", systemImage: playing ? "pause.circle.fill" : "play.circle.fill") { sound?.toggle() }.font(.system(size: lines.isEmpty ? 72 : 52))
                         Button("15 秒進む", systemImage: "goforward.15") { sound?.skip(Sound.step) }.font(.title)
                     }
                     .labelStyle(.iconOnly).buttonStyle(.plain).disabled(length == nil)
@@ -233,14 +268,9 @@ struct SoundView: View {
                     .accessibilityLabel(Text("再生速度"))
                 }
             }
-            .frame(maxWidth: 480).padding(.horizontal, 32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: 480).padding(.horizontal, 32).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, maxHeight: lines.isEmpty ? .infinity : nil)
         }
-        .onAppear {
-            if sound == nil { sound = Sound(url, title: title) } // its first url: one saved meanwhile plays on
-            playhead.player = sound?.player
-        }
-        .onDisappear { sound?.player.pause() }
     }
 }
 

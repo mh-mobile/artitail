@@ -139,7 +139,9 @@ function show() {
     case "HTML": case "Markdown": v = el("iframe", { src: url + (url.includes("?") ? "&keys" : "?keys"), title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"); break;
     // #t=0.1 makes iOS paint the first frame instead of a black box before play.
     case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
-    case "音声": v = el("div", { className: "empty audio" }, capsule("音声"), el("div", { textContent: ver.entry }), el("audio", { src: url, controls: true, preload: "metadata" })); break;
+    case "音声": v = el("div", { className: "empty audio" }, capsule("音声"), el("div", { textContent: ver.entry }), el("audio", { src: url, controls: true, preload: "metadata" }));
+      soundScript(v, a, ver);
+      break;
     case "画像": {
       // Several photos uploaded together: show them all, in order, not only the entry
       const imgs = ver.files.filter(f => kind(f) === "画像").sort(byName);
@@ -160,6 +162,15 @@ function show() {
     default: v = fileLink(url, ver.entry);
   }
   $("#body").replaceChildren(v);
+}
+
+// What is said in a sound, under its player
+async function soundScript(v, a, ver) {
+  const f = scriptFile(ver.files, ver.entry), text = f && await fetch(fileURL(a.id, ver.version, f)).then(r => r.ok ? r.text() : "").catch(() => "");
+  const lines = text ? scriptLines(text) : [];
+  if (!lines.length) return;
+  v.classList.add("said");
+  v.append(el("div", { className: "script", tabIndex: 0 }, ...lines.map(([who, words]) => el("p", {}, ...(who ? [el("b", { className: words ? "" : "h", textContent: who })] : []), ...(words ? [words] : [])))));
 }
 
 $("#retry").addEventListener("click", load);

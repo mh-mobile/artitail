@@ -77,4 +77,10 @@ assert.deepEqual(closedPut(409, true), [0, 'b'], 'refused: read again');
 ctx.canPut = true; ask(board, '#b'); els['#up-put'].checked = true; ctx.send();
 let stopped = false; xhrs.at(-1).abort = () => { stopped = true; }; upClose();
 assert.equal(stopped, true, 'closed while sending: stopped');
+// A sound's script: found among its files, its lines split by who says them (as the app's, ArtiTailTests scripts())
+const { scriptFile, scriptLines } = vm.runInNewContext(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const scriptFile = [\s\S]*?^const scriptLines = [\s\S]*?^\}\);$/m)[0] + '({ scriptFile, scriptLines })');
+for (const [files, want] of [[['README.md', 'script.txt'], 'script.txt'], [['script.txt', 'text/News.md'], 'text/News.md'], [['cover.webp', 'notes.md'], 'notes.md'], [['a.md', 'b.md'], null], [[], null]])
+  assert.equal(scriptFile(['news.mp3', ...files], 'news.mp3'), want);
+assert.equal(JSON.stringify(scriptLines('# 今日\n\n**Muse**: こんにちは\r\nアレックス：はい\n---\n時刻は 12:30 です\nhttps://a.example/x\nただの行')),
+  JSON.stringify([['今日', ''], ['Muse', 'こんにちは'], ['アレックス', 'はい'], ['', '時刻は 12:30 です'], ['', 'https://a.example/x'], ['', 'ただの行']]));
 console.log('Add dialog: opens with nothing open, a board said to be replaced, このボードに置く offered and refused passed.');

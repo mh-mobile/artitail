@@ -1687,3 +1687,14 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
 
     #expect(await Pic.make(Data("not a picture".utf8)) == nil)
 }
+
+/// A sound's script: found among its files, its lines split by who says them
+@Test func scripts() {
+    #expect(scriptFile(["news.mp3", "README.md", "script.txt"], of: "news.mp3") == "script.txt")
+    #expect(scriptFile(["news.mp3", "script.txt", "text/News.md"], of: "news.mp3") == "text/News.md")
+    #expect(scriptFile(["news.mp3", "cover.webp", "notes.md"], of: "news.mp3") == "notes.md")
+    #expect(scriptFile(["news.mp3", "a.md", "b.md"], of: "news.mp3") == nil && scriptFile(["news.mp3"], of: "news.mp3") == nil)
+    #expect(scriptLines("# 今日\n\n**Muse**: こんにちは\r\nアレックス：はい\n---\n時刻は 12:30 です\nhttps://a.example/x\nただの行") == [
+        ScriptLine(who: "今日"), ScriptLine(who: "Muse", text: "こんにちは"), ScriptLine(who: "アレックス", text: "はい"),
+        ScriptLine(text: "時刻は 12:30 です"), ScriptLine(text: "https://a.example/x"), ScriptLine(text: "ただの行")])
+}

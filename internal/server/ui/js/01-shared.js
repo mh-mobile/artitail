@@ -61,6 +61,17 @@ $("[data-icon=search]").innerHTML = ICONS.search;
 
 const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], 音声: ["audio", "#ec4899"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], ボード: ["board", "#f59e0b"], ホワイトボード: ["whiteboard", "#14b8a6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
 const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.(mp3|m4a|wav|aac)$/i.test(f) ? "音声" : /\.pdf$/i.test(f) ? "PDF" : /\.(md|markdown)$/i.test(f) ? "Markdown" : /\.canvas$/i.test(f) ? "ボード" : /\.ink$/i.test(f) ? "ホワイトボード" : /\.(png|jpe?g|gif|webp|svg|heic|heif|avif)$/i.test(f) ? "画像" : "ファイル";
+// The text read aloud in a sound, among its version's files: the one named as the sound or as a script, else the only
+// text there is (the app's scriptFile)
+const scriptFile = (files, sound) => {
+  const stem = f => f.split("/").pop().replace(/\.[^.]*$/, "").toLowerCase(), texts = files.filter(f => /\.(md|markdown|txt)$/i.test(f));
+  return texts.find(f => stem(f) === stem(sound)) || texts.find(f => /script|narration|台本|原稿/.test(stem(f))) || (texts.length === 1 ? texts[0] : null);
+};
+// Its lines, "Name: words" split ([who, words]; a heading has no words), Markdown's marks off
+const scriptLines = s => s.slice(0, 200_000).split(/\r?\n/).map(l => l.replaceAll("**", "").trim()).filter(l => /[^-*_]/.test(l)).map(l => {
+  const h = l.match(/^#{1,6}\s+(.+)$/), m = l.match(/^([^:：]{0,19}[^:：\d\s])[:：]\s*([^/\s].*)$/);
+  return h ? [h[1], ""] : m ? [m[1], m[2]] : ["", l];
+});
 // A file as a link to open it (a kind the viewer doesn't show, or a photo this browser can't draw, such as HEIC off Apple)
 const fileLink = (url, name, k = "ファイル") => el("div", { className: "empty" }, capsule(k), el("a", { href: url, textContent: name, target: "_blank", rel: "noopener", style: "color:var(--link)" }));
 // Each kind's color is a variable of the page: the owner's (settings, kindColors) or KINDS', and a change repaints every icon

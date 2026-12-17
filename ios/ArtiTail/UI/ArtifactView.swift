@@ -289,7 +289,8 @@ private struct Content: View {
         case .whiteboard:
             WhiteboardView(id: id, ver: ver, latest: latest, toLatest: toLatest)
         case .audio:
-            SoundView(url: library.saved.local(id, ver.version) ?? url, title: title, playhead: playhead).id("\(id)/\(ver.version)")
+            SoundView(url: library.saved.local(id, ver.version) ?? url, title: title, playhead: playhead,
+                      script: scriptFile(ver.files, of: ver.entry).map { fileURL(files, id, ver.version, $0) }).id("\(id)/\(ver.version)")
         case .video:
             VideoView(url: library.saved.local(id, ver.version) ?? url, playhead: playhead).id("\(id)/\(ver.version)") // saved here: from the phone
                 .ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture
