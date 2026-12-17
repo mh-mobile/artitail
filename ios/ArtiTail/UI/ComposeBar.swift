@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// Writing at the bottom of a sheet, as Messages: a glass field that grows to five lines, and a round button beside it
+/// Writing at the bottom of a sheet, as Messages: a glass field that grows up to `lines`, then scrolls, and a round button beside it
 struct ComposeBar<Action: View>: View {
     @Binding var text: String
     let prompt: Text
+    var lines = 1...5
     @ViewBuilder let action: Action
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(text: $text, prompt: prompt, axis: .vertical) { prompt }
-                .lineLimit(1...5)
+                .lineLimit(lines)
                 .padding(.horizontal, 14).padding(.vertical, 9)
                 .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20))
             action

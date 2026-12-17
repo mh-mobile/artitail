@@ -385,9 +385,12 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #cmt .n[hidden] { display:none; }
 .m .cmn { flex:none; display:inline-flex; align-items:center; gap:2px; color:var(--accent); }
 .m .cmn .ic svg { width:13px; height:13px; }
-#ai .aif { display:flex; gap:8px; padding:10px 12px 12px; border-top:1px solid var(--line); }
-#ai-q, #cm-q { flex:1; min-height:40px; max-height:120px; resize:none; padding:9px 10px; border:0; border-radius:8px; background:var(--fill); color:var(--fg); font:inherit; font-size:16px; }
-#ai-go, #cm-go { padding:0 14px; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; }
+#ai .aif { display:flex; align-items:flex-end; gap:8px; padding:10px 12px 12px; border-top:1px solid var(--line); }
+#ai-q, #cm-q { flex:1; min-width:0; min-height:40px; max-height:120px; field-sizing:content; resize:none; padding:9px 10px; border:0; border-radius:8px; background:var(--fill); color:var(--fg); font:inherit; font-size:16px; }
+/* A comment is often a few lines: three to start with, six at most, then it scrolls (the comments above stay in view) */
+#cm-q { min-height:88px; max-height:160px; }
+@media (max-height: 500px) { #cm-q { min-height:40px; max-height:88px; } }
+#ai-go, #cm-go { height:40px; padding:0 14px; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; }
 /* A video ends where the panel starts, so its controls stay in view (--aih: the panel's height, set by the script, panelVars) */
 @media (min-width: 641px) { /* left of the open panel, above it when folded */
   body:has(#ai[open]) #body:has(video) { padding-bottom:calc(var(--aih, 0px) + var(--gap) + 8px); }

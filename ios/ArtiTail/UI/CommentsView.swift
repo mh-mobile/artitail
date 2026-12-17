@@ -203,7 +203,7 @@ struct CommentsView: View {
     }
 
     private var composeBar: some View {
-        ComposeBar(text: $text, prompt: Text("v\(shown) へのコメント（次の版への要望）")) {
+        ComposeBar(text: $text, prompt: Text("v\(shown) へのコメント（次の版への要望）"), lines: 3...6) {
             RoundButton(symbol: "arrow.up", label: "送る") {
                 let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 sending = true
