@@ -146,7 +146,8 @@ async function cmAdd() {
   } finally { $("#cm-go").disabled = false; }
 }
 $("#cm-go").addEventListener("click", cmAdd);
-$("#cm-q").addEventListener("keydown", e => { if (enter(e) && !e.shiftKey) { e.preventDefault(); cmAdd(); } });
+// On a phone Enter is a new line, as in the app (there is no Shift+Enter there): 付ける sends
+$("#cm-q").addEventListener("keydown", e => { if (enter(e) && !e.shiftKey && !matchMedia("(pointer: coarse)").matches) { e.preventDefault(); cmAdd(); } });
 // What to tell the agent: only the id (nothing the publisher wrote); it reads the comments itself.
 // On a phone it goes to the share sheet (to the agent's app), elsewhere to the clipboard: the button says which
 const cmSheet = matchMedia("(pointer: coarse)").matches && !!navigator.share;
