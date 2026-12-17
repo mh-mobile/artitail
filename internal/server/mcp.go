@@ -37,7 +37,7 @@ type PublishIn struct {
 	Description string   `json:"description,omitempty" jsonschema:"one or two sentences: what it is, which project or task produced it. With id: omit to keep the current one"`
 	Tags        []string `json:"tags,omitempty" jsonschema:"tags such as the kind (slides, video, report, diagram). With id: omit to keep the current ones"`
 	Project     string   `json:"project" jsonschema:"the git repository you are working in (how to get it: see the tool description); empty string outside a repository. Ignored when id is given"`
-	Entry       string   `json:"entry,omitempty" jsonschema:"file opened by the viewer; defaults to a board (.canvas), else index.html, else a page, a video, a PDF, Markdown or the first photo, in that order (with keep_files: the previous version's)"`
+	Entry       string   `json:"entry,omitempty" jsonschema:"file opened by the viewer; defaults to a board (.canvas), else index.html, else a page, a video, a sound, a PDF, Markdown or the first photo, in that order (with keep_files: the previous version's)"`
 	Files       []FileIn `json:"files" jsonschema:"the files of this version. With id, a new version has only these: the previous version's files left out are dropped, unless keep_files"`
 	KeepFiles   bool     `json:"keep_files,omitempty" jsonschema:"with id: also keep the previous version's files not in files (send only what changed; a file sent replaces the one of the same name)"`
 	Resolves    []string `json:"resolves,omitempty" jsonschema:"with id: the ids of the open comments (get_artifact's comments) this version addresses"`
