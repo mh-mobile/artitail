@@ -72,6 +72,7 @@ struct AskView: View {
     let id: String
     let version: Int
     let playhead: Playhead?
+    @FocusState private var typing: Bool
     @State private var q = ""
 
     var body: some View {
@@ -111,6 +112,8 @@ struct AskView: View {
                             .disabled(q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
+                .focused($typing)
+                .onChange(of: typing) { if typing { playhead?.player?.pause() } } // as the page: the moment it is about stays
             }
             .navigationTitle("AI に聞く")
             .navigationBarTitleDisplayMode(.inline)

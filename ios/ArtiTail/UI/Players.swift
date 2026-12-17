@@ -1,4 +1,5 @@
 import AVKit
+import MediaPlayer
 import SwiftUI
 import WebKit
 
@@ -157,7 +158,8 @@ final class AppPage: WKWebView {
     }
 }
 
-/// The system's player: full screen, AirPlay, and picture in picture (the app goes on in the background)
+/// The system's player: full screen, AirPlay, and picture in picture (the app goes on in the background). It keeps
+/// its first url (one saved for offline meanwhile plays on): another video is another view (id)
 struct VideoView: UIViewControllerRepresentable {
     let url: URL
     let playhead: Playhead
@@ -172,12 +174,132 @@ struct VideoView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ c: AVPlayerViewController, context: Context) {
-        if (c.player?.currentItem?.asset as? AVURLAsset)?.url != url { c.player = AVPlayer(url: url) }
         playhead.player = c.player
     }
 
     static func dismantleUIViewController(_ c: AVPlayerViewController, coordinator: ()) {
         c.player?.pause()
+    }
+}
+
+/// A sound (a spoken summary, a voice memo): its buttons always in view, where the system's player shows them only
+/// after a tap. It plays on with the screen locked, with the lock screen's own buttons.
+struct SoundView: View {
+    let url: URL
+    let title: String
+    let playhead: Playhead
+    @State private var sound: Sound?
+    @State private var dragged: Double? // where the slider is held
+
+    var body: some View {
+        // The player says where it is when asked: asked four times a second, nothing to observe
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            let item = sound?.player.currentItem
+            let length = item.map { $0.duration.seconds }.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+            let at = min(dragged ?? sound?.player.currentTime().seconds ?? 0, length ?? 0)
+            let playing = sound.map { $0.player.timeControlStatus != .paused } ?? false
+            VStack(spacing: 28) {
+                Image(systemName: Kind.audio.symbol)
+                    .font(.system(size: 64)).foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+                if item?.status == .failed {
+                    Text("再生できませんでした").foregroundStyle(.secondary)
+                    ShareLink(item: url) { Text("開く・共有") }
+                } else {
+                    VStack(spacing: 4) {
+                        Slider(value: Binding(get: { at }, set: { dragged = $0 }), in: 0...(length ?? 1)) { Text("再生位置") } onEditingChanged: { held in
+                            if !held, let to = dragged { sound?.seek(to) { dragged = nil } }
+                        }
+                        .disabled(length == nil)
+                        .accessibilityValue(Text(mmss(at)))
+                        HStack {
+                            Text(mmss(at))
+                            Spacer()
+                            Text(length.map(mmss) ?? "–:––")
+                        }
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 32) {
+                        Button("15 秒戻る", systemImage: "gobackward.15") { sound?.skip(-Sound.step) }.font(.title)
+                        Button(playing ? "一時停止" : "再生", systemImage: playing ? "pause.circle.fill" : "play.circle.fill") { sound?.toggle() }.font(.system(size: 72))
+                        Button("15 秒進む", systemImage: "goforward.15") { sound?.skip(Sound.step) }.font(.title)
+                    }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).disabled(length == nil)
+                    Menu {
+                        Picker("再生速度", selection: Binding(get: { sound?.player.defaultRate ?? 1 }, set: { sound?.rate($0) })) {
+                            ForEach([0.75, 1, 1.25, 1.5, 2] as [Float], id: \.self) { Text(verbatim: "\($0.formatted())×").tag($0) }
+                        }
+                    } label: { Text(verbatim: "\((sound?.player.defaultRate ?? 1).formatted())×").monospacedDigit().frame(minWidth: 60, minHeight: 44) }
+                    .accessibilityLabel(Text("再生速度"))
+                }
+            }
+            .frame(maxWidth: 480).padding(.horizontal, 32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear {
+            if sound == nil { sound = Sound(url, title: title) } // its first url: one saved meanwhile plays on
+            playhead.player = sound?.player
+        }
+        .onDisappear { sound?.player.pause() }
+    }
+}
+
+/// A sound being played, and what the lock screen says and does of it
+@MainActor final class Sound {
+    static let step = 15.0
+    let player: AVPlayer
+    private let session: MPNowPlayingSession
+
+    init(_ url: URL, title: String) {
+        let item = AVPlayerItem(url: url)
+        item.audioTimePitchAlgorithm = .timeDomain // a voice, also when faster
+        item.nowPlayingInfo = [MPMediaItemPropertyTitle: title]
+        player = AVPlayer(playerItem: item)
+        session = MPNowPlayingSession(players: [player])
+        session.automaticallyPublishesNowPlayingInfo = true
+        let c = session.remoteCommandCenter
+        on(c.playCommand) { $0.play() }
+        on(c.pauseCommand) { $0.player.pause() }
+        on(c.togglePlayPauseCommand) { $0.toggle() }
+        c.skipForwardCommand.preferredIntervals = [NSNumber(value: Sound.step)]
+        c.skipBackwardCommand.preferredIntervals = [NSNumber(value: Sound.step)]
+        on(c.skipForwardCommand) { $0.skip(Sound.step) }
+        on(c.skipBackwardCommand) { $0.skip(-Sound.step) }
+        c.changePlaybackPositionCommand.addTarget { [weak self] e in
+            guard let to = (e as? MPChangePlaybackPositionCommandEvent)?.positionTime else { return .commandFailed }
+            Task { @MainActor in self?.seek(to) }
+            return .success
+        }
+    }
+
+    private func on(_ c: MPRemoteCommand, _ f: @escaping @MainActor @Sendable (Sound) -> Void) {
+        c.addTarget { [weak self] _ in
+            Task { @MainActor in if let self { f(self) } }
+            return .success
+        }
+    }
+
+    func toggle() { player.timeControlStatus == .paused ? play() : player.pause() }
+
+    /// From its start again, once it has ended
+    func play() {
+        session.becomeActiveIfPossible { _ in }
+        if let d = player.currentItem?.duration.seconds, d.isFinite, player.currentTime().seconds >= d - 0.1 { player.seek(to: .zero) }
+        player.play()
+    }
+
+    func rate(_ r: Float) {
+        player.defaultRate = r
+        if player.timeControlStatus != .paused { player.rate = r }
+    }
+
+    func skip(_ by: Double) { seek(player.currentTime().seconds + by) }
+
+    func seek(_ to: Double, done: @escaping @MainActor @Sendable () -> Void = {}) {
+        let end = player.currentItem?.duration.seconds ?? 0
+        player.seek(to: CMTime(seconds: max(0, end.isFinite ? min(to, end) : to), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in
+            Task { @MainActor in done() }
+        }
     }
 }
 

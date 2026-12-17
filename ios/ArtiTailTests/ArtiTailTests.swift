@@ -49,6 +49,7 @@ import UniformTypeIdentifiers
     #expect(Kind(of: "a/Index.HTML") == .html)
     #expect(Kind(of: "x.mov") == .video)
     #expect(Kind(of: "notes.md") == .doc)
+    #expect(Kind(of: "News.MP3") == .audio && Kind(of: "memo.m4a") == .audio && Kind(of: "x.wav") == .audio)
     #expect(Kind(of: "plan.Canvas") == .board)
     #expect(Kind(of: "p.heic") == .image)
     #expect(Kind(of: "data.csv") == .file)

@@ -95,6 +95,8 @@ func kindWords(entry string) string {
 		return "html"
 	case slices.Contains([]string{".mp4", ".mov", ".m4v", ".webm"}, e):
 		return "動画 video"
+	case store.IsAudio(entry):
+		return "音声 audio"
 	case e == ".pdf":
 		return "pdf"
 	case e == ".md" || e == ".markdown":

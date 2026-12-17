@@ -893,7 +893,7 @@ func pickEntry(want string, files []string) string {
 		case IsInk(f):
 			return 2
 		}
-		for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg .heic .heif .avif"} {
+		for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".mp3 .m4a .wav .aac", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg .heic .heif .avif"} {
 			if strings.Contains(exts+" ", strings.ToLower(path.Ext(f))+" ") && path.Ext(f) != "" {
 				return 3 + i
 			}

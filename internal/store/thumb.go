@@ -40,6 +40,11 @@ func VideoDemux(name string) string {
 	return map[string]string{".mp4": "mov", ".mov": "mov", ".m4v": "mov", ".webm": "matroska"}[strings.ToLower(path.Ext(name))]
 }
 
+// IsAudio: a sound the viewer plays (the page's kind(), the app's Kind).
+func IsAudio(name string) bool {
+	return slices.Contains([]string{".mp3", ".m4a", ".wav", ".aac"}, strings.ToLower(path.Ext(name)))
+}
+
 // The decoders ffmpeg may run: what phones, browsers and common tools record. Anyone on the tailnet can upload,
 // and every other decoder ffmpeg has is attack surface (a video in another codec gets no thumbnail).
 // Decoder names, not codecs: AV1 is decoded by libdav1d, VP8/VP9 maybe by libvpx.

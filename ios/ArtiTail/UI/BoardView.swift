@@ -1054,6 +1054,8 @@ private struct OpenedFileSheet: View {
                 switch Kind(of: file.name) {
                 case .video where !file.name.lowercased().hasSuffix(".webm"): // AVPlayer plays no WebM; the page does
                     VideoView(url: file.url, playhead: playhead)
+                case .audio:
+                    SoundView(url: file.url, title: file.title ?? file.name, playhead: playhead)
                 case .file:
                     ContentUnavailableView {
                         Label(file.title ?? file.name, systemImage: Kind.file.symbol)

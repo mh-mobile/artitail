@@ -291,7 +291,7 @@ func add(z *zip.Writer, name string, mod time.Time, write func(io.Writer) error)
 	method := zip.Deflate
 	// Photos, videos and PDFs are compressed already: deflating them only costs time (minutes for videos)
 	switch strings.ToLower(filepath.Ext(name)) {
-	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".mp4", ".mov", ".m4v", ".webm", ".pdf", ".zip":
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".mp4", ".mov", ".m4v", ".webm", ".mp3", ".m4a", ".aac", ".pdf", ".zip":
 		method = zip.Store
 	}
 	w, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: method, Modified: mod})

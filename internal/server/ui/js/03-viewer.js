@@ -139,6 +139,7 @@ function show() {
     case "HTML": case "Markdown": v = el("iframe", { src: url + (url.includes("?") ? "&keys" : "?keys"), title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"); break;
     // #t=0.1 makes iOS paint the first frame instead of a black box before play.
     case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
+    case "音声": v = el("div", { className: "empty audio" }, capsule("音声"), el("div", { textContent: ver.entry }), el("audio", { src: url, controls: true, preload: "metadata" })); break;
     case "画像": {
       // Several photos uploaded together: show them all, in order, not only the entry
       const imgs = ver.files.filter(f => kind(f) === "画像").sort(byName);

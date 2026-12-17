@@ -6,7 +6,7 @@
 
 **A private home for everything your AI agents create.**
 
-- It lives on your tailnet only: HTML pages, videos, PDFs, slides, Markdown and boards stay on your own Mac, and nothing is public unless you make a share link.
+- It lives on your tailnet only: HTML pages, videos, audio, PDFs, slides, Markdown and boards stay on your own Mac, and nothing is public unless you make a share link.
 - Agents publish and revise over MCP (or plain HTTP) and get back a viewer URL; you browse on desktop or iPhone.
 - Every version is kept. Ask Claude about what you're looking at (even one moment of a video), leave comments for the next version, or share one version by link.
 

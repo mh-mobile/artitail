@@ -89,6 +89,7 @@ const EN = {
   "完了にした成果物はありません": "No artifacts marked done",
   "ほかはすべて完了です": "Everything else is done",
   "動画": "Video",
+  "音声": "Audio",
   "画像": "Image",
   "ボード": "Board",
   "ファイル": "File",

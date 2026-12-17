@@ -104,7 +104,7 @@ struct ListView: View {
             }
             if !library.saved.items.isEmpty { // watched away from the Mac
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSaved = true } label: { Label("保存した動画", systemImage: "arrow.down.circle") }
+                    Button { showSaved = true } label: { Label("保存した動画・音声", systemImage: "arrow.down.circle") }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -278,7 +278,7 @@ struct ListView: View {
                     Label("読み込めませんでした", systemImage: "wifi.exclamationmark")
                 } description: { Text(why) } actions: {
                     Button("もう一度") { Task { await library.refresh() } }
-                    if !library.saved.items.isEmpty { Button("保存した動画を見る") { showSaved = true } }
+                    if !library.saved.items.isEmpty { Button("保存した動画・音声を開く") { showSaved = true } }
                 }
             case .loaded:
                 if library.shown != filter {

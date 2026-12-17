@@ -26,7 +26,8 @@ $("#set-ask").addEventListener("change", async e => {
 });
 // The moment of the video shown (for a question about it): never the very end, which has no frame to show.
 // Typing holds it: focusing the field pauses the video.
-const videoAt = () => { const v = $("#body video"); return v && v.readyState >= 1 && isFinite(v.duration) ? Math.max(0, Math.min(v.currentTime, v.duration - 0.25)) : null; };
+const player = () => $("#body video, #body audio"); // or of the sound
+const videoAt = () => { const v = player(); return v && v.readyState >= 1 && isFinite(v.duration) ? Math.max(0, Math.min(v.currentTime, v.duration - 0.25)) : null; };
 const mmss = t => { t = Math.floor(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`; };
 function aiPlace() {
   const at = videoAt();
@@ -34,7 +35,7 @@ function aiPlace() {
   $("#cm-q").placeholder = at === null ? t("この版へのコメント") : t("{0} へのコメント", mmss(at));
 }
 for (const ev of ["timeupdate", "seeked", "loadedmetadata", "emptied"]) $("#body").addEventListener(ev, aiPlace, true); // they don't bubble
-for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("focus", () => { $("#body video")?.pause(); aiPlace(); });
+for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("focus", () => { player()?.pause(); aiPlace(); });
 // Unsent text belongs to the artifact it was typed on: kept for it, never sent about another one. A new version
 // keeps it (a comment is for the next version anyway).
 const drafts = new Map();

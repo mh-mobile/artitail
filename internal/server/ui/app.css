@@ -152,6 +152,8 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .when { align-self:start; margin-top:2px; color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .empty { margin:auto; color:var(--muted); padding:32px 24px; text-align:center; display:grid; gap:12px; justify-items:center; }
 .empty .openbtn { margin-top:4px; padding:12px 22px; border-radius:12px; background:var(--accent); color:#fff; font-weight:600; text-decoration:none; }
+.empty.audio { width:min(560px, 100%); }
+.empty.audio > :not(.lead) { width:100%; overflow-wrap:anywhere; }
 .empty.pdf { overflow:auto; }
 .empty.pdf img { display:block; max-width:100%; max-height:58dvh; background:#fff; border-radius:6px; box-shadow:var(--card-shadow); }
 .empty .lead { width:52px; height:52px; border-radius:14px; }
@@ -407,15 +409,15 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #ai-go, #cm-go { height:40px; padding:0 14px; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; }
 /* A video ends where the panel starts, so its controls stay in view (--aih: the panel's height, set by the script, panelVars) */
 @media (min-width: 641px) { /* left of the open panel, above it when folded */
-  body:has(#ai[open]) #body:has(video) { padding-bottom:calc(var(--aih, 0px) + var(--gap) + 8px); }
-  body:has(#ai[open]:not(.min)) #body:has(video) { padding:0 calc(380px + 16px) 0 0; }
+  body:has(#ai[open]) #body:has(video, audio) { padding-bottom:calc(var(--aih, 0px) + var(--gap) + 8px); }
+  body:has(#ai[open]:not(.min)) #body:has(video, audio) { padding:0 calc(380px + 16px) 0 0; }
 }
 @media (max-width: 640px) {
   #ai { inset:auto 0 0 0; width:100%; height:min(70dvh, calc(100dvh - var(--vhb, 0px))); border-radius:var(--r-card) var(--r-card) 0 0; }
   #ai .aif, #ai.min .aih { padding-bottom:calc(12px + env(safe-area-inset-bottom)); }
   /* A video stays in view above the sheet: asking about the moment means seeing it */
-  body:has(#body video) #ai { height:min(55dvh, calc(100dvh - var(--vhb, 0px))); }
-  body:has(#ai[open]) #body:has(video) { padding-bottom:var(--aih, 0px); }
+  body:has(#body :is(video, audio)) #ai { height:min(55dvh, calc(100dvh - var(--vhb, 0px))); }
+  body:has(#ai[open]) #body:has(video, audio) { padding-bottom:var(--aih, 0px); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 /* A board (14-board.js): its plane moved and scaled as one; its nodes and edges in the board's own units (--k: its scale) */

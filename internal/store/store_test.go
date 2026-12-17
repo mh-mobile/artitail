@@ -39,6 +39,7 @@ func TestPickEntry(t *testing.T) {
 		"docs/r.html": {"assets/a.png", "docs/r.html"},
 		"README.md":   {"shot.png", "README.md"},
 		"demo.mp4":    {"README.md", "demo.mp4"},
+		"news.mp3":    {"cover.jpg", "news.mp3", "script.md"}, // with its script, which Ask AI reads
 		// Several photos: the first the viewer shows, numbers by value; and the image kinds of phones
 		"image-2.png":  {"image-10.png", "image-2.png"},
 		"image.jpg":    {"image-2.jpg", "image.jpg"},

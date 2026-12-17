@@ -25,7 +25,7 @@ import (
 // askInput is the one stream-json message claude reads: a note from ArtiTail, then everything the publisher
 // wrote (title, description, tags, file names, the files) between markers it can't guess, the image or PDF
 // itself, the earlier turns and the question. Besides the entry, the version's other text files go (the code
-// a video was made from, say), within one budget. at: the second of the video the person is looking at, if any.
+// a video was made from, say), within one budget. at: the second of the video the person is looking at (or of the sound), if any.
 func (a *App) askInput(ctx context.Context, m *store.Meta, ver store.VersionInfo, q string, hist []askTurn, at *float64) ([]byte, error) {
 	f, err := a.Store.Open(m.ID, ver.Version, ver.Entry)
 	if err != nil {
@@ -50,7 +50,7 @@ func (a *App) askInput(ctx context.Context, m *store.Meta, ver store.VersionInfo
 	var media []any
 	seen := false // claude gets what's on the screen
 	left := askMaxText
-	video := store.VideoDemux(ver.Entry) != ""
+	video, audio := store.VideoDemux(ver.Entry) != "", store.IsAudio(ver.Entry)
 	switch {
 	case store.IsInk(ver.Entry): // a whiteboard: its picture, not its points
 		b := inkPNG(f, 1568)
@@ -95,6 +95,8 @@ func (a *App) askInput(ctx context.Context, m *store.Meta, ver store.VersionInfo
 				map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/jpeg", "data": base64.StdEncoding.EncodeToString(b)}}}
 		}
 		note.WriteString("字幕（.vtt・.srt）や台本があれば、その時刻の前後を手がかりにしてください。\n")
+	case audio && at != nil:
+		fmt.Fprintf(&note, "画面に出ているのは音声で、利用者はいま %s のあたりを聞いています。音声は渡せません。\n字幕（.vtt・.srt）や台本があれば、その時刻の前後を手がかりにしてください。\n", timecode(*at))
 	default:
 		markup := kind == "text/html" || kind == "image/svg+xml"
 		n := askMaxText
@@ -143,8 +145,8 @@ func (a *App) askInput(ctx context.Context, m *store.Meta, ver store.VersionInfo
 			cands = append(cands, p)
 		}
 	}
-	first := func(p string) int { // asked about a moment of a video: its subtitles first, wherever they are
-		if e := strings.ToLower(path.Ext(p)); video && at != nil && (e == ".vtt" || e == ".srt") {
+	first := func(p string) int { // asked about a moment of a video or a sound: its subtitles first, wherever they are
+		if e := strings.ToLower(path.Ext(p)); (video || audio) && at != nil && (e == ".vtt" || e == ".srt") {
 			return 0
 		}
 		return 1

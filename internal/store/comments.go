@@ -24,7 +24,7 @@ import (
 type Comment struct {
 	ID      string    `json:"id"`
 	Version int       `json:"version" jsonschema:"the version it was written on"`
-	At      *float64  `json:"at,omitempty" jsonschema:"seconds into the video it's about"`
+	At      *float64  `json:"at,omitempty" jsonschema:"seconds into the video or sound it's about"`
 	Node    string    `json:"node,omitempty" jsonschema:"the id of the board node it's about (in that version's .canvas)"`
 	Edge    string    `json:"edge,omitempty" jsonschema:"the id of the board edge it's about (in that version's .canvas)"`
 	Text    string    `json:"text"`
@@ -199,7 +199,7 @@ func (s *Store) AddComment(id string, v int, on Spot, text, by string, images ..
 		if v < 1 || !ok {
 			return ErrNotFound
 		}
-		if VideoDemux(ver.Entry) == "" {
+		if VideoDemux(ver.Entry) == "" && !IsAudio(ver.Entry) {
 			on.At = nil
 		}
 		if !IsBoard(ver.Entry) {

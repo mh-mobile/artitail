@@ -126,13 +126,14 @@ struct Hit: Sendable, Decodable, Hashable {
 
 /// What a file is, by its name: as the page's kind() (ui/js/01-shared.js)
 enum Kind: String, Sendable, CaseIterable {
-    case html, video, pdf, doc, board, whiteboard, image, file
+    case html, video, audio, pdf, doc, board, whiteboard, image, file
 
     init(of name: String) {
         let ext = (name as NSString).pathExtension.lowercased()
         switch ext {
         case "html", "htm": self = .html
         case "mp4", "mov", "m4v", "webm": self = .video
+        case "mp3", "m4a", "wav", "aac": self = .audio
         case "pdf": self = .pdf
         case "md", "markdown": self = .doc
         case "canvas": self = .board
@@ -142,11 +143,15 @@ enum Kind: String, Sendable, CaseIterable {
         }
     }
 
+    /// Has a moment shown or heard (a comment, a question is about it), and can be kept for offline
+    var plays: Bool { self == .video || self == .audio }
+
     /// The page's default colors (KINDS); the owner's from settings win
     var defaultColor: String {
         switch self {
         case .html: "#ff6b3d"
         case .video: "#8b5cf6"
+        case .audio: "#ec4899"
         case .pdf: "#e5484d"
         case .doc: "#3b82f6"
         case .board: "#f59e0b"
@@ -160,6 +165,7 @@ enum Kind: String, Sendable, CaseIterable {
         switch self {
         case .html: "chevron.left.forwardslash.chevron.right"
         case .video: "play.rectangle.fill"
+        case .audio: "waveform"
         case .pdf: "doc.richtext"
         case .doc: "doc.text"
         case .board: "rectangle.connected.to.line.below"
@@ -173,6 +179,7 @@ enum Kind: String, Sendable, CaseIterable {
         switch self {
         case .html: "HTML"
         case .video: String(localized: "動画")
+        case .audio: String(localized: "音声")
         case .pdf: "PDF"
         case .doc: "Markdown"
         case .board: String(localized: "ボード")

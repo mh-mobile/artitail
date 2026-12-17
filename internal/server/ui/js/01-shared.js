@@ -27,6 +27,7 @@ const ICONS = {
   video: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>`,
   pdf: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`,
   image: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 9"/></svg>`,
+  audio: `<svg ${P}><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>`,
   doc: `<svg ${P}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M8.5 17v-5l2 2.5 2-2.5v5M16 12v5m-1.5-1.5L16 17l1.5-1.5"/></svg>`,
   whiteboard: `<svg ${P}><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 14.5c1.5-3 3-4.5 4-3.5s-.5 3 1 3.5 2.5-2.5 5-4"/></svg>`,
   board: `<svg ${P}><rect x="3" y="4" width="8" height="6" rx="1.5"/><rect x="13" y="14" width="8" height="6" rx="1.5"/><path d="M11 7h3a3 3 0 0 1 3 3v4"/></svg>`,
@@ -58,8 +59,8 @@ const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = 
 for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#addv", "newver"], ["#reload", "reload"], ["#vreload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#unr", "unread"], ["#del", "trash"], ["#more", "more"], ["#ask", "sparkle"], ["#cmt", "comment"], ["#cm-pic", "image"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).prepend(icon(name)); // before a label (the ⋯ menu's)
 $("[data-icon=search]").innerHTML = ICONS.search;
 
-const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], ボード: ["board", "#f59e0b"], ホワイトボード: ["whiteboard", "#14b8a6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
-const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.pdf$/i.test(f) ? "PDF" : /\.(md|markdown)$/i.test(f) ? "Markdown" : /\.canvas$/i.test(f) ? "ボード" : /\.ink$/i.test(f) ? "ホワイトボード" : /\.(png|jpe?g|gif|webp|svg|heic|heif|avif)$/i.test(f) ? "画像" : "ファイル";
+const KINDS = { HTML: ["html", "#ff6b3d"], 動画: ["video", "#8b5cf6"], 音声: ["audio", "#ec4899"], PDF: ["pdf", "#e5484d"], Markdown: ["doc", "#3b82f6"], ボード: ["board", "#f59e0b"], ホワイトボード: ["whiteboard", "#14b8a6"], 画像: ["image", "#30a46c"], ファイル: ["file", "#8e8e93"] };
+const kind = f => /\.html?$/i.test(f) ? "HTML" : /\.(mp4|mov|m4v|webm)$/i.test(f) ? "動画" : /\.(mp3|m4a|wav|aac)$/i.test(f) ? "音声" : /\.pdf$/i.test(f) ? "PDF" : /\.(md|markdown)$/i.test(f) ? "Markdown" : /\.canvas$/i.test(f) ? "ボード" : /\.ink$/i.test(f) ? "ホワイトボード" : /\.(png|jpe?g|gif|webp|svg|heic|heif|avif)$/i.test(f) ? "画像" : "ファイル";
 // A file as a link to open it (a kind the viewer doesn't show, or a photo this browser can't draw, such as HEIC off Apple)
 const fileLink = (url, name, k = "ファイル") => el("div", { className: "empty" }, capsule(k), el("a", { href: url, textContent: name, target: "_blank", rel: "noopener", style: "color:var(--link)" }));
 // Each kind's color is a variable of the page: the owner's (settings, kindColors) or KINDS', and a change repaints every icon

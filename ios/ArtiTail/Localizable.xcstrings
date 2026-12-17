@@ -2280,46 +2280,6 @@
         }
       }
     },
-    "保存した動画": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saved videos"
-          }
-        }
-      }
-    },
-    "保存した動画を見る": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Watch saved videos"
-          }
-        }
-      }
-    },
-    "保存した動画はありません": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No saved videos"
-          }
-        }
-      }
-    },
-    "動画の「その他」から「オフライン用に保存」で保存できます。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save one from a video's More menu with Save for offline."
-          }
-        }
-      }
-    },
     "v%lld・%@": {
       "localizations": {
         "en": {
@@ -3212,16 +3172,6 @@
         }
       }
     },
-    "保存していない下書きと、オフライン用に保存した動画は、この iPhone から消えます。サーバーの中身は消えず、アドレスを入れ直せば戻れます。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drafts you haven't saved and videos saved for offline are deleted from this iPhone. Nothing on the server is deleted; enter the address again to come back."
-          }
-        }
-      }
-    },
     "画像を付ける": {
       "localizations": {
         "en": {
@@ -3278,6 +3228,136 @@
           "stringUnit": {
             "state": "translated",
             "value": "This image can't be attached"
+          }
+        }
+      }
+    },
+    "保存した動画・音声": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved videos and audio"
+          }
+        }
+      }
+    },
+    "保存した動画・音声を開く": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open saved videos and audio"
+          }
+        }
+      }
+    },
+    "保存した動画・音声はありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No saved videos or audio"
+          }
+        }
+      }
+    },
+    "動画や音声の「その他」から「オフライン用に保存」で保存できます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save one from a video or audio file's More menu with Save for offline."
+          }
+        }
+      }
+    },
+    "保存していない下書きと、オフライン用に保存した動画や音声は、この iPhone から消えます。サーバーの中身は消えず、アドレスを入れ直せば戻れます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drafts you haven't saved and videos and audio saved for offline are deleted from this iPhone. Nothing on the server is deleted; enter the address again to come back."
+          }
+        }
+      }
+    },
+    "音声": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio"
+          }
+        }
+      }
+    },
+    "再生できませんでした": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't play it"
+          }
+        }
+      }
+    },
+    "再生位置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position"
+          }
+        }
+      }
+    },
+    "15 秒戻る": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back 15 seconds"
+          }
+        }
+      }
+    },
+    "15 秒進む": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forward 15 seconds"
+          }
+        }
+      }
+    },
+    "一時停止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        }
+      }
+    },
+    "再生": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play"
+          }
+        }
+      }
+    },
+    "再生速度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback speed"
           }
         }
       }

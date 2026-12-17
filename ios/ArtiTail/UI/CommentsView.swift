@@ -305,6 +305,7 @@ struct CommentsView: View {
             }
         }
         .focused($typing)
+        .onChange(of: typing) { if typing { playhead?.player?.pause() } } // as the page: the moment it is about stays
     }
 
     private func run(_ f: @escaping () async throws -> Void) {

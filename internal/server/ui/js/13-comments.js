@@ -89,7 +89,7 @@ function cmAct(c, method, body) {
 }
 // The version and moment a comment is about: open that version, then jump once its video is ready.
 function seekTo(id, v, at) {
-  const go = () => { const vid = $("#body video"); if (!vid) return; const s = () => { vid.currentTime = at; }; vid.readyState >= 1 ? s() : vid.addEventListener("loadedmetadata", s, { once: true }); };
+  const go = () => { const vid = player(); if (!vid) return; const s = () => { vid.currentTime = at; }; vid.readyState >= 1 ? s() : vid.addEventListener("loadedmetadata", s, { once: true }); };
   const { id: hid, v: hv } = parseHash();
   if (hid === id && (hv || cur && bdHome(cur)) === v) return go();
   location.hash = `${id}/v${v}`;

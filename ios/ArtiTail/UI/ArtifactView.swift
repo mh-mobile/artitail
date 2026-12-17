@@ -59,10 +59,10 @@ struct ArtifactView: View {
                 }
                 .sheet(isPresented: $showComments) {
                     let board = Kind(of: ver.entry) == .board
-                    CommentsView(id: a.id, shown: ver.version, playhead: Kind(of: ver.entry) == .video ? playhead : nil, target: board ? pick.spot : nil, pick: board ? pick : nil)
+                    CommentsView(id: a.id, shown: ver.version, playhead: Kind(of: ver.entry).plays ? playhead : nil, target: board ? pick.spot : nil, pick: board ? pick : nil)
                 }
                 .sheet(isPresented: $asking, onDismiss: { talk.stop() }) { // as the page's panel: closed, claude stops
-                    AskView(talk: talk, id: a.id, version: ver.version, playhead: Kind(of: ver.entry) == .video ? playhead : nil)
+                    AskView(talk: talk, id: a.id, version: ver.version, playhead: Kind(of: ver.entry).plays ? playhead : nil)
                         .onAppear { talk.reset("\(a.id)/\(ver.version)") }
                 }
                 .sheet(isPresented: $editing) { EditSheet(artifact: a) }
@@ -80,7 +80,9 @@ struct ArtifactView: View {
                 .feels(nil, error: error)
             } else if let i = library.saved.items.first(where: { $0.artifact == id }), library.detailErrors[id] != nil,
                       let url = library.saved.local(id, i.version) { // away from the Mac: the one saved here
-                VideoView(url: url, playhead: playhead).ignoresSafeArea(edges: .bottom)
+                if Kind(of: i.entry) == .audio { SoundView(url: url, title: i.title, playhead: playhead).id(i.id) } else {
+                    VideoView(url: url, playhead: playhead).id(i.id).ignoresSafeArea(edges: .bottom)
+                }
             } else if let why = library.detailErrors[id] {
                 ContentUnavailableView(why, systemImage: "questionmark.folder")
             } else if let row = library.rows.first(where: { $0.id == id }) { // its picture while it loads, as Content's
@@ -164,7 +166,7 @@ struct ArtifactView: View {
                         Label("Web で開く", systemImage: "safari")
                     }
                 }
-                if Kind(of: ver.entry) == .video, let files = library.filesURL { // to watch away from the Mac
+                if Kind(of: ver.entry).plays, let files = library.filesURL { // to watch or hear away from the Mac
                     let saved = library.saved
                     if let item = saved.items.first(where: { $0.artifact == a.id && $0.version == ver.version }) {
                         Button(role: .destructive) { saved.remove(item) } label: { Label("オフライン用の保存を削除", systemImage: "arrow.down.circle.dotted") }
@@ -176,7 +178,7 @@ struct ArtifactView: View {
                         } label: { Label("オフライン用に保存", systemImage: "arrow.down.circle") }
                     }
                 }
-                if ![.video, .file].contains(Kind(of: ver.entry)) { // a video has the player's own
+                if ![.video, .audio, .file].contains(Kind(of: ver.entry)) { // a video has the player's own
                     Button { withAnimation { full = true } } label: { Label("全画面", systemImage: "arrow.up.left.and.arrow.down.right") }
                 }
                 if library.isOwner { // off the list until a new version (the list's 完了 shows it), or back
@@ -286,8 +288,10 @@ private struct Content: View {
             BoardView(id: id, ver: ver, latest: latest, files: files, pick: pick, toLatest: toLatest)
         case .whiteboard:
             WhiteboardView(id: id, ver: ver, latest: latest, toLatest: toLatest)
+        case .audio:
+            SoundView(url: library.saved.local(id, ver.version) ?? url, title: title, playhead: playhead).id("\(id)/\(ver.version)")
         case .video:
-            VideoView(url: library.saved.local(id, ver.version) ?? url, playhead: playhead) // saved here: from the phone
+            VideoView(url: library.saved.local(id, ver.version) ?? url, playhead: playhead).id("\(id)/\(ver.version)") // saved here: from the phone
                 .ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture
         case .image where ver.entry.lowercased().hasSuffix(".svg"):
             page(url)

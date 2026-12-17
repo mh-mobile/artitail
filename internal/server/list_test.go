@@ -62,15 +62,16 @@ func TestListFilters(t *testing.T) {
 		row("a", "Rails の仕組み", t0, "artitail", "mac", false, "図解", "rails"),
 		row("b", "設計メモ", t0.Add(-1), "ArtiTail", "iphone", false, "memo"),
 		row("c", "動画", t0.Add(-2), "", "grokbot", true),
+		row("e", "News", t0.Add(-4), "x", "ipad", false),
 		row("d", "Done one", t0.Add(-3), "demo", "mac", false, "memo"),
 	}
 	list[2].Entry = "clip.mp4"
-	list[3].Done = true
+	list[3].Entry, list[4].Done = "news.MP3", true
 	for name, c := range map[string]struct {
 		q    listQuery
 		want string
 	}{
-		"open":                 {listQuery{}, "a,b,c"},
+		"open":                 {listQuery{}, "a,b,c,e"},
 		"done":                 {listQuery{Done: true}, "d"},
 		"project, any case":    {listQuery{Project: "ARTITAIL"}, "a,b"},
 		"no project":           {listQuery{Project: listNone}, "c"},
@@ -83,6 +84,7 @@ func TestListFilters(t *testing.T) {
 		"text, finds done too": {listQuery{Q: "done"}, "d"},
 		"the kind, Japanese":   {listQuery{Q: "動画"}, "c"},
 		"the kind, English":    {listQuery{Q: "video"}, "c"},
+		"a sound":              {listQuery{Q: "音声"}, "e"},
 		"done, searched":       {listQuery{Done: true, Q: "rails"}, ""},
 	} {
 		c.q.Limit = 50
