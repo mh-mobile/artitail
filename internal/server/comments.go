@@ -39,10 +39,9 @@ const (
 	mcpImageRoom = 6 << 20
 )
 
-// commentPictures are the open comments' pictures for an agent's model, each after a line saying whose it is. The
-// ones left out are said, with where to fetch them.
-func (a *App) commentPictures(m *store.Meta, cs []store.Comment, urls map[string][]string) []mcp.Content {
-	var out []mcp.Content
+// commentPictures are the open comments' pictures for an agent's model, each after a line saying whose it is, and
+// those lines. The ones left out are said, with where to fetch them.
+func (a *App) commentPictures(m *store.Meta, cs []store.Comment, urls map[string][]string) (out []mcp.Content, said []string) {
 	n, size, left := 0, 0, 0
 	for _, c := range cs {
 		for i := range c.Images {
@@ -61,14 +60,16 @@ func (a *App) commentPictures(m *store.Meta, cs []store.Comment, urls map[string
 				continue
 			}
 			n, size = n+1, size+len(b)
-			out = append(out, &mcp.TextContent{Text: fmt.Sprintf("The owner's picture %d of %d on comment %s (%s):", i+1, c.Images, c.ID, urls[c.ID][i])},
+			line := fmt.Sprintf("the owner's picture %d of %d on comment %s", i+1, c.Images, c.ID)
+			said = append(said, line)
+			out = append(out, &mcp.TextContent{Text: fmt.Sprintf("%s (%s):", line, urls[c.ID][i])},
 				&mcp.ImageContent{Data: b, MIMEType: "image/jpeg"})
 		}
 	}
 	if left > 0 {
 		out = append(out, &mcp.TextContent{Text: fmt.Sprintf("%d more pictures on the comments aren't shown here: fetch them from comment_images.", left)})
 	}
-	return out
+	return out, said
 }
 
 // commentRoutes: the owner writes, marks and deletes comments from the page.

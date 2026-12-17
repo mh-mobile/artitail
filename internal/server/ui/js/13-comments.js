@@ -185,7 +185,7 @@ async function cmAdd() {
     if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) })) {
       cmPics.set(idOf(key), (cmPics.get(idOf(key)) || []).filter(p => !pics.includes(p))); // one added meanwhile stays
       cmPicsShow();
-      if (idOf(aiFor) === idOf(key)) $("#cm-q").value = ""; else drafts.delete(idOf(key) + "#cm-q"); // sent: not kept as a draft
+      if (idOf(aiFor) === idOf(key)) { if ($("#cm-q").value.trim() === text) $("#cm-q").value = ""; } else drafts.delete(idOf(key) + "#cm-q"); // sent: not kept as a draft
     }
   } finally { $("#cm-go").disabled = false; }
 }

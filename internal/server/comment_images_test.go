@@ -98,17 +98,24 @@ func TestCommentImagesOverMCP(t *testing.T) {
 		t.Fatalf("%d parts", len(c))
 	}
 	var out struct {
-		Images map[string][]string `json:"comment_images"`
+		Images   map[string][]string `json:"comment_images"`
+		Pictures []string
 	}
 	json.Unmarshal([]byte(c[0].(*mcp.TextContent).Text), &out)
 	if len(out.Images) != 3 {
 		t.Errorf("URLs: %v", out.Images)
+	}
+	if len(out.Pictures) != 9 || out.Pictures[0] != "w.ink, as drawn" { // in the order of the images, the lines aside
+		t.Fatalf("said: %q", out.Pictures)
 	}
 	for i := range 8 {
 		cid, n := m.Comments[i/4].ID, i%4
 		u := fmt.Sprintf("%s/api/artifacts/%s/comments/%s/images/%d", a.AppURL, m.ID, cid, n+1)
 		if s := c[2+2*i].(*mcp.TextContent).Text; !strings.Contains(s, fmt.Sprintf("%d of 4 on comment %s (%s)", n+1, cid, u)) || out.Images[cid][n] != u {
 			t.Errorf("%d: %s, %v", i, s, out.Images[cid])
+		}
+		if s := out.Pictures[1+i]; s != fmt.Sprintf("the owner's picture %d of 4 on comment %s", n+1, cid) {
+			t.Errorf("%d: said %s", i, s)
 		}
 		img := c[3+2*i].(*mcp.ImageContent)
 		if p, err := jpeg.DecodeConfig(bytes.NewReader(img.Data)); err != nil || img.MIMEType != "image/jpeg" || p.Width != 10*(i/4+1)+n {

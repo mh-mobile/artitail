@@ -68,8 +68,8 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  let adding=evalJS('cmAdd()');let req=pending.pop();assert.deepEqual(JSON.parse(req.opts.body),{version:2,text:'',images:['p2','p3','p4','p5']});
  req.resolve({ok:false,status:500,text:async()=>'no'});await adding;assert.equal(strip(),'p2,p3,p4,p5','not sent: kept');
  $('#cm-pics').children[3].children[1].onclick();adding=evalJS('cmAdd()');req=pending.pop();
- ctx.files=[file('late')];await evalJS('cmPicAdd(files)');
- req.resolve({ok:true,json:async()=>({artifact:ctx.cur})});await adding;assert.equal(strip(),'late','sent ones go, one added meanwhile stays');
+ ctx.files=[file('late')];await evalJS('cmPicAdd(files)');$('#cm-q').value='next';
+ req.resolve({ok:true,json:async()=>({artifact:ctx.cur})});await adding;assert.equal(strip(),'late','sent ones go, one added meanwhile stays');assert.equal($('#cm-q').value,'next','and what was written meanwhile');
  const paste=(files,text)=>{let no=false;$('#cm-q').listeners.paste({clipboardData:{files,getData:()=>text},preventDefault(){no=true}});return no};
  assert.equal(paste([file('x')],'a\tb\nc'),false,'lines with a picture of themselves: text');assert.equal(paste([],'a'),false);assert.equal(paste([file('x')],''),true);await flush();assert.equal(strip(),'late,x');
  const drop=mode=>{$('#ai').dataset.mode=mode;let own=false;$('#ai').listeners.drop({dataTransfer:{types:['Files'],files:[]},preventDefault(){},stopPropagation(){own=true}});return own};
