@@ -234,7 +234,8 @@ func (a *App) MCPHandler() http.Handler {
 		Name: "publish_artifact",
 		// Additive: a new artifact or a new version; nothing is overwritten.
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
-		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
+		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, sound, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
+With a sound (a podcast, a spoken summary), always send its script too, as script.md: the words as they are said, a line per turn, "Name: words". It is shown under the player, and the app marks the sentence being said.
 Use change_note for a short explanation of what changed in this version (also with patch_artifact and edit_board; HTTP: -F change_note="...").
 Pass id to publish a new version of an existing artifact (find ids with list_artifacts); with resolves, the ids of the owner's comments (get_artifact) it addresses. Pass base_version (the version you read) so a version someone else published meanwhile isn't overwritten. A new version has only the files sent: send them all, or set keep_files to keep the previous version's others (dropped lists any left behind). With id, leave out title, description and tags to keep the current ones: the owner may have edited them (what you send replaces them).
 project groups artifacts by the repository they came from. Pass the main checkout's directory name, the same in every worktree (NOT a worktree's own directory):
