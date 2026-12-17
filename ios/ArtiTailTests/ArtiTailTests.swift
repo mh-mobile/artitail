@@ -1698,3 +1698,19 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
         ScriptLine(who: "今日"), ScriptLine(who: "Muse", text: "こんにちは"), ScriptLine(who: "アレックス", text: "はい"),
         ScriptLine(text: "時刻は 12:30 です"), ScriptLine(text: "https://a.example/x"), ScriptLine(text: "ただの行")])
 }
+
+/// When a script's sentences are said: numbers heard as figures, a word misheard, a title and a note nobody says
+@Test func scriptStartTimes() {
+    let lines = scriptSentences("# 今日の話\nMuse: こんにちは、今日は十二月十六日です。最初はオープンAIのスカイダイブですね。\nアレックス: 次はクロードの新しい機能の話です。\n参考にした記事の一覧")
+    #expect(lines.map(\.who) == ["今日の話", "Muse", "", "アレックス", ""])
+    let words = "こんにちは、今日は 12月 16日です。最初はオープンAIのスカイライブですね。次はクロードの新しい機能の話です。"
+    let heard = words.enumerated().map { Heard(text: String($1), at: Double($0)) } // a letter a second
+    let t = startTimes(lines.map(\.text), heard: heard)
+    let second = Double(words.distance(from: words.startIndex, to: words.range(of: "最初")!.lowerBound))
+    let third = Double(words.distance(from: words.startIndex, to: words.range(of: "次は")!.lowerBound))
+    #expect(t == [nil, 0, second, third, nil])
+    #expect(startTimes(["まったく別の話をしている台本です。", "天気は晴れ、気温は二十度でした。"], heard: heard) == nil)
+    #expect(startTimes([], heard: heard) == nil && startTimes(lines.map(\.text), heard: []) == nil)
+    let twice = startTimes(["同じことをもう一度言います。", "同じことをもう一度言います。"], heard: "同じことをもう一度言います。同じことをもう一度言います。".enumerated().map { Heard(text: String($1), at: Double($0)) })
+    #expect(twice == nil || twice == [0, 14])
+}

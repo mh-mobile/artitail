@@ -191,6 +191,11 @@ struct SoundView: View {
     var script: URL? = nil // what is said, under the buttons
     @State private var sound: Sound?
     @State private var lines: [ScriptLine] = []
+    @State private var times: [Double?] = [] // when each line is said, once found
+    @State private var finding = false
+    @State private var current: Int? // the line being said
+    @State private var following = true // it is kept in view, till the reader scrolls
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var dragged: Double? // where the slider is held
 
     var body: some View {
@@ -198,19 +203,7 @@ struct SoundView: View {
             controls
             if !lines.isEmpty {
                 Divider()
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
-                            VStack(alignment: .leading, spacing: 2) {
-                                if !l.who.isEmpty { Text(l.who).font(l.text.isEmpty ? .headline : .caption.weight(.semibold)).foregroundStyle(l.text.isEmpty ? .primary : .secondary) }
-                                if !l.text.isEmpty { Text(l.text).textSelection(.enabled) }
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
-                    .frame(maxWidth: 680, alignment: .leading).padding(20)
-                    .frame(maxWidth: .infinity)
-                }
+                said
             }
         }
         .onAppear {
@@ -220,8 +213,65 @@ struct SoundView: View {
         .onDisappear { sound?.player.pause() }
         .task(id: script) {
             guard let script, let (d, r) = try? await URLSession.artitail.data(from: script), (r as? HTTPURLResponse)?.statusCode == 200 else { return }
-            lines = scriptLines(String(decoding: d, as: UTF8.self))
+            lines = scriptSentences(String(decoding: d, as: UTF8.self))
+            finding = true
+            times = (try? await scriptTimes(lines.map(\.text), in: url, script: script)) ?? []
+            finding = false
         }
+    }
+
+    /// The script: the sentence being said marked and kept in view, one tapped played from
+    private var said: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
+                        let at = times.indices.contains(i) ? times[i] : nil
+                        VStack(alignment: .leading, spacing: 2) {
+                            if !l.who.isEmpty { Text(l.who).font(l.text.isEmpty ? .headline : .caption.weight(.semibold)).foregroundStyle(l.text.isEmpty ? .primary : .secondary).padding(.horizontal, 8) }
+                            if !l.text.isEmpty {
+                                Text(l.text).textSelection(.enabled)
+                                    .padding(.horizontal, 8).padding(.vertical, 4)
+                                    .background(Color.accentColor.opacity(i == current ? 0.22 : 0), in: .rect(cornerRadius: 8))
+                            }
+                        }
+                        .padding(.top, l.who.isEmpty ? 0 : 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                        .onTapGesture { play(from: at) }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(i == current ? .isSelected : [])
+                        .accessibilityAction { play(from: at) }
+                    }
+                }
+                .frame(maxWidth: 680).padding(.horizontal, 12).padding(.bottom, 60)
+                .frame(maxWidth: .infinity)
+            }
+            .onScrollPhaseChange { _, now in if now == .interacting { following = false } }
+            .onChange(of: current) { if following { show(scroll) } }
+            .onChange(of: following) { if following { show(scroll) } }
+        }
+        .overlay(alignment: .bottom) {
+            Group {
+                if finding {
+                    HStack { ProgressView(); Text("音声と台本を合わせています…") }.padding(.horizontal, 16).padding(.vertical, 10).glassEffect()
+                } else if !following, current != nil {
+                    Button("再生中の文へ", systemImage: "text.line.first.and.arrowtriangle.forward") { following = true }.buttonStyle(.glassProminent)
+                }
+            }
+            .font(.footnote).padding(.bottom, 12)
+        }
+    }
+
+    private func show(_ scroll: ScrollViewProxy) {
+        guard let current else { return } // an id of the same type as the rows', or it finds none
+        withAnimation(still ? nil : .default) { scroll.scrollTo(current, anchor: UnitPoint(x: 0.5, y: 0.3)) }
+    }
+
+    private func play(from at: Double?) {
+        guard let at, let sound else { return }
+        following = true
+        sound.seek(at) { sound.play() }
     }
 
     private var controls: some View {
@@ -270,6 +320,7 @@ struct SoundView: View {
             }
             .frame(maxWidth: 480).padding(.horizontal, 32).padding(.vertical, 8)
             .frame(maxWidth: .infinity, maxHeight: lines.isEmpty ? .infinity : nil)
+            .onChange(of: times.lastIndex { $0.map { $0 <= at + 0.05 } ?? false }, initial: true) { _, i in current = i }
         }
     }
 }
