@@ -164,7 +164,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
   // What the touch in hand began, let go: its line not drawn, what it erased back
   const drop = () => {
     if (act?.el) act.el.remove();
-    if (act?.kind === "erase" && act.changed) { P.strokes = act.before; draw(); }
+    if (act?.kind === "erase" && act.changed || act?.kind === "move" && act.moved) { P.strokes = act.before; draw(); }
     act = null;
   };
   // The eraser from where it was to w, in steps of half its size: a quick swipe skips nothing between
@@ -261,13 +261,13 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
     }
   };
   svg.addEventListener("pointerup", up);
-  svg.addEventListener("pointercancel", e => { // taken by the system (iOS: the palm): not a line
-    if (act?.kind === "draw" && down.has(e.pointerId)) { down.delete(e.pointerId); drop(); } else up(e);
+  svg.addEventListener("pointercancel", e => { // taken by the system (iOS: the palm): nothing drawn, erased or moved
+    if (act && act.kind !== "pinch" && act.kind !== "pan" && down.has(e.pointerId)) { down.delete(e.pointerId); drop(); } else up(e);
   });
-  // No finger left on the glass: none is held, though iOS may not have said one went (a pinch then never ended)
-  const gone = e => { if (!e.touches.length) for (const pointerId of [...down.keys()]) up({ pointerId }); };
-  svg.addEventListener("touchend", gone);
-  svg.addEventListener("touchcancel", gone);
+  // No finger left on the glass: none is held, though iOS may not have said one went (a pinch then never ended). A line
+  // or the like ends with its own pointer's end.
+  svg.addEventListener("touchend", e => { if (!e.touches.length && (!act || act.kind === "pinch")) { down.clear(); act = null; } });
+  svg.addEventListener("touchcancel", e => { if (!e.touches.length) { down.clear(); drop(); } });
   svg.addEventListener("touchstart", e => e.preventDefault(), { passive: false }); // no text selection or loupe from a stroke (iOS)
   svg.addEventListener("pointerleave", () => { ring.hidden = true; });
   svg.addEventListener("wheel", e => {
@@ -277,7 +277,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
   }, { passive: false });
   let gz = 1; // Safari's own pinch
   svg.addEventListener("gesturestart", e => { e.preventDefault(); gz = 1; });
-  svg.addEventListener("gesturechange", e => { e.preventDefault(); zoom(e.scale / gz, e.clientX, e.clientY); gz = e.scale; });
+  svg.addEventListener("gesturechange", e => { e.preventDefault(); if (act?.kind !== "pinch") zoom(e.scale / gz, e.clientX, e.clientY); gz = e.scale; }); // on a phone, with the pointers' pinch: once
   draw();
   requestAnimationFrame(fit);
   return {

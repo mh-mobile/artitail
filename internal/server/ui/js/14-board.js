@@ -1071,7 +1071,7 @@ function bdBars() {
       el("button", { type: "button", className: "iconbtn redo", onclick: bdRedo, ...tip(t("やり直す")) }, icon("redo")),
       b(t("下書きを捨てる"), () => confirm(t("下書きを捨てますか？")) && bdDiscard(), "", { disabled: bd.busy }),
       b(t(bd.busy ? "保存中…" : "保存"), () => bdSave(), "go", { disabled: bd.busy }));
-  } else if (latest && bd.next.length) top.push(b("↪ " + t("やり直す"), bdRedo, "redo")); // undone back to the version: still there to do again
+  } else if (latest && bd.next.length) top.push(el("button", { type: "button", className: "redo", onclick: bdRedo }, icon("redo"), " " + t("やり直す"))); // undone back to the version: still there to do again
   else if (bd.saved) {
     top.push(el("span", { className: "ok", textContent: t("v{0} を保存しました", bd.saved) }),
       b(t("コメントで伝える"), () => $("#cmt").click()), b("✕", () => { bd.saved = 0; bdBars(); }, "iconbtn", tip(t("閉じる"))));
