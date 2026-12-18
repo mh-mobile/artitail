@@ -261,6 +261,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
   };
   svg.addEventListener("pointerup", up);
   svg.addEventListener("pointercancel", up);
+  svg.addEventListener("touchstart", e => e.preventDefault(), { passive: false }); // no text selection or loupe from a stroke (iOS)
   svg.addEventListener("pointerleave", () => { ring.hidden = true; });
   svg.addEventListener("wheel", e => {
     e.preventDefault();
