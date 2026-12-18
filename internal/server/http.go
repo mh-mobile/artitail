@@ -197,6 +197,7 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 	a.artifactRoutes(mux)
 	a.backupRoutes(mux)
 	a.commentRoutes(mux)
+	mux.HandleFunc("POST /api/log", uiOnly(a.ownerOnly(clientLog)))
 	a.eventRoutes(mux)
 	if a.Share != nil {
 		a.shareRoutes(mux)
@@ -344,6 +345,19 @@ func uiOnly(h http.HandlerFunc) http.HandlerFunc {
 		}
 		h(w, r)
 	}
+}
+
+// clientLog writes what the owner's page reports (a whiteboard's touches) to the service log, control characters
+// dropped. ponytail: a debugging trace, owner only, no rate limit; removed once the bug is found.
+func clientLog(w http.ResponseWriter, r *http.Request) {
+	b, _ := io.ReadAll(io.LimitReader(r.Body, 8192))
+	log.Printf("client: %s", strings.Map(func(c rune) rune {
+		if c < 0x20 || c == 0x7f {
+			return ' '
+		}
+		return c
+	}, string(b)))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // decodeBody reads one JSON object into v and nothing after it (not null, which would change nothing).

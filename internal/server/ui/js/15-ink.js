@@ -173,7 +173,14 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
     if (next.length !== P.strokes.length || next.some((s, i) => s !== P.strokes[i])) { P.strokes = next; act.changed = true; draw(); }
   };
   let began = 0;
+  // ponytail: a debugging trace of the touches (to the service log), removed once the whiteboard's breaks are found
+  const trace = [], moves = {},
+    flush = () => { if (trace.length) fetch("/api/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify("ink " + trace.splice(0).join(" | ")), keepalive: true }).catch(() => {}); },
+    tp = (c, e) => trace.push(`${Math.round(e.timeStamp)} ${c}${e.pointerId} ${e.pointerType} ${Math.round(e.width)}x${Math.round(e.height)} p${(e.pressure || 0).toFixed(2)} @${Math.round(e.clientX)},${Math.round(e.clientY)} n${down.size} ${act?.kind || "-"} m${moves[e.pointerId] || 0}`);
+  for (const k of ["pointerup", "pointercancel", "lostpointercapture"]) svg.addEventListener(k, e => { tp(k.replace("pointer", ""), e); flush(); });
+  svg.addEventListener("pointermove", e => { moves[e.pointerId] = (moves[e.pointerId] || 0) + 1; });
   svg.addEventListener("pointerdown", e => {
+    tp("down", e); moves[e.pointerId] = 0;
     // A touch that lands after a line has begun (the side of the hand) is let be: a pinch's two fingers come together
     if (act && act.kind !== "pinch" && act.kind !== "pan" && e.timeStamp - began > 150) return;
     if (!down.size) began = e.timeStamp;
