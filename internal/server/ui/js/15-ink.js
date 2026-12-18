@@ -126,7 +126,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
   const ring = el("div", { className: "inkring", hidden: true });
   host.append(svg, ring);
   const draw = () => { lines.replaceChildren(...P.strokes.map(inkPath)); marks(); };
-  const view = () => { world.setAttribute("transform", `translate(${P.view.x} ${P.view.y}) scale(${P.view.k})`); marks(); };
+  const view = () => { world.setAttribute("transform", `translate(${P.view.x} ${P.view.y}) scale(${P.view.k})`); marks(); P.onview?.(P.view.k); };
   const toPlane = (cx, cy) => { const r = svg.getBoundingClientRect(); return [(cx - r.left - P.view.x) / P.view.k, (cy - r.top - P.view.y) / P.view.k]; };
   const zoom = (f, cx, cy) => {
     const r = svg.getBoundingClientRect(), px = cx - r.left, py = cy - r.top, k = Math.min(8, Math.max(0.1, P.view.k * f));
@@ -179,14 +179,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
     if (next.length !== P.strokes.length || next.some((s, i) => s !== P.strokes[i])) { P.strokes = next; act.changed = true; draw(); }
   };
   let began = 0;
-  // ponytail: a debugging trace of the touches (to the service log), removed once the whiteboard's breaks are found
-  const trace = [], moves = {},
-    flush = () => { if (trace.length) fetch("/api/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify("ink " + trace.splice(0).join(" | ")), keepalive: true }).catch(() => {}); },
-    tp = (c, e) => trace.push(`${Math.round(e.timeStamp)} ${c}${e.pointerId} ${e.pointerType} ${Math.round(e.width)}x${Math.round(e.height)} p${(e.pressure || 0).toFixed(2)} @${Math.round(e.clientX)},${Math.round(e.clientY)} n${down.size} ${act?.kind || "-"} m${moves[e.pointerId] || 0}`);
-  for (const k of ["pointerup", "pointercancel", "lostpointercapture"]) svg.addEventListener(k, e => { tp(k.replace("pointer", ""), e); flush(); });
-  svg.addEventListener("pointermove", e => { moves[e.pointerId] = (moves[e.pointerId] || 0) + 1; });
   svg.addEventListener("pointerdown", e => {
-    tp("down", e); moves[e.pointerId] = 0;
     const pen = e.pointerType === "pen";
     if (!pen && act?.pen) return; // the hand on the glass while the pencil writes
     if (pen) { drop(); down.clear(); } // the pencil wins: over a hand that landed first, or a finger whose end never came
@@ -301,8 +294,8 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
   };
 }
 
-// The tools over the strokes, in body: pen … hand, colors, widths, ↩ ↪ and 全部消す below; 複製 … over a selection;
-// the zoom at the top right. change(strokes) after each change. keys(e, letters): a key pressed (letters: P M E L H
+// The tools over the strokes, in body: pen … hand, colors, widths, undo, redo and 全部消す below; 複製 … over a selection;
+// the zoom (as a percentage) at the top right. change(strokes) after each change. keys(e, letters): a key pressed (letters: P M E L H
 // pick a tool, not where E is the app's 完了).
 function inkTools(body, strokes, change) {
   const stage = el("div", { className: "inkstage" });
@@ -325,11 +318,14 @@ function inkTools(body, strokes, change) {
     return s;
   });
   const wds = INK_WIDTHS.map(w => { const b = btn("", () => { p.P.width = w; bars(); }, "wd", t("太さ {0}", w)); b.append(el("span", { style: `height:${Math.max(2, w)}px` })); b.dataset.w = w; return b; });
-  const undo = btn("↩", () => p.undo(), "iconbtn", t("取り消し")), redo = btn("↪", () => p.redo(), "iconbtn", t("やり直す"));
+  const undo = btn("", () => p.undo(), "iconbtn", t("取り消し")), redo = btn("", () => p.redo(), "iconbtn", t("やり直す"));
+  undo.append(icon("undo")); redo.append(icon("redo"));
   const clear = btn(t("全部消す"), () => { if (p.P.strokes.length && confirm(t("全部消しますか？"))) p.edit(() => []); }, "tool"); // ↩ brings them back
   const erases = [["stroke", t("線ごと消す")], ["part", t("なぞった所だけ消す")]].map(([m, label]) => { const b = btn(label, () => { p.P.erase = m; bars(); }); b.dataset.m = m; return b; });
   sub.append(...erases);
   tools.append(...Object.values(toolBtns), el("span", { className: "sep" }), ...sws, el("span", { className: "sep" }), ...wds, el("span", { className: "sep" }), undo, redo, clear);
+  const pct = el("span", { className: "pct", textContent: "100%" });
+  p.P.onview = k => { pct.textContent = Math.round(k * 100) + "%"; };
   function bars() {
     for (const [n, b] of Object.entries(toolBtns)) b.classList.toggle("on", p.P.tool === n);
     for (const s of sws) s.classList.toggle("on", s.dataset.c === p.P.color);
@@ -340,8 +336,8 @@ function inkTools(body, strokes, change) {
   }
   body.append(stage, sel, sub, tools,
     el("div", { className: "inkzoom" }, btn("−", () => { const r = stage.getBoundingClientRect(); p.zoom(0.8, r.left + r.width / 2, r.top + r.height / 2); }, "", t("縮小")),
-      btn(t("全体"), () => p.fit(), "", t("全体を表示")),
-      btn("+", () => { const r = stage.getBoundingClientRect(); p.zoom(1.25, r.left + r.width / 2, r.top + r.height / 2); }, "", t("拡大"))));
+      pct, btn("+", () => { const r = stage.getBoundingClientRect(); p.zoom(1.25, r.left + r.width / 2, r.top + r.height / 2); }, "", t("拡大")),
+      btn(t("全体"), () => p.fit(), "", t("全体を表示"))));
   const keys = (e, letters) => {
     if (e.target.closest?.("input, textarea, select")) return;
     const k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey;

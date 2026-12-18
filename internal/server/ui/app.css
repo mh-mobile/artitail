@@ -571,6 +571,7 @@ dialog.inked[open] { display:flex; flex-direction:column; }
 .inktools .wd.on { background:var(--fill); color:var(--fg); }
 .inktools .iconbtn { width:36px; height:36px; flex:none; border-radius:10px; font-size:16px; }
 .inktools .iconbtn:disabled { opacity:.35; }
+.inkzoom .pct { min-width:46px; text-align:center; color:var(--muted); font-weight:600; font-variant-numeric:tabular-nums; }
 .inksub { left:50%; bottom:calc(70px + env(safe-area-inset-bottom)); transform:translateX(-50%); }
 .inksub button { background:none; color:var(--muted); }
 .inksub button.on { background:var(--fill); color:var(--fg); }

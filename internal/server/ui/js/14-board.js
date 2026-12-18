@@ -1067,7 +1067,8 @@ function bdBars() {
     const newer = bd.newest > (d.top ?? d.base); // newest: the latest, a page too (restored over a page: that one was there)
     top.push(el("div", { className: "what" }, el("b", { textContent: t("下書き") }),
       el("span", { className: newer ? "newer" : "", textContent: newer ? t("新しい版 v{0} が出ています", bd.newest) : t("v{0} から", d.base) })),
-      b("↩", bdUndo, "iconbtn undo", tip(t("取り消し"))), b("↪", bdRedo, "iconbtn redo", tip(t("やり直す"))),
+      el("button", { type: "button", className: "iconbtn undo", onclick: bdUndo, ...tip(t("取り消し")) }, icon("undo")),
+      el("button", { type: "button", className: "iconbtn redo", onclick: bdRedo, ...tip(t("やり直す")) }, icon("redo")),
       b(t("下書きを捨てる"), () => confirm(t("下書きを捨てますか？")) && bdDiscard(), "", { disabled: bd.busy }),
       b(t(bd.busy ? "保存中…" : "保存"), () => bdSave(), "go", { disabled: bd.busy }));
   } else if (latest && bd.next.length) top.push(b("↪ " + t("やり直す"), bdRedo, "redo")); // undone back to the version: still there to do again
