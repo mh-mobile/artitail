@@ -86,6 +86,7 @@ struct ListView: View {
             }
         }
         .searchable(text: $query, tokens: $tags, prompt: Text("検索（#タグ、@端末）")) { Text("#\($0.id)") }
+        .searchPresentationToolbarBehavior(.avoidHidingContent) // the bar (the sidebar's button, the title) stays while searching
         .textInputAutocapitalization(.never)
         .task(id: f) {
             if f.query != library.filter.query {
