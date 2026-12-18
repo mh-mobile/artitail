@@ -6,7 +6,7 @@ func scriptFile(_ files: [String], of sound: String) -> String? {
     func stem(_ f: String) -> String { ((f as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased() }
     let texts = files.filter { ["md", "markdown", "txt"].contains(($0 as NSString).pathExtension.lowercased()) }
     return texts.first { stem($0) == stem(sound) }
-        ?? texts.first { f in ["script", "narration", "台本", "原稿"].contains { stem(f).contains($0) } }
+        ?? texts.first { stem($0).contains(/(^|[^a-z])(script|transcript|narration)([^a-z]|$)|台本|原稿/) } // not description.md
         ?? (texts.count == 1 ? texts[0] : nil)
 }
 
@@ -18,7 +18,7 @@ struct ScriptLine: Equatable, Sendable {
 
 /// A script's lines, "Name: words" split, Markdown's marks off (as the page's scriptLines). 200,000 characters at most
 func scriptLines(_ s: String) -> [ScriptLine] {
-    s.prefix(200_000).split(whereSeparator: \.isNewline).compactMap { raw in
+    s.trimmingPrefix("\u{FEFF}").prefix(200_000).split(whereSeparator: \.isNewline).compactMap { raw in
         let l = raw.replacing("**", with: "").trimmingCharacters(in: .whitespaces)
         if l.isEmpty || l.allSatisfy({ "-*_".contains($0) }) { return nil }
         if let m = l.wholeMatch(of: /#{1,6}\s+(.+)/) { return ScriptLine(who: String(m.1)) }
@@ -47,13 +47,19 @@ struct Heard: Equatable, Sendable {
 
 /// When each text of a script starts in the sound, from what was heard of it: nil for one not said (a heading, a note
 /// at the end), and none at all when the two are not of the same words. The sound is heard with errors, and 12 for 十二: the runs of letters found once in each are matched, then
-/// the letters beside them, and a start not matched is put between those that are.
+/// the letters beside them; a start not matched is put at a sentence heard to start there.
 func startTimes(_ texts: [String], heard: [Heard]) -> [Double?]? {
-    func letters(_ s: String) -> [Character] { s.precomposedStringWithCompatibilityMapping.lowercased().filter { $0.isLetter || $0.isNumber } }
+    func folded(_ s: String) -> String { s.precomposedStringWithCompatibilityMapping.lowercased() }
+    func isLetter(_ c: Character) -> Bool { c.isLetter || c.isNumber }
     var a: [Character] = [], starts: [Int] = []
-    for t in texts { starts.append(a.count); a += letters(t) }
-    var b: [Character] = [], at: [Double] = []
-    for h in heard { let l = letters(h.text); b += l; at += l.map { _ in h.at } }
+    for t in texts { starts.append(a.count); a += folded(t).filter(isLetter) }
+    var b: [Character] = [], at: [Double] = [], opens: [Bool] = [] // opens: the first letter of a sentence, as it was heard
+    var ended = true
+    for h in heard {
+        let t = folded(h.text)
+        for c in t where isLetter(c) { b.append(c); at.append(h.at); opens.append(ended); ended = false }
+        if let mark = t.last(where: { !$0.isWhitespace }), "。.!?".contains(mark) { ended = true } // not the point in 27.3
+    }
     let k = 6 // letters in a run
     guard a.count >= k, b.count >= k else { return nil }
 
@@ -75,14 +81,17 @@ func startTimes(_ texts: [String], heard: [Heard]) -> [Double?]? {
     var to = [Int](repeating: -1, count: a.count) // a letter of the script → the one heard
     var n = tops.last ?? -1
     while n >= 0 { to[pairs[n].0] = pairs[n].1; n = before[n] }
+    var limit = [Int](repeating: b.count, count: a.count + 1) // the next one matched, not to be passed
+    for i in (0..<a.count).reversed() { limit[i] = to[i] >= 0 ? to[i] : limit[i + 1] }
     for i in 1..<a.count where to[i] < 0 && to[i - 1] >= 0 { // the letters after, then those before
         let j = to[i - 1] + 1
-        if j < b.count, a[i] == b[j], !to[i..<min(a.count, i + k)].contains(where: { $0 >= 0 && $0 <= j }) { to[i] = j }
+        if j < limit[i], a[i] == b[j] { to[i] = j }
     }
-    var next = b.count
-    for i in (0..<a.count).reversed() {
-        if to[i] < 0, next < b.count, next > 0, a[i] == b[next - 1], to[..<i].last(where: { $0 >= 0 }) ?? -1 < next - 1 { to[i] = next - 1 }
-        next = to[i] >= 0 ? to[i] : b.count
+    var last = -1
+    let prior = to.map { t in if t >= 0 { last = t }; return last } // the last one heard up to each
+    for i in (0..<a.count - 1).reversed() where to[i] < 0 && to[i + 1] >= 0 {
+        let j = to[i + 1] - 1
+        if j > prior[i], a[i] == b[j] { to[i] = j }
     }
     let known = to.indices.filter { to[$0] >= 0 }
     guard known.count * 2 >= a.count else { return nil }
@@ -90,9 +99,11 @@ func startTimes(_ texts: [String], heard: [Heard]) -> [Double?]? {
     return zip(starts, starts.dropFirst() + [a.count]).map { s, end in
         while r < known.count, known[r] < s { r += 1 }
         guard r < known.count, known[r] < end else { return nil }
-        let y = at[to[known[r]]]
-        if known[r] == s || r == 0 { return y }
-        let x = at[to[known[r - 1]]]
-        return x + (y - x) * Double(s - known[r - 1]) / Double(known[r] - known[r - 1])
+        let y = to[known[r]]
+        if known[r] == s { return at[y] }
+        // Not matched: where a sentence was heard to start since the last letter that is, the nearest to as many letters
+        // back as it has (not by the time: a pause, music or words nobody wrote may come before it)
+        let x = r > 0 ? to[known[r - 1]] : -1, guess = max(x + 1, y - known[r] + s)
+        return at[(x + 1...y).filter { opens[$0] }.min { abs($0 - guess) < abs($1 - guess) } ?? guess]
     }
 }

@@ -37,9 +37,11 @@ The gear (Settings) exports every artifact and version as a zip, and imports one
 - A zip over 8 GB can't be sent to the app: stop the service (`brew services stop artitail`) and run `artitail -import x.zip` (it exits with an error if an artifact wasn't added).
 - Over HTTP, one import runs at a time: one that can't get its turn within 10 s gets 503 and is asked to send again. An import stops when the client goes away; artifacts already added stay.
 
-## Thumbnails
+## Sounds
 
 A sound (`.mp3`, `.m4a`, `.wav`, `.aac`) shows its script under the player when the version has one: a `.md` or `.txt` file with the sound's own name, or with `script`, `narration`, `台本` or `原稿` in its name, or else the only text file there. A line starting `Name: ` shows who says it. In the iOS app the sentence being said is marked, and a tap on one plays from it ([how](ios.md)).
+
+## Thumbnails
 
 Video thumbnails are rendered once per version with `ffmpeg` if it is on `PATH` (optional; without it the list shows the video's first frame in the browser). ffmpeg may run only the decoders for H.264, HEVC, VP8, VP9, AV1, MPEG-4, ProRes and Motion JPEG, on frames up to 8192×8192 pixels; a video in another codec gets no thumbnail. Photos (PNG, JPEG, GIF) get small list thumbnails made in Go, turned upright by their EXIF orientation; other images show the original. A whiteboard's thumbnail is drawn in Go from its strokes. An HTML page with no image gets a thumbnail of the page as macOS's Quick Look (`qlmanage`) draws it: without JavaScript and loading nothing (only its own styles, and images and fonts embedded in it as `data:`), so a page that builds itself with scripts looks bare or blank.
 

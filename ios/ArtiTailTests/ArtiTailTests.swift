@@ -1694,6 +1694,9 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(scriptFile(["news.mp3", "script.txt", "text/News.md"], of: "news.mp3") == "text/News.md")
     #expect(scriptFile(["news.mp3", "cover.webp", "notes.md"], of: "news.mp3") == "notes.md")
     #expect(scriptFile(["news.mp3", "a.md", "b.md"], of: "news.mp3") == nil && scriptFile(["news.mp3"], of: "news.mp3") == nil)
+    #expect(scriptFile(["description.md", "news.mp3", "script.md"], of: "news.mp3") == "script.md")
+    #expect(scriptFile(["a.md", "news.mp3", "news_script-ja.md"], of: "news.mp3") == "news_script-ja.md")
+    #expect(scriptLines("\u{FEFF}# 今日\n午後３：３０から") == [ScriptLine(who: "今日"), ScriptLine(text: "午後３：３０から")])
     #expect(scriptLines("# 今日\n\n**Muse**: こんにちは\r\nアレックス：はい\n---\n時刻は 12:30 です\nhttps://a.example/x\nただの行") == [
         ScriptLine(who: "今日"), ScriptLine(who: "Muse", text: "こんにちは"), ScriptLine(who: "アレックス", text: "はい"),
         ScriptLine(text: "時刻は 12:30 です"), ScriptLine(text: "https://a.example/x"), ScriptLine(text: "ただの行")])
@@ -1712,5 +1715,27 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(startTimes(["まったく別の話をしている台本です。", "天気は晴れ、気温は二十度でした。"], heard: heard) == nil)
     #expect(startTimes([], heard: heard) == nil && startTimes(lines.map(\.text), heard: []) == nil)
     let twice = startTimes(["同じことをもう一度言います。", "同じことをもう一度言います。"], heard: "同じことをもう一度言います。同じことをもう一度言います。".enumerated().map { Heard(text: String($1), at: Double($0)) })
-    #expect(twice == nil || twice == [0, 14])
+    #expect(twice == [0, 14])
+}
+
+/// A sentence that starts with a number heard as figures, after music: it starts where it was said, not in the music
+@Test func scriptStartAfterPause() {
+    func said(_ s: String, from: Double) -> [Heard] { s.enumerated().map { Heard(text: String($1), at: from + Double($0) * 0.1) } }
+    let script = ["今日のニュースをお届けします。", "十二月の売上はとても好調でした。"]
+    #expect(startTimes(script, heard: said("今日のニュースをお届けします。", from: 3) + said("12月の売上はとても好調でした。", from: 20)) == [3, 20])
+    #expect(startTimes(script, heard: said("今日のニュースをお届けします", from: 3) + said("12月の売上はとても好調でした", from: 20)) == [3, 20]) // no marks heard
+    // Words nobody wrote before it, and a line left out that starts as the next one does
+    #expect(startTimes(script, heard: said("今日のニュースをお届けします。", from: 3) + said("ここで少し寄り道をします。", from: 10) + said("12月の売上はとても好調でした。", from: 20)) == [3, 20])
+    let left = startTimes(["Thanks for listening to the show.", "Next up, a word from our sponsor.", "Next up, the weather for tomorrow."], heard: said("Thanks for listening to the show. Next up, the weather for tomorrow.", from: 0))
+    #expect(left.map { $0.compactMap(\.self) == $0.compactMap(\.self).sorted() } == true)
+    // The first sentence, its number first; a point in a number ends no sentence
+    let point = [Heard(text: " 27.3", at: 5)] + said("の新しい機能を紹介します。", from: 6)
+    #expect(startTimes(["二十七点三の新しい機能を紹介します。"], heard: point) == [5])
+}
+
+/// The names in it don't make a script English
+@Test func scriptLanguages() {
+    #expect(scriptLanguage(["OpenAIがGPT-5.5とCodexを発表しました。", "Claude CodeはMCPとSkillsに対応です。", "GitHub CopilotもXcode 27.3で使えます。", "Google DeepMindのGemini Live Duplex 1もAI Studioで試せます。"]) == "ja")
+    #expect(scriptLanguage(["Good morning. The team went to 東京 and had 寿司 for lunch, then worked on the release."]) == "en")
+    #expect(scriptLanguage(["Les équipes ont publié une nouvelle version de leur agent aujourd'hui."]) == "fr")
 }

@@ -226,7 +226,6 @@ struct SoundView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
-                        let at = times.indices.contains(i) ? times[i] : nil
                         VStack(alignment: .leading, spacing: 2) {
                             if !l.who.isEmpty { Text(l.who).font(l.text.isEmpty ? .headline : .caption.weight(.semibold)).foregroundStyle(l.text.isEmpty ? .primary : .secondary).padding(.horizontal, 8) }
                             if !l.text.isEmpty {
@@ -238,10 +237,10 @@ struct SoundView: View {
                         .padding(.top, l.who.isEmpty ? 0 : 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(.rect)
-                        .onTapGesture { play(from: at) }
+                        .onTapGesture { play(from: i) }
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(i == current ? .isSelected : [])
-                        .accessibilityAction { play(from: at) }
+                        .accessibilityAction { play(from: i) }
                     }
                 }
                 .frame(maxWidth: 680).padding(.horizontal, 12).padding(.bottom, 60)
@@ -268,8 +267,9 @@ struct SoundView: View {
         withAnimation(still ? nil : .default) { scroll.scrollTo(current, anchor: UnitPoint(x: 0.5, y: 0.3)) }
     }
 
-    private func play(from at: Double?) {
-        guard let at, let sound else { return }
+    private func play(from line: Int) {
+        guard times.indices.contains(line), let at = times[line], let sound else { return }
+        current = line // before it is followed: else the one said till now is scrolled to first
         following = true
         sound.seek(at) { sound.play() }
     }
@@ -332,7 +332,8 @@ struct SoundView: View {
     private let session: MPNowPlayingSession
 
     init(_ url: URL, title: String) {
-        let item = AVPlayerItem(url: url)
+        // Exact times: guessed from the bit rate, a tapped sentence played another place (.aac, some .mp3)
+        let item = AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
         item.audioTimePitchAlgorithm = .timeDomain // a voice, also when faster
         item.nowPlayingInfo = [MPMediaItemPropertyTitle: title]
         player = AVPlayer(playerItem: item)

@@ -30,7 +30,7 @@ import WidgetKit
     }
 
     /// Leaves the server, and what this phone kept of it: the list's filters, board and whiteboard drafts, videos saved, the
-    /// images read, and the widget's last artifacts (it drops them when it finds no address)
+    /// images read, when scripts are said, and the widget's last artifacts (it drops them when it finds no address)
     func forget() {
         library?.close() // its drafts not written again once they are removed here
         for k in [Server.key, "filter.project", "filter.device"] { defaults.removeObject(forKey: k) }
@@ -39,6 +39,7 @@ import WidgetKit
             try? FileManager.default.removeItem(at: Server.drafts(url))
             Saved.locked { try? FileManager.default.removeItem(at: Server.saved(url)) } // not while a save ending puts its file there
         }
+        try? FileManager.default.removeItem(at: scriptTimesKept)
         share(nil)
         URLCache.artifacts.removeAllCachedResponses()
         URLCache.shared.removeAllCachedResponses()

@@ -10,6 +10,7 @@ The app keeps these on the phone:
 - The thumbnails and photos it has shown, so they aren't sent again. They are in the app's cache, 500 MB at most, not backed up and unreadable while the phone is locked.
 - For the widget, the titles and thumbnails of the last few artifacts.
 - Board drafts and the videos and audio saved for offline. Both are kept per server and not backed up.
+- When each sentence of a sound's script is said (the times only), in the app's cache.
 - Whiteboard drafts, in the storage of the app's web view.
 - The project and the device picked in the list's filters.
 
@@ -20,7 +21,7 @@ The app doesn't keep pages or the list. **Settings** › **Connect to another Ar
 Version change notes and a comment's **Queued** or **Dispatched** status are shown as on the web. **Dispatched** does not confirm receipt or work begun.
 
 - The list by day: search by fields and by the files' text, `#tag` and `@device` in the search, a row's tag tapped, projects and devices in the filter menu.
-- The artifact: pages and Markdown in a web view that keeps nothing between artifacts, videos and audio (`.mp3`, `.m4a`, `.wav`, `.aac`) in the system player (picture in picture for a video; audio plays on with the screen locked, and shows [its script](usage.md) under the buttons), PDFs, photos; its versions, description and related artifacts.
+- The artifact: pages and Markdown in a web view that keeps nothing between artifacts, videos and audio (`.mp3`, `.m4a`, `.wav`, `.aac`) in the system player (picture in picture for a video; audio plays on with the screen locked, and shows [its script](usage.md#sounds) under the buttons), PDFs, photos; its versions, description and related artifacts.
 - A sound with a script: the sentence being said is marked and kept in view, and a tap on one plays from it. The script needs no times: the phone listens to the sound itself (Apple's on-device speech recognition; the sound is sent nowhere) and matches what it hears to the script, once for each version. The first time in a language, iOS may download its speech model from Apple. Where the language isn't supported, or the script isn't the sound's, the script is shown without marks.
 - Adding: the list's **Add** (+) takes photos and videos, files, or pasted HTML, SVG, Markdown or an image, as a new artifact. Its **New board** makes an empty board, and **New whiteboard** an empty whiteboard. An artifact's **Add a version** takes the same, except a new board, as a new version or a new artifact.
 - Editing the title, description, tags and project; deleting; the changes since the version before (the last item of the version menu).
