@@ -165,6 +165,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
   const drop = () => {
     if (act?.el) act.el.remove();
     if (act?.kind === "erase" && act.changed || act?.kind === "move" && act.moved) { P.strokes = act.before; draw(); }
+    if (act?.kind === "lasso") { P.sel = act.was; marks(); }
     act = null;
   };
   // The eraser from where it was to w, in steps of half its size: a quick swipe skips nothing between
@@ -180,6 +181,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
   };
   let began = 0;
   svg.addEventListener("pointerdown", e => {
+    if (e.button > 1) return; // a right click (its menu may keep its end)
     const pen = e.pointerType === "pen";
     if (!pen && act?.pen) return; // the hand on the glass while the pencil writes
     if (pen) { drop(); down.clear(); } // the pencil wins: over a hand that landed first, or a finger whose end never came
@@ -207,12 +209,13 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
       const sel = P.strokes.filter(s => P.sel.has(s.id)), b = sel.length && inkBounds(sel);
       if (b && w[0] > b.x && w[0] < b.x + b.w && w[1] > b.y && w[1] < b.y + b.h) act = { kind: "move", from: w, before: P.strokes, moved: false };
       else {
+        const was = new Set(P.sel);
         P.sel.clear(); marks();
-        act = { kind: "lasso", pts: [w], el: svgEl("path", { fill: "none", stroke: "var(--accent)", "stroke-width": 1.5 / P.view.k, "stroke-dasharray": `${4 / P.view.k} ${4 / P.view.k}` }) };
+        act = { kind: "lasso", was, pts: [w], el: svgEl("path", { fill: "none", stroke: "var(--accent)", "stroke-width": 1.5 / P.view.k, "stroke-dasharray": `${4 / P.view.k} ${4 / P.view.k}` }) };
         over.append(act.el);
       }
     }
-    if (act) act.pen = pen;
+    if (act) Object.assign(act, { pen, touch: e.pointerType === "touch" });
   });
   svg.addEventListener("pointermove", e => {
     if (!readOnly && P.tool === "eraser") {
@@ -264,10 +267,11 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
   svg.addEventListener("pointercancel", e => { // taken by the system (iOS: the palm): nothing drawn, erased or moved
     if (act && act.kind !== "pinch" && act.kind !== "pan" && down.has(e.pointerId)) { down.delete(e.pointerId); drop(); } else up(e);
   });
-  // No finger left on the glass: none is held, though iOS may not have said one went (a pinch then never ended). A line
-  // or the like ends with its own pointer's end.
-  svg.addEventListener("touchend", e => { if (!e.touches.length && (!act || act.kind === "pinch")) { down.clear(); act = null; } });
-  svg.addEventListener("touchcancel", e => { if (!e.touches.length) { down.clear(); drop(); } });
+  // No finger left on the glass: none is held, though iOS may not have said one went (a pinch then never ended, a line
+  // went on). What a mouse or the pencil holds ends with its own pointer's end.
+  const fingers = () => !act || act.kind === "pinch" || act.touch;
+  svg.addEventListener("touchend", e => { if (!e.touches.length && fingers()) { for (const pointerId of [...down.keys()]) up({ pointerId }); down.clear(); act = null; } });
+  svg.addEventListener("touchcancel", e => { if (!e.touches.length && fingers()) { down.clear(); drop(); } });
   svg.addEventListener("touchstart", e => e.preventDefault(), { passive: false }); // no text selection or loupe from a stroke (iOS)
   svg.addEventListener("pointerleave", () => { ring.hidden = true; });
   svg.addEventListener("wheel", e => {
@@ -277,7 +281,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
   }, { passive: false });
   let gz = 1; // Safari's own pinch
   svg.addEventListener("gesturestart", e => { e.preventDefault(); gz = 1; });
-  svg.addEventListener("gesturechange", e => { e.preventDefault(); if (act?.kind !== "pinch") zoom(e.scale / gz, e.clientX, e.clientY); gz = e.scale; }); // on a phone, with the pointers' pinch: once
+  svg.addEventListener("gesturechange", e => { e.preventDefault(); if (!act) zoom(e.scale / gz, e.clientX, e.clientY); gz = e.scale; }); // on a phone the pointers zoom (once), or a touch is let be
   draw();
   requestAnimationFrame(fit);
   return {

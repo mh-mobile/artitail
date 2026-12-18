@@ -666,7 +666,7 @@ async function inkTests() {
   assert.equal(run('inkText(inkRead(x))'), ctx.x + '\n', 'not rounded');
   // Drawn with a finger: the side of the hand touching on later leaves the line be; two fingers together zoom
   run('requestAnimationFrame = () => {}; globalThis.ipHost = el("div"); globalThis.ip = inkPlane(ipHost, [])');
-  const svg = run('ipHost.children[0]'), pe = (type, id, x, ms, y = 0) => svg.listeners[type]({type, pointerId:id, clientX:x, clientY:y, timeStamp:ms, button:0});
+  const svg = run('ipHost.children[0]'), pe = (type, id, x, ms, y = 0) => svg.listeners[type]({type, pointerId:id, pointerType:'touch', clientX:x, clientY:y, timeStamp:ms, button:0});
   pe('pointerdown', 1, 0, 0); pe('pointermove', 1, 50, 50, 40); pe('pointerdown', 2, 300, 400); pe('pointermove', 2, 900, 450);
   pe('pointerup', 2, 900, 480); pe('pointermove', 1, 100, 500); pe('pointerup', 1, 100, 700); // the touch lifted before the line ends
   same(run('ip.P.strokes').map(s => s.pts.map(p => p[0])), [[0, 50, 100]], 'a touch landed later: the line drawn on');
@@ -701,6 +701,25 @@ async function inkTests() {
   run('ip.tool = "pen"'); pe('pointerdown', 18, 0, 10000); pe('pointermove', 18, 30, 10050, 20); svg.listeners.touchcancel({touches: []}); pe('pointerup', 18, 30, 10100);
   assert.equal(JSON.stringify(run('ip.P.strokes')), before, 'touches the system took: no line');
   assert.equal(run('ip.P.past.length'), undos, 'and nothing to undo');
+  const n = run('ip.P.strokes.length');
+  pen('pointerdown', 19, 0, 11000); pen('pointermove', 19, 30, 11050, 20); svg.listeners.touchend({touches: []}); svg.listeners.touchcancel({touches: []});
+  pen('pointermove', 19, 60, 11100, 0); pen('pointerup', 19, 60, 11150);
+  same(run('ip.P.strokes.at(-1).pts.length'), 3, 'the pencil writes on though a finger lifts or is taken');
+  pe('pointerdown', 20, 0, 12000); pe('pointermove', 20, 30, 12050, 20); svg.listeners.touchend({touches: []}); // its pointerup never comes
+  assert.equal(run('ip.P.strokes.length'), n + 2, "a finger's line whose end never came: kept, the last touch gone");
+  pe('pointerdown', 21, 0, 13000); pe('pointermove', 21, 30, 13050, 20); pe('pointerup', 21, 30, 13100);
+  assert.equal(run('ip.P.strokes.length'), n + 3, 'and drawn on after');
+  const k = run('ip.P.view.k'); svg.listeners.gesturestart({preventDefault() {}});
+  pe('pointerdown', 22, 0, 14000); svg.listeners.gesturechange({scale: 2, clientX: 0, clientY: 0, preventDefault() {}}); pe('pointerup', 22, 0, 14100);
+  assert.equal(run('ip.P.view.k'), k, 'a touch down: Safari\'s pinch zooms nothing');
+  svg.listeners.gesturestart({preventDefault() {}}); svg.listeners.gesturechange({scale: 2, clientX: 0, clientY: 0, preventDefault() {}});
+  assert.equal(run('ip.P.view.k'), k * 2, 'a trackpad: it zooms');
+  svg.listeners.pointerdown({type:'pointerdown', pointerId:23, pointerType:'mouse', button:2, clientX:0, clientY:0, timeStamp:15000});
+  pe('pointerdown', 24, 0, 16000); pe('pointermove', 24, 30, 16050, 20); pe('pointerup', 24, 30, 16100);
+  assert.equal(run('ip.P.strokes.length'), n + 5, 'a right click starts nothing');
+  run('ip.tool = "lasso"; ip.P.sel.clear(); ip.P.sel.add(ip.P.strokes[0].id)'); pe('pointerdown', 25, 900, 17000, 900); pe('pointercancel', 25, 900, 17050, 900);
+  assert.equal(run('ip.P.sel.size'), 1, 'a palm taken with the lasso: the selection kept');
+  run('ip.tool = "pen"');
   // Handwriting on a board: edited, a new file; the node keeps its id and scale, moved as its strokes' box moved
   setup({nodes:[{id:'h', type:'file', file:'handwriting/old.ink', x:10, y:20, width:52, height:27}]});
   ctx.oldInk = [{id:'s1', tool:'pen', color:'ink', width:4, pts:[[0,0],[68,18]]}]; // bounds -18 -18 104 54: scale 0.5
