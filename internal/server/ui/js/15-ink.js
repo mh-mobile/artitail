@@ -161,6 +161,12 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
 
   const down = new Map();
   let act = null, space = false;
+  // What the touch in hand began, let go: its line not drawn, what it erased back
+  const drop = () => {
+    if (act?.el) act.el.remove();
+    if (act?.kind === "erase" && act.changed) { P.strokes = act.before; draw(); }
+    act = null;
+  };
   // The eraser from where it was to w, in steps of half its size: a quick swipe skips nothing between
   const eraseTo = w => {
     const r = INK_ERASER / P.view.k, from = act.last || w, n = Math.min(100, Math.ceil(Math.hypot(w[0] - from[0], w[1] - from[1]) / (r / 2)));
@@ -181,14 +187,16 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
   svg.addEventListener("pointermove", e => { moves[e.pointerId] = (moves[e.pointerId] || 0) + 1; });
   svg.addEventListener("pointerdown", e => {
     tp("down", e); moves[e.pointerId] = 0;
+    const pen = e.pointerType === "pen";
+    if (!pen && act?.pen) return; // the hand on the glass while the pencil writes
+    if (pen) { drop(); down.clear(); } // the pencil wins: over a hand that landed first, or a finger whose end never came
     // A touch that lands after a line has begun (the side of the hand) is let be: a pinch's two fingers come together
     if (act && act.kind !== "pinch" && act.kind !== "pan" && e.timeStamp - began > 150) return;
     if (!down.size) began = e.timeStamp;
     svg.setPointerCapture(e.pointerId);
     down.set(e.pointerId, [e.clientX, e.clientY]);
     if (down.size === 2) { // two fingers: move and zoom; a line the first began is let go
-      if (act?.el) act.el.remove();
-      if (act?.kind === "erase" && act.changed) { P.strokes = act.before; draw(); }
+      drop();
       const [a, b] = [...down.values()];
       act = { kind: "pinch", d: Math.hypot(a[0] - b[0], a[1] - b[1]), c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
       return;
@@ -211,6 +219,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
         over.append(act.el);
       }
     }
+    if (act) act.pen = pen;
   });
   svg.addEventListener("pointermove", e => {
     if (!readOnly && P.tool === "eraser") {
@@ -245,8 +254,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
     }
   });
   const up = e => {
-    down.delete(e.pointerId);
-    if (!act) return;
+    if (!down.delete(e.pointerId) || !act) return; // a touch let be ends nothing
     if (act.kind === "pinch") { if (!down.size) act = null; return; }
     const a = act;
     act = null;
@@ -260,7 +268,13 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
     }
   };
   svg.addEventListener("pointerup", up);
-  svg.addEventListener("pointercancel", up);
+  svg.addEventListener("pointercancel", e => { // taken by the system (iOS: the palm): not a line
+    if (act?.kind === "draw" && down.has(e.pointerId)) { down.delete(e.pointerId); drop(); } else up(e);
+  });
+  // No finger left on the glass: none is held, though iOS may not have said one went (a pinch then never ended)
+  const gone = e => { if (!e.touches.length) for (const pointerId of [...down.keys()]) up({ pointerId }); };
+  svg.addEventListener("touchend", gone);
+  svg.addEventListener("touchcancel", gone);
   svg.addEventListener("touchstart", e => e.preventDefault(), { passive: false }); // no text selection or loupe from a stroke (iOS)
   svg.addEventListener("pointerleave", () => { ring.hidden = true; });
   svg.addEventListener("wheel", e => {

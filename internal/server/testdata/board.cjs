@@ -674,6 +674,21 @@ async function inkTests() {
   pe('pointerdown', 3, 0, 1000); pe('pointerdown', 4, 100, 1040); pe('pointermove', 4, 200, 1050); pe('pointerup', 3, 0, 1100); pe('pointerup', 4, 200, 1100);
   assert.equal(run('ip.P.strokes.length'), 1, 'two fingers together: no line');
   assert.equal(run('ip.P.view.k'), 2, 'zoomed');
+  const pen = (type, id, x, ms, y = 0) => svg.listeners[type]({type, pointerId:id, pointerType:'pen', clientX:x, clientY:y, timeStamp:ms, button:0});
+  pe('pointerdown', 5, 0, 2000); pe('pointerdown', 6, 100, 2010); pe('pointerup', 5, 0, 2100); // 6's end never comes (iOS)
+  svg.listeners.touchend({touches: []});
+  pe('pointerdown', 7, 0, 3000); pe('pointermove', 7, 30, 3050, 20); pe('pointerup', 7, 60, 3100);
+  assert.equal(run('ip.P.strokes.length'), 2, 'a finger whose end never came: gone with the last touch, drawn on after');
+  pe('pointerdown', 8, 0, 4000); pe('pointerdown', 9, 100, 4010); pe('pointerup', 8, 0, 4100); // and again, then a pencil
+  pen('pointerdown', 10, 0, 5000); pen('pointermove', 10, 30, 5050, 20); pen('pointerup', 10, 60, 5100);
+  assert.equal(run('ip.P.strokes.length'), 3, 'the pencil writes though a finger seems held');
+  pe('pointerdown', 11, 500, 6000); pe('pointermove', 11, 520, 6050, 9); // the palm first
+  pen('pointerdown', 12, 0, 6100); pe('pointerdown', 13, 400, 6110); pe('pointercancel', 11, 520, 6120); pe('pointerup', 13, 400, 6150);
+  pen('pointermove', 12, 30, 6200, 20); pen('pointerup', 12, 60, 6300);
+  same(run('ip.P.strokes.at(-1).pts[0]'), [0, 0], 'the pencil over a palm that landed first; the hand let be');
+  assert.equal(run('ip.P.strokes.length'), 4, 'the palm drew nothing');
+  pe('pointerdown', 14, 0, 7000); pe('pointermove', 14, 30, 7050, 20); pe('pointercancel', 14, 30, 7100);
+  assert.equal(run('ip.P.strokes.length'), 4, 'a touch the system took (the palm): no line');
   // Handwriting on a board: edited, a new file; the node keeps its id and scale, moved as its strokes' box moved
   setup({nodes:[{id:'h', type:'file', file:'handwriting/old.ink', x:10, y:20, width:52, height:27}]});
   ctx.oldInk = [{id:'s1', tool:'pen', color:'ink', width:4, pts:[[0,0],[68,18]]}]; // bounds -18 -18 104 54: scale 0.5
