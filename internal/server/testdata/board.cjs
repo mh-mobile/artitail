@@ -664,6 +664,16 @@ async function inkTests() {
   // Numbers as they came: a stroke not drawn here is written back as read
   ctx.x = '{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":0.55,"points":[0.04,0.03,1.25,2]}]}';
   assert.equal(run('inkText(inkRead(x))'), ctx.x + '\n', 'not rounded');
+  // Drawn with a finger: the side of the hand touching on later leaves the line be; two fingers together zoom
+  run('requestAnimationFrame = () => {}; globalThis.ipHost = el("div"); globalThis.ip = inkPlane(ipHost, [])');
+  const svg = run('ipHost.children[0]'), pe = (type, id, x, ms, y = 0) => svg.listeners[type]({type, pointerId:id, clientX:x, clientY:y, timeStamp:ms, button:0});
+  pe('pointerdown', 1, 0, 0); pe('pointermove', 1, 50, 50, 40); pe('pointerdown', 2, 300, 400); pe('pointermove', 2, 900, 450);
+  pe('pointermove', 1, 100, 500); pe('pointerup', 2, 900, 600); pe('pointerup', 1, 100, 700);
+  same(run('ip.P.strokes').map(s => s.pts.map(p => p[0])), [[0, 50, 100]], 'a touch landed later: the line drawn on');
+  assert.equal(run('ip.P.view.k'), 1, 'and nothing zoomed');
+  pe('pointerdown', 3, 0, 1000); pe('pointerdown', 4, 100, 1040); pe('pointermove', 4, 200, 1050); pe('pointerup', 3, 0, 1100); pe('pointerup', 4, 200, 1100);
+  assert.equal(run('ip.P.strokes.length'), 1, 'two fingers together: no line');
+  assert.equal(run('ip.P.view.k'), 2, 'zoomed');
   // Handwriting on a board: edited, a new file; the node keeps its id and scale, moved as its strokes' box moved
   setup({nodes:[{id:'h', type:'file', file:'handwriting/old.ink', x:10, y:20, width:52, height:27}]});
   ctx.oldInk = [{id:'s1', tool:'pen', color:'ink', width:4, pts:[[0,0],[68,18]]}]; // bounds -18 -18 104 54: scale 0.5

@@ -172,7 +172,11 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {} } = {}) {
     const next = P.erase === "part" ? P.strokes.flatMap(s => inkHits(s, w, r) ? inkCut(s, w, r) : [s]) : P.strokes.filter(s => !inkHits(s, w, r));
     if (next.length !== P.strokes.length || next.some((s, i) => s !== P.strokes[i])) { P.strokes = next; act.changed = true; draw(); }
   };
+  let began = 0;
   svg.addEventListener("pointerdown", e => {
+    // A touch that lands after a line has begun (the side of the hand) is let be: a pinch's two fingers come together
+    if (act && act.kind !== "pinch" && act.kind !== "pan" && e.timeStamp - began > 150) return;
+    if (!down.size) began = e.timeStamp;
     svg.setPointerCapture(e.pointerId);
     down.set(e.pointerId, [e.clientX, e.clientY]);
     if (down.size === 2) { // two fingers: move and zoom; a line the first began is let go
