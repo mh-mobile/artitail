@@ -311,6 +311,10 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg .shl .u { margin-top:2px; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
 .dlg .shl .b { display:flex; gap:6px; margin-top:8px; }
 .dlg .shl button { padding:5px 10px; border-radius:7px; background:var(--card); font-size:12.5px; }
+#trash-list { max-height:none; margin-top:0; }
+#trash-list .danger { color:var(--danger); }
+.dlg #set-warn { margin:6px 0 0; }
+.dlg #set-warn:empty { display:none; }
 .dlg .hd { position:sticky; top:-20px; z-index:1; display:flex; align-items:center; gap:6px; margin:-20px -20px 4px; padding:14px 14px 10px 20px; background:var(--card); } /* stays while the page scrolls */
 .dlg .hd h2 { flex:1; margin:0; }
 .dlg .hd .x { flex:none; width:30px; height:30px; border-radius:50%; background:var(--fill); color:var(--muted); font-size:13px; }

@@ -1,0 +1,223 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"time"
+)
+
+// TrashKeep is how long a deleted artifact can be put back.
+const TrashKeep = 30 * 24 * time.Hour
+
+// ErrBack: an artifact in the trash is in the list too (a backup of it read in since).
+var ErrBack = Words{"同じ成果物がもう一覧にあります。先にそちらを削除してください", "The same artifact is in the list already: delete that one first"}
+
+// ErrTrashMeta: what it was can't be read, so the list couldn't show it.
+var ErrTrashMeta = Words{"meta.json を読めないので、戻せません", "Its meta.json can't be read, so it can't be put back"}
+
+// A deleted artifact is its folder, whole, at <data>/.trash/<id>-<when, in Unix seconds>: the time is in the name
+// as a copied folder (to another Mac) loses its dates, and one id can be there twice (deleted, read in from a
+// backup, deleted again).
+var reTrash = regexp.MustCompile(`^([0-9a-f]{12})-([0-9]{1,11})$`)
+
+func trashKey(key string) (id string, at time.Time, ok bool) {
+	m := reTrash.FindStringSubmatch(key)
+	if m == nil {
+		return "", time.Time{}, false
+	}
+	n, _ := strconv.ParseInt(m[2], 10, 64)
+	return m[1], time.Unix(n, 0), true
+}
+
+// Trashed is a deleted artifact as the settings show it.
+type Trashed struct {
+	Key     string    `json:"key"`
+	ID      string    `json:"id"`
+	Title   string    `json:"title"` // its id if its meta can't be read
+	Version int       `json:"version,omitempty"`
+	Deleted time.Time `json:"deleted"`
+	Until   time.Time `json:"until"` // removed for good then
+	Size    int64     `json:"size"`  // what removing it frees
+}
+
+// Trash lists the deleted artifacts, the last deleted first.
+func (s *Store) Trash() ([]Trashed, error) {
+	ents, err := os.ReadDir(filepath.Join(s.dir, ".trash"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	out := []Trashed{}
+	for _, e := range ents {
+		id, at, ok := trashKey(e.Name())
+		if !ok {
+			continue
+		}
+		dir := filepath.Join(s.dir, ".trash", e.Name())
+		if os.Remove(dir) == nil { // an empty one, which a crash in toTrash left (one it makes now does without)
+			continue
+		}
+		t := Trashed{Key: e.Name(), ID: id, Title: id, Deleted: at, Until: at.Add(TrashKeep), Size: sizeOf(dir, map[[2]uint64]bool{}, "")}
+		if m, err := readMeta(dir); err == nil {
+			t.Title, t.Version = m.Title, m.Version
+		}
+		out = append(out, t)
+	}
+	slices.SortFunc(out, func(a, b Trashed) int { return b.Deleted.Compare(a.Deleted) })
+	return out, nil
+}
+
+// toTrash moves artifact id's folder there: the delete itself, in one step; under s.mu. Its links go just before
+// it, and once the place is made (a folder that can't be written), so nothing likely to fail comes after them.
+func (s *Store) toTrash(id string) error {
+	at, to := time.Now().Unix(), ""
+	for ; ; at++ { // deleted twice in a second
+		to = filepath.Join(s.dir, ".trash", fmt.Sprintf("%s-%d", id, at))
+		if err := os.Mkdir(to, 0o700); err == nil {
+			break
+		} else if !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	err := s.forget(id, 0)
+	os.Remove(to)
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(filepath.Join(s.dir, id), to); err != nil {
+		return err
+	}
+	// The move, for a power loss: else the artifact could come back without its links, which are gone for good
+	for _, d := range []string{filepath.Join(s.dir, ".trash"), s.dir} {
+		if err := syncDir(d); err != nil { // it's out of the list, so not an error
+			log.Printf("delete %s: sync: %v", id, err)
+		}
+	}
+	return nil
+}
+
+// Restore puts a deleted artifact back in the list as it was, with its versions and comments. Its share links
+// stay revoked.
+func (s *Store) Restore(key string) (*Meta, error) {
+	id, _, ok := trashKey(key)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	from, dir := filepath.Join(s.dir, ".trash", key), filepath.Join(s.dir, id)
+	m, err := readMeta(from)
+	if _, serr := os.Lstat(from); errors.Is(serr, fs.ErrNotExist) {
+		return nil, ErrNotFound // removed, or put back, meanwhile
+	} else if err != nil || m.ID != id {
+		log.Printf("restore %s: %v", key, err)
+		return nil, ErrTrashMeta
+	}
+	os.Remove(dir) // an empty folder a crash left, only
+	if _, err := os.Lstat(dir); err == nil {
+		return nil, ErrBack
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	// Numbers used since under its id (a backup of it read in, published to and deleted) stay used
+	used, err := s.used(id)
+	if err != nil {
+		return nil, err
+	}
+	if used > max(m.Version, m.LastVersion) {
+		m.LastVersion = used
+		if err := writeMetaSynced(filepath.Join(from, "meta.json"), m); err != nil && !errors.Is(err, ErrUnsynced) {
+			return nil, err
+		}
+	}
+	if err := os.Rename(from, dir); err != nil {
+		return nil, err
+	}
+	for _, d := range []string{s.dir, filepath.Join(s.dir, ".trash")} {
+		if err := syncDir(d); err != nil {
+			log.Printf("restore %s: sync: %v", id, err)
+		}
+	}
+	return m, nil
+}
+
+// used is the highest version number a deleted artifact id had used here; 0 if none was deleted.
+func (s *Store) used(id string) (n int, err error) {
+	b, err := os.ReadFile(filepath.Join(s.dir, ".deleted", id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	} else if err != nil {
+		return 0, err
+	}
+	json.Unmarshal(b, &n)
+	return n, nil
+}
+
+// Purge removes a deleted artifact for good.
+func (s *Store) Purge(key string) error {
+	if _, _, ok := trashKey(key); !ok {
+		return ErrNotFound
+	}
+	// Moved aside in one step, then removed: a removal that fails halfway can't leave one that could be put back
+	// without some of its files. What's left in .tmp goes on the next start.
+	dir, tmp := filepath.Join(s.dir, ".trash", key), filepath.Join(s.dir, ".tmp", "del-"+key)
+	os.RemoveAll(tmp) // left of one the same
+	s.mu.Lock()       // Restore may be at it; not while the files go, which takes seconds for many
+	err := os.Rename(dir, tmp)
+	if errors.Is(err, fs.ErrNotExist) {
+		s.mu.Unlock()
+		return ErrNotFound
+	}
+	if err != nil { // a full disk refuses even a rename (APFS), and this is what frees it: without its meta it can't be put back
+		tmp = dir
+		err = os.Remove(filepath.Join(dir, "meta.json"))
+	}
+	s.mu.Unlock()
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.RemoveAll(tmp); err != nil {
+		log.Printf("purge %s: %q", key, err)
+		if tmp == dir { // still in the trash, by its id
+			return err
+		}
+	}
+	return nil
+}
+
+// PurgeOld removes for good what was deleted TrashKeep before now.
+func (s *Store) PurgeOld(now time.Time) {
+	ents, _ := os.ReadDir(filepath.Join(s.dir, ".trash"))
+	for _, e := range ents {
+		if _, at, ok := trashKey(e.Name()); ok && now.Sub(at) >= TrashKeep {
+			if err := s.Purge(e.Name()); err != nil {
+				log.Printf("trash: %s: not removed (tried again tomorrow): %v", e.Name(), err)
+			} else {
+				log.Printf("trash: %s, deleted %d days ago: removed for good", e.Name(), int(TrashKeep.Hours()/24))
+			}
+		}
+	}
+}
+
+// LogDamaged says in the log which artifacts' meta.json can't be read, or is another's: their files are there,
+// but the list can't show them.
+func (s *Store) LogDamaged() {
+	ents, _ := os.ReadDir(s.dir)
+	for _, e := range ents {
+		if !validID(e.Name()) || !e.IsDir() {
+			continue
+		}
+		if m, err := s.get(e.Name()); err != nil && !errors.Is(err, ErrNotFound) {
+			log.Printf("%s: its meta.json can't be read, so it isn't listed (its files are still there): %v", e.Name(), err)
+		} else if err == nil && m.ID != e.Name() {
+			log.Printf("%s: its meta.json is for %q (a copied folder?)", e.Name(), m.ID)
+		}
+	}
+}

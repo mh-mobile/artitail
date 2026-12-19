@@ -267,6 +267,34 @@ struct API: Sendable {
         _ = try await send(r)
     }
 
+    // MARK: the trash (the owner's)
+
+    func trash() async throws -> [Trashed] {
+        struct Out: Decodable { let trash: [Trashed] }
+        let o: Out = try await get("api/trash")
+        return o.trash
+    }
+
+    /// Back in the list as it was
+    func restore(_ key: String) async throws { try await trash("POST", "api/trash/\(key)/restore") }
+
+    /// Removed for good
+    func purge(_ key: String) async throws { try await trash("DELETE", "api/trash/\(key)") }
+
+    private func trash(_ method: String, _ path: String) async throws {
+        var r = request(method, url(path))
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        _ = try await send(r)
+    }
+
+    /// The Mac's nodes whose Tailscale key runs out in under 30 days (the owner's)
+    func expiring() async throws -> [ExpiringNode] {
+        struct Node: Decodable { let name: String; let expires: Date? }
+        struct Out: Decodable { let nodes: [Node] }
+        let o: Out = try await get("api/isolation")
+        return o.nodes.compactMap { n in n.expires.map { ExpiringNode(name: n.name, expires: $0) } }
+    }
+
     // MARK: notifications
 
     /// This phone, told of each artifact and version published (the owner's; the server refuses the rest); false:

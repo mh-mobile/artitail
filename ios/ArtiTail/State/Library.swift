@@ -522,10 +522,28 @@ import UIKit
         try await api.delete(id, latest: latest)
         turn[id, default: 0] += 1
         details[id] = nil
-        unsent[id] = nil // nowhere left to send it
-        keepUnsent()
         rows.removeAll { $0.id == id }
         await refresh()
+    }
+
+    func trash() async throws -> [Trashed] { try await api.trash() }
+    func expiring() async throws -> [ExpiringNode] { try await api.expiring() }
+
+    func restore(_ t: Trashed) async throws {
+        try await api.restore(t.key)
+        gone.remove(t.id)
+        if detailErrors.removeValue(forKey: t.id) != nil { await open(t.id) } // looked for while it was deleted: it may still be on the screen
+        await refresh()
+    }
+
+    /// For good, and the comment being written on it with it
+    func purge(_ t: Trashed) async throws {
+        do { try await api.purge(t.key) } catch let e as APIError where e.status == 404 {} // gone already: as asked
+        guard unsent[t.id] != nil else { return }
+        do { _ = try await api.artifact(t.id) } catch let e as APIError where e.status == 404 { // not here too (read in from a backup)
+            unsent[t.id] = nil
+            keepUnsent()
+        } catch {}
     }
 
     /// A change to artifact id, its answer the artifact after it, put; changes that overlapped: none of their

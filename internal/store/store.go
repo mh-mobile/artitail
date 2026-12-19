@@ -44,7 +44,8 @@ type Meta struct {
 	CreatedBy   string        `json:"created_by,omitempty"` // of the latest version; set by the server, never by clients
 	// Highest version number ever used, once the latest was deleted. Numbers are never reused:
 	// files are served as immutable, so a reused v3 URL would show the deleted v3 from caches.
-	// A deleted artifact's is kept in <data>/.deleted/<id>, for a backup of it restored later.
+	// A deleted artifact's is kept in <data>/.deleted/<id>, for a backup of it restored later (and after it
+	// left the trash).
 	LastVersion int       `json:"last_version,omitempty"`
 	Comments    []Comment `json:"comments,omitempty"` // comments.go
 	// Related: ids of other artifacts about the same thing (a video and the page it explains). The page shows
@@ -156,25 +157,35 @@ func (s *Store) usedBy(node string) int64 {
 		if m, err := s.get(e.Name()); err != nil || m.Creator != node {
 			continue
 		}
-		filepath.WalkDir(filepath.Join(s.dir, e.Name()), func(p string, d fs.DirEntry, err error) error {
-			if err == nil && p == filepath.Join(s.dir, e.Name(), commentDir) {
-				return filepath.SkipDir // the owner's pictures, not the bot's
-			}
-			if err == nil && !d.IsDir() {
-				if i, err := d.Info(); err == nil {
-					if st, ok := i.Sys().(*syscall.Stat_t); ok {
-						k := [2]uint64{uint64(st.Dev), st.Ino}
-						if seen[k] {
-							return nil
-						}
-						seen[k] = true
-					}
-					n += i.Size()
-				}
+		n += sizeOf(filepath.Join(s.dir, e.Name()), seen, commentDir) // the owner's pictures, not the bot's
+	}
+	return n
+}
+
+// sizeOf sums what the files under dir take, each (by device and inode) once in seen; skip: a folder in dir left out.
+func sizeOf(dir string, seen map[[2]uint64]bool, skip string) (n int64) {
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if skip != "" && p == filepath.Join(dir, skip) {
+				return filepath.SkipDir
 			}
 			return nil
-		})
-	}
+		}
+		if i, err := d.Info(); err == nil {
+			if st, ok := i.Sys().(*syscall.Stat_t); ok {
+				k := [2]uint64{uint64(st.Dev), st.Ino}
+				if seen[k] {
+					return nil
+				}
+				seen[k] = true
+			}
+			n += i.Size()
+		}
+		return nil
+	})
 	return n
 }
 
@@ -1029,7 +1040,12 @@ func (s *Store) get(id string) (*Meta, error) {
 	if !validID(id) {
 		return nil, ErrNotFound
 	}
-	b, err := os.ReadFile(filepath.Join(s.dir, id, "meta.json"))
+	return readMeta(filepath.Join(s.dir, id))
+}
+
+// readMeta reads the meta of the artifact whose folder is dir.
+func readMeta(dir string) (*Meta, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "meta.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -1049,11 +1065,12 @@ func (s *Store) get(id string) (*Meta, error) {
 	return &m, nil
 }
 
-// Delete removes an artifact and all its versions if latest is still its newest version; ErrStale if not.
+// Delete moves an artifact and all its versions to the trash (Restore, TrashKeep) if latest is still its newest
+// version; ErrStale if not.
 func (s *Store) Delete(id string, latest int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := s.get(id) // also validates id, so RemoveAll can't escape the data dir
+	m, err := s.get(id) // also validates id, so the move can't escape the data dir
 	if err != nil {
 		return err
 	}
@@ -1061,35 +1078,15 @@ func (s *Store) Delete(id string, latest int) error {
 		return ErrStale
 	}
 	// Its numbers stay used: a backup restored later must not serve other files under them
-	if err := os.MkdirAll(filepath.Join(s.dir, ".deleted"), 0o700); err != nil {
-		return err
+	for _, d := range []string{".deleted", ".trash"} {
+		if err := os.MkdirAll(filepath.Join(s.dir, d), 0o700); err != nil {
+			return err
+		}
 	}
 	if err := writeJSONAtomic(filepath.Join(s.dir, ".deleted", id), max(m.Version, m.LastVersion)); err != nil {
 		return err
 	}
-	// Moved aside in one step (the delete itself), then removed: a removal that fails halfway can't leave a
-	// listed artifact without some of its files. What's left in .tmp goes on the next start. The links go just
-	// before it, so nothing that can fail for other reasons comes between them.
-	tmp, err := os.MkdirTemp(filepath.Join(s.dir, ".tmp"), "del-*")
-	if err != nil {
-		return err
-	}
-	if err := s.forget(id, 0); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(filepath.Join(s.dir, id), filepath.Join(tmp, id)); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	// The move, for a power loss: else the artifact could come back without its links, which are gone for good
-	if err := syncDir(s.dir); err != nil { // it's out of the list, so not an error
-		log.Printf("delete %s: sync: %v", id, err)
-	}
-	if err := os.RemoveAll(tmp); err != nil {
-		log.Printf("delete %s: %q", id, err)
-	}
-	return nil
+	return s.toTrash(id)
 }
 
 // DeleteVersion removes one version. The previous one becomes the latest if it was the latest;

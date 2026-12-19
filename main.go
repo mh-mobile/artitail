@@ -115,6 +115,7 @@ func main() {
 		})}
 
 	var appLn, filesLn, shortLn net.Listener
+	nodes := func(context.Context) []server.NodeTags { return nil } // -dev: none
 	if *dev {
 		app.AppURL, app.FilesURL = "http://localhost:8080", "http://localhost:8081"
 		appLn = must(net.Listen("tcp", "localhost:8080"))
@@ -159,6 +160,13 @@ func main() {
 		}
 		flc := must(filesNode.LocalClient())
 		app.Node, app.FilesNode = nodeOf(lc), nodeOf(flc)
+		nodes = func(ctx context.Context) []server.NodeTags {
+			return []server.NodeTags{
+				server.NodeStatus(ctx, *hostname, server.AppTag, filepath.Join(*stateDir, *hostname), lc),
+				server.NodeStatus(ctx, *hostname+"-files", server.AppTag, filepath.Join(*stateDir, *hostname+"-files"), flc),
+				server.NodeStatus(ctx, *hostname+"-share", server.ShareTag, shareDir, shareLC.Load()),
+			}
+		}
 		// For keeping ArtiTail's nodes from the owner's other devices: asked by the owner only (the login)
 		app.Tailnet = func(r *http.Request) (server.Tailnet, error) {
 			w, err := lc.WhoIs(r.Context(), r.RemoteAddr)
@@ -166,14 +174,17 @@ func main() {
 				return server.Tailnet{}, fmt.Errorf("whois: %v", err)
 			}
 			ctx := r.Context()
-			return server.Tailnet{Login: w.UserProfile.LoginName, Others: server.PeerTags(ctx, lc), Nodes: []server.NodeTags{
-				server.NodeStatus(ctx, *hostname, server.AppTag, filepath.Join(*stateDir, *hostname), lc),
-				server.NodeStatus(ctx, *hostname+"-files", server.AppTag, filepath.Join(*stateDir, *hostname+"-files"), flc),
-				server.NodeStatus(ctx, *hostname+"-share", server.ShareTag, shareDir, shareLC.Load()),
-			}}, nil
+			return server.Tailnet{Login: w.UserProfile.LoginName, Others: server.PeerTags(ctx, lc), Nodes: nodes(ctx)}, nil
 		}
 	}
 
+	go func() { // the trash's old ones removed, and what needs the owner's eye said in the log: now, and daily
+		for ; ; time.Sleep(24 * time.Hour) {
+			st.PurgeOld(time.Now())
+			st.LogDamaged()
+			nodes(context.Background())
+		}
+	}()
 	log.Printf("app:   %s  (MCP: %s/mcp)", app.AppURL, app.AppURL)
 	log.Printf("files: %s", app.FilesURL)
 	// No WriteTimeout: videos stream for as long as they play.

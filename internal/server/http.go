@@ -196,6 +196,7 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 	a.uiRoutes(mux)
 	a.artifactRoutes(mux)
 	a.backupRoutes(mux)
+	a.trashRoutes(mux)
 	a.commentRoutes(mux)
 	a.eventRoutes(mux)
 	if a.Share != nil {
@@ -519,7 +520,7 @@ func (a *App) httpErr(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, pageText(r, err), http.StatusNotFound)
 		return
 	}
-	if errors.Is(err, store.ErrStale) || errors.Is(err, store.ErrBehind) || errors.Is(err, store.ErrStaleDone) {
+	if errors.Is(err, store.ErrStale) || errors.Is(err, store.ErrBehind) || errors.Is(err, store.ErrStaleDone) || errors.Is(err, store.ErrBack) {
 		http.Error(w, pageText(r, err), http.StatusConflict)
 		return
 	}

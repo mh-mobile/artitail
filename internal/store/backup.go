@@ -537,16 +537,6 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 	if m.Version > l.Version { // the latest was deleted: its number stays used
 		m.LastVersion = max(m.LastVersion, m.Version)
 	}
-	// Deleted here after this backup was made: the numbers it used since stay used too
-	var gone int
-	if b, err := os.ReadFile(filepath.Join(s.dir, ".deleted", id)); err == nil {
-		json.Unmarshal(b, &gone)
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if gone > l.Version {
-		m.LastVersion = max(m.LastVersion, gone)
-	}
 	m.Version, m.Entry, m.Files, m.CreatedBy = l.Version, l.Entry, l.Files, l.CreatedBy
 	// As Publish would: an empty title becomes the entry's name. created_by and times are kept:
 	// this restores your own backup (anyone on the tailnet can import, as anyone can publish).
@@ -570,9 +560,17 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err // can't tell: never remove what may be an artifact
 	}
+	// Deleted here after this backup was made: the numbers it used since stay used too. Under the lock: it may have
+	// been put back from the trash, published to and deleted again while the files were copied.
+	last := m.LastVersion
+	if gone, err := s.used(id); err != nil {
+		return err
+	} else if gone > l.Version {
+		last = max(last, gone)
+	}
 	// Joins a project spelled the same but for case, as one here now spells it
-	if p := s.projectSpelling(m.Project, id, Device{}); p != m.Project {
-		m.Project = p
+	if p := s.projectSpelling(m.Project, id, Device{}); p != m.Project || last != m.LastVersion {
+		m.Project, m.LastVersion = p, last
 		if err := writeJSONAtomic(filepath.Join(tmp, "meta.json"), &m); err != nil {
 			return err
 		}

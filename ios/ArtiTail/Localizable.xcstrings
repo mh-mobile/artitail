@@ -3421,6 +3421,146 @@
           }
         }
       }
+    },
+    "完全に削除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete for Good"
+          }
+        }
+      }
+    },
+    "削除した成果物は、30 日後に完全に消えます。それまでは、版もコメントもそのまま戻せます（公開リンクは戻りません）。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A deleted artifact is removed for good after 30 days. Until then it can be put back with its versions and comments (not its share links)."
+          }
+        }
+      }
+    },
+    "ゴミ箱は空です": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trash Is Empty"
+          }
+        }
+      }
+    },
+    "ゴミ箱": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trash"
+          }
+        }
+      }
+    },
+    "空にする": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty"
+          }
+        }
+      }
+    },
+    "「%@」を完全に削除しますか？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete “%@” for good?"
+          }
+        }
+      }
+    },
+    "ゴミ箱の %lld 件を完全に削除しますか？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete the %lld in the trash for good?"
+          }
+        }
+      }
+    },
+    "元に戻せません。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This can't be undone."
+          }
+        }
+      }
+    },
+    "一覧に戻す": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put Back"
+          }
+        }
+      }
+    },
+    "「%@」を一覧に戻す": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put back “%@”"
+          }
+        }
+      }
+    },
+    "すべての版を削除したときは、30 日間ゴミ箱に残り、その間は持ち主が設定から戻せます。1 つの版だけの削除は、元に戻せません。公開リンクは使えなくなります。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All versions deleted stay in the trash for 30 days, and the owner can put them back from Settings until then. One version deleted can't be brought back. Share links stop working."
+          }
+        }
+      }
+    },
+    "30 日間ゴミ箱に残り、その間は持ち主が設定から戻せます。公開リンクは使えなくなります。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It stays in the trash for 30 days, and the owner can put it back from Settings until then. Its share links stop working."
+          }
+        }
+      }
+    },
+    "残り %lld 日 · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Days left: %1$lld · %2$@"
+          }
+        }
+      }
+    },
+    "%@ の Tailscale の鍵が %@に切れます。切れると、ArtiTail につながらなくなります（名前が -share で終わるものは、公開リンクだけ）。Tailscale の管理画面の Machines で、それぞれの「…」から Disable key expiry を選んでください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Tailscale key of %1$@ expires on %2$@, and ArtiTail can't be reached from then on (for a name ending in -share: share links alone). In the Tailscale admin console, under Machines, choose Disable key expiry from the … menu of each."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

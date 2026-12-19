@@ -75,6 +75,9 @@ struct ArtifactView: View {
                         Button("この版（v\(ver.version)）だけ削除", role: .destructive) { run { try await library.deleteVersion(a.id, ver.version); version = nil } }
                     }
                     Button(a.versions.count > 1 ? "すべての版を削除" : "削除", role: .destructive) { run { try await library.delete(a.id, latest: a.version); select(nil) } }
+                } message: {
+                    if a.versions.count > 1 { Text("すべての版を削除したときは、30 日間ゴミ箱に残り、その間は持ち主が設定から戻せます。1 つの版だけの削除は、元に戻せません。公開リンクは使えなくなります。") }
+                    else { Text("30 日間ゴミ箱に残り、その間は持ち主が設定から戻せます。公開リンクは使えなくなります。") }
                 }
                 .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
                 .feels(nil, error: error)

@@ -363,6 +363,46 @@ import UIKit
     #expect(lib.details["a"] == nil && lib.gone == ["a"])
 }
 
+/// An artifact found deleted, put back from the trash: it is read again where it is shown, and in the list. What was
+/// being written on it stays till it is removed for good
+@MainActor @Test func backFromTheTrash() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var deleted = true, asked: [String] = []
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let path = r.url!.path(), row = #"{"id":"a","title":"題","entry":"i.html","version":2,"updated":"2026-12-01T00:00:00Z"}"#
+            var (body, code) = (#"{"files_url":"https://f.example","artifacts":[\#(deleted ? "" : row)]}"#, 200)
+            if path.hasPrefix("/api/trash") {
+                asked.append("\(r.httpMethod!) \(path) \(r.value(forHTTPHeaderField: "Content-Type") ?? "")")
+                body = #"{"trash":[{"key":"a-1","id":"a","title":"題","version":2,"deleted":"2026-12-01T09:00:00+09:00","until":"2026-12-31T09:00:00+09:00","size":2048}]}"#
+                if r.httpMethod == "POST" { (deleted, code, body) = (false, 204, "") } else if r.httpMethod == "DELETE" { (code, body) = (404, "") } // removed on another device
+            } else if path == "/api/artifacts/a" {
+                if deleted { code = 404 }
+                body = #"{"artifact":{"id":"a","title":"題","entry":"i.html","version":2,"versions":[]}}"#
+            } else if path == "/api/isolation" {
+                body = #"{"policy":"","nodes":[{"name":"artitail","tagged":false,"expires":"2027-01-05T00:00:00Z"},{"name":"artitail-share","tagged":false,"off":true}]}"#
+            }
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let server = Server(), lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
+    await lib.load(Filter())
+    await lib.open("a")
+    #expect(lib.gone == ["a"] && lib.rows.isEmpty)
+    let t = try #require(try await lib.trash().first)
+    #expect(t.daysLeft(t.deleted) == 30 && t.daysLeft(t.until.addingTimeInterval(-1)) == 1 && t.daysLeft(t.until.addingTimeInterval(9)) == 0)
+    try await lib.restore(t)
+    #expect(lib.gone.isEmpty && lib.detailErrors.isEmpty && lib.rows.map(\.id) == ["a"])
+    #expect(lib.details["a"]?.version == 2)
+    lib.write("a") { $0.text = "書きかけ" }
+    try await lib.purge(t) // the same one is in the list
+    #expect(lib.unsent["a"] != nil)
+    (server.deleted, server.asked) = (true, server.asked.dropLast())
+    try await lib.purge(t)
+    #expect(lib.unsent["a"] == nil)
+    #expect(server.asked == ["GET /api/trash ", "POST /api/trash/a-1/restore application/json", "DELETE /api/trash/a-1 application/json"]) // JSON: the server takes no other
+    #expect(try await lib.expiring().map(\.name) == ["artitail"])
+}
+
 /// Settings' commands name this ArtiTail's /mcp, from its address (a path or a slash typed with it dropped)
 @Test func agentCommandsNameTheServer() {
     for u in ["https://artitail.example.ts.net", "https://artitail.example.ts.net/", "https://artitail.example.ts.net/#x", "http://h:8080/a"] {
@@ -800,7 +840,7 @@ import UIKit
 }
 
 /// A comment the server has, its answer lost on the way (the app left, the line cut), isn't sent twice: not by 送る
-/// again, nor after the app is opened again. One that never came to it is sent; an artifact deleted keeps nothing
+/// again, nor after the app is opened again. One that never came to it is sent; one on an artifact deleted stays, for when it is put back
 @MainActor @Test func unsentOnce() async throws {
     final class Wire: Transport, @unchecked Sendable {
         var comments: [String] = [], posts = 0, lost = true, arrives = true
@@ -839,7 +879,7 @@ import UIKit
     again.write("a") { $0.text = "x" }
     again.keepUnsent()
     try await again.delete("a", latest: 1)
-    #expect(Library(api: api, drafts: file).unsent.isEmpty)
+    #expect(Library(api: api, drafts: file).unsent["a"]?.text == "x")
 }
 
 /// What can't be read takes nothing else with it, and what can't be read now (not damaged) isn't written over

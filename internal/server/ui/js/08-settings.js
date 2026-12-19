@@ -2,7 +2,7 @@
 // Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
 let importing = false; // reopening the dialog meanwhile keeps the message and can't start a second one
 const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
-$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); document.querySelectorAll("#set .pb, #agents .pb").forEach(b => b.textContent = t("コピー")); $("#set").showModal(); aiStatus().then(refreshShares); isoStatus(); }); // links are the owner's
+$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); document.querySelectorAll("#set .pb, #agents .pb").forEach(b => b.textContent = t("コピー")); $("#set").showModal(); aiStatus().then(refreshShares); isoStatus(); trashRead(); }); // links are the owner's
 $("#set-no").addEventListener("click", () => $("#set").close());
 // Two pages of their own, in place of the settings: back brings the settings again
 const subPage = (open, page, back) => {
@@ -13,6 +13,8 @@ subPage("#set-iso", "#iso", "#iso-no");
 $("#set-iso").addEventListener("click", () => isoStatus()); // as it is now: tagged, or sharing turned on, meanwhile
 subPage("#set-colors-open", "#colors", "#colors-no");
 subPage("#set-agents-open", "#agents", "#agents-no"); // set up once: not on the settings themselves
+subPage("#set-trash-open", "#trash", "#trash-no");
+$("#set-trash-open").addEventListener("click", () => { $("#trash-err").textContent = ""; trashRead(); });
 // The address the iPhone app is given: a page added to the home screen shows none
 $("#set-addr").textContent = location.host;
 $("#set-addr-copy").addEventListener("click", e => navigator.clipboard.writeText(location.host)
@@ -76,6 +78,54 @@ $("#imp").addEventListener("change", async () => {
     load(); // what went in before a failure shows too
   }
 });
+// What was deleted: put back as it was, or removed for good. The owner's: the row isn't there for others
+let trashSeq = 0, trashKeys = [];
+async function trashRead() {
+  const seq = ++trashSeq, r = await fetch("/api/trash").catch(() => null), j = r?.ok && await r.json().catch(() => null);
+  if (seq !== trashSeq) return;
+  if (!j) { // what it showed stays
+    if ($("#trash").open) $("#trash-err").textContent = t("読み込めませんでした：") + (r ? r.status : t("接続できません"));
+    return;
+  }
+  trashKeys = j.trash.map(o => o.key);
+  $("#set-trash-open").hidden = false;
+  $("#set-trash-n").textContent = trashKeys.length || t("空");
+  $("#trash-all").hidden = !trashKeys.length;
+  const say = async r => { if (!r?.ok) $("#trash-err").textContent = r ? (await r.text()).trim() || r.status : t("接続できません"); return r?.ok; };
+  $("#trash-list").replaceChildren(...j.trash.map(o => {
+    const left = Math.max(0, Math.ceil((new Date(o.until) - Date.now()) / 86400000));
+    const b = (text, what, className, f) => {
+      const b = el("button", { type: "button", textContent: text, className });
+      b.setAttribute("aria-label", what);
+      b.onclick = async () => { b.disabled = true; $("#trash-err").textContent = ""; await f(); trashRead(); };
+      return b;
+    };
+    return el("li", {},
+      el("div", { textContent: o.title }),
+      el("div", { className: "u", textContent: [o.version ? `v${o.version}` : "", t("{0} に削除", new Date(o.deleted).toLocaleDateString(LANG)), t("残り {0} 日", left), MB(o.size)].filter(Boolean).join(" · ") }),
+      el("div", { className: "b" },
+        b(t("戻す"), t("「{0}」を戻す", o.title), "", async () => {
+          if (!await say(await fetch(`/api/trash/${o.key}/restore`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => null))) return;
+          if (gone === o.id) gone = "";
+          load();
+        }),
+        b(t("完全に削除"), t("「{0}」を完全に削除", o.title), "danger", async () => {
+          if (confirm(t("「{0}」を完全に削除しますか？ 元に戻せません。", o.title))) await say(await trashDrop(o.key));
+        })));
+  }));
+}
+const trashDrop = key => fetch(`/api/trash/${key}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }).catch(() => null);
+$("#trash-all").addEventListener("click", async e => {
+  const keys = trashKeys; // those shown: not one deleted meanwhile on another device
+  if (!confirm(t("ゴミ箱の {0} 件を完全に削除しますか？ 元に戻せません。", keys.length))) return;
+  e.target.disabled = true;
+  $("#trash-err").textContent = "";
+  let left = 0;
+  for (const k of keys) { const r = await trashDrop(k); if (!r?.ok && r?.status !== 404) left++; }
+  if (left) $("#trash-err").textContent = t("{0} 件を削除できませんでした。", left);
+  e.target.disabled = false;
+  trashRead();
+});
 // The list's kind icons in the owner's colors: kept on the Mac, so every device shows them
 function colorRows(owner) {
   $("#set-colors-st").textContent = aiSt && !owner ? t("この ArtiTail の持ち主だけが変えられます。") : "";
@@ -104,6 +154,9 @@ async function isoStatus() {
   $("#set-iso").hidden = !r?.ok; // not the owner, or the dev server
   if (!r?.ok) return;
   const j = await r.json(), [app, files, share] = j.nodes;
+  const soon = j.nodes.filter(n => n.expires);
+  $("#set-warn").textContent = soon.length ? t("{0} の Tailscale の鍵が {1} に切れます。切れると、ArtiTail につながらなくなります（名前が -share で終わるものは、公開リンクだけ）。Tailscale の管理画面の Machines で、それぞれの「…」から Disable key expiry を選んでください。",
+    soon.map(n => n.name).join(t("、")), new Date(Math.min(...soon.map(n => new Date(n.expires)))).toLocaleDateString(LANG)) : "";
   isoPolicy = j.policy;
   $("#set-iso-policy").textContent = j.policy;
   $("#set-iso-copy").textContent = t("ポリシーをコピー");

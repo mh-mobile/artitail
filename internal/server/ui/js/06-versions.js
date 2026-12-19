@@ -19,8 +19,13 @@ $("#del").addEventListener("click", () => {
   $("#rm-one").checked = true;
   $("#rm-err").textContent = "";
   $("#rm-go").disabled = false;
+  rmHow();
   $("#rm").showModal();
 });
+// One version goes for good; the whole artifact to the trash (設定 › ゴミ箱)
+const rmHow = () => $("#rm-how").textContent = rmTarget?.v && $("#rm-one").checked ? t("この版は元に戻せません。")
+  : t("30 日間ゴミ箱に残り、その間は持ち主が設定から戻せます。公開リンクはすぐに使えなくなり、戻しても使えないままです。");
+$("#rm-mode").addEventListener("change", rmHow);
 $("#rm-go").addEventListener("click", async () => {
   const rt = rmTarget;
   if (!rt || $("#rm-go").disabled) return;

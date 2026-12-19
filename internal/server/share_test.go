@@ -526,11 +526,11 @@ func TestDeleteCommitsOnce(t *testing.T) {
 	m := publish(t, app, "", map[string]string{"index.html": "<p>one", "sub/x.txt": "x"})
 	publish(t, app, m.ID, map[string]string{"index.html": "<p>two"})
 	o := makeShare(t, app, m.ID, `{"days":7}`)
-	os.Chmod(filepath.Join(a.Store.Dir(), ".tmp"), 0o500) // nowhere to move it aside
+	os.Mkdir(filepath.Join(a.Store.Dir(), ".trash"), 0o500) // nowhere to move it aside
 	if rec := do(app, "DELETE", "/api/artifacts/"+m.ID+"?latest=2", ""); rec.Code < 400 {
 		t.Fatalf("deleted: %d", rec.Code)
 	}
-	os.Chmod(filepath.Join(a.Store.Dir(), ".tmp"), 0o755)
+	os.Chmod(filepath.Join(a.Store.Dir(), ".trash"), 0o755)
 	if rec := do(sh, "GET", "/s/"+o.Token+"/", ""); rec.Code >= 400 {
 		t.Errorf("a delete that didn't happen dropped the link: %d", rec.Code)
 	}

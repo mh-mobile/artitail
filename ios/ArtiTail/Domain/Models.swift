@@ -265,3 +265,19 @@ struct CommentDelivery: Decodable, Sendable, Equatable {
     var queued: Bool { state == "queued" }
     func includes(_ comment: Comment) -> Bool { comment.isOpen && comments.contains(comment.id) }
 }
+
+/// A deleted artifact, which can be put back until `until`. One artifact can be there twice: its key tells them apart
+struct Trashed: Decodable, Equatable, Sendable {
+    let key, id, title: String
+    let version: Int?
+    let deleted, until: Date
+    let size: Int64
+
+    func daysLeft(_ now: Date = .now) -> Int { max(0, Int((until.timeIntervalSince(now) / 86_400).rounded(.up))) }
+}
+
+/// One of the Mac's nodes whose Tailscale key runs out soon: nothing reaches it from then on
+struct ExpiringNode: Equatable, Sendable {
+    let name: String
+    let expires: Date
+}

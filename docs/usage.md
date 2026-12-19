@@ -6,7 +6,7 @@
 
 By hand: the + button in the list (files or photos on iPhone, or paste HTML, SVG or Markdown copied from a chat app, or an image), or drop files or a folder onto the window. The + button's menu also has "New board", which starts a new artifact from an empty board. "Add a version" in the viewer's ⋯ menu adds a version to the artifact shown, from files or a paste. Added by hand, an artifact goes in the project the list shows (none when it shows all).
 
-"Edit" in the viewer's ⋯ menu edits the title, tags, description and project ("Open full screen" is there too). "Mark done" beside "Source" marks the artifact done: it leaves the list, and "Done" under the filters shows the done ones (a search finds them too, marked Done). "Not done" brings it back; a new version brings it back by itself. Agents still see it, with `done`. A dot before the title marks an artifact whose latest version you haven't seen: one an agent, a terminal or someone else published. Opening its latest version on any device clears it on all of them (the others on their next list); only the owner sees the dots. On the web, the dot clears once the latest version has been shown for 3 seconds in a visible, focused window, so an artifact you pass with j or k stays unread. "Mark as unread" in the ⋯ menu puts the dot back and opens the next artifact in the list. "Delete" in the ⋯ menu deletes the version shown, or (if you choose) every version. "Source" shows the text of an HTML, Markdown, board or SVG artifact (escaped, nothing runs). "Changes since the version before…", the last item of the version menu, lists the files of the version shown that changed since the version before it (the one before in its history: a deleted one is skipped), with the lines that changed in a text file of 1 MB or less (`GET /api/artifacts/{id}/diff?v=` has the list).
+"Edit" in the viewer's ⋯ menu edits the title, tags, description and project ("Open full screen" is there too). "Mark done" beside "Source" marks the artifact done: it leaves the list, and "Done" under the filters shows the done ones (a search finds them too, marked Done). "Not done" brings it back; a new version brings it back by itself. Agents still see it, with `done`. A dot before the title marks an artifact whose latest version you haven't seen: one an agent, a terminal or someone else published. Opening its latest version on any device clears it on all of them (the others on their next list); only the owner sees the dots. On the web, the dot clears once the latest version has been shown for 3 seconds in a visible, focused window, so an artifact you pass with j or k stays unread. "Mark as unread" in the ⋯ menu puts the dot back and opens the next artifact in the list. "Delete" in the ⋯ menu deletes the version shown, or (if you choose) every version, which goes to the [trash](#trash). "Source" shows the text of an HTML, Markdown, board or SVG artifact (escaped, nothing runs). "Changes since the version before…", the last item of the version menu, lists the files of the version shown that changed since the version before it (the one before in its history: a deleted one is skipped), with the lines that changed in a text file of 1 MB or less (`GET /api/artifacts/{id}/diff?v=` has the list).
 
 Keys on the web: outside a text field, j and k (or ↓ and ↑) move through the list. E marks the open artifact done and opens the next one in the list. On a done artifact, E marks it not done. U marks the open artifact unread and opens the next one. E and U are the owner's. ⌥E and ⌥U do the same as E and U. They also work from inside an HTML or Markdown page that the viewer shows, unless a bot published one of the artifact's versions. ⌘\ (or Ctrl+\) hides or shows the sidebar. Enter in the search field picks the top suggestion.
 
@@ -30,12 +30,47 @@ Search: plain text looks in titles, descriptions, tags, the project, the kind an
 
 The gear (Settings) exports every artifact and version as a zip, and imports one. Only the owner can import. Exporting there needs about as much free disk as the artifacts take.
 
-- Importing adds the artifacts that aren't here and leaves the ones that are as they are, whole: a version deleted here doesn't come back from the zip (to restore the zip's copy instead, delete the artifact here first; versions published since go with it). Each artifact goes in only if it leaves 2 GB of disk free.
+- Importing adds the artifacts that aren't here and leaves the ones that are as they are, whole: a version deleted here doesn't come back from the zip (to restore the zip's copy instead, delete the artifact here first; versions published since go to the trash with it). Each artifact goes in only if it leaves 2 GB of disk free.
 - A file kept into later versions (`keep_files`) is in the zip once per version, so the zip can be larger than the disk the artifacts take; imported, it is one file again (a hard link), as it was.
-- If an artifact or version can't be read, or an artifact's folder has files but no `meta.json`, the export fails and names it. The log at start names such a folder too.
+- If an artifact or version can't be read, or an artifact's folder has files but no `meta.json`, the export fails and names it. The log at start names such a folder too. An artifact whose `meta.json` can't be read isn't listed (its files are still there): the log names it at start and daily.
 - `artitail -export x.zip` in a terminal works even while the service runs (`-` for stdout). It writes `x.zip.<n>.part` beside the target and puts it in place only once whole. It never overwrites, and an interrupted run leaves only the `.part` file. With `-`, the zip goes to stdout as it is made, so part of it is already written when something can't be read. The exit code is then 1 and stderr says what is missing. Don't keep that zip. The zip holds no tailnet keys.
 - A zip over 8 GB can't be sent to the app: stop the service (`brew services stop artitail`) and run `artitail -import x.zip` (it exits with an error if an artifact wasn't added).
 - Over HTTP, one import runs at a time: one that can't get its turn within 10 s gets 503 and is asked to send again. An import stops when the client goes away; artifacts already added stay.
+
+## Trash
+
+An artifact deleted with all its versions stays in the trash for 30 days. **Trash** in Settings puts it back with its versions and comments. It is the owner's only. After 30 days it is removed for good.
+
+- Its share links stop working when it is deleted, and stay so if it is put back: make new ones.
+- One version deleted on its own doesn't go there, and can't be brought back.
+- What is in the trash still takes disk. To free it, use **Delete for good** or **Empty trash**.
+- An exported zip leaves the trash out. On the disk it is `data/.trash`.
+
+## Moving to another Mac
+
+Moving the state folder (`~/Library/Application Support/artitail`) whole keeps the artifacts, comments, share links, notifications and the address. The iPhone app and your agents go on as they are set up.
+
+1. On the old Mac, stop ArtiTail and pack the folder into one file. After `brew services stop` it doesn't start at the next login either.
+   ```sh
+   brew services stop artitail
+   tar -C ~/Library/Application\ Support -czf ~/Desktop/artitail.tgz artitail
+   ```
+2. Move `artitail.tgz` to the new Mac's desktop (AirDrop, an external disk). It holds the nodes' keys: give it to no one.
+3. On the new Mac, log in to Tailscale, install ArtiTail, and unpack the file before starting it. If the new Mac already has an `artitail` folder there, move that one away first.
+   ```sh
+   brew install mh-mobile/tap/artitail
+   tar -C ~/Library/Application\ Support -xzf ~/Desktop/artitail.tgz
+   brew services start artitail
+   ```
+4. Open the usual address and check that the list is there. Then delete `artitail.tgz` on both Macs.
+
+- Never run it on both Macs at once: they share the nodes' keys, so neither may be reachable, and what is published to one doesn't show on the other. The old Mac's folder can stay a while as a spare.
+- For Ask AI, install Claude Code on the new Mac too and log in. Video thumbnails need `ffmpeg`.
+- To move the artifacts alone, [export and import](#backup) them. Share links, the phones told of new versions, the trash and the settings don't come along, and the new Mac starts as another ArtiTail.
+
+## Tailscale key expiry
+
+The keys of nodes without a tag expire (after 180 days, by Tailscale's default). ArtiTail can't be reached from then on until they log in again (for `artitail-share`, share links alone stop). When under 30 days are left, the settings on the web and in the app say so (to the owner), and so does the log. To turn expiry off, open Machines in the Tailscale admin console and choose Disable key expiry from the … menu of `artitail`, `artitail-files` and `artitail-share`.
 
 ## Sounds
 

@@ -73,6 +73,7 @@
 </dialog>
 <dialog id="set" class="dlg" aria-labelledby="set-h" tabindex="-1" autofocus>
   <div class="hd"><h2 id="set-h">設定</h2><button id="set-no" class="x" type="button" aria-label="閉じる">✕</button></div>
+  <p class="err" id="set-warn"></p>
   <h2 class="sub">このアドレス</h2>
   <div class="grp">
     <div class="r"><span class="grow" id="set-addr"></span><button id="set-addr-copy" class="pb" type="button">コピー</button></div>
@@ -95,6 +96,7 @@
   <h2 class="sub">そのほか</h2>
   <div class="grp">
     <button class="r" id="set-iso" type="button" hidden><span class="grow">ほかの端末を守る</span><span class="val" id="set-iso-sum"></span><span class="chev" aria-hidden="true">›</span></button>
+    <button class="r" id="set-trash-open" type="button" hidden><span class="grow">ゴミ箱</span><span class="val" id="set-trash-n"></span><span class="chev" aria-hidden="true">›</span></button>
     <button class="r" id="set-colors-open" type="button"><span class="grow">アイコンの色</span><span class="chev" aria-hidden="true">›</span></button>
   </div>
 </dialog>
@@ -111,6 +113,13 @@
   <div class="hd"><button id="agents-no" class="bk" type="button"><span aria-hidden="true">‹</span> 設定</button><h2 id="agents-h">エージェントにつなぐ</h2></div>
   <div class="grp" id="set-agents"></div>
   <p class="foot">ターミナルで実行すると、そのエージェントがここに成果物を置けるようになります。スキルは、成果物の作り方とコメントへの対応のしかたをエージェントに教えます。</p>
+</dialog>
+<dialog id="trash" class="dlg" aria-labelledby="trash-h" tabindex="-1" autofocus>
+  <div class="hd"><button id="trash-no" class="bk" type="button"><span aria-hidden="true">‹</span> 設定</button><h2 id="trash-h">ゴミ箱</h2></div>
+  <p class="files">削除した成果物は、30 日後に完全に消えます。それまでは、版もコメントもそのまま戻せます（公開リンクは戻りません）。書き出した zip には入りません。</p>
+  <p class="err" id="trash-err" role="alert"></p>
+  <ul class="shl" id="trash-list"></ul>
+  <div class="row"><button id="trash-all" class="go danger" type="button">ゴミ箱を空にする</button></div>
 </dialog>
 <dialog id="colors" class="dlg" aria-labelledby="colors-h" tabindex="-1" autofocus>
   <div class="hd"><button id="colors-no" class="bk" type="button"><span aria-hidden="true">‹</span> 設定</button><h2 id="colors-h">アイコンの色</h2></div>
@@ -190,7 +199,7 @@
     <label><input type="radio" name="rm" id="rm-one" checked><span id="rm-one-t"></span></label>
     <label><input type="radio" name="rm" id="rm-all"><span>すべての版（成果物ごと）</span></label>
   </div>
-  <p class="files">元に戻せません。</p>
+  <p class="files" id="rm-how"></p>
   <p class="err" id="rm-err" role="alert"></p>
   <div class="row"><button id="rm-no" type="button">やめる</button><button id="rm-go" class="go danger" type="button">削除</button></div>
 </dialog>

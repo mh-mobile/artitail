@@ -94,7 +94,7 @@ Anyone on the tailnet may call these. A bot may call only `GET /api/artifacts`, 
 - `GET /api/artifacts/{id}/cover?v=<version>&f=<path>`: the cover a board shows for that version's file: a PDF's first page (Quick Look, macOS only) or a frame from a video's start (ffmpeg), 640 px at most on a side, uncut. 404 for a file not in the version, another kind, or one that can't be drawn.
 - `GET /api/artifacts/{id}/versions/{v}/zip`: one version as a zip of plain files in a folder named after the title, for sending to someone (not the backup layout, and no device names).
 - `DELETE /api/artifacts/{id}/versions/{v}`: deletes one version, as `delete_version` does (400 for the only one). It answers as `GET /api/artifacts/{id}`.
-- `DELETE /api/artifacts/{id}?latest=<n>`: deletes the artifact with all its versions. `latest` is the newest version the caller saw. Without it, the answer is 400. If a newer version was published since, it is 409. Otherwise it is 204.
+- `DELETE /api/artifacts/{id}?latest=<n>`: moves the artifact with all its versions to the [trash](usage.md#trash) (its share links are revoked). `latest` is the newest version the caller saw. Without it, the answer is 400. If a newer version was published since, it is 409. Otherwise it is 204.
 - `GET /api/ask`: whether Ask AI is turned on (`on`), whether `claude` was found (`available`) and whether the caller is the owner (`owner`). The owner also gets `claude`, its path with the home folder hidden.
 
 `unread` (in a list row, and beside `artifact` in `GET /api/artifacts/{id}` and an upload's answer) says the owner hasn't seen the latest version. Only a request from the owner gets it: one from any of the owner's untagged devices, an agent's curl there included. The MCP tools never return it.
@@ -111,6 +111,9 @@ Only the owner may call these. Another caller gets 403, and a request gets 503 w
 - `POST /api/artifacts/{id}/comments` (page or app only) with `{"version": 3, "text": "…", "images": ["<base64 JPEG>"]}`: adds a comment. `images` is optional: 4 at most, each 1.5 MB and 4096 pixels on a side at most. With images, `text` may be empty.
 - `GET /api/events`: a stream of server-sent events. It sends a `data:` line when it opens and each time anyone publishes a version. The line says nothing more: read what changed as usual. A comment line comes every 15 s, and the stream ends after 5 minutes (open another). At most 32 streams are open at once. Past that, a new one gets 503. The page reads it while it is in view, the app while it is open.
 - `GET /api/artifacts/{id}/delivery`: the last send's status, below.
+- `GET /api/trash`: the deleted artifacts in `trash`, the last deleted first, each with `key`, `id`, `title`, `version`, `deleted`, `until` (when it is removed for good) and `size` (bytes).
+- `POST /api/trash/{key}/restore` (page or app): puts the artifact back in the list. It answers 204, 409 if one with the same id is in the list already, or 404 if it isn't in the trash.
+- `DELETE /api/trash/{key}` (page or app): removes it for good. It answers 204.
 - `POST /api/import` with a backup zip as the body (`Content-Type: application/zip`, 8 GB at most): adds the artifacts that aren't here, with their comments, and answers `added`, `skipped` and `failed`. One import runs at a time. Another waits up to 10 s, then gets 503. When the disk would keep less than 2 GB, it gets 507. [Backup](usage.md#backup) says more.
 
 ### Comment delivery status

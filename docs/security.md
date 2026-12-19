@@ -16,7 +16,7 @@ Access control is the tailnet: anyone who can reach the nodes can read, publish 
 - the stream of new versions (`/api/events`)
 - setting the list's icon colors, and registering an iPhone for push notifications
 - the settings of [Protect your other devices](#protect-your-other-devices)
-- importing a backup
+- importing a backup, and the [trash](usage.md#trash) (deleting isn't: anyone who reaches ArtiTail can)
 
 [Owner only](api.md#owner-only) and [Share links](api.md#share-links) list the owner-only routes a script can call. The others are page or app only.
 
@@ -33,7 +33,7 @@ Whether a request is the owner's is asked of the tailnet too. When that lookup f
 - A bot may not delete, comment, share, use Ask AI, or import or export backups. It also can't get a version's diff, a thumbnail or a version's zip, or use `GET /api/search`. It can search the text of its own artifacts with `list_artifacts`' `in_files` or `GET /api/artifacts?q=`.
 - What a bot made stays its own to read, also the versions you publish of it later and your open comments on it, with their pictures. A bot is told no device names but its own: those of your versions and comments are left out.
 - A version a bot published is marked with a robot in the list (left out while the list is narrowed to that bot) and "bot" in the viewer: the device name next to it is whatever the bot calls itself.
-- Bots are bounded. All of them together make one upload and two MCP calls at a time (more wait up to 10 s, then get 503). A bot's upload is 1 GB at most, and each bot's artifacts take 4 GB of disk at most, every version counted (a file kept into a later version with `keep_files` counts once, as it takes the room once): past that, it publishes nothing until you delete some.
+- Bots are bounded. All of them together make one upload and two MCP calls at a time (more wait up to 10 s, then get 503). A bot's upload is 1 GB at most, and each bot's artifacts take 4 GB of disk at most, every version counted (a file kept into a later version with `keep_files` counts once, as it takes the room once; what you deleted, still in the trash, doesn't count): past that, it publishes nothing until you delete some.
 - In the tailnet ACL, allow bots only the app host on port 443. The files host keeps a bot to its own artifacts too, but has nothing a bot needs.
   ```json
   "acls": [

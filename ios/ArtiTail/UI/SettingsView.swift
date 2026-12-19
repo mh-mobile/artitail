@@ -10,6 +10,8 @@ struct SettingsView: View {
     @State private var notifications: UNAuthorizationStatus?
     @State private var leaving = false
     @State private var waiting: AgentsWaiting? // agents waiting for comments: the owner's
+    @State private var trashed: Int? // artifacts in the trash: the owner's
+    @State private var expiring: [ExpiringNode] = [] // the Mac's nodes about to be out of reach: the owner's
     @State private var error: String?
 
     var body: some View {
@@ -30,6 +32,13 @@ struct SettingsView: View {
                     }
                     .padding(.vertical, 4)
                 }
+                if let first = expiring.map(\.expires).min() {
+                    Section {
+                        Label {
+                            Text("\(expiring.map(\.name).formatted(.list(type: .and))) の Tailscale の鍵が \(first.formatted(date: .long, time: .omitted))に切れます。切れると、ArtiTail につながらなくなります（名前が -share で終わるものは、公開リンクだけ）。Tailscale の管理画面の Machines で、それぞれの「…」から Disable key expiry を選んでください。")
+                        } icon: { Tile("exclamationmark.triangle.fill", .orange) }
+                    }
+                }
                 Section {
                     LabeledContent {
                         Text(server.url?.host() ?? "").lineLimit(1).truncationMode(.middle).textSelection(.enabled)
@@ -47,6 +56,13 @@ struct SettingsView: View {
                     }
                 } footer: {
                     Text("共有リンク、アイコンの色などは、Web のページで使えます。")
+                }
+                if let library = server.library, let trashed {
+                    Section {
+                        NavigationLink { TrashView(library: library) } label: {
+                            LabeledContent { Text(trashed, format: .number) } label: { Label { Text("ゴミ箱") } icon: { Tile("trash.fill", .gray) } }
+                        }
+                    }
                 }
                 if let library = server.library, let waiting {
                     Section {
@@ -102,6 +118,8 @@ struct SettingsView: View {
             // Read again on coming back from the Settings app
             .task { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
             .task { waiting = try? await server.library?.agentWaiting() } // another member's: 403, no row
+            .onAppear { Task { trashed = try? await server.library?.trash().count } } // and back from the trash
+            .task { expiring = (try? await server.library?.expiring()) ?? [] }
             .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
             .feels(feel, error: error)
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in

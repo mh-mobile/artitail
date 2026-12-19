@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"artitail/internal/store"
 	"tailscale.com/client/local"
@@ -34,6 +35,8 @@ type NodeTags struct {
 	Off     bool   `json:"off,omitempty"`     // not running (the share node while sharing is off): as last seen
 	New     bool   `json:"new,omitempty"`     // never joined the tailnet yet
 	Unknown bool   `json:"unknown,omitempty"` // its status couldn't be read
+	// Expires: its Tailscale key runs out soon (expiresSoon), and nothing reaches it from then on
+	Expires *time.Time `json:"expires,omitempty"`
 }
 
 // Tailnet is what main reads from the tailnet for the settings: the nodes, the owner asking (the policy names
@@ -179,7 +182,19 @@ func NodeStatus(ctx context.Context, name, want, dir string, lc *local.Client) N
 	if lost {
 		log.Printf("%s: its tags are gone, so it reaches your other devices again: tag it in the admin console", name)
 	}
-	return NodeTags{Name: name, Tagged: slices.Contains(tags, want), Lost: lost}
+	soon := expiresSoon(st.Self.KeyExpiry, time.Now())
+	if soon != nil {
+		log.Printf("%s: its Tailscale key expires %s, and nothing reaches it from then on: turn key expiry off for it in the admin console (Machines > ... > Disable key expiry)", name, soon.Format("2006-01-02"))
+	}
+	return NodeTags{Name: name, Tagged: slices.Contains(tags, want), Lost: lost, Expires: soon}
+}
+
+// expiresSoon is a key's expiry (nil: it has none) if under 30 days are left.
+func expiresSoon(expiry *time.Time, now time.Time) *time.Time {
+	if expiry == nil || expiry.Sub(now) >= 30*24*time.Hour {
+		return nil
+	}
+	return expiry
 }
 
 // PeerTags lists the tags of the other devices a node sees, but ArtiTail's own.
