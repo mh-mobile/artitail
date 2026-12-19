@@ -190,17 +190,23 @@ func TestCreatedByNotForgeable(t *testing.T) {
 	}
 
 	// Multipart uploads can't set it either.
-	body, ct := multipartBody(t, map[string]string{"created_by": "attacker"}, map[string]string{"index.html": "x"})
-	r, _ := http.NewRequest("POST", srv.URL+"/api/artifacts", body)
-	r.Header.Set("Content-Type", ct)
-	r.Header.Set("X-Test-User", "carol")
-	res, err = http.DefaultClient.Do(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := io.ReadAll(res.Body)
-	if !strings.Contains(string(b), `"created_by":"node-carol"`) {
-		t.Fatalf("upload created_by: %s", b)
+	for _, forged := range []bool{true, false} {
+		fields := map[string]string{"title": "x"}
+		if forged {
+			fields["created_by"] = "attacker"
+		}
+		body, ct := multipartBody(t, fields, map[string]string{"index.html": "x"})
+		r, _ := http.NewRequest("POST", srv.URL+"/api/artifacts", body)
+		r.Header.Set("Content-Type", ct)
+		r.Header.Set("X-Test-User", "carol")
+		res, err = http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		if forged != (res.StatusCode == 400) || !forged && !strings.Contains(string(b), `"created_by":"node-carol"`) {
+			t.Fatalf("upload created_by: %d %s", res.StatusCode, b)
+		}
 	}
 }
 
@@ -623,5 +629,60 @@ func TestBotSeesNoPeoplesNames(t *testing.T) {
 	}
 	if s := do(app, "GET", "/api/artifacts", "").Body.String(); !strings.Contains(s, `"bot":true`) {
 		t.Errorf("list: %s", s)
+	}
+}
+
+// comments_only: the comments, with no file's text and few of the versions (a page is 1 MB, an artifact can have a
+// hundred); the list too has only the first version and the latest.
+func TestMCPCommentsOnly(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": strings.Repeat("kumquat ", 100<<10)})
+	for range 29 {
+		publish(t, app, m.ID, map[string]string{"a.html": strings.Repeat("kumquat ", 100<<10)})
+	}
+	if _, err := a.Store.AddComment(m.ID, 3, store.Spot{}, "bigger", "me", jpegOf(10, 1)); err != nil {
+		t.Fatal(err)
+	}
+	cs := mcpClient(t, a)
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_artifact", Arguments: map[string]any{"id": m.ID, "comments_only": true}})
+	if err != nil || res.IsError {
+		t.Fatalf("%v %+v", err, res)
+	}
+	var out GetOut
+	text := res.Content[0].(*mcp.TextContent).Text
+	json.Unmarshal([]byte(text), &out)
+	if len(text) > 4<<10 || out.Text != "" || out.Version != 30 || out.Artifact.Version != 30 || len(out.Comments) != 1 || out.Comments[0].Version != 3 || len(out.Pictures) != 1 || len(res.Content) < 2 {
+		t.Errorf("%d bytes, %d parts: %.2000s", len(text), len(res.Content), text)
+	}
+	two := func(vs []store.VersionInfo) bool { return len(vs) == 2 && vs[0].Version == 1 && vs[1].Version == 30 }
+	if !two(out.Artifact.Versions) {
+		t.Errorf("versions: %+v", out.Artifact.Versions)
+	}
+	var list ListOut
+	text, _ = call(t, cs, "list_artifacts", map[string]any{})
+	if json.Unmarshal([]byte(text), &list); len(list.Artifacts) != 1 || !two(list.Artifacts[0].Versions) {
+		t.Errorf("list: %s", text)
+	}
+	if text, isErr := call(t, cs, "get_artifact", map[string]any{"id": m.ID, "comments_only": true, "lines": "1"}); !isErr {
+		t.Errorf("with lines: %.200s", text)
+	}
+	if text, _ := call(t, cs, "get_artifact", map[string]any{"id": m.ID}); !strings.Contains(text, "kumquat") || strings.Count(text, `"created"`) < 30 {
+		t.Errorf("without it: %.300s", text)
+	}
+}
+
+// The curl the tool teaches: -F is for files only. In a text it cuts at ";" and reads "<name" from that file.
+func TestCurlTaught(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	l, err := mcpClient(t, a).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range l.Tools {
+		for _, s := range strings.Split(x.Description, "-F ")[1:] {
+			if !strings.HasPrefix(s, `"file=@`) && !strings.HasPrefix(s, "for files only") {
+				t.Errorf("%s: -F %.40s", x.Name, s)
+			}
+		}
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"artitail/internal/store"
 )
 
 // Words in a page's text and a Markdown file are found, any case; not in a script or a style, not of an older
@@ -50,4 +52,41 @@ func TestTextSearch(t *testing.T) {
 	if got := search(long + "kumquaty").Hits; len(got) != 0 {
 		t.Errorf("past the cap: %+v", got)
 	}
+}
+
+// A page's text is found past megabytes of its scripts and pictures, and across the tags inside a sentence; a
+// script is never found, one not closed (a file cut short) neither. Markdown too is searched as it is read.
+func TestTextSearchAsRead(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	script := "<script>const loquat = 1;" + strings.Repeat("let x = 'aaaa';", 60<<10) // 900 KB
+	html := publish(t, app, "", map[string]string{"index.html": script + "</script><a title='1 > 2 quince'><img src='data:image/png;base64," + strings.Repeat("A", 600<<10) +
+		`'></a><p>Tail<b>sca</b>le の<strong>東</strong>京<ruby>都<rt>と</rt></ruby>庁、長い文の途
+	中で折り返す</p><p>End</p><p>Start</p><!-- medlar > medlar -->`}).ID
+	publish(t, app, "", map[string]string{"index.html": "<p>x</p>" + script})
+	md := publish(t, app, "", map[string]string{"a.md": "**認証**の`設定`は[手順書](https://example.com/x)を見る。2*3*4 snake_case"}).ID
+	for q, want := range map[string]string{"tailscale": html, "東京都庁": html, "途中で折り返す": html, "end start": html, "endstart": "", "loquat": "", "quince": "", "medlar": "",
+		"認証の設定は手順書を見る": md, "2*3*4": md, "**認証**": md, "example.com/x": md, "snake_case": md} {
+		hits, partial, err := a.textHits(t.Context(), mustList(t, a), q)
+		n := 1
+		if want == "" {
+			n = 0
+		}
+		if _, ok := hits[want]; err != nil || partial || len(hits) != n || ok != (want != "") {
+			t.Errorf("%s: %+v (want %q), partial %v, %v", q, hits, want, partial, err)
+		}
+	}
+	// Longer than is read of a file: said, not passed for a whole search
+	publish(t, app, "", map[string]string{"big.txt": strings.Repeat("y", searchFileMax) + " medlar"})
+	if hits, partial, _ := a.textHits(t.Context(), mustList(t, a), "medlar"); len(hits) != 0 || !partial {
+		t.Errorf("cut: %+v partial %v", hits, partial)
+	}
+}
+
+func mustList(t *testing.T, a *App) []*store.Meta {
+	t.Helper()
+	l, err := a.Store.List("", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
 }

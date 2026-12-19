@@ -109,7 +109,7 @@ $("#cmt").addEventListener("click", () => openPanel("cm"));
 $("#ai-min").addEventListener("click", () => aiFold(!$("#ai").classList.contains("min")));
 $("#ai-h").addEventListener("click", () => aiFold(!$("#ai").classList.contains("min")));
 $("#ai-x").addEventListener("click", () => $("#ai").close());
-$("#ai").addEventListener("keydown", e => { if (e.key === "Escape" && !e.isComposing) $("#ai").close(); }); // not modal: no Esc by itself
+$("#ai").addEventListener("keydown", e => { if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $("#ai").close(); } }); // not modal: no Esc by itself
 $("#ai").addEventListener("close", () => aiCtl?.abort()); // closing stops the answer (and the claude behind it)
 async function aiAsk() {
   if (aiCtl) return aiCtl.abort(); // the button says 止める while answering

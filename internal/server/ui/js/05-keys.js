@@ -1,5 +1,7 @@
 // ==== Keys, sidebar, refresh ====
-addEventListener("keydown", e => { if (e.key === "Escape" && picked.size && !$("#q").value && !$("dialog[open]:modal") && !(bd?.box.isConnected && (bd.sel || bd.many.size || bd.lasso || bd.joining || bd.line != null || bd.cutting) && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName))) clearTags(); }); // a board's Esc lets its node (line) go
+// Esc lets the tags picked go, when it has nothing else to close or let go: not a dialog, a menu, 全画面 or the AI
+// panel (defaultPrevented), a word being converted, nor a board's node (line)
+addEventListener("keydown", e => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229 && picked.size && !$("#q").value && !$("dialog[open]:modal, :popover-open") && !(bd?.box.isConnected && (bd.rewire || bd.sel || bd.many.size || bd.lasso || bd.joining || bd.line != null || bd.cutting) && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName))) clearTags(); });
 $("#q").addEventListener("input", typed);
 // Enter takes the top suggestion (a tag, or with "@" a device).
 $("#q").addEventListener("keydown", e => { if (enter(e) && sugs.length) { e.preventDefault(); pickSug(sugs[0]); } });

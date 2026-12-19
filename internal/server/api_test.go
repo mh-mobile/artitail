@@ -197,3 +197,25 @@ func TestUploadKeepFilesAndDropped(t *testing.T) {
 		t.Errorf("dropped: %v (%s)", out.Dropped, rec.Body)
 	}
 }
+
+// A field misspelled (or a file sent without "@") is said and nothing is published: dropped unseen, the new
+// version would lose its files (keep_file) or its title.
+func TestUploadUnknownField(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	for k, v := range map[string]string{"titel": "x", "keep_file": "true", "file": "a.html", "request_id": "r", "keep_files": "yes"} {
+		body, ct := multipartBody(t, map[string]string{k: v}, map[string]string{"a.html": "x"})
+		if rec := post(app, body, ct); rec.Code != 400 || !strings.Contains(rec.Body.String(), k) {
+			t.Errorf("%s: %d %s", k, rec.Code, rec.Body)
+		}
+	}
+	if l := mustList(t, a); len(l) != 0 {
+		t.Errorf("published: %d", len(l))
+	}
+	all := map[string]string{"title": "a;b <c>", "description": "d", "tags": "x,y", "project": "p", "related": "", "entry": "a.html", "change_note": "n", "keep_files": "false", "resolves": ""}
+	body, ct := multipartBody(t, all, map[string]string{"a.html": "x"})
+	m := publishOK(t, app, body, ct)
+	body, ct = multipartBody(t, map[string]string{"id": m.ID, "base_version": "1", "keep_files": "1"}, map[string]string{"b.html": "x"})
+	if m = publishOK(t, app, body, ct); len(m.Files) != 2 || m.Title != "a;b <c>" {
+		t.Errorf("%+v", m)
+	}
+}

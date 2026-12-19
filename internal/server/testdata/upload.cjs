@@ -84,3 +84,18 @@ for (const [files, want] of [[['README.md', 'script.txt'], 'script.txt'], [['scr
 assert.equal(JSON.stringify(scriptLines('# 今日\n\n**Muse**: こんにちは\r\nアレックス：はい\n---\n時刻は 12:30 です\n午後３：３０から\nhttps://a.example/x\nただの行')),
   JSON.stringify([['今日', ''], ['Muse', 'こんにちは'], ['アレックス', 'はい'], ['', '時刻は 12:30 です'], ['', '午後３：３０から'], ['', 'https://a.example/x'], ['', 'ただの行']]));
 console.log('Add dialog: opens with nothing open, a board said to be replaced, このボードに置く offered and refused passed.');
+
+// Tags: "、" typed in a word still being converted isn't the end of a tag; once it is settled, it is
+const tagOn = {}, tagIn = { value: '', addEventListener: (k, f) => { tagOn[k] = f; }, focus() {}, before() {},
+  parentElement: { after() {}, addEventListener() {}, querySelectorAll: () => [] } };
+ctx.tagIn = tagIn;
+vm.runInContext('globalThis.box = tagBox(tagIn)', ctx);
+tagIn.value = 'せっけい、';
+tagOn.input({ isComposing: true });
+assert.equal(tagIn.value, 'せっけい、', 'being converted: left alone');
+tagIn.value = '設計、';
+tagOn.compositionend({ isComposing: false });
+assert.equal(tagIn.value, '', 'settled: a tag');
+tagIn.value = 'b,';
+tagOn.input({});
+assert.equal([...ctx.box.get()].join(), '設計,b');

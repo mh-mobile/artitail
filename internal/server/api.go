@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"mime"
@@ -33,7 +34,7 @@ var uploadWait = 10 * time.Second
 var errDiskFull = words(store.ErrDiskFull)
 
 // upload accepts multipart: fields id, title, description, tags (comma separated), project (new artifacts only), entry;
-// any file part is stored under its filename, which may include directories
+// any file part is stored under its filename, which may include directories; another field is an error
 // (curl -F "file=@logo.png;filename=assets/logo.png").
 // Uploads come from anyone on the tailnet: bounded in size, in number at once, in time without sending, and by the
 // disk's free space.
@@ -110,8 +111,10 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				if in.Related == nil {
 					in.Related = []string{} // sent empty: none
 				}
-			case "keep_files":
-				in.KeepFiles = s == "true" || s == "1"
+			case "keep_files": // anything else as no would drop the files
+				if in.KeepFiles, err = strconv.ParseBool(cmp.Or(s, "false")); err != nil {
+					return fmt.Errorf("field keep_files: true or false")
+				}
 			case "base_version":
 				if in.BaseVersion, err = strconv.Atoi(s); err != nil || in.BaseVersion < 1 {
 					return fmt.Errorf("field base_version: a version number")
@@ -120,6 +123,12 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				if asked = splitTags(s); owner || in.Bot { // and a bot on its own artifact (mcp.go mayResolve)
 					in.Resolves = asked
 				}
+			case "file": // without "@", curl sends the name, not the file
+				return fmt.Errorf(`field file has no file: -F "file=@path"`)
+			case "request_id":
+				return fmt.Errorf("field request_id: send it as the header Idempotency-Key")
+			default: // misspelled, it would be dropped unseen
+				return fmt.Errorf("unknown field %q: id, title, description, tags, project, related, entry, change_note, keep_files, base_version and resolves are known, and files (file)", clip(p.FormName(), 50))
 			}
 		}
 	})

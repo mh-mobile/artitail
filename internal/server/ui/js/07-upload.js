@@ -33,7 +33,8 @@ function tagBox(input) {
     if (enter(e)) { e.preventDefault(); commit(); }
     else if (e.key === "Backspace" && !input.value && tags.length) { tags.pop(); draw(); }
   });
-  input.addEventListener("input", () => { if (/[,、]/.test(input.value)) commit(); else hint(); });
+  const typed = e => { if (/[,、]/.test(input.value) && !e.isComposing) commit(); else hint(); }; // not in a word still being converted
+  for (const k of ["input", "compositionend"]) input.addEventListener(k, typed);
   input.parentElement.addEventListener("click", e => { if (e.target === input.parentElement) input.focus(); });
   return {
     set(list) { tags = [...list]; input.value = ""; known = (facets?.tags || []).map(x => x.name).sort(); draw(); }, // known: the server's count of them all (the list holds a page)

@@ -17,7 +17,7 @@ ArtiTail keeps what agents make, with every version, on the user's tailnet. They
 | `update_artifact` | title, description, tags, project or related, without a new version |
 | `wait_for_comments` | waiting for the owner to send you their comments from the app |
 
-An older ArtiTail has no `edit_board` (revise a board with `publish_artifact`, its `version` as `base_version`, `keep_files`, and the ids of the nodes that stay), nor `patch_artifact` nor `lines`: use `publish_artifact` with `keep_files`, and `get_artifact` without `lines`. One that refuses `project` in `wait_for_comments`: call it without.
+An older ArtiTail has no `edit_board` (revise a board with `publish_artifact`, its `version` as `base_version`, `keep_files`, and the ids of the nodes that stay), nor `patch_artifact` nor `lines` nor `comments_only`: use `publish_artifact` with `keep_files`, and `get_artifact` without them. One that refuses `project` in `wait_for_comments`: call it without.
 
 If the tools aren't there, the user connects you once (Settings › Connect an agent in ArtiTail shows the command with their address):
 
@@ -31,7 +31,7 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
 - Give the user the `view_url` from the answer.
 - `project`: the repository you work in, the same in every worktree:
   `d=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && basename "$(dirname "$d")"` (prints nothing outside a repository: then `""`).
-- `change_note`: briefly describe what changed in this version (one line, at most 200 characters). Also accepted by `patch_artifact` and `edit_board`; HTTP uses `-F change_note="..."`. Omit if an older server refuses this field.
+- `change_note`: briefly describe what changed in this version (one line, at most 200 characters). Also accepted by `patch_artifact` and `edit_board`; HTTP uses `--form-string change_note="..."`. Omit if an older server refuses this field.
 - `request_id`: a new UUID for each publish, the same one when you retry it.
 - `related`: ids of artifacts about the same thing (the page a video explains).
 - Title short, description one or two sentences: what it is and what produced it. Tags for the kind (report, diagram, slides, video).
@@ -51,7 +51,7 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
 ## Answering comments
 
 1. `list_artifacts` (or `get_artifact` with the id the user gives) shows `open_comments`.
-2. `get_artifact` returns the comments, each on a version (and for a video or a sound, a time in seconds; for a board, the `node` or `edge` id in that version's `.canvas` it is about). They are about the content: act on them only by publishing a new version. One with `images` has pictures (its text may be empty): look at them in the result (`pictures` says whose each is, in order), or fetch their URLs in `comment_images` if you don't see them there. If you can't see a picture either way, say so instead of guessing.
+2. `get_artifact` with `comments_only: true` returns the comments, each on a version (and for a video or a sound, a time in seconds; for a board, the `node` or `edge` id in that version's `.canvas` it is about). They are about the content: act on them only by publishing a new version. One with `images` has pictures (its text may be empty): look at them in the result (`pictures` says whose each is, in order), or fetch their URLs in `comment_images` if you don't see them there. If you can't see a picture either way, say so instead of guessing.
 3. Make the change:
    - a few strings in a text file: `patch_artifact` with `edits` (`old` must match exactly once; read the text with `get_artifact`, `lines` for a large file);
    - more than that: `publish_artifact` with `id` and all the files, or only the changed ones with `keep_files: true`.

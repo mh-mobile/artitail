@@ -1,12 +1,15 @@
 package server
 
 import (
+	"bytes"
 	"context"
-	"html"
 	"path"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/net/html"
 
 	"artitail/internal/store"
 )
@@ -22,16 +25,66 @@ type textHit struct {
 
 var searchSem = make(chan struct{}, 2) // two at once: each may read searchMax
 
-const searchFileMax = 512 << 10 // of each file
+const searchFileMax = 8 << 20 // of each file: a page in one file starts with its scripts and pictures, megabytes of them
 
 var searchMax = 256 << 20 // of one search, all files together: past it, the rest isn't read (partial)
 
 var (
-	reScriptAll = regexp.MustCompile(`(?is)<script\b.*?</script>`)
-	reStyleAll  = regexp.MustCompile(`(?is)<style\b.*?</style>`)
-	reTag       = regexp.MustCompile(`<[^>]*>`)
-	reSpace     = regexp.MustCompile(`\s+`)
+	reSpace  = regexp.MustCompile(`\s+`)
+	reMdMark = regexp.MustCompile("[*`\\[]+|~~|\\]\\([^)\\s]*\\)") // what Markdown puts inside a sentence: **bold**, `code`, [a link](to)
 )
+
+// Tags inside a sentence: what they mark joins the words around it. Any other tag is a space.
+var inlineTag = func() map[string]bool {
+	m := map[string]bool{}
+	for _, t := range strings.Fields("a abbr b bdi bdo cite code data del dfn em font i ins kbd mark q rp rt ruby s samp small span strong sub sup time tt u var wbr") {
+		m[t] = true
+	}
+	return m
+}()
+
+// pageWords is the words of an HTML page as they are read: not its scripts and styles (one cut short neither),
+// nor a ruby's reading, which would split the word it is over.
+func pageWords(b []byte) string {
+	var s strings.Builder
+	z := html.NewTokenizer(bytes.NewReader(b))
+	in := "" // the tag just opened
+	for {
+		switch tt := z.Next(); tt {
+		case html.ErrorToken:
+			return s.String()
+		case html.TextToken:
+			if in != "script" && in != "style" && in != "rt" && in != "rp" {
+				s.Write(z.Text())
+			}
+		case html.StartTagToken, html.SelfClosingTagToken, html.EndTagToken:
+			name, _ := z.TagName()
+			in = string(name)
+			if !inlineTag[in] {
+				s.WriteByte(' ')
+			}
+			if tt == html.EndTagToken {
+				in = ""
+			}
+		}
+	}
+}
+
+// queryRE finds q in any case. Japanese and Chinese have no spaces between words: a line broken in the source
+// puts one there, so it is let through.
+func queryRE(q string) *regexp.Regexp {
+	var s strings.Builder
+	var last rune
+	cjk := func(r rune) bool { return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) || r == 'ー' }
+	for _, r := range reSpace.ReplaceAllString(q, " ") {
+		if cjk(last) && cjk(r) {
+			s.WriteString(" ?")
+		}
+		s.WriteString(regexp.QuoteMeta(string(r)))
+		last = r
+	}
+	return regexp.MustCompile("(?i)" + s.String())
+}
 
 // searched: the files a search reads, by name: pages (their text, not their markup) and what Ask reads.
 func searched(p string) bool {
@@ -44,14 +97,14 @@ func searched(p string) bool {
 const searchQueryMax = 100
 
 // textHits finds q (any case, two to searchQueryMax characters) in the latest version of each of list. partial:
-// not all was read (searchMax). An error: ctx ended.
+// not all was read (searchMax, searchFileMax). An error: ctx ended.
 func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits map[string]textHit, partial bool, err error) {
 	hits = map[string]textHit{}
 	q = strings.TrimSpace(q)
 	if n := utf8.RuneCountInString(q); n < 2 || n > searchQueryMax {
 		return hits, false, nil
 	}
-	re := regexp.MustCompile("(?i)" + regexp.QuoteMeta(q))
+	re := queryRE(q)
 	select {
 	case searchSem <- struct{}{}:
 	case <-ctx.Done():
@@ -70,23 +123,30 @@ func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits 
 			if left <= 0 {
 				return hits, true, nil
 			}
-			b, _, ok := a.readOther(m.ID, m.Version, f, min(searchFileMax, left))
+			b, cut, ok := a.readOther(m.ID, m.Version, f, min(searchFileMax, left))
 			if !ok {
 				continue
 			}
 			left -= len(b)
 			s := string(b)
-			if ext := strings.ToLower(path.Ext(f)); ext == ".html" || ext == ".htm" {
-				s = html.UnescapeString(reTag.ReplaceAllString(reStyleAll.ReplaceAllString(reScriptAll.ReplaceAllString(s, " "), " "), " "))
+			ext := strings.ToLower(path.Ext(f))
+			if ext == ".html" || ext == ".htm" {
+				s = pageWords(b)
 			}
 			s = reSpace.ReplaceAllString(s, " ")
-			if at := re.FindStringIndex(s); at != nil {
+			at := re.FindStringIndex(s)
+			if at == nil && (ext == ".md" || ext == ".markdown" || ext == ".mdx") {
+				s = reMdMark.ReplaceAllString(s, "") // as it is read; first as written, for what has a mark in it
+				at = re.FindStringIndex(s)
+			}
+			if at != nil {
 				hits[m.ID] = textHit{File: f, Text: around(s, at[0], at[1])}
 				break
 			}
+			partial = partial || cut
 		}
 	}
-	return hits, false, nil
+	return hits, partial, nil
 }
 
 // around is s[i:j] with some words each side.

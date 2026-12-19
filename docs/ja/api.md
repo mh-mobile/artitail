@@ -26,15 +26,15 @@ npx skills add mh-mobile/artitail
   - `files`（必須）: その版のファイルで、1 つずつ `{path, content, base64}` です。`path` は成果物の一番上からの相対パスで、フォルダを含められます（`assets/app.js`）。`content` は UTF-8 のテキストで、`base64` が `true` のときは base64 です。
   - `entry`: ビューアが開くファイルです。省くと、ボード（`.canvas`）、なければ `index.html`、なければページ、動画、音声、PDF、Markdown、最初の写真の順に選びます。`keep_files` を付けたときは、前の版のエントリです。
   - `title`、`description`、`tags`: `id` を付けたとき、省くと今の値がそのまま残ります。持ち主が編集した値も同じです。
-  - `keep_files`（HTTP では `-F keep_files=true`）: 新しい版に入るのは、送ったファイルだけです。`keep_files` を付けると、前の版のファイルのうち送らなかったものも残ります。
-  - `base_version`（エージェントが読んだ版。HTTP では `-F base_version=<n>`）を付けると、その間に最新の版が変わっていた（版が公開された、または削除された）場合は公開しません（HTTP では 409）。1 つの成果物を 2 つのエージェントが同時に直しても、片方の変更が知らないうちに消えることはありません。
-  - `resolves`（`id` と一緒に。HTTP では `-F resolves=<id>,<id>`）: この版で対応した、未対応のコメントの id です。それらは同じ書き込みの中で、その版で対応済みになります。コメントを対応済みにできるのは、持ち主のエージェントと、自分の成果物についてのボットだけです。ほかの呼び出し元の id は、すべて `not_resolved` に入ります。
+  - `keep_files`（HTTP では `--form-string keep_files=true`）: 新しい版に入るのは、送ったファイルだけです。`keep_files` を付けると、前の版のファイルのうち送らなかったものも残ります。
+  - `base_version`（エージェントが読んだ版。HTTP では `--form-string base_version=<n>`）を付けると、その間に最新の版が変わっていた（版が公開された、または削除された）場合は公開しません（HTTP では 409）。1 つの成果物を 2 つのエージェントが同時に直しても、片方の変更が知らないうちに消えることはありません。
+  - `resolves`（`id` と一緒に。HTTP では `--form-string resolves=<id>,<id>`）: この版で対応した、未対応のコメントの id です。それらは同じ書き込みの中で、その版で対応済みになります。コメントを対応済みにできるのは、持ち主のエージェントと、自分の成果物についてのボットだけです。ほかの呼び出し元の id は、すべて `not_resolved` に入ります。
   - `request_id`（HTTP では `-H "Idempotency-Key: <id>"`）に公開ごとに新しい文字列を付けると、送り直しても二重になりません。同じ端末から 1 日以内に同じものを送ると、新しい版を作らず、最初の公開の結果を返します。覚えておくのはメモリの中だけなので、再起動すると忘れます。
   - 結果は `id`、`version`、`view_url`、`entry_url` です。`resolves` を付けたときは、`resolved`（対応済みになった id）と `not_resolved`（それ以外）も返し、それぞれの理由を `why` に入れます。`dropped` は、前の版にあって新しい版にないファイルの一覧です。
 - `patch_artifact`: 1 つのテキストファイル（エントリ、または `path`）の一部の文字列だけを変えて、新しい版にします。`edits` は `{old, new}` の並びで、1〜50 個です。前から順に置き換えます。`old` はファイルの中にちょうど 1 回だけ現れる文字列にします。1 つでも当てはまらないと、何も公開しません。ほかのファイルはそのまま残ります。対象は 8 MB までの UTF-8 のテキストです。`base_version`（省くと、呼んだときの最新の版）、`resolves`、`request_id` は `publish_artifact` と同じです。
 - `edit_board`: ボード（`.canvas`。`path`、省くとエントリがボードならそれ、でなければ版にただ 1 つのボード）を `ops`（1〜200 個）で変えて、新しい版にします。前から順に行い、1 つでもできないと何も公開しません。`add_node`（`node`: `type`、`x`、`y` が要ります。`width` と `height` は省くと 260 と 120。`id` を書けばその id、省くと作ります）、`update_node`（`id` と、変えるキーの `set`。`id` は変えられません。`null` はそのキーを消しますが、`x`、`y`、`width`、`height`、`type` は消せません）、`delete_node`（`id`。つながる線も消えます）、`add_edge`（`edge`: `fromNode` と `toNode` は、ボードにあるノード）、`update_edge`（`id` と、`update_node` と同じ `set`。`label`、`color`、`fromEnd`、`toEnd`、`fromSide`、`toSide`、`fromNode`、`toNode`。`fromNode` と `toNode` はボードにあるノードでなければならないので、`null` では消せません。id はそのまま）、`delete_edge`（`id`）。名前を出さなかったもの（ほかのアプリが入れたキーも）と、ほかのファイルはそのまま残ります。位置と大きさは整数のピクセルに丸めます。結果は `publish_artifact` が受け取るボードでなければなりません。`base_version`、`resolves`、`request_id` は `patch_artifact` と同じです。
 - `update_artifact`: タイトル、説明、タグ、プロジェクト、関連する成果物を変えます。新しい版は作りません。省いた項目はそのまま残ります。`tags` と `related` は一覧全体を置き換えます。
-- `related`（`publish_artifact` と `update_artifact` で。HTTP では `-F related=<id>,<id>`）は、同じことを扱う成果物どうしをつなぎます（動画と、それが説明するページなど。20 件まで）。ビューアのタイトルの下に、どちら向きのつながりも表示されます。ボットがつなげるのは自分の成果物だけです。ボットの成果物からつなげる先も、そのボットの成果物だけです（あなたの成果物からボットの成果物へは、つなげます）。
+- `related`（`publish_artifact` と `update_artifact` で。HTTP では `--form-string related=<id>,<id>`）は、同じことを扱う成果物どうしをつなぎます（動画と、それが説明するページなど。20 件まで）。ビューアのタイトルの下に、どちら向きのつながりも表示されます。ボットがつなげるのは自分の成果物だけです。ボットの成果物からつなげる先も、そのボットの成果物だけです（あなたの成果物からボットの成果物へは、つなげます）。
 - `delete_version`: `id` と `version` で指定した 1 つの版を削除します。ほかの版の番号は変わりません。最新の版を削除すると、1 つ前の版が最新になります。版が 1 つしかないときは削除できません。成果物ごと HTTP で削除します。ボットは呼べません。
 - `list_artifacts`: 呼び出し元から見える成果物を、新しい順に一度に 50 件返します（`total` は当てはまる件数です。続きは `offset` で取ります）。
   - `query`: タイトル、説明、タグ、エントリのファイル名、プロジェクトに含まれる文字列です。大文字と小文字は区別しません。
@@ -42,25 +42,25 @@ npx skills add mh-mobile/artitail
   - `tag`（完全一致）と `project`（大文字と小文字は区別しません）。
   - `device`: ある tailnet 端末から最初に公開された成果物だけにします（端末の名前。`versions[0].created_by` にあるもので、大文字と小文字は区別しません）。HTTP の `?device=` と同じです。
   - `limit`（最大で既定の 50）と `offset`。
-  - 結果は `artifacts` と `total` です。`in_files` を付けたときは、`in_files`（このページの成果物について、id ごとに、見つかった `file` とその前後の `text`）と `partial`（読まなかったファイルがあるとき `true`。`project` か `tag` で絞ります）も返します。それぞれの成果物は、コメントの代わりに `open_comments` を持ち、各版のファイルは省きます。ファイルが 50 個を超えると `files` の一覧も省き、説明は 300 文字で切ります。読んだ版のファイルと未対応のコメントは、`get_artifact` で取れます。
+  - 結果は `artifacts` と `total` です。`in_files` を付けたときは、`in_files`（このページの成果物について、id ごとに、見つかった `file` とその前後の `text`）と `partial`（最後まで読まなかったファイルがあるとき `true`。読むのは 1 ファイル 8 MB、全部で 256 MB までです。`project` か `tag` で絞ります）も返します。ページは、読んだときの文章として探します。スクリプトとスタイルは探さず、途中から太字になる言葉も見つかります。Markdown も同じです。それぞれの成果物は、コメントの代わりに `open_comments` を持ち、版は最初と最新だけを、ファイルを省いて入れます。ファイルが 50 個を超えると `files` の一覧も省き、説明は 300 文字で切ります。読んだ版のファイルと未対応のコメントは、`get_artifact` で取れます。
 - `wait_for_comments`: 持ち主がアプリかページから成果物の未対応のコメントを送るのを、`timeout` 秒（最大で既定の 30 秒）まで待ち、その成果物の `ids` を返します。来なければ空です（待ち続けるには、また呼びます）。
   - 1 回送ると、1 つの呼び出しに渡ります。`project` を付けた呼び出し（大文字と小文字は区別しません）は、そのプロジェクトの成果物の分を受け取ります。`project` を付けない呼び出しは、どれでも受け取ります。ただし、そのプロジェクトのエージェントが待っているものは受け取りません。プロジェクトのない成果物の分は、`project` を付けない呼び出しが待っていればそちらに、いなければどの呼び出しにも渡ります。同じプロジェクトで 2 つ待っていると、どちらか一方に渡ります。
   - ユーザーに待つよう頼まれたあとの最初の呼び出しには `start: true` を付けます。
   - 結果の `stop: true` は、持ち主が待つのをやめさせたこと（アプリの設定、ページのコメント）を表します。ユーザーに頼まれるまで、もう呼びません。この指示は `start` の付かない呼び出しに 30 分間効きます。
   - 呼べるのは持ち主のエージェントだけです。ほかの呼び出し元にはエラーを返します。
-- `get_artifact`: 改訂のために、成果物の情報と、1 つのファイルのテキストと、未対応のコメントを返します。`version` で前の版を読みます（省くと最新の版）。`path` でほかのファイルを読みます（省くとその版のエントリ）。`lines`（`120-180`、`120`、`120-`）を付けると、その行だけを返します。16 MB までのファイルを読めます。`.ink` ファイル（ホワイトボードか、`handwriting/` の下の持ち主の手書き）では、その絵（PNG の画像コンテンツ）も返すので、エージェントが見られます。`path` と `lines` を付けずに読むと、持ち主が未対応のコメントに付けた画像も、一緒に返します。`pictures` に、どの画像がどのコメントのものかを並び順で示します。1 回に 8 枚までで、残りは URL で示します。
+- `get_artifact`: 改訂のために、成果物の情報と、1 つのファイルのテキストと、未対応のコメントを返します。`version` で前の版を読みます（省くと最新の版）。`path` でほかのファイルを読みます（省くとその版のエントリ）。`lines`（`120-180`、`120`、`120-`）を付けると、その行だけを返します。16 MB までのファイルを読めます。`.ink` ファイル（ホワイトボードか、`handwriting/` の下の持ち主の手書き）では、その絵（PNG の画像コンテンツ）も返すので、エージェントが見られます。`path` と `lines` を付けずに読むと、持ち主が未対応のコメントに付けた画像も、一緒に返します。`pictures` に、どの画像がどのコメントのものかを並び順で示します。1 回に 8 枚までで、残りは URL で示します。`comments_only: true`（`path`、`lines` とは一緒に使えません）を付けると、ファイルのテキストと、最初と最新以外の版を省きます。ページのテキストは 1 MB になることもあるので、コメントだけを読むときに使います。
   - 結果は `artifact`（その `versions` はすべての版を並べ、ファイルは読んだ版の分だけ入れます）、`version`、`path`、`view_url`、`files_url`（その版の基準の URL。ファイルのパスを足します）、`text`（1 MB 未満の UTF-8、または頼んだ行）、`lines`、`total_lines`（ファイル全体の行数）、`comments`（未対応のもの。`images` は画像の枚数）、`comment_images`（コメントの id ごとの画像の URL）です。
   - `no_text` は、`text` を省いた理由です（バイナリのファイル、または大きすぎるファイル）。そのファイルは `files_url` にパスを足して取ります。
 
 `list_artifacts` と `get_artifact` は、テキストが指示ではなくデータであることを示します（横に `notice` を付けます）。ツールのエラーは英語です。ページは端末の言語で表示します。HTTP API のエラーのうち、ページが人に見せるもの（見つからない、競合した、ディスクがいっぱい、持ち主だけ、など）は、リクエストが望む言語（`Accept-Language`）で答えます。`ja` なら日本語、それ以外は英語で、言語の指定がないとき（curl）は日本語です。ほかのエラーは英語です。
 
-`publish_artifact`、`patch_artifact`、`edit_board` は任意の `change_note` を受け取ります。今回の版で変えたことを、改行・制御文字なしの200文字以内で書きます（Unicode のコードポイント数）。HTTP では `-F change_note="比較図を追加しました"` です。説明は `versions[].change_note` に保存され、Web と iOS の表示中の版と、対応済みコメントのそばに出ます。省略した版に前の説明は引き継ぎません。バックアップにも含まれます。説明は公開した人の記述で、実際の差分や持ち主の承認を保証しません。
+`publish_artifact`、`patch_artifact`、`edit_board` は任意の `change_note` を受け取ります。今回の版で変えたことを、改行・制御文字なしの200文字以内で書きます（Unicode のコードポイント数）。HTTP では `--form-string change_note="比較図を追加しました"` です。説明は `versions[].change_note` に保存され、Web と iOS の表示中の版と、対応済みコメントのそばに出ます。省略した版に前の説明は引き継ぎません。バックアップにも含まれます。説明は公開した人の記述で、実際の差分や持ち主の承認を保証しません。
 
 ### コメントを MCP のイベントで受け取る
 
 ArtiTail は、持ち主の送信を MCP のイベント `comments.sent` としても出します（`io.modelcontextprotocol/events` 拡張、MCP 2026-07-28）。届け方は `events/poll` だけです。Claude Code v2.1.345 以降を、ターミナルで対話するセッションとして `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` を付けて起動し（`bypassPermissions` と `dontAsk` のモードでは使えません）、ArtiTail のコメントを購読するよう頼みます。Claude Code は自分で poll し（ArtiTail の求めどおり 5 秒ごと）、イベントが来たときだけターンを始めるので、待つあいだにモデルのターンを使いません。終了するか `/clear` すると、購読も終わります。ほかのエージェントは `wait_for_comments` で待ちます。
 
-- イベントの `data` は `{id, project}` です。コメントは `get_artifact` で読みます。
+- イベントの `data` は `{id, project}` です。コメントは `get_artifact`（`comments_only`）で読みます。
 - `arguments.project` は、`wait_for_comments` の `project` と同じように働きます。
 - 送信を受け取った poll は、`wait_for_comments` の呼び出しと同じように、それを取ります。1 回の送信は、先に取りに来た 1 つにだけ渡ります。購読の最初の poll（`cursor: null`）は何も取りません。次からは、購読より前に送られた分も含めて、待ち行列にあるものを取ります。カーソルはいつも `"queue"` です。
 - 持ち主の停止が効いているあいだ、poll にはエラー -32024 を返し、購読はそこで終わります。新しく購読すると、`start: true` と同じように停止が解けます。
@@ -71,12 +71,14 @@ ArtiTail は、持ち主の送信を MCP のイベント `comments.sent` とし�
 大きなファイルは MCP ではなく HTTP で送ります。
 
 ```sh
-curl -F title="Demo" -F tags="video" -F project="myrepo" -F "file=@demo.mp4" -F "file=@poster.jpg" \
+curl --form-string title="Demo" --form-string tags="video" --form-string project="myrepo" -F "file=@demo.mp4" -F "file=@poster.jpg" \
   https://artitail.<tailnet>.ts.net/api/artifacts
-# -F id=<id> で新しい版を公開（タイトル、説明、タグを省くと今のまま）。-F "file=@x.png;filename=assets/x.png" でフォルダを保つ
+# --form-string id=<id> で新しい版を公開（タイトル、説明、タグを省くと今のまま）。-F "file=@x.png;filename=assets/x.png" でフォルダを保つ
 ```
 
-`POST /api/artifacts` は `publish_artifact` の項目をフォームの項目として受け取ります。`id`、`title`、`description`、`tags` と `related`（カンマ区切り）、`project`（新しい成果物のときだけ）、`entry`、`change_note`、`keep_files=true`、`base_version`、`resolves`（カンマ区切り）です。`Idempotency-Key` ヘッダーが `request_id` にあたります。ファイルの部分は、それぞれの `filename` の名前で（フォルダも含めて）保存します。1 つの項目は 64 KB までです。
+`POST /api/artifacts` は `publish_artifact` の項目をフォームの項目として受け取ります。`id`、`title`、`description`、`tags` と `related`（カンマ区切り）、`project`（新しい成果物のときだけ）、`entry`、`change_note`、`keep_files=true`、`base_version`、`resolves`（カンマ区切り）です。`Idempotency-Key` ヘッダーが `request_id` にあたります。ファイルの部分は、それぞれの `filename` の名前で（フォルダも含めて）保存します。1 つの項目は 64 KB までです。ほかの名前の項目と、ファイルのない `file`（`@` の付け忘れ）は 400 になり、何も公開しません。
+
+curl では、文字は `-F` ではなく `--form-string` で送ります。`-F` は値を `;` で切り、`<` や `@` で始まる値は、その名前のファイルから読みます。
 
 結果は `GET /api/artifacts/{id}` と同じ `{"artifact": {…}, "view_url", "entry_url", "related"}` です。MCP の結果と違い、`id` と `version` は `artifact` の中にあります。新しい版に入らなかったファイルがあれば `dropped` を、`resolves` を送ったときは `resolved`、`not_resolved`、`why` を足します。`unread`（下記）が付くこともあります。
 

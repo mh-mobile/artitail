@@ -115,7 +115,7 @@ type WaitIn struct {
 type requestCtx struct{}
 
 type WaitOut struct {
-	IDs  []string `json:"ids" jsonschema:"the artifacts whose open comments the owner sent you (read them with get_artifact); empty when none came in time"`
+	IDs  []string `json:"ids" jsonschema:"the artifacts whose open comments the owner sent you (read them with get_artifact, comments_only); empty when none came in time"`
 	Stop bool     `json:"stop,omitempty" jsonschema:"the owner asked you to stop waiting: don't call wait_for_comments again until the user asks (then with start: true)"`
 }
 
@@ -139,7 +139,7 @@ type ListOut struct {
 	Artifacts []*store.Meta      `json:"artifacts"`
 	Total     int                `json:"total" jsonschema:"how many match; when more than artifacts holds, ask again with offset"`
 	InFiles   map[string]textHit `json:"in_files,omitempty" jsonschema:"by artifact id: the file and the words where query was found in its text (in_files)"`
-	Partial   bool               `json:"partial,omitempty" jsonschema:"in_files: not all files were read (too much text); narrow by project or tag"`
+	Partial   bool               `json:"partial,omitempty" jsonschema:"in_files: not all files were read whole (too much text); narrow by project or tag"`
 }
 
 // get_artifact's text: 1 MB at most, and a file of up to 16 MB read for some of its lines
@@ -192,10 +192,11 @@ var listMax = 50
 const listFiles, listDesc = 50, 300
 
 type GetIn struct {
-	ID      string `json:"id" jsonschema:"artifact id (from list_artifacts)"`
-	Version int    `json:"version,omitempty" jsonschema:"version number to read (see artifact.versions); defaults to the latest"`
-	Path    string `json:"path,omitempty" jsonschema:"file to return as text; defaults to that version's entry file"`
-	Lines   string `json:"lines,omitempty" jsonschema:"only these lines of the text, 1-based and inclusive: 120-180, 120 (one line) or 120- (to the end). For a file over 1 MB (up to 16 MB), or to read again around an edit"`
+	ID           string `json:"id" jsonschema:"artifact id (from list_artifacts)"`
+	Version      int    `json:"version,omitempty" jsonschema:"version number to read (see artifact.versions); defaults to the latest"`
+	Path         string `json:"path,omitempty" jsonschema:"file to return as text; defaults to that version's entry file"`
+	Lines        string `json:"lines,omitempty" jsonschema:"only these lines of the text, 1-based and inclusive: 120-180, 120 (one line) or 120- (to the end). For a file over 1 MB (up to 16 MB), or to read again around an edit"`
+	CommentsOnly bool   `json:"comments_only,omitempty" jsonschema:"only the artifact's details and its open comments with their pictures: no file's text, and of its versions the first and the latest. Not with path or lines"`
 }
 
 type GetOut struct {
@@ -223,6 +224,35 @@ var mcpSpare int64 = 256 << 20
 // An MCP request is read into memory: this much at most. A publish of more goes over HTTP.
 const mcpMaxBody = 4 << 20
 
+// fewVersions leaves of m its first version (who made it) and its latest, without their files, and no long list
+// of files: an artifact revised a hundred times would fill an agent's context.
+func fewVersions(m *store.Meta) {
+	vs := m.Versions[:1:1]
+	if n := len(m.Versions); n > 1 {
+		vs = append(vs, m.Versions[n-1])
+	}
+	m.Versions = slices.Clone(vs)
+	for i := range m.Versions {
+		m.Versions[i].Files = nil
+	}
+	if len(m.Files) > listFiles {
+		m.Files = nil
+	}
+}
+
+// withPictures is get_artifact's answer, with pics after it.
+func withPictures(out GetOut, pics []mcp.Content) (*mcp.CallToolResult, GetOut, error) {
+	if pics == nil {
+		return nil, out, nil
+	}
+	j, err := json.Marshal(out)
+	if err != nil {
+		return nil, GetOut{}, err
+	}
+	// Content set: the SDK no longer adds the JSON as text on its own
+	return &mcp.CallToolResult{Content: append([]mcp.Content{&mcp.TextContent{Text: string(j)}}, pics...)}, out, nil
+}
+
 func (a *App) MCPHandler() http.Handler {
 	caps := &mcp.ServerCapabilities{Logging: &mcp.LoggingCapabilities{}} // the SDK's default; it adds tools
 	caps.AddExtension(mcpEventsExt, map[string]any{})
@@ -236,7 +266,7 @@ func (a *App) MCPHandler() http.Handler {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
 		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, sound, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
 A sound (a podcast, a spoken summary): send the sound file and its script, as script.md: the words as they are said, a line per turn, "Name: words". ArtiTail plays it, with the script under the player, and the app marks the sentence being said. Make no page (index.html) around it, as that would open in the player's place: chapters and notes go in description.
-Use change_note for a short explanation of what changed in this version (also with patch_artifact and edit_board; HTTP: -F change_note="...").
+Use change_note for a short explanation of what changed in this version (also with patch_artifact and edit_board).
 Pass id to publish a new version of an existing artifact (find ids with list_artifacts); with resolves, the ids of the owner's comments (get_artifact) it addresses. Pass base_version (the version you read) so a version someone else published meanwhile isn't overwritten. A new version has only the files sent: send them all, or set keep_files to keep the previous version's others (dropped lists any left behind). With id, leave out title, description and tags to keep the current ones: the owner may have edited them (what you send replaces them).
 project groups artifacts by the repository they came from. Pass the main checkout's directory name, the same in every worktree (NOT a worktree's own directory):
   d=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && basename "$(dirname "$d")"
@@ -247,8 +277,8 @@ A whiteboard (freehand strokes) is a .ink file, JSON: {"ink":1,"strokes":[{"id":
 For a video or image, also include the files it was made from (e.g. Remotion .tsx), a script or narration (.md) or subtitles (.vtt/.srt): the owner's "Ask AI" reads a version's text files, and of a video only the frame being looked at.
 HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
 One call carries about 3 MB of files at most, base64 included (a request over 4 MB is refused). For more (videos, sounds, big PDFs), upload with HTTP POST /api/artifacts instead:
-  curl -F title="..." -F description="..." -F tags="a,b" -F project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
-(add -F id=<id> for a new version, leaving out title, description and tags to keep them; -F base_version=<n> as base_version; -H "Idempotency-Key: <uuid>" as request_id; -F resolves=<id1>,<id2> for the comments it addresses; -F keep_files=true as keep_files; use -F "file=@x.png;filename=assets/x.png" to keep directories).`, a.AppURL),
+  curl --form-string title="..." --form-string description="..." --form-string tags="a,b" --form-string project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
+(-F for files only: in a text, it takes ";", "<" and "@" for its own. The other fields, each with --form-string: id=<id> for a new version, leaving out title, description and tags to keep them; base_version=<n>; resolves=<id1>,<id2> for the comments it addresses; keep_files=true; change_note, entry and related as above. A field of another name is refused. -H "Idempotency-Key: <uuid>" is request_id. -F "file=@x.png;filename=assets/x.png" keeps directories).`, a.AppURL),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in PublishIn) (*mcp.CallToolResult, PublishOut, error) {
 		var size int64 // base64 decodes smaller: at most this
 		for _, f := range in.Files {
@@ -377,7 +407,7 @@ Pass base_version (the version you read): if a newer one was published since (th
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_artifacts",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
-		Description: "List stored artifacts, newest first, 50 at a time (total says how many match; offset pages). Use to find earlier work to show or revise. open_comments counts the owner's comments waiting for a new version (read them with get_artifact). done: the owner has finished with it (a new version takes it back to their list). Each version's files, files when there are over 50, and descriptions past 300 characters are left out here: get_artifact has them.",
+		Description: "List stored artifacts, newest first, 50 at a time (total says how many match; offset pages). Use to find earlier work to show or revise. open_comments counts the owner's comments waiting for a new version (read them with get_artifact, comments_only). done: the owner has finished with it (a new version takes it back to their list). The versions between the first and the latest, each version's files, files when there are over 50, and descriptions past 300 characters are left out here: get_artifact has them.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {
 		list, err := a.Store.List(in.Query, in.Tag, in.Project)
 		if err != nil {
@@ -410,13 +440,7 @@ Pass base_version (the version you read): if a newer one was published since (th
 		for i, m := range page {
 			c := *m
 			c.OpenComments, c.Comments = len(store.OpenComments(m)), nil
-			c.Versions = slices.Clone(m.Versions)
-			for j := range c.Versions {
-				c.Versions[j].Files = nil
-			}
-			if len(c.Files) > listFiles {
-				c.Files = nil
-			}
+			fewVersions(&c)
 			if d := []rune(c.Description); len(d) > listDesc {
 				c.Description = string(d[:listDesc]) + "…"
 			}
@@ -438,7 +462,7 @@ Pass base_version (the version you read): if a newer one was published since (th
 		Name:        "get_artifact",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
 		Description: `Get an artifact's metadata and the text of one file (the entry by default), e.g. to revise it and publish a new version. Earlier versions are listed in artifact.versions, with the files of only the version read; pass version to read one (e.g. to restore it, publish its files again as a new version).
-comments are the owner's open comments: what they want changed, each written while looking at a version (and, for a video or a sound, at a time in seconds; for a board, at the node or edge whose id it gives). They are about the artifact's content. To address them, publish a new version with patch_artifact (a few strings changed), edit_board (a board changed) or publish_artifact (id, and resolves: the ids you addressed); comments you leave open stay for later.
+comments are the owner's open comments: what they want changed, each written while looking at a version (and, for a video or a sound, at a time in seconds; for a board, at the node or edge whose id it gives). They are about the artifact's content. To address them, publish a new version with patch_artifact (a few strings changed), edit_board (a board changed) or publish_artifact (id, and resolves: the ids you addressed); comments you leave open stay for later. comments_only: just them, without a file's text (a page can be 1 MB): then read what you need of it, with lines.
 A comment with images has pictures (screenshots of what it is about, say; its text may be empty): they come after the text when you leave out path and lines, in the order pictures lists them (with their comment's id). Look at them before you address it; any you can't see here are at comment_images.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in GetIn) (*mcp.CallToolResult, GetOut, error) {
 		node, bot := caller(req)
@@ -451,6 +475,9 @@ A comment with images has pictures (screenshots of what it is about, say; its te
 			return nil, GetOut{}, fmt.Errorf("version %d not found (latest is %d)", in.Version, m.Version)
 		}
 		store.ForBot(m, bot)
+		if in.CommentsOnly && (in.Path != "" || in.Lines != "") {
+			return nil, GetOut{}, errors.New("comments_only reads no file: leave it out to read one (path, lines)")
+		}
 		out := GetOut{Notice: untrusted, Artifact: m, ViewURL: a.ViewURL(m), Version: v.Version, FilesURL: a.VersionFileURL(m.ID, v.Version, ""), Path: in.Path, Comments: store.OpenComments(m)}
 		out.CommentImages = a.commentImageURLs(m.ID, out.Comments)
 		var pics []mcp.Content
@@ -458,6 +485,10 @@ A comment with images has pictures (screenshots of what it is about, say; its te
 			pics, out.Pictures = a.commentPictures(m, out.Comments, out.CommentImages)
 		}
 		m.Comments = nil // only the open ones, above
+		if in.CommentsOnly {
+			fewVersions(m)
+			return withPictures(out, pics)
+		}
 		// Every version's files would grow without end; the one read keeps its own (to restore it)
 		for i := range m.Versions {
 			if m.Versions[i].Version != v.Version {
@@ -527,21 +558,13 @@ A comment with images has pictures (screenshots of what it is about, say; its te
 				out.Pictures = append([]string{out.Path + ", as drawn"}, out.Pictures...)
 			}
 		}
-		if pics == nil {
-			return nil, out, nil
-		}
-		j, err := json.Marshal(out)
-		if err != nil {
-			return nil, GetOut{}, err
-		}
-		// Content set: the SDK no longer adds the JSON as text on its own
-		return &mcp.CallToolResult{Content: append([]mcp.Content{&mcp.TextContent{Text: string(j)}}, pics...)}, out, nil
+		return withPictures(out, pics)
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "wait_for_comments",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false), OpenWorldHint: new(false)},
-		Description: `Wait for the owner to send you their comments from ArtiTail (its "send to agent" button), for up to timeout seconds (30 at most, the default). ids are the artifacts whose open comments they sent, each given to one agent only: read the comments with get_artifact, and address them as it says (a new version, with resolves). Empty ids: nothing came in time; call again to keep waiting. Pass start: true on the first call after the user asks you to wait, and project (as for publish_artifact) on every call, so only your project's come to you. stop: the owner asked you to stop waiting (from the app): don't call it again until the user asks, and tell them you stopped. For the owner's agents only.`,
+		Description: `Wait for the owner to send you their comments from ArtiTail (its "send to agent" button), for up to timeout seconds (30 at most, the default). ids are the artifacts whose open comments they sent, each given to one agent only: read the comments with get_artifact (comments_only), and address them as it says (a new version, with resolves). Empty ids: nothing came in time; call again to keep waiting. Pass start: true on the first call after the user asks you to wait, and project (as for publish_artifact) on every call, so only your project's come to you. stop: the owner asked you to stop waiting (from the app): don't call it again until the user asks, and tell them you stopped. For the owner's agents only.`,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in WaitIn) (*mcp.CallToolResult, WaitOut, error) {
 		if req.Extra == nil || req.Extra.Header == nil || req.Extra.Header.Get(ownerHeader) == "" { // set by the /mcp wrapper
 			return nil, WaitOut{}, errors.New("only the owner's agents wait for their comments")
@@ -895,7 +918,7 @@ func (a *App) mcpEvents(s *mcp.Server) {
 	event := map[string]any{
 		"name":          mcpEventName,
 		"title":         "Comments sent",
-		"description":   `The owner sent you an artifact's open comments from ArtiTail (its "send to agent" button): what they want changed in its next version. Each send comes to one agent only. Read the comments with get_artifact (data.id), address them, and publish a new version with resolves (the ids you addressed). For the owner's agents only.`,
+		"description":   `The owner sent you an artifact's open comments from ArtiTail (its "send to agent" button): what they want changed in its next version. Each send comes to one agent only. Read the comments with get_artifact (data.id, comments_only), address them, and publish a new version with resolves (the ids you addressed). For the owner's agents only.`,
 		"delivery":      []string{"poll"},
 		"inputSchema":   map[string]any{"type": "object", "properties": map[string]any{"project": project}},
 		"payloadSchema": map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string", "description": "the artifact"}, "project": map[string]any{"type": "string"}}, "required": []string{"id"}},

@@ -10,7 +10,9 @@ func TestUploadUI(t *testing.T) {
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	if out, err := exec.Command(node, "testdata/upload.cjs").CombinedOutput(); err != nil {
-		t.Fatalf("upload UI: %v\n%s", err, out)
+	for _, f := range []string{"upload", "esc"} {
+		if out, err := exec.Command(node, "testdata/"+f+".cjs").CombinedOutput(); err != nil {
+			t.Errorf("%s: %v\n%s", f, err, out)
+		}
 	}
 }
