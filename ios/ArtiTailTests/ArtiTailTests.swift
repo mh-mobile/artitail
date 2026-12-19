@@ -728,7 +728,7 @@ import UIKit
     final class Wire: Transport, @unchecked Sendable {
         var ok = false, during: (@MainActor () -> Void)?
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            await during?()
+            if r.httpMethod == "POST" { await during?() }
             guard ok else { throw URLError(.notConnectedToInternet) }
             let body = #"{"artifact":{"id":"a","title":"T","entry":"i.html","version":1,"files":[],"versions":[]}}"#
             return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
@@ -759,6 +759,98 @@ import UIKit
     wire.during = nil
     try await again.sendComment("a", version: 1, at: nil, on: nil)
     #expect(Library(api: api, drafts: file).unsent["a"]?.text == "" && Library(api: api, drafts: file).unsent["a"]?.question == "なぜ？")
+}
+
+/// A comment the server has, its answer lost on the way (the app left, the line cut), isn't sent twice: not by 送る
+/// again, nor after the app is opened again. One that never came to it is sent; an artifact deleted keeps nothing
+@MainActor @Test func unsentOnce() async throws {
+    final class Wire: Transport, @unchecked Sendable {
+        var comments: [String] = [], posts = 0, lost = true, arrives = true
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            if r.httpMethod == "POST" {
+                posts += 1
+                if arrives { comments.append(try #require((JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: Any])?["text"] as? String)) }
+                if lost { throw URLError(.networkConnectionLost) }
+            }
+            let cs = comments.enumerated().map { #"{"id":"c\#($0)","version":1,"text":"\#($1)","by":"me","created":"2026-12-19T00:00:00Z"}"# }.joined(separator: ",")
+            let a = #"{"id":"a","title":"T","entry":"i.html","version":1,"files":[],"versions":[],"comments":[\#(cs)]}"#
+            let body = r.httpMethod == "DELETE" ? "{}" : #"{"artifact":\#(a),"artifacts":[]}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let file = FileManager.default.temporaryDirectory.appending(path: "once-\(UUID().uuidString)/a.json")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let wire = Wire(), api = API(base: URL(string: "https://a.example")!, transport: wire)
+    wire.comments = ["大きく"] // the same words before: not this one
+    let lib = Library(api: api, drafts: file)
+    await lib.open("a")
+    lib.write("a") { $0.text = "大きく "; $0.spot = .node("n"); $0.at = 42 }
+    wire.arrives = false
+    await #expect(throws: URLError.self) { try await lib.sendComment("a", version: 1, at: nil, on: nil) }
+    wire.arrives = true
+    await #expect(throws: URLError.self) { try await lib.sendComment("a", version: 1, at: nil, on: nil) }
+    #expect(wire.posts == 2 && wire.comments.count == 2) // it wasn't there: sent
+    let again = Library(api: api, drafts: file)
+    #expect(again.unsent["a"]?.text == "大きく " && again.unsent["a"]?.spot == .node("n") && again.unsent["a"]?.at == 42)
+    try await again.sendComment("a", version: 1, at: nil, on: nil)
+    #expect(wire.posts == 2 && again.unsent["a"] == nil && again.details["a"]?.comments?.count == 2)
+    wire.lost = false
+    again.write("a") { $0.text = "大きく" } // meant again: sent
+    try await again.sendComment("a", version: 1, at: nil, on: nil)
+    #expect(wire.posts == 3 && again.unsent["a"] == nil)
+    again.write("a") { $0.text = "x" }
+    again.keepUnsent()
+    try await again.delete("a", latest: 1)
+    #expect(Library(api: api, drafts: file).unsent.isEmpty)
+}
+
+/// What can't be read takes nothing else with it, and what can't be read now (not damaged) isn't written over
+@MainActor @Test func unsentDamaged() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "bad-\(UUID().uuidString)/a.json"), typed = file.appendingPathExtension("unsent")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let path = { (u: URL) in u.path(percentEncoded: false) }
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let api = API(base: URL(string: "https://a.example")!)
+    let plist: [String: Any] = ["a": ["text": "大きく"], "b": ["text": "x", "pics": [Data("no".utf8)], "question": "q"], "c": 1] // a: an older app's, without the rest
+    try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0).write(to: typed)
+    for _ in 0..<2 { // and as written again without c
+        let lib = Library(api: api, drafts: file)
+        #expect(lib.unsent.count == 2 && lib.unsent["a"]?.text == "大きく" && lib.unsent["b"]?.text == "x" && lib.unsent["b"]?.question == "q" && lib.unsent["b"]?.pics.isEmpty == true)
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: path(file.deletingLastPathComponent())).filter { $0.contains("unread") }.count == 1)
+    let board = Data(#"{"x":1}"#.utf8)
+    try board.write(to: file)
+    for u in [file, typed] { try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path(u)) }
+    let locked = Library(api: api, drafts: file)
+    #expect(locked.drafts.isEmpty && locked.unsent.isEmpty && locked.draftsSaveFailed)
+    locked.keepDrafts(); locked.keepUnsent()
+    for u in [file, typed] { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path(u)) }
+    #expect(try Data(contentsOf: file) == board)
+    #expect(Library(api: api, drafts: file).unsent.count == 2)
+}
+
+/// A question that got no word of an answer is given back; one answered in part isn't
+@MainActor @Test func askGivenBack() async throws {
+    final class Wire: Transport, @unchecked Sendable {
+        var says: [String]
+        init(_ s: [String]) { says = s }
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) }
+        func lines(_ r: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<String, any Error>) {
+            let says = says
+            return (HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, AsyncThrowingStream { c in
+                for s in says { c.yield(s) }
+                c.finish(throwing: URLError(.networkConnectionLost))
+            })
+        }
+    }
+    for (says, back) in [([], true), ([#"{"t":"はい"}"#], false)] {
+        let talk = AskTalk()
+        talk.reset("a/1")
+        var given = false
+        talk.ask("?", at: nil, api: API(base: URL(string: "https://a.example")!, transport: Wire(says)), id: "a", version: 1) { given = true }
+        for _ in 0..<200 where talk.answering { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(given == back && !talk.answering)
+    }
 }
 
 /// A draft is written a second after its last change too: an app ended without going to the background (a crash,

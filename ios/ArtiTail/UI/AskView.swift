@@ -39,15 +39,20 @@ import SwiftUI
         turns = []
     }
 
-    func ask(_ q: String, at: Double?, api: API, id: String, version: Int) {
+    /// unanswered: called when it ended with no word of an answer
+    func ask(_ q: String, at: Double?, api: API, id: String, version: Int, unanswered: @escaping @MainActor () -> Void = {}) {
         let history = askHistory(turns.filter { $0.error == nil && !$0.a.isEmpty }.map { AskTurn(q: $0.sent, a: $0.a) })
         turns.append(Turn(q: q, at: at))
         let i = turns.count - 1, key = self.key
         task = Task {
-            defer { if self.key == key { task = nil } }
+            var heard = false
+            defer {
+                if self.key == key { task = nil }
+                if !heard { unanswered() }
+            }
             @MainActor func set(_ f: (inout Turn) -> Void) { if self.key == key, turns.indices.contains(i) { f(&turns[i]) } }
             do {
-                for try await t in try await api.ask(id, version: version, question: q, history: history, at: at) { set { $0.a += t } }
+                for try await t in try await api.ask(id, version: version, question: q, history: history, at: at) { heard = heard || !t.isEmpty; set { $0.a += t } }
                 if Task.isCancelled { set { $0.error = String(localized: "止めました") } }
                 else if turns.indices.contains(i), turns[i].a.isEmpty { set { $0.error = String(localized: "答えがありませんでした") } }
             } catch is CancellationError {
@@ -129,7 +134,9 @@ struct AskView: View {
         guard !text.isEmpty else { return }
         library.write(id) { $0.question = "" }
         talk.reset("\(id)/\(version)") // a new version came meanwhile: asked about it, without the earlier turns
-        talk.ask(text, at: playhead?.seconds, api: library.api, id: id, version: version)
+        talk.ask(text, at: playhead?.seconds, api: library.api, id: id, version: version) { // nothing came: no retyping
+            if library.unsent[id]?.question ?? "" == "" { library.write(id) { $0.question = text } }
+        }
     }
 }
 

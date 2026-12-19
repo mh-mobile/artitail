@@ -83,7 +83,7 @@ struct Comment: Identifiable, Hashable, Sendable, Codable {
 }
 
 /// A board's node or edge a comment is about (by its id in that version's .canvas)
-enum CommentSpot: Hashable, Sendable {
+enum CommentSpot: Hashable, Sendable, Codable {
     case node(String), edge(String)
 }
 

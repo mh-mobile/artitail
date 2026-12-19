@@ -8,8 +8,8 @@ const ctx=vm.createContext({$,el:(...a)=>{const e=new Element(...a);if(e.id)elem
 // What is typed and not sent, kept by the browser: 12-ask.js's part of it
 const store=new Map(), idb=new Map();
 ctx.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
-const part=fs.readFileSync('ui/js/12-ask.js','utf8').match(/^const drafts = new Map[^]*?^for \(const q of .*addEventListener\("input".*$/m)[0].replace(/^const idOf.*$/m,'').replace('const drafts','var drafts');
-vm.runInContext(part,ctx);
+const ask=fs.readFileSync('ui/js/12-ask.js','utf8'), part=ask.match(/^const drafts = new Map[^]*?^for \(const q of .*addEventListener\("input".*$/m)[0].replace(/^const idOf.*$/m,'').replace('const drafts','var drafts');
+vm.runInContext(part,ctx);vm.runInContext(ask.match(/^function aiReset[^]*?^}$/m)[0],ctx);
 ctx.indexedDB={open(){const o={};setImmediate(()=>{o.result={close(){},transaction(){const tx={objectStore:()=>({get:k=>({result:idb.get(k)}),put:(v,k)=>{idb.set(k,v);return {}},delete:k=>{idb.delete(k);return {}}})};setImmediate(()=>tx.oncomplete());return tx}};o.onsuccess()});return o}};
 vm.runInContext(fs.readFileSync('ui/js/13-comments.js','utf8'),ctx);
 const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r));
@@ -61,7 +61,7 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  ctx.cur.comments=[{id:'c9',version:2,node:'n1',text:'x',created:'2026-12-12'}];evalJS('renderCm()');assert.match(flat($('#cm-log')),/メモ「n1」/);
  // Pictures: kept for the artifact they were added on, sent with its comment, shown with it
  const alerts=[], seen=[];
- Object.assign(ctx,{alert:s=>alerts.push(s),load(){},put(){},videoAt:()=>null,bd:null,viewPhotos:(i,l)=>seen.push([i,l.length]),
+ Object.assign(ctx,{alert:s=>alerts.push(s),load(){},put(){},videoAt:()=>null,player:()=>null,bd:null,viewPhotos:(i,l)=>seen.push([i,l.length]),
   shrunkPic:async f=>f.name==='bad'?{url:''}:{url:'data:image/jpeg;base64,'+f.name}});
  const strip=()=>$('#cm-pics').children.map(c=>c.children[0].src.split(',')[1]).join(), file=name=>({name,type:'image/png'});
  ctx.aiFor='a/2';ctx.cur={...base,id:'a'};ctx.files=['p1','bad','p2'].map(file);
@@ -92,6 +92,20 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  evalJS('cmPicsShow()');await settle();assert.equal(strip(),'q1,q2','the pictures too');
  pending.length=0;adding=evalJS('cmAdd()');pending.pop().resolve({ok:true,json:async()=>({artifact:ctx.cur})});await adding;await settle();again();
  assert.equal(evalJS('drafted("k","#cm-q")'),'','sent');evalJS('cmPicsShow()');await settle();assert.equal(strip(),'');
+ // Another tab's: written there, it stays when this one goes to another artifact; sent there, it doesn't come back; its pictures stay when a comment without any goes from here
+ $('#ai-log');ctx.aiCtl=null;ctx.aiHist=[];const reset=k=>evalJS('aiReset('+JSON.stringify(k)+')'), key='artitail.text.k#cm-q';
+ ctx.aiFor='k/2';$('#cm-q').value='';store.set(key,'other tab');reset('a/2');assert.equal(store.get(key),'other tab');
+ reset('k/2');assert.equal($('#cm-q').value,'other tab');store.delete(key);reset('a/2');assert.equal(store.has(key),false);
+ reset('k/2');await settle();idb.set('k',['data:image/jpeg;base64,t']);type('#cm-q','here');pending.length=0;adding=evalJS('cmAdd()');pending.pop().resolve({ok:true,json:async()=>({artifact:ctx.cur})});await adding;await settle();
+ assert.equal(idb.get('k')?.length,1);
+ // Gone on with after the page was opened again: still about its node, or its moment, till 指定をやめる
+ const brd={box:{isConnected:true},read:{nodes:[{id:'n1'}],edges:[]},data:null,art:'k',v:2,want:2,latest:2,many:new Set(),sel:'n1',line:null};
+ ctx.bd={...brd};type('#cm-q','大きく');ctx.bd={...brd,sel:null};assert.equal(evalJS('JSON.stringify(cmOn())'),'{"node":"n1"}');
+ ctx.bd=null;type('#cm-q','大きくして');ctx.bd={...brd,sel:null};pending.length=0;adding=evalJS('cmAdd()');req=pending.pop();assert.equal(JSON.parse(req.opts.body).node,'n1');
+ req.resolve({ok:true,json:async()=>({artifact:ctx.cur})});await adding;assert.equal(evalJS('cmOn()'),null,'sent: nothing kept');
+ ctx.bd={...brd};type('#cm-q','x');ctx.bd={...brd,sel:null};$('#cm-on button').listeners.click();assert.equal(evalJS('cmOn()'),null);
+ ctx.bd=null;let now=42;Object.assign(ctx,{videoAt:()=>now,player:()=>({})});type('#cm-q','ここ');now=0;pending.length=0;adding=evalJS('cmAdd()');req=pending.pop();assert.equal(JSON.parse(req.opts.body).at,42);
+ req.resolve({ok:true,json:async()=>({artifact:ctx.cur})});await adding;Object.assign(ctx,{videoAt:()=>null,player:()=>null});
  ctx.localStorage=null;type('#cm-q','x');assert.equal(evalJS('drafted("k","#cm-q")'),'x','a browser that keeps nothing: till the page goes');
  process.exitCode=0;
  console.log('Comment UI: sent-comment labels, stale responses, literal version notes and artifact switching passed.');

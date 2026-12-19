@@ -578,4 +578,4 @@ dialog.inked[open] { display:flex; flex-direction:column; }
 .inksub button.on { background:var(--fill); color:var(--fg); }
 .inksel { transform:translateX(-50%); }
 .inksel .danger { color:var(--danger); }
-.inkzoom { right:12px; top:12px; }
+.inkzoom { right:calc(12px + env(safe-area-inset-right)); top:12px; } /* a folded iPhone Duo's clock is on the right */

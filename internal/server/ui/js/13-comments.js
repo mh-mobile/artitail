@@ -119,23 +119,36 @@ async function cmSend(method, path, body) {
 // isn't there yet), unless its 指定をやめる was clicked (for that selection: another one, or none, ends it). ponytail: one only, and none on an older version (nothing is
 // selected there); several if a comment about many is wanted.
 let cmOff = "";
+const cmThere = on => on && (on.edge != null ? bdLine(bd.read, on.edge) : bdNode(bd.read, on.node)) ? on : null;
+const cmBoard = () => !!bd?.box.isConnected && !!bd.read && bd.art === idOf(aiFor) && bd.v === +aiFor.split("/")[1] && bdOnLatest(); // as the phone: on the latest only
 function cmSelected() {
-  const v = +aiFor.split("/")[1];
-  if (!bd?.box.isConnected || !bd.read || bd.art !== idOf(aiFor) || bd.v !== v || !bdOnLatest() || bd.many.size) return null; // as the phone: on the latest only
-  return (bd.line != null ? bdLine(bd.read, bd.line) && { edge: bd.line } : bd.sel && bdNode(bd.read, bd.sel) && { node: bd.sel }) || null;
+  if (!cmBoard() || bd.many.size) return null;
+  return cmThere(bd.line != null ? { edge: bd.line } : bd.sel ? { node: bd.sel } : null);
 }
 const cmKey = on => on ? bd.art + "/" + JSON.stringify(on) : "";
+// What a comment being written is about, kept with it as it is typed: its node or line (on), its moment (at). For when
+// it is gone on with: nothing is selected then (a page opened again), nor the video where it was
+const cmKept = () => { try { return JSON.parse(drafted(idOf(aiFor), "#cm-on") || "{}"); } catch { return {}; } };
+function cmAbout() {
+  const was = cmKept(), on = cmOn() || was.on, at = videoAt() || was.at;
+  draft(idOf(aiFor), "#cm-on", $("#cm-q").value && (on || at) ? JSON.stringify({ ...(on && { on }), ...(at && { at }) }) : "");
+}
 function cmOn() {
   const on = cmSelected();
   if (cmKey(on) !== cmOff) cmOff = "";
-  return on && cmKey(on) !== cmOff ? on : null;
+  return on ? cmKey(on) !== cmOff ? on : null : cmBoard() && !bd.many.size ? cmThere(cmKept().on) : null;
 }
 function cmOnShow() {
   const on = cmOn(), p = $("#cm-on");
   p.hidden = !on;
   if (on) $("#cm-on span").textContent = t("{0} へのコメントになります", bdSpot(on, bd.read)); // named as in the version it is about, not as the draft has it
 }
-$("#cm-on button").addEventListener("click", () => { cmOff = cmKey(cmSelected()); cmOnShow(); });
+$("#cm-on button").addEventListener("click", () => {
+  cmOff = cmKey(cmSelected());
+  const { at } = cmKept();
+  draft(idOf(aiFor), "#cm-on", at ? JSON.stringify({ at }) : "");
+  cmOnShow();
+});
 // A comment's pictures, small; one clicked is seen whole, with the others beside it
 function cmThumbs(id, c) {
   const imgs = Array.from({ length: c.images }, (_, i) => el("img", { src: `/api/artifacts/${encodeURIComponent(id)}/comments/${c.id}/images/${i + 1}`, alt: t("画像 {0}", i + 1), loading: "lazy" }));
@@ -203,16 +216,17 @@ for (const ev of ["dragenter", "dragleave", "dragover", "drop"]) $("#ai").addEve
   if (ev === "drop") cmPicAdd([...e.dataTransfer.files]);
 });
 async function cmAdd() {
-  const text = $("#cm-q").value.trim(), key = aiFor, v = +key.split("/")[1], at = videoAt(), on = cmOn(), pics = cmPics.get(idOf(key)) || [];
+  const text = $("#cm-q").value.trim(), key = aiFor, v = +key.split("/")[1], at = videoAt() || (player() && cmKept().at) || videoAt(), on = cmOn(), pics = cmPics.get(idOf(key)) || [];
   if (!text && !pics.length || !v || $("#cm-go").disabled) return;
   $("#cm-go").disabled = true;
   if (pics.length) $("#ai-st").textContent = t("送っています…"); // a while, on a slow line
   try {
     if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) })) {
-      cmPicsSet(idOf(key), (cmPics.get(idOf(key)) || []).filter(p => !pics.includes(p))); // one added meanwhile stays
+      if (pics.length) cmPicsSet(idOf(key), (cmPics.get(idOf(key)) || []).filter(p => !pics.includes(p))); // one added meanwhile stays; none sent: another tab's are let be
       cmPicsShow();
       if (idOf(aiFor) === idOf(key) && $("#cm-q").value.trim() === text) $("#cm-q").value = "";
-      if (drafted(idOf(key), "#cm-q").trim() === text) draft(idOf(key), "#cm-q", ""); // sent: not kept; written on meanwhile: kept
+      if (drafted(idOf(key), "#cm-q").trim() === text) for (const q of ["#cm-q", "#cm-on"]) draft(idOf(key), q, ""); // sent: not kept; written on meanwhile: kept
+      cmOnShow();
     }
   } finally { $("#cm-go").disabled = false; }
 }

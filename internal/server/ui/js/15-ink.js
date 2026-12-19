@@ -127,7 +127,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {}, at = nul
   const ring = el("div", { className: "inkring", hidden: true });
   host.append(svg, ring);
   const draw = () => { lines.replaceChildren(...P.strokes.map(inkPath)); marks(); };
-  const view = () => { world.setAttribute("transform", `translate(${P.view.x} ${P.view.y}) scale(${P.view.k})`); marks(); P.onview?.(P.view.k); };
+  const view = () => { P.placed = true; world.setAttribute("transform", `translate(${P.view.x} ${P.view.y}) scale(${P.view.k})`); marks(); P.onview?.(P.view.k); };
   const toPlane = (cx, cy) => { const r = svg.getBoundingClientRect(); return [(cx - r.left - P.view.x) / P.view.k, (cy - r.top - P.view.y) / P.view.k]; };
   const zoom = (f, cx, cy) => {
     const r = svg.getBoundingClientRect(), px = cx - r.left, py = cy - r.top, k = Math.min(8, Math.max(0.1, P.view.k * f));
@@ -307,7 +307,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {}, at = nul
 // width and view kept.
 function inkTools(body, strokes, change, was) {
   const stage = el("div", { className: "inkstage" });
-  const p = inkPlane(stage, strokes, { change: ss => { change(ss); bars(); }, at: was?.view });
+  const p = inkPlane(stage, strokes, { change: ss => { change(ss); bars(); }, at: was?.placed && was.view }); // not painted yet (a tab behind): nowhere to stay
   if (was) Object.assign(p.P, { color: was.color, width: was.width, erase: was.erase });
   const btn = (label, f, cls = "", tip = label) => el("button", { type: "button", className: cls, textContent: label, title: tip, ariaLabel: tip, onclick: f });
   const tools = el("div", { className: "inktools", role: "toolbar", ariaLabel: t("道具") });
@@ -440,7 +440,8 @@ function inkHome(a) {
 // kept in this browser (a draft) till then, or 変更を捨てる; a draft of another file (an agent's version renamed it) is
 // opened here or thrown away first. An older version is only looked at; この版から書く makes it the draft.
 async function whiteboard(a, ver) {
-  const key = "artitail.ink." + a.id, at = shown, hv = parseHash().v || 0;
+  const key = "artitail.ink." + a.id, at = shown;
+  let hv = parseHash().v || 0;
   const url = v => fileURL(a.id, v.version, v.entry);
   $("#full").href = url(ver) + "?render";
   // Another version of the one shown: that one stays till this is read and a line being drawn on it ends
@@ -451,7 +452,7 @@ async function whiteboard(a, ver) {
   if (shown !== at || sending && on.box.isConnected && on.v === ver.version) return; // another was asked for meanwhile, or it is the one just saved there
   if (text == null) { // not read (offline): asked for again at the next refresh, or here
     shown = "";
-    if (on && !hv) return; // the one drawn on stays
+    if (on && !hv && on.save) return; // the one drawn on stays (not one only looked at: it isn't the one asked for)
     return $("#body").replaceChildren(el("div", { className: "empty" }, el("div", { textContent: t("読み込めませんでした") }),
       el("button", { type: "button", className: "openbtn", textContent: t("もう一度"), onclick: () => { shown = ""; show(); } })));
   }
@@ -495,7 +496,8 @@ async function whiteboard(a, ver) {
   };
   const { p, keys, btn, bars } = inkTools(body, kept?.strokes || strokes, keep, on?.p.P);
   me.p = p;
-  const save = btn(t("保存"), async () => {
+  const over = el("span", { textContent: t("最新の版 v{0} は別のファイルです", a.version), hidden: home === a.version });
+  const save = me.save = btn(t("保存"), async () => {
     if (me.busy || !drafted) return;
     if (!inkRead(inkText(p.P.strokes))) return alert(t("線か点が多すぎて保存できません（線は 20000 本、点は 50 万個まで）"));
     me.busy = body.inert = true; save.textContent = t("保存中…"); // nothing drawn while it is sent
@@ -506,7 +508,7 @@ async function whiteboard(a, ver) {
     if (dropped && here) { // drawn on still, as the version saved: its tools, view and undo as they were
       const v = saved.artifact.version;
       Object.assign(from, { base: v, strokes: saved.strokes });
-      orig = inkText(saved.strokes); me.v = v; drafted = false;
+      orig = inkText(saved.strokes); me.v = v; drafted = false; over.hidden = true;
       if (orig !== sent) p.reset(saved.strokes); // merged with another's
       shown = `${a.id}/${v}/${v}`; // what show() calls it (03-viewer.js): not built again
       $("#full").href = url({ version: v, entry: ver.entry }) + "?render";
@@ -516,7 +518,7 @@ async function whiteboard(a, ver) {
     if (!saved) return;
     const app = globalThis.webkit?.messageHandlers?.artitail;
     app?.postMessage("saved"); // the app (its web view) reads the new version
-    if (here && hv) { location.hash = a.id; app?.postMessage("latest"); } // saved from #id/vN: the one saved. Not from another looked at now
+    if (here && hv) { hv = 0; location.hash = a.id; app?.postMessage("latest"); } // saved from #id/vN: the one saved. Not from another looked at now
     put(saved.artifact); // shown once, as the latest (show())
   }, "go");
   const toss = btn(t("変更を捨てる"), () => {
@@ -526,7 +528,7 @@ async function whiteboard(a, ver) {
   });
   function state() { save.disabled = !drafted; toss.hidden = !drafted; }
   state();
-  body.append(el("div", { className: "inksave" }, toss, save, ...home === a.version ? [] : [el("span", { textContent: t("最新の版 v{0} は別のファイルです", a.version) })]));
+  body.append(el("div", { className: "inksave" }, toss, save, over));
   box.append(body);
   $("#body").replaceChildren(box);
   const down = e => { if (box.isConnected && !me.busy && !$("dialog[open]:modal")) keys(e, false); };

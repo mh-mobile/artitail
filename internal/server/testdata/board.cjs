@@ -866,6 +866,14 @@ async function inkTests() {
   ctx.fetch = net; ctx.shown = 'w/2/2'; await run('whiteboard')(W, {version:2, entry:'wb.ink'});
   const stays = page.children[0]; ctx.fetch = async () => ({ok:false}); ctx.shown = 'w/3/3';
   await run('whiteboard')({...W, version:3, versions:[...W.versions, {version:3, entry:'wb.ink'}]}, {version:3, entry:'wb.ink'}); assert.equal(page.children[0], stays); ctx.fetch = net;
+  // but not an older one looked at: it would stand as the latest
+  ctx.shown = 'w/1/2'; await run('whiteboard')(W, {version:1, entry:'wb.ink'}); assert.ok(ask('この版から書く'));
+  ctx.fetch = async () => { throw Error('offline'); }; ctx.shown = 'w/2/2'; await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  assert.ok(page.children[0].children.some(b => b.textContent === 'もう一度')); ctx.fetch = net;
+  // A version come before the first was painted (a tab behind): fitted, not left where the plane began
+  const painted = []; ctx.requestAnimationFrame = f => painted.push(f); page.replaceChildren();
+  for (let i = 0; i < 2; i++) { ctx.shown = 'w/2/2'; await run('whiteboard')(W, {version:2, entry:'wb.ink'}); }
+  assert.equal(painted.length, 2); ctx.requestAnimationFrame = () => {};
   // The same stroke added on both sides is what I saved, the answer lost: no conflict, no version made twice
   ctx.sentBefore = [S('a'), S('n')]; ctx.more = [S('a'), S('n'), S('o')];
   same(run('inkMerge([sentBefore[0]], more, sentBefore)').map(s => s.id), ['a', 'n', 'o'], 'and what was drawn after it');
@@ -903,6 +911,15 @@ async function inkTests() {
   await new Promise(r => setTimeout(r, 150)); assert.equal(page.querySelector('.inkv'), board, 'not under the pen');
   pl.listeners.pointerup({pointerId:1, clientX:5, clientY:5, preventDefault(){}}); await theirs;
   assert.notEqual(page.querySelector('.inkv'), board); assert.equal(count(), 5); assert.ok(tb('マーカー').classList.contains('on') && zoom() === z);
+  // From #w/v2 (a link): saved, the latest; saved again, the same one still. Over a page, the notice of it goes
+  const pinned = {id:'w', v:5}, W6 = {...V3.artifact, version:6, versions:[...V3.artifact.versions, {version:5, entry:'wb.ink'}, {version:6, entry:'index.html'}]};
+  saved.set('artitail.ink.w', JSON.stringify({base:5, entry:'wb.ink', text:run('inkText')([S('a'), S('n')])}));
+  ctx.parseHash = () => pinned; page.replaceChildren(); ctx.shown = 'w/5/6'; await run('whiteboard')(W6, {version:5, entry:'wb.ink'});
+  const same1 = page.querySelector('.inkv'), over = () => page.querySelector('.inksave').children.find(b => b.tag === 'span');
+  assert.ok(!over().hidden && over().textContent.includes('v6'));
+  bar()['保存'].onclick(); release({artifact:{...W6, version:7}}); await new Promise(r => setTimeout(r)); assert.ok(over().hidden, 'the latest is this one');
+  assert.equal(ctx.location.hash, 'w'); delete pinned.v; draw(90); bar()['保存'].onclick(); release({artifact:{...W6, version:8}}); await new Promise(r => setTimeout(r));
+  assert.equal(ctx.shown, 'w/8/8'); assert.ok(bar()['保存'].disabled && page.querySelector('.inkv') === same1); ctx.parseHash = () => ({id:'w'});
   page.replaceChildren(); puts = []; ctx.reshown = 1;
   saved.delete('artitail.ink.w'); ctx.shown = 'w/2/2'; ctx.location = {hash:'#w'};
   await run('whiteboard')(W, {version:2, entry:'wb.ink'});

@@ -20,7 +20,9 @@ struct CommentsView: View {
     private var text: String { library.unsent[id]?.text ?? "" } // what is written: the library's, kept till it is sent
     private var pics: [Pic] { library.unsent[id]?.pics ?? [] }
     @State private var picked: [PhotosPickerItem] = []
-    @State private var reading = 0 // pictures on their way: a photo may still come from iCloud
+    private var reading: Int { library.adding[id] ?? 0 } // pictures on their way: a photo may still come from iCloud
+    private final class Here { var gone = false }
+    @State private var here = Here() // closed: what goes wrong then is said without this sheet
     @State private var canPaste = false
     @State private var viewed: Viewed?
     private var sending: Bool { library.sending.contains(id) }
@@ -91,6 +93,8 @@ struct CommentsView: View {
             picked = []
             attach(items.count) { try await items[$0].loadTransferable(type: Data.self) }
         }
+        .onAppear { here.gone = false }
+        .onDisappear { here.gone = true }
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in canPaste = UIPasteboard.general.hasImages }
         .onChange(of: phase, initial: true) { canPaste = UIPasteboard.general.hasImages } // copied in another app
         .task(id: phase == .active) {
@@ -204,12 +208,27 @@ struct CommentsView: View {
         Text(s).padding(.horizontal, 7).padding(.vertical, 1).background(.fill.tertiary, in: Capsule())
     }
 
+    /// The node or edge the comment is about: the one selected, or the one it was begun on (gone on with later)
+    private var spot: CommentSpot? {
+        if dropped { return nil }
+        return target ?? library.unsent[id]?.spot.flatMap { pick?.board?.name($0) == nil ? nil : $0 }
+    }
+
+    /// The comment changed, and what it is about kept with it. A video opened again is at 0 till it is moved
+    private func write(_ f: (inout Unsent) -> Void) {
+        library.write(id) {
+            f(&$0)
+            if let s = target, !dropped { $0.spot = s }
+            if let t = playhead?.seconds, t > 0 { $0.at = t }
+        }
+    }
+
     private var compose: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let s = target, !dropped {
+            if let s = spot {
                 HStack(spacing: 8) {
                     Text("\(name(s)) へのコメントになります").lineLimit(1)
-                    Button("指定をやめる") { dropped = true }.buttonStyle(.borderless)
+                    Button("指定をやめる") { dropped = true; library.write(id) { $0.spot = nil } }.buttonStyle(.borderless)
                 }
                 .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
             }
@@ -244,7 +263,7 @@ struct CommentsView: View {
                         .frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 8))
                         .accessibilityLabel(Text("画像 \(i + 1)"))
                         .overlay(alignment: .topTrailing) {
-                            Button { library.write(id) { $0.pics.removeAll { $0.id == p.id } } } label: {
+                            Button { write { $0.pics.removeAll { $0.id == p.id } } } label: {
                                 Image(systemName: "xmark.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
                                     .frame(width: 32, height: 32).contentShape(.rect)
                             }
@@ -272,17 +291,17 @@ struct CommentsView: View {
     private func attach(_ n: Int, _ read: @escaping (Int) async throws -> Data?) {
         let room = max(0, Pic.most - pics.count - reading), take = min(n, room)
         if n > room { error = String(localized: "1 つのコメントに付けられる画像は \(Pic.most) 枚までです") }
-        reading += take
+        library.adding[id, default: 0] += take
         Task {
             for i in 0..<take {
-                if let d = try? await read(i), let p = await Pic.make(d) { library.write(id) { $0.pics.append(p) } } else { error = String(localized: "この画像は付けられません") }
-                reading -= 1
+                if let d = try? await read(i), let p = await Pic.make(d) { write { $0.pics.append(p) } } else { error = String(localized: "この画像は付けられません") }
+                library.adding[id, default: 1] -= 1
             }
         }
     }
 
     private var composeBar: some View {
-        ComposeBar(text: Binding { text } set: { t in library.write(id) { $0.text = t } }, prompt: Text("v\(shown) へのコメント（次の版への要望）"), lines: 3...6) {
+        ComposeBar(text: Binding { text } set: { t in write { $0.text = t } }, prompt: Text("v\(shown) へのコメント（次の版への要望）"), lines: 3...6) {
             VStack(spacing: 8) {
                 PhotosPicker(selection: $picked, maxSelectionCount: max(1, Pic.most - pics.count - reading), matching: .images) {
                     Image(systemName: "photo").font(.body).frame(width: 26, height: 26)
@@ -291,9 +310,15 @@ struct CommentsView: View {
                 .disabled(sending || pics.count + reading >= Pic.most)
                 .accessibilityLabel(Text("画像を付ける"))
                 RoundButton(symbol: "arrow.up", label: "送る") {
-                    run {
-                        try await library.sendComment(id, version: shown, at: playhead?.seconds, on: dropped ? nil : target)
-                        feel = Feel(.impact(weight: .light))
+                    let now = playhead?.seconds
+                    let at = now.map { $0 > 0 ? $0 : library.unsent[id]?.at ?? $0 }
+                    Task {
+                        do {
+                            try await library.sendComment(id, version: shown, at: at, on: spot)
+                            feel = Feel(.impact(weight: .light))
+                        } catch {
+                            if here.gone { library.unsentWhy = Library.say(error) } else { self.error = Library.say(error) }
+                        }
                     }
                 }
                 .disabled(sending || reading > 0 || pics.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -321,7 +346,25 @@ struct Unsent: Codable {
     var text = ""
     var pics: [Pic] = []
     var question = ""
+    /// What the comment is about, as it was written: a board's node or edge, a video's moment
+    var spot: CommentSpot?
+    var at: Double?
+    /// Sent, and no answer heard yet: the comments there were before it
+    var tried: [String]?
     var isEmpty: Bool { text.isEmpty && pics.isEmpty && question.isEmpty }
+
+    init() {}
+
+    // Each read for itself: a picture that can't be takes none of the words with it
+    init(from d: any Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        text = (try? c.decode(String.self, forKey: .text)) ?? ""
+        pics = ((try? c.decode([Readable<Pic>].self, forKey: .pics)) ?? []).compactMap(\.read)
+        question = (try? c.decode(String.self, forKey: .question)) ?? ""
+        spot = try? c.decode(CommentSpot.self, forKey: .spot)
+        at = try? c.decode(Double.self, forKey: .at)
+        tried = try? c.decode([String].self, forKey: .tried)
+    }
 }
 
 /// A picture for the comment being written
@@ -340,8 +383,8 @@ struct Pic: Identifiable, Codable {
     // Kept on the phone as its JPEG
     init(from d: any Decoder) throws {
         let jpeg = try d.singleValueContainer().decode(Data.self)
-        guard let small = shrink(jpeg, side: 200).flatMap(UIImage.init(data:)) else { throw CocoaError(.fileReadCorruptFile) }
-        self.init(jpeg: jpeg, image: small)
+        guard let image = UIImage(data: jpeg) else { throw CocoaError(.fileReadCorruptFile) } // decoded when drawn, not as the app opens
+        self.init(jpeg: jpeg, image: image)
     }
 
     func encode(to e: any Encoder) throws {

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// Everything the screens read about one server: the list, the artifacts opened, the owner's colors.
 @MainActor @Observable final class Library {
@@ -34,8 +35,9 @@ import Observation
     private var draftRevisions: [String: Int] = [:]
     /// The in-memory edits/removals have not reached the phone. Cleared only by a successful write or removal.
     private(set) var draftsSaveFailed = false
-    /// Where this server's drafts are kept on the phone (nil: not kept)
+    /// Where this server's drafts are kept on the phone (nil: not kept), and what is written and not sent
     @ObservationIgnored private let draftsFile: URL?
+    @ObservationIgnored private let unsentFile: URL?
 
     @ObservationIgnored let api: API
     /// The newest read of the list: an older one's answer (another filter, or overtaken) is dropped
@@ -56,24 +58,28 @@ import Observation
 
     init(api: API, drafts file: URL? = nil, saved dir: URL? = nil) {
         self.api = api
-        draftsFile = file
         saved = Saved(dir: dir)
-        guard let file else { return }
-        if let d = try? Data(contentsOf: unsentFile(file)), let kept = try? PropertyListDecoder().decode([String: Unsent].self, from: d) { unsent = kept }
-        // Drafts that can't be read (an older app's, a damaged file) are put aside, not written over by the next write
-        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return }
-        let kept = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: Draft].self, from: $0) }
-        drafts = kept?.compactMapValues(\.read) ?? [:]
-        if kept == nil || drafts.count < kept!.count {
-            try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("unread-\(Int(Date.now.timeIntervalSince1970))"))
-            keepDrafts()
-        }
+        let typed = file?.appendingPathExtension("unsent")
+        let boards = file.flatMap { f in Self.kept(f) { try JSONDecoder().decode([String: Readable<BoardDraft>].self, from: $0) } }
+        let texts = typed.flatMap { f in Self.kept(f) { try PropertyListDecoder().decode([String: Readable<Unsent>].self, from: $0) } }
+        draftsFile = boards?.good == nil ? nil : file
+        unsentFile = texts?.good == nil ? nil : typed
+        drafts = boards?.good ?? [:]
+        unsent = texts?.good ?? [:]
+        draftsSaveFailed = file != nil && draftsFile == nil // said: what is drawn now won't be kept
+        if boards?.aside == true { keepDrafts() }
+        if texts?.aside == true { keepUnsent() }
     }
 
-    /// A board draft of the file, or nil for one that can't be read (the others can)
-    private struct Draft: Decodable {
-        let read: BoardDraft?
-        init(from d: any Decoder) throws { read = try? BoardDraft(from: d) }
+    /// What is kept in file. What can't be read of it (an older app's, a damaged file) is put aside as it was, not
+    /// written over by the next write. nil: the file couldn't be read, or put aside, now: it is let be
+    private static func kept<T>(_ file: URL, _ decode: (Data) throws -> [String: Readable<T>]) -> (good: [String: T], aside: Bool)? {
+        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return ([:], false) }
+        guard let d = try? Data(contentsOf: file) else { return nil }
+        let all = try? decode(d), good = all?.compactMapValues(\.read) ?? [:]
+        if let all, good.count == all.count { return (good, false) }
+        do { try FileManager.default.moveItem(at: file, to: file.appendingPathExtension("unread-\(Int(Date.now.timeIntervalSince1970))")) } catch { return nil }
+        return (good, true)
     }
 
     /// Each project once, whatever its case (of the status shown)
@@ -261,13 +267,17 @@ import Observation
     private(set) var unsent: [String: Unsent] = [:]
     /// The artifacts whose comment is on its way
     private(set) var sending: Set<String> = []
+    /// Pictures on their way to each artifact's comment (from iCloud, a while): it isn't sent without them
+    var adding: [String: Int] = [:]
+    /// Why a comment wasn't sent, its sheet closed meanwhile: said by RootView
+    var unsentWhy: String?
     @ObservationIgnored private var unsentWrite: Task<Void, Never>?
-    private func unsentFile(_ drafts: URL) -> URL { drafts.appendingPathExtension("unsent") }
 
     /// Changed as it is typed; on the phone a second after the last change, and as the app goes to the background
     func write(_ id: String, _ f: (inout Unsent) -> Void) {
         var u = unsent[id] ?? Unsent()
         f(&u)
+        if u.text.isEmpty && u.pics.isEmpty { u.spot = nil; u.at = nil; u.tried = nil } // no comment: about nothing
         unsent[id] = u.isEmpty ? nil : u
         unsentWrite?.cancel()
         unsentWrite = Task {
@@ -279,8 +289,7 @@ import Observation
     func keepUnsent() {
         unsentWrite?.cancel()
         unsentWrite = nil
-        guard !closed, let draftsFile else { return }
-        let file = unsentFile(draftsFile)
+        guard !closed, let file = unsentFile else { return }
         // ponytail: one file, written whole (4 pictures: up to 4 MB); a file per artifact if many are left unsent
         if unsent.isEmpty { try? FileManager.default.removeItem(at: file) } else {
             let e = PropertyListEncoder()
@@ -294,10 +303,28 @@ import Observation
     func sendComment(_ id: String, version: Int, at: Double?, on spot: CommentSpot?) async throws {
         guard let u = unsent[id], !sending.contains(id) else { return }
         sending.insert(id)
-        defer { sending.remove(id) }
+        // The app left right after 送る: a while more from iOS, to hear the answer
+        var more = UIBackgroundTaskIdentifier.invalid
+        more = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(more); more = .invalid }
+        defer {
+            sending.remove(id)
+            if more != .invalid { UIApplication.shared.endBackgroundTask(more) }
+        }
         let text = u.text.trimmingCharacters(in: .whitespacesAndNewlines), sent = Set(u.pics.map(\.id))
-        try await addComment(id, version: version, at: at, on: spot, text: text, images: u.pics.map(\.jpeg))
+        let before = u.tried ?? (details[id]?.comments ?? []).map(\.id)
+        // Sent before and no answer heard: it may be there already, and isn't sent twice
+        var there: Artifact?
+        if u.tried != nil {
+            let a = try await api.artifact(id).artifact
+            if (a.comments ?? []).contains(where: { !before.contains($0.id) && $0.text == text && ($0.images ?? 0) == u.pics.count }) { there = a }
+        }
+        if let there { put(there) } else {
+            write(id) { $0.tried = before }
+            keepUnsent() // before it goes: iOS may close the app meanwhile
+            try await addComment(id, version: version, at: at, on: spot, text: text, images: u.pics.map(\.jpeg))
+        }
         write(id) {
+            $0.tried = nil
             if $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { $0.text = "" }
             $0.pics.removeAll { sent.contains($0.id) }
         }
@@ -476,6 +503,8 @@ import Observation
         try await api.delete(id, latest: latest)
         turn[id, default: 0] += 1
         details[id] = nil
+        unsent[id] = nil // nowhere left to send it
+        keepUnsent()
         rows.removeAll { $0.id == id }
         await refresh()
     }
@@ -512,4 +541,10 @@ import Observation
 
     /// What to tell the person: the server's words, or that the tailnet isn't reached
     static func say(_ error: any Error) -> String { ArtiTail.say(error) }
+}
+
+/// One of several kept together, or nil for one that can't be read (the others can)
+struct Readable<T: Decodable>: Decodable {
+    let read: T?
+    init(from d: any Decoder) throws { read = try? T(from: d) }
 }

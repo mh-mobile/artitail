@@ -102,6 +102,9 @@ struct RootView: View {
                 delegate.opened = nil
             }
         }
+        .alert("コメントを送れませんでした", isPresented: Binding(get: { library.unsentWhy != nil }, set: { if !$0 { library.unsentWhy = nil } })) {} message: {
+            Text("\(library.unsentWhy ?? "")\n書いたものは残っています。")
+        }
         .onOpenURL { url in if let id = Row.linked(url) { selected = id } }
     }
 }

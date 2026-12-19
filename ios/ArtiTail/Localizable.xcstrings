@@ -3381,6 +3381,26 @@
           }
         }
       }
+    },
+    "コメントを送れませんでした": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t send the comment"
+          }
+        }
+      }
+    },
+    "%@\n書いたものは残っています。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@\nWhat you wrote is still there."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

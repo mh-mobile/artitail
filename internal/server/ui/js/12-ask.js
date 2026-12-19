@@ -43,21 +43,19 @@ const drafts = new Map();
 const idOf = key => key.split("/")[0];
 function draft(id, q, text) {
   if (!id) return;
-  drafts.set(id + q, text);
-  try { if (text) localStorage.setItem("artitail.text." + id + q, text); else localStorage.removeItem("artitail.text." + id + q); } catch {}
+  try { if (text) localStorage.setItem("artitail.text." + id + q, text); else localStorage.removeItem("artitail.text." + id + q); drafts.delete(id + q); }
+  catch { drafts.set(id + q, text); } // held here only when the browser won't: another tab may have sent the one it keeps
 }
 function drafted(id, q) {
   if (drafts.has(id + q)) return drafts.get(id + q);
   try { return localStorage.getItem("artitail.text." + id + q) || ""; } catch { return ""; }
 }
-for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("input", () => draft(idOf(aiFor), q, $(q).value));
+for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("input", () => { draft(idOf(aiFor), q, $(q).value); if (q === "#cm-q") cmAbout(); });
 function aiReset(key) {
   aiCtl?.abort();
   // Same artifact: the fields are left alone (setting them moves the caret and ends a Japanese conversion)
-  if (idOf(key) !== idOf(aiFor)) for (const q of ["#ai-q", "#cm-q"]) {
-    draft(idOf(aiFor), q, $(q).value);
-    $(q).value = drafted(idOf(key), q);
-  }
+  // What is in them is kept as it is typed, not written here: another tab may have written on it, or sent it
+  if (idOf(key) !== idOf(aiFor)) for (const q of ["#ai-q", "#cm-q"]) $(q).value = drafted(idOf(key), q);
   // Comments are the artifact's: what the panel said about them stays when only the version changes (a deleted one)
   if (!($("#ai").dataset.mode === "cm" && idOf(key) === idOf(aiFor))) $("#ai-st").textContent = "";
   aiCtl = null; aiFor = key; aiHist = [];
