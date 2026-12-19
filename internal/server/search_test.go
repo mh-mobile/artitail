@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -126,7 +127,7 @@ func TestSearchHostile(t *testing.T) {
 		for _, f := range []string{"a.md", "a.html"} {
 			start := time.Now()
 			for _, read := range readings(f, []byte(x)) {
-				q.FindStringIndex(reSpace.ReplaceAllString(read(), " "))
+				q.FindStringIndex(reSpace.ReplaceAllString(read(t.Context()), " "))
 			}
 			if d := time.Since(start); d > 5*time.Second {
 				t.Errorf("%s of %q: %v", f, unit, d)
@@ -146,5 +147,26 @@ func TestSearchLongFilesLeaveRoom(t *testing.T) {
 	}
 	if hits, partial, _ := a.textHits(t.Context(), mustList(t, a), "medlar"); hits[old].File == "" || !partial {
 		t.Errorf("%+v partial %v", hits, partial)
+	}
+}
+
+// A page slow to read (each tag clears the memory of one with a million attributes) is left after a while, and said
+// not to be read whole; the next one is found.
+func TestSearchSlowPage(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	defer func(d time.Duration) { searchPageTime = d }(searchPageTime)
+	searchPageTime = 100 * time.Millisecond
+	old := publish(t, app, "", map[string]string{"a.md": "medlar"}).ID
+	var b strings.Builder
+	b.WriteString("<p")
+	for i := range 300_000 {
+		fmt.Fprintf(&b, " a%d", i)
+	}
+	b.WriteString(">" + strings.Repeat("<b a>", 1000<<10))
+	publish(t, app, "", map[string]string{"index.html": b.String()})
+	start := time.Now()
+	hits, partial, err := a.textHits(t.Context(), mustList(t, a), "medlar")
+	if d := time.Since(start); hits[old].File == "" || !partial || err != nil || d > 2500*time.Millisecond {
+		t.Errorf("%+v partial %v %v in %v", hits, partial, err, d)
 	}
 }

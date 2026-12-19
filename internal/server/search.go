@@ -7,6 +7,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -33,6 +34,10 @@ const searchFirst, searchFileMax = 512 << 10, 8 << 20
 
 var searchMax, searchLong = 256 << 20, 256 << 20
 
+// How long one reading of a page, and one search, take at most: a page can be made slow to read (a tag of a million
+// attributes), and only two searches run at once. What is left is said not to be read (partial).
+var searchPageTime, searchTime = time.Second, 20 * time.Second
+
 var reSpace = regexp.MustCompile(`\s+`)
 
 func tagSet(s string) map[string]bool {
@@ -50,12 +55,12 @@ var (
 
 // pageWords is the words of an HTML page as they are read. joined: the tags inside a sentence join what is around
 // them (Tail<b>scale</b>) and a ruby's reading is left out, as it would split its word; else they are spaces, as
-// between two links or labels.
-func pageWords(b []byte, joined bool) string {
+// between two links or labels. Once ctx ends, what was read till then.
+func pageWords(ctx context.Context, b []byte, joined bool) string {
 	var s strings.Builder
 	z := html.NewTokenizer(bytes.NewReader(b))
 	in, foreign := "", 0 // the tag just opened; how deep in SVG or MathML, where <style/> is closed at once
-	for {
+	for ctx.Err() == nil {
 		switch tt := z.Next(); tt {
 		case html.ErrorToken:
 			return s.String()
@@ -83,6 +88,7 @@ func pageWords(b []byte, joined bool) string {
 			}
 		}
 	}
+	return s.String()
 }
 
 // mdWords is Markdown without the marks inside its sentences: **bold**, _em_, `code`, [a link](to), [one][ref].
@@ -128,14 +134,17 @@ func mdWords(s string) string {
 }
 
 // readings are the ways to read a file's text, each tried when the ones before it don't have what is looked for.
-func readings(file string, b []byte) []func() string {
+func readings(file string, b []byte) []func(context.Context) string {
+	raw := func(context.Context) string { return string(b) }
 	switch strings.ToLower(path.Ext(file)) {
 	case ".html", ".htm":
-		return []func() string{func() string { return pageWords(b, true) }, func() string { return pageWords(b, false) }}
+		return []func(context.Context) string{
+			func(ctx context.Context) string { return pageWords(ctx, b, true) },
+			func(ctx context.Context) string { return pageWords(ctx, b, false) }}
 	case ".md", ".markdown", ".mdx": // as written first, for what has a mark in it
-		return []func() string{func() string { return string(b) }, func() string { return mdWords(string(b)) }}
+		return []func(context.Context) string{raw, func(context.Context) string { return mdWords(string(b)) }}
 	}
-	return []func() string{func() string { return string(b) }}
+	return []func(context.Context) string{raw}
 }
 
 // queryRE finds q in any case. Japanese and Chinese have no spaces between words: a line broken in the source
@@ -167,7 +176,7 @@ func searched(p string) bool {
 const searchQueryMax = 100
 
 // textHits finds q (any case, two to searchQueryMax characters) in the latest version of each of list. partial:
-// not all was read (searchMax, searchFileMax). An error: ctx ended.
+// not all was read (searchMax, searchFileMax, searchTime). An error: ctx ended.
 func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits map[string]textHit, partial bool, err error) {
 	hits = map[string]textHit{}
 	q = strings.TrimSpace(q)
@@ -181,7 +190,7 @@ func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits 
 		return nil, false, ctx.Err()
 	}
 	defer func() { <-searchSem }()
-	left, long := searchMax, searchLong
+	left, long, until := searchMax, searchLong, time.Now().Add(searchTime)
 	for _, m := range list {
 		for _, f := range m.Files {
 			if err := ctx.Err(); err != nil {
@@ -190,7 +199,7 @@ func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits 
 			if !searched(f) {
 				continue
 			}
-			if left <= 0 {
+			if left <= 0 || time.Now().After(until) {
 				return hits, true, nil
 			}
 			b, cut, ok := a.readSearched(m, f, min(searchFileMax, searchFirst+long))
@@ -201,7 +210,10 @@ func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits 
 			long -= max(len(b)-searchFirst, 0)
 			found := false
 			for _, read := range readings(f, b) {
-				s := reSpace.ReplaceAllString(read(), " ")
+				slow, done := context.WithTimeout(ctx, searchPageTime)
+				s := reSpace.ReplaceAllString(read(slow), " ")
+				cut = cut || slow.Err() != nil
+				done()
 				if at := re.FindStringIndex(s); at != nil {
 					hits[m.ID], found = textHit{File: f, Text: around(s, at[0], at[1])}, true
 					break
