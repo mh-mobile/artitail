@@ -112,7 +112,12 @@ struct SettingsView: View {
 
     private func say(_ s: UNAuthorizationStatus?) -> String {
         switch s {
-        case .authorized, .provisional, .ephemeral: String(localized: "オン")
+        case .authorized, .provisional, .ephemeral: // allowed here; on, if the Mac tells this phone too
+            switch server.library?.pushOn {
+            case true?: String(localized: "オン")
+            case false?: String(localized: "Mac が未設定")
+            case nil: String(localized: "未確認")
+            }
         case .denied: String(localized: "オフ")
         case .notDetermined: String(localized: "未設定")
         default: ""

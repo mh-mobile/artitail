@@ -39,10 +39,13 @@ type Push struct {
 	// Hosts: Apple's, by the app's build (a debug build is sandbox); tests: a fake
 	Hosts  map[string]string
 	Client *http.Client
+	// Waits: before each try again, when Apple wasn't reached or said to try later
+	Waits []time.Duration
 
 	mu     sync.Mutex
 	list   []PushTarget
 	tokens map[string]bearer // by team
+	newest map[string]int    // the version last told of, by artifact: an older one isn't sent after it
 }
 
 // PushTarget: an iPhone the owner's app registered
@@ -98,7 +101,8 @@ func LoadPush(dir, file string) (*Push, error) {
 	if err != nil || !ok || ec.Curve != elliptic.P256() { // APNs signs with P-256: another curve's signature won't fit
 		return nil, fmt.Errorf("push: %s is not an APNs key", filepath.Base(name))
 	}
-	p := &Push{key: ec, keyID: id, file: file, tokens: map[string]bearer{},
+	p := &Push{key: ec, keyID: id, file: file, tokens: map[string]bearer{}, newest: map[string]int{},
+		Waits:  []time.Duration{5 * time.Second, 30 * time.Second, 3 * time.Minute, 15 * time.Minute, time.Hour},
 		Hosts:  map[string]string{"sandbox": "https://api.sandbox.push.apple.com", "production": "https://api.push.apple.com"},
 		Client: &http.Client{Timeout: 20 * time.Second}}
 	if b, err := os.ReadFile(file); err == nil {
@@ -113,10 +117,16 @@ func LoadPush(dir, file string) (*Push, error) {
 	return p, nil
 }
 
-// Add keeps t, the one target of its device (a new token replaces the last)
+// Add keeps t, the one target of its device (a new token replaces the last). The same token again keeps the host
+// Apple took it at: the app says which by how it was built, and can be wrong (see send)
 func (p *Push) Add(t PushTarget) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if i := slices.IndexFunc(p.list, func(x PushTarget) bool { return x.Token == t.Token }); i >= 0 {
+		if t.Env = p.list[i].Env; t == p.list[i] {
+			return nil // said each time the app is opened
+		}
+	}
 	list := slices.DeleteFunc(slices.Clone(p.list), func(x PushTarget) bool { return x.Token == t.Token || x.Node == t.Node })
 	return p.save(append(list, t))
 }
@@ -151,9 +161,25 @@ func (p *Push) drop(token string) {
 	}
 }
 
+// moved: Apple took token at env's host, not the one the app said
+func (p *Push) moved(token, env string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	list := slices.Clone(p.list)
+	for i := range list {
+		if list[i].Token == token {
+			list[i].Env = env
+		}
+	}
+	if err := p.save(list); err != nil {
+		log.Printf("push: %v", err)
+	}
+}
+
 // Published is store.Store's: it sends, without holding up the publish.
 func (p *Push) Published(id string, v int, by string) {
 	p.mu.Lock()
+	p.newest[id] = v
 	to := slices.DeleteFunc(slices.Clone(p.list), func(t PushTarget) bool { return by != "" && t.Node == by })
 	p.mu.Unlock()
 	for _, t := range to {
@@ -161,7 +187,56 @@ func (p *Push) Published(id string, v int, by string) {
 	}
 }
 
+// send tells t of it: tried at the other of Apple's hosts too when its token isn't of the one the app said (a debug
+// build's is sandbox's, a TestFlight one's isn't), and again after a while when Apple wasn't reached or was busy.
+// ponytail: the tries waiting go with a restart; kept in a file if notifications are missed over those.
 func (p *Push) send(t PushTarget, id string, v int) {
+	for i := 0; ; i++ {
+		status, why, err := p.post(t, id, v)
+		if why == "BadDeviceToken" { // of the other host, or of none
+			other := t
+			other.Env = map[string]string{"sandbox": "production", "production": "sandbox"}[t.Env]
+			s, w, e := p.post(other, id, v)
+			if s == 200 {
+				p.moved(t.Token, other.Env)
+			}
+			if w != "BadDeviceToken" {
+				t, status, why, err = other, s, w, e
+			}
+		}
+		if why == "ExpiredProviderToken" || why == "InvalidProviderToken" {
+			p.mu.Lock()
+			delete(p.tokens, t.Team)
+			p.mu.Unlock()
+		}
+		if status == 200 {
+			return
+		}
+		if err != nil {
+			log.Printf("push: to %s…: %v", t.Token[:8], err)
+		} else {
+			log.Printf("push: to %s…: %d %s", t.Token[:8], status, why)
+		}
+		if status == 410 || why == "BadDeviceToken" || why == "DeviceTokenNotForTopic" {
+			p.drop(t.Token) // the app is gone, or the token is of another build
+			return
+		}
+		again := err != nil || status == 429 || status >= 500 || why == "ExpiredProviderToken"
+		if !again || i >= len(p.Waits) {
+			return
+		}
+		time.Sleep(p.Waits[i])
+		p.mu.Lock()
+		old := p.newest[id] != v // a newer one told of meanwhile: this would take its place on the phone
+		p.mu.Unlock()
+		if old {
+			return
+		}
+	}
+}
+
+// post sends it once: Apple's answer and, refused, its reason
+func (p *Push) post(t PushTarget, id string, v int) (status int, why string, err error) {
 	text := "新しい版" // the app's strings (Localizable.xcstrings): shown as they are if the phone can't read the title
 	if v == 1 {
 		text = "新しいアーティファクト"
@@ -170,16 +245,14 @@ func (p *Push) send(t PushTarget, id string, v int) {
 		"aps": map[string]any{"alert": map[string]any{"loc-key": text}, "sound": "default", "mutable-content": 1},
 		"id":  id, "v": v,
 	})
-	host, ok := p.Hosts[t.Env]
-	if !ok {
-		return
-	}
 	jwt, err := p.bearer(t.Team)
 	if err != nil {
-		log.Printf("push: %v", err)
-		return
+		return 0, "", err
 	}
-	req, _ := http.NewRequest("POST", host+"/3/device/"+t.Token, bytes.NewReader(body))
+	req, err := http.NewRequest("POST", p.Hosts[t.Env]+"/3/device/"+t.Token, bytes.NewReader(body))
+	if err != nil {
+		return 0, "", err
+	}
 	req.Header.Set("authorization", "bearer "+jwt)
 	req.Header.Set("apns-topic", cmp.Or(t.Topic, pushTopic))
 	req.Header.Set("apns-push-type", "alert")
@@ -188,24 +261,15 @@ func (p *Push) send(t PushTarget, id string, v int) {
 	req.Header.Set("apns-expiration", fmt.Sprint(time.Now().Add(24*time.Hour).Unix()))
 	res, err := p.Client.Do(req)
 	if err != nil {
-		log.Printf("push: to %s…: %v", t.Token[:8], err)
-		return
+		return 0, "", err
 	}
 	defer res.Body.Close()
-	if res.StatusCode == 200 {
-		return
+	if res.StatusCode != 200 {
+		var no struct{ Reason string }
+		json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&no)
+		why = no.Reason
 	}
-	var why struct{ Reason string }
-	json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&why)
-	log.Printf("push: to %s…: %d %s", t.Token[:8], res.StatusCode, why.Reason)
-	switch {
-	case res.StatusCode == 410, why.Reason == "BadDeviceToken", why.Reason == "DeviceTokenNotForTopic":
-		p.drop(t.Token) // the app is gone, or the token is of another build
-	case why.Reason == "ExpiredProviderToken", why.Reason == "InvalidProviderToken":
-		p.mu.Lock()
-		delete(p.tokens, t.Team)
-		p.mu.Unlock()
-	}
+	return res.StatusCode, why, nil
 }
 
 // bearer: the JWT Apple takes, made again every 40 minutes (Apple refuses one older than an hour, and one made

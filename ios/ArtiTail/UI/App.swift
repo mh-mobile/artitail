@@ -80,7 +80,12 @@ struct RootView: View {
             if scenePhase == .active && library.isOwner { await library.listen() }
         }
         .onChange(of: scenePhase) { _, now in
-            if now == .active { Task { await library.refresh() } }
+            if now == .active {
+                Task {
+                    await library.refresh()
+                    if let t = delegate.token { await library.registerPush(t) } // Apple may have refused it meanwhile: the Mac forgot it
+                }
+            }
             if now == .background {
                 WidgetCenter.shared.reloadAllTimelines() // what was added or done here, on the home screen
                 library.keepDrafts() // iOS may close the app now: its board drafts stay

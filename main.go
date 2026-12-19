@@ -92,7 +92,7 @@ func main() {
 	app.Ask = server.NewAsker(*claude, askDir)
 	if !*dev { // the dev server never reaches the owner's phones
 		if app.Push, err = server.LoadPush(*stateDir, filepath.Join(*dataDir, ".push.json")); err != nil {
-			log.Fatal(err)
+			log.Printf("%v: notifications are off until it is put right and artitail restarted", err)
 		}
 	}
 	st.Published = app.Published

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -231,6 +233,92 @@ func TestPush(t *testing.T) {
 	reg("phoneA", tokA2)
 	if b, _ := os.ReadFile(file); strings.Contains(string(b), tokA) || !strings.Contains(string(b), tokA2) {
 		t.Fatalf("phones %s", b)
+	}
+}
+
+// A token of Apple's other host is found there and remembered, though the app says the first again; Apple busy or not
+// reached: tried again; a version since told of isn't sent after the newer; one Apple knows nowhere is dropped
+func TestPushTriesAgain(t *testing.T) {
+	dir := t.TempDir()
+	pushKey(t, dir)
+	file := filepath.Join(dir, ".push.json")
+	p, err := LoadPush(dir, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var got []string
+	answer := func(string, int) (int, string) { return 200, "" }
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ V int }
+		json.NewDecoder(r.Body).Decode(&b)
+		env, _, _ := strings.Cut(r.URL.Path[1:], "/")
+		mu.Lock()
+		got = append(got, fmt.Sprint(env, b.V))
+		c, why := answer(env, b.V)
+		mu.Unlock()
+		w.WriteHeader(c)
+		if why != "" {
+			fmt.Fprintf(w, `{"reason":%q}`, why)
+		}
+	}))
+	defer srv.Close()
+	p.Hosts = map[string]string{"sandbox": srv.URL + "/sandbox", "production": srv.URL + "/production"}
+	p.Waits = []time.Duration{time.Millisecond, time.Millisecond}
+	phone := PushTarget{Token: strings.Repeat("a1", 32), Team: "TEAM123456", Env: "sandbox", Node: "n"}
+	tell := func(v int, f func(string, int) (int, string)) string {
+		t.Helper()
+		mu.Lock()
+		got, answer = nil, f
+		mu.Unlock()
+		p.newest["x"] = v
+		p.send(p.list[0], "x", v)
+		return strings.Join(got, " ")
+	}
+	if err := p.Add(phone); err != nil {
+		t.Fatal(err)
+	}
+	prod := func(env string, _ int) (int, string) {
+		if env == "production" {
+			return 200, ""
+		}
+		return 400, "BadDeviceToken"
+	}
+	if g := tell(1, prod); g != "sandbox1 production1" {
+		t.Fatal(g)
+	}
+	if err := p.Add(phone); err != nil { // the app opened again
+		t.Fatal(err)
+	}
+	if g := tell(2, prod); g != "production2" {
+		t.Fatal(g)
+	}
+	n := 0
+	if g := tell(3, func(string, int) (int, string) { // busy, then not
+		if n++; n < 3 {
+			return 503, "ServiceUnavailable"
+		}
+		return 200, ""
+	}); g != "production3 production3 production3" {
+		t.Fatal(g)
+	}
+	if g := tell(4, func(string, int) (int, string) { return 500, "" }); g != "production4 production4 production4" || len(p.list) != 1 {
+		t.Fatal(g, p.list)
+	}
+	if g := tell(5, func(string, int) (int, string) { p.newest["x"] = 6; return 503, "" }); g != "production5" {
+		t.Fatal(g)
+	}
+	if g := tell(7, func(string, int) (int, string) { return 403, "TopicDisallowed" }); g != "production7" || len(p.list) != 1 {
+		t.Fatal(g, p.list)
+	}
+	host := p.Hosts["production"]
+	p.Hosts["production"] = "http://127.0.0.1:1" // not reached
+	if g := tell(8, prod); g != "" || len(p.list) != 1 {
+		t.Fatal(g, p.list)
+	}
+	p.Hosts["production"] = host
+	if g := tell(9, func(string, int) (int, string) { return 400, "BadDeviceToken" }); g != "production9 sandbox9" || len(p.list) != 0 {
+		t.Fatal(g, p.list)
 	}
 }
 

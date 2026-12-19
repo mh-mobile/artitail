@@ -98,6 +98,7 @@ import UIKit
     /// This phone told of what's published, the owner's only: Apple's token for it, the app's team (the key the Mac
     /// signs with is of it) and its bundle id (each one who builds the app has their own)
     func registerPush(_ token: Data) async {
+        pushToken = token
         guard isOwner, let team = pushTeam(Bundle.main.object(forInfoDictionaryKey: "ArtiTailKeychainGroup") as? String),
               let topic = Bundle.main.bundleIdentifier else { return }
         #if DEBUG
@@ -105,7 +106,17 @@ import UIKit
         #else
         let env = "production"
         #endif
-        _ = try? await api.registerPush(token: token.map { String(format: "%02x", $0) }.joined(), team: team, env: env, topic: topic)
+        pushOn = (try? await api.registerPush(token: token.map { String(format: "%02x", $0) }.joined(), team: team, env: env, topic: topic)) ?? pushOn
+    }
+    /// Whether the Mac tells this phone of what's published; false: it has no key for it; nil: not said yet
+    private(set) var pushOn: Bool?
+    @ObservationIgnored private var pushToken: Data?
+
+    /// How many times the list was read again: an artifact on the screen reads itself again then, if the list
+    /// (narrowed, done, further down) doesn't have it to say there's a new version
+    private(set) var refreshes = 0
+    func reopen(_ id: String) async {
+        if case .loaded = phase, details[id] != nil, !rows.contains(where: { $0.id == id }) { await open(id) }
     }
 
     /// While the app is in use: the list, and an artifact open, read again as soon as a version is published (on this
@@ -131,6 +142,8 @@ import UIKit
                 await open(id)
             }
         }
+        refreshes += 1
+        if pushOn == nil, let t = pushToken { await registerPush(t) } // not reached the last time
         if let a = try? await api.askStatus() { ask = a }
     }
 
@@ -185,6 +198,7 @@ import UIKit
             detailErrors[id] = nil
             return r.artifact
         } catch is CancellationError {
+        } catch let e as URLError where e.code == .cancelled { // gone back before it came: no failure
         } catch let e as APIError where e.status == 404 {
             guard turn[id] == t else { return nil }
             details[id] = nil

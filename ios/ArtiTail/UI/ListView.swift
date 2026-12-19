@@ -454,12 +454,18 @@ struct CachedImage<Content: View>: View {
 
     var body: some View {
         content(phase).task(id: url) {
-            do {
-                let (d, _) = try await URLSession.images.data(from: url) // kept: no network
-                guard let i = UIImage(data: d) else { throw URLError(.cannotDecodeContentData) } // e.g. none for a new version
-                phase = .success(Image(uiImage: i))
-            } catch {
-                if !Task.isCancelled { phase = .failure(error) }
+            while !Task.isCancelled {
+                do {
+                    let (d, _) = try await URLSession.images.data(from: url) // kept: no network
+                    guard let i = UIImage(data: d) else { throw URLError(.cannotDecodeContentData) } // e.g. none for a new version
+                    phase = .success(Image(uiImage: i))
+                    return
+                } catch {
+                    if Task.isCancelled { return }
+                    phase = .failure(error)
+                    if (error as? URLError)?.code == .cannotDecodeContentData { return }
+                }
+                try? await Task.sleep(for: .seconds(10)) // not reached: again while it is in view
             }
         }
     }

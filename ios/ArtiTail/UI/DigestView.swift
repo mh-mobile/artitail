@@ -12,6 +12,7 @@ struct DigestView: View {
     @State private var reading: String?
     @State private var opened: Set<String> = [] // cards whose page was read here: read on the server since
     @State private var drag = CGSize.zero
+    @GestureState private var dragging = false
     @State private var busy = false
     @State private var error: String?
     /// The side the card going (or coming back) is on: 1 right (done), -1 left (later)
@@ -31,7 +32,11 @@ struct DigestView: View {
                         if deck.top == nil { end(deck) }
                     }
                 } else if let failed {
-                    ContentUnavailableView("読み込めませんでした", systemImage: "wifi.exclamationmark", description: Text(failed))
+                    ContentUnavailableView {
+                        Label("読み込めませんでした", systemImage: "wifi.exclamationmark")
+                    } description: { Text(failed) } actions: {
+                        Button("もう一度") { Task { await load() } }
+                    }
                 } else {
                     ProgressView()
                 }
@@ -101,6 +106,7 @@ struct DigestView: View {
 
     private func load() async {
         deck = nil
+        failed = nil
         do {
             // ponytail: the 200 newest of the list's project and device, as the list's page holds at most: the
             // unread are new versions, so newest
@@ -137,9 +143,10 @@ struct DigestView: View {
                         .transition(i == 0 && !reduceMotion ? .offset(x: side * 700) : .opacity)
                         .onTapGesture { reading = row.id }
                         .gesture(DragGesture(minimumDistance: 20)
+                            .updating($dragging) { _, on, _ in on = true }
                             .onChanged { drag = $0.translation }
                             .onEnded { v in
-                                if abs(v.translation.width) > 110 { pass(done: v.translation.width > 0) } else { withAnimation(.snappy) { drag = .zero } }
+                                if abs(v.translation.width) > 110 { pass(done: v.translation.width > 0) }
                             })
                         .accessibilityAction(named: Text("完了")) { pass(done: true) }
                         .accessibilityAction(named: Text("あとで")) { pass(done: false) }
@@ -154,6 +161,8 @@ struct DigestView: View {
         .padding(20)
         .frame(maxWidth: 560, maxHeight: .infinity)
         // no .disabled(busy): it went with the done card's flight (a fade in place); pass and undo wait for busy
+        // Let go and not passed (too short, the last one still on its way), or the touch taken away (no onEnded): back
+        .onChange(of: dragging) { _, on in if !on && drag != .zero { withAnimation(.snappy) { drag = .zero } } }
         // Past the point where letting go passes it: a tap; passed, done a success, later a tick
         .sensoryFeedback(.impact(weight: .light), trigger: abs(drag.width) > 110) { _, armed in armed }
         .sensoryFeedback(trigger: passed.count) { _, _ in passed.done ? .success : .selection }

@@ -77,7 +77,7 @@
 持ち主の iPhone でアプリを開いている間は、版が公開されると（Mac で、エージェントが、別の端末で）、一覧と開いているアーティファクトをすぐに読み直して表示します。新しいアーティファクトと新しい版を、持ち主の iPhone に Apple のプッシュ通知で知らせます（その iPhone 自身が公開したものは知らせません）。
 
 - Apple に渡すのは、アーティファクトの ID と版の番号と「新しいアーティファクト」か「新しい版」の文だけです。タイトルとサムネイルは、通知を出す前に iPhone が tailnet 経由で読みにいきます（Tailscale がオフならどちらもなしで出ます）。通知をタップすると、そのアーティファクトが開きます。
-- 使うには、Apple Developer のサイトで APNs の鍵を作り（Keys → Apple Push Notifications service）、もらった `AuthKey_<鍵の ID>.p8` を状態フォルダ（`-state`。Mac では `~/Library/Application Support/artitail`、Linux では `~/.config/artitail`）に置いて `chmod 600` をかけ、サービスを再起動します。アプリは最初に一度、通知を許可するかを聞きます。
+- 使うには、Apple Developer のサイトで APNs の鍵を作り（Keys → Apple Push Notifications service）、もらった `AuthKey_<鍵の ID>.p8` を状態フォルダ（`-state`。Mac では `~/Library/Application Support/artitail`、Linux では `~/.config/artitail`）に置いて `chmod 600` をかけ、サービスを再起動します。アプリは最初に一度、通知を許可するかを聞きます。鍵が読めないときは、通知だけが止まります（理由はログに出ます）。アプリの設定に「オン」と出るのは、この Mac が実際にその iPhone へ知らせるときだけです。
 - 鍵がなければ何も送りません（開発用サーバーは送りません）。
 - サーバーは ArtiTail 0.81.0 以降が必要です。アプリは通知を登録するときに自分の bundle id を送り、それより前のサーバーはその登録を断ります。
 - Xcode に開発者アカウントでサインインしておくと、Push Notifications つきの App ID が作られます。サーバーに鍵がなくても、どのビルドにもこの App ID が必要です（[ビルド](#ビルド)）。

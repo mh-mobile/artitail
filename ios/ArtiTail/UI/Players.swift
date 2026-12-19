@@ -39,10 +39,12 @@ struct WebView: UIViewRepresentable {
         context.coordinator.inPlace = inPlace
         context.coordinator.said = said
         context.coordinator.then = then
+        context.coordinator.first = then
         return v
     }
 
     static func dismantleUIView(_ v: WKWebView, coordinator: Coordinator) {
+        coordinator.again?.cancel()
         v.configuration.userContentController.removeAllScriptMessageHandlers() // it holds the coordinator
     }
 
@@ -51,6 +53,7 @@ struct WebView: UIViewRepresentable {
         context.coordinator.said = said // another artifact's (the view kept, its id another): said to the one shown
         guard context.coordinator.home != url else { return }
         context.coordinator.home = url
+        context.coordinator.came = false
         v.load(URLRequest(url: url))
     }
 
@@ -67,8 +70,68 @@ struct WebView: UIViewRepresentable {
         var loaded: () -> Void = {}
         var said: (@MainActor (Any) async throws -> Any?)?
         var then: String?
+        var first: String? // then, for the page loaded again from nothing
+        var came = false // the page has been shown: what fails after it (a link) leaves it there
+        var again: Task<Void, Never>?
+        private var blank: UIView?
+        private var stopped = Date.distantPast
+
+        /// The page didn't come (offline, the Mac asleep): said, not a white page, and asked for again every 5 s till
+        /// it comes. once: not by itself
+        private func missing(_ v: WKWebView, _ why: String?, once: Bool = false) {
+            again?.cancel()
+            if !once {
+                again = Task { [weak self, weak v] in
+                    try? await Task.sleep(for: .seconds(5))
+                    if !Task.isCancelled, let v { self?.load(v) }
+                }
+            }
+            guard blank == nil, first == nil else { return } // one with a script to run has its own spinner and 閉じる over it
+            var c = UIContentUnavailableConfiguration.empty()
+            c.image = UIImage(systemName: "wifi.exclamationmark")
+            c.text = String(localized: "読み込めませんでした")
+            c.secondaryText = why
+            c.button = .tinted()
+            c.button.title = String(localized: "もう一度")
+            c.buttonProperties.primaryAction = UIAction { [weak self, weak v] _ in if let v { self?.load(v) } }
+            c.background.backgroundColor = .systemBackground
+            c.directionalLayoutMargins.trailing += v.obscuredContentInsets.right // not under the side column
+            let b = UIContentUnavailableView(configuration: c)
+            b.frame = v.bounds
+            b.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            v.addSubview(b)
+            blank = b
+        }
+
+        private func load(_ v: WKWebView) {
+            again?.cancel()
+            then = first
+            if let home { v.load(URLRequest(url: home)) }
+        }
+
+        private func failed(_ v: WKWebView, _ error: any Error) {
+            loaded()
+            let e = error as NSError
+            // Cancelled: another load took its place. WebKit's own: a link given to Safari, a download
+            guard !came, (error as? URLError)?.code != .cancelled, e.domain != "WebKitErrorDomain" else { return }
+            missing(v, Library.say(error))
+        }
+
+        // iOS stopped the page (memory): white till loaded again. One that stops again at once isn't, by itself
+        func webViewWebContentProcessDidTerminate(_ v: WKWebView) {
+            came = false
+            defer { stopped = .now }
+            if stopped.timeIntervalSinceNow > -15 { loaded(); missing(v, nil, once: true) } else { load(v) }
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            blank?.removeFromSuperview()
+            blank = nil
+        }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            came = true
+            again?.cancel()
             loaded()
             if let s = then, let u = webView.url, sameOrigin(home, u.scheme, u.host(), u.port) { then = nil; webView.evaluateJavaScript(s) }
         }
@@ -79,8 +142,8 @@ struct WebView: UIViewRepresentable {
             guard let said, m.frameInfo.isMainFrame, sameOrigin(home, o.protocol, o.host, o.port) else { return (nil, "refused") }
             do { return (try await said(m.body), nil) } catch { return (nil, Library.say(error)) }
         }
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { loaded() }
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { loaded() }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { failed(webView, error) }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { failed(webView, error) }
 
         // The artifact's own pages stay here; any other site opens in Safari, for a link tapped only: a page's script
         // (anyone on the tailnet can publish one) doesn't open Safari or another app (a universal link) unasked

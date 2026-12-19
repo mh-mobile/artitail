@@ -325,6 +325,38 @@ import UIKit
     #expect(server.seen.count == 3 && lib.rows.first?.unread == nil)
 }
 
+/// An artifact on the screen is read again though the list (narrowed) doesn't have it; gone back before it came: no failure left to be shown the next time
+@MainActor @Test func shownReadAgain() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var version = 1, fails: URLError.Code?
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            var body = #"{"files_url":"https://f.example","artifacts":[]}"#
+            if r.url?.path() == "/api/artifacts/a" {
+                if let fails { throw URLError(fails) }
+                body = #"{"artifact":{"id":"a","title":"a","entry":"i.html","version":\#(version),"versions":[]}}"#
+            }
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let server = Server()
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
+    server.fails = .cancelled
+    await lib.open("a")
+    #expect(lib.detailErrors.isEmpty)
+    server.fails = .notConnectedToInternet
+    await lib.open("a")
+    #expect(lib.detailErrors["a"] != nil)
+    server.fails = nil
+    await lib.open("a")
+    #expect(lib.detailErrors.isEmpty)
+    server.version = 2
+    let n = lib.refreshes
+    await lib.refresh()
+    #expect(lib.refreshes == n + 1 && lib.details["a"]?.version == 1)
+    await lib.reopen("a") // as the view shown does
+    #expect(lib.details["a"]?.version == 2)
+}
+
 /// Settings' commands name this ArtiTail's /mcp, from its address (a path or a slash typed with it dropped)
 @Test func agentCommandsNameTheServer() {
     for u in ["https://artitail.example.ts.net", "https://artitail.example.ts.net/", "https://artitail.example.ts.net/#x", "http://h:8080/a"] {

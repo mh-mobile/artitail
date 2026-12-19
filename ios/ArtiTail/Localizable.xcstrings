@@ -3401,6 +3401,26 @@
           }
         }
       }
+    },
+    "Mac が未設定": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not set up on the Mac"
+          }
+        }
+      }
+    },
+    "未確認": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not confirmed"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

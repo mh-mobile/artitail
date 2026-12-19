@@ -84,7 +84,17 @@ struct ArtifactView: View {
                     VideoView(url: url, playhead: playhead).id(i.id).ignoresSafeArea(edges: .bottom)
                 }
             } else if let why = library.detailErrors[id] {
-                ContentUnavailableView(why, systemImage: "questionmark.folder")
+                ContentUnavailableView {
+                    Label(why, systemImage: "questionmark.folder")
+                } actions: {
+                    Button("もう一度") { Task { await library.open(id) } }
+                }
+                .task { // and by itself, till it comes. Not over a video saved here: it would begin again
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(5))
+                        if !Task.isCancelled { await library.open(id) }
+                    }
+                }
             } else if let row = library.rows.first(where: { $0.id == id }) { // its picture while it loads, as Content's
                 Cover(id: id, version: row.version, kind: Kind(of: row.entry), picture: row.image != nil)
                     .overlay { ProgressView().controlSize(.large).tint(.white).offset(y: 110) }
@@ -98,7 +108,10 @@ struct ArtifactView: View {
         }
         .navigationTitle(library.details[id]?.title ?? library.rows.first { $0.id == id }?.title ?? library.saved.items.first { $0.artifact == id }?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await library.open(id) }
+        // Read apart from this task: SwiftUI cancels it as it starts (opened from the list, with the zoom) and doesn't
+        // start it again, which was a spinner for good
+        .task { Task { await library.open(id) } }
+        .onChange(of: library.refreshes) { Task { await library.reopen(id) } }
         .onDisappear { talk.stop() } // another artifact, or back to the list: no one reads the answer
         .onChange(of: library.details[id]?.versions) { _, now in
             if let v = version, !(now ?? []).contains(where: { $0.version == v }) { version = nil } // deleted elsewhere

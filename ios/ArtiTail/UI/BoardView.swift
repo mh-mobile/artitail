@@ -98,6 +98,12 @@ struct BoardView: View {
         return nil
     }
 
+    /// Not read: again by itself after a while
+    private func later() async {
+        try? await Task.sleep(for: .seconds(5))
+        if !Task.isCancelled { attempt += 1 }
+    }
+
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
@@ -121,6 +127,7 @@ struct BoardView: View {
                         Button("もう一度") { attempt += 1 }
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
+                    .task(id: attempt) { await later() }
                 } else {
                     ProgressView().frame(width: geo.size.width, height: geo.size.height)
                 }
@@ -920,7 +927,7 @@ struct BoardView: View {
     @ViewBuilder private func toolRow(_ b: Board, _ several: [Board.Node]) -> some View {
         HStack(spacing: 4) {
             if let failed, !showsDraft, stored?.base != ver.version { // the one shown is another version's
-                Text(failed).font(.footnote).foregroundStyle(.secondary).padding(.leading, 12)
+                Text(failed).font(.footnote).foregroundStyle(.secondary).padding(.leading, 12).task(id: attempt) { await later() }
                 Button("もう一度") { attempt += 1 }.buttonStyle(.glass)
             } else if !editable {
                 Text(draft != nil ? "下書きは v\(latest) にあります"
