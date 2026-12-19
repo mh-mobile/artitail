@@ -33,7 +33,7 @@ struct InkWeb: View {
 
     var body: some View {
         let quoted = { (s: String) in String(decoding: (try? JSONEncoder().encode(s)) ?? Data(#""""#.utf8), as: UTF8.self) }
-        WebView(url: inkPage(library.api.base, nil), said: { m in
+        WebView(url: inkPage(library.api.base, nil), loaded: { open = false /* till the editor says so: 閉じる there meanwhile */ }, said: { m in
             switch m as? String {
             case "open": open = true
             case "unread": unread = true
@@ -119,7 +119,10 @@ struct InkFace: View {
         .task(id: url) {
             read = nil // another file's: not shown for this one
             guard let url, InkFiles.kept(url) == nil else { return }
-            read = .some(await InkFiles.strokes(url, library.api))
+            while !Task.isCancelled {
+                do { read = .some(try await InkFiles.strokes(url, library.api)); return } catch { if !Task.isCancelled { read = .some(nil) } }
+                try? await Task.sleep(for: .seconds(10)) // not reached: again while it is in view
+            }
         }
     }
 
@@ -137,10 +140,10 @@ struct InkFace: View {
         return .some(b.strokes)
     }
 
-    /// Its strokes, or nil for a file not read or one the server would refuse (tried again next time)
-    static func strokes(_ url: URL, _ api: API) async -> [InkStroke]? {
+    /// Its strokes, or nil for a file the server would refuse; thrown: not read
+    static func strokes(_ url: URL, _ api: API) async throws -> [InkStroke]? {
         if let b = cache.object(forKey: url as NSURL) { return b.strokes }
-        guard let d = try? await api.data(url), let s = Ink.parse(d) else { return nil }
+        guard let s = Ink.parse(try await api.data(url)) else { return nil }
         cache.setObject(Box(s), forKey: url as NSURL)
         return s
     }

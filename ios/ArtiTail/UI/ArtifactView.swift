@@ -90,7 +90,7 @@ struct ArtifactView: View {
                     Button("もう一度") { Task { await library.open(id) } }
                 }
                 .task { // and by itself, till it comes. Not over a video saved here: it would begin again
-                    while !Task.isCancelled {
+                    while !Task.isCancelled, !library.gone.contains(id) {
                         try? await Task.sleep(for: .seconds(5))
                         if !Task.isCancelled { await library.open(id) }
                     }
@@ -417,11 +417,15 @@ struct ZoomPhoto: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: url) {
-            guard let (data, _) = try? await URLSession.images.data(from: url), let i = Self.image(data) else {
+            while !Task.isCancelled {
+                if let (data, _) = try? await URLSession.images.data(from: url) {
+                    image = Self.image(data)
+                    failed = image == nil
+                    return
+                }
                 failed = !Task.isCancelled
-                return
+                try? await Task.sleep(for: .seconds(10)) // not reached: again while it is shown
             }
-            image = i
         }
     }
 

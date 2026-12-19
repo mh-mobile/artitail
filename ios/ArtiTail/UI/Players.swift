@@ -117,11 +117,12 @@ struct WebView: UIViewRepresentable {
             missing(v, Library.say(error))
         }
 
-        // iOS stopped the page (memory): white till loaded again. One that stops again at once isn't, by itself
+        // iOS stopped the page (memory): white till loaded again. One that stops again within two minutes isn't, by itself
         func webViewWebContentProcessDidTerminate(_ v: WKWebView) {
             came = false
             defer { stopped = .now }
-            if stopped.timeIntervalSinceNow > -15 { loaded(); missing(v, nil, once: true) } else { load(v) }
+            loaded()
+            if stopped.timeIntervalSinceNow > -120 { missing(v, nil, once: true) } else { load(v) }
         }
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {

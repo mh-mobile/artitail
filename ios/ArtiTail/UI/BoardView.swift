@@ -28,6 +28,7 @@ struct BoardView: View {
 
     @State private var stored: BoardDraft? // the version shown, as read (base: its number)
     @State private var failed: String?
+    @State private var failures = 0 // each one waits, then asks again: not while it is being read
     @State private var opened: OpenedFile? // a file node's other file, opened
     @State private var attempt = 0 // もう一度: read again
     @State private var asked = "" // the version (and attempt) being read: what comes for another isn't kept
@@ -127,7 +128,7 @@ struct BoardView: View {
                         Button("もう一度") { attempt += 1 }
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
-                    .task(id: attempt) { await later() }
+                    .task(id: failures) { await later() }
                 } else {
                     ProgressView().frame(width: geo.size.width, height: geo.size.height)
                 }
@@ -161,6 +162,7 @@ struct BoardView: View {
                 failed = nil // fitted once its tools are there (their height: overBottom)
             } catch {
                 failed = Library.say(error)
+                failures += 1
             }
         }
         .onChange(of: dragging) { _, on in if !on { ended() } }
@@ -655,7 +657,7 @@ struct BoardView: View {
         case .strokes(let ss): inking = Inking(node: n.id, file: n.file, strokes: ss)
         case .url(let u):
             Task {
-                if let ss = await InkFiles.strokes(u, library.api) { inking = Inking(node: n.id, file: n.file, strokes: ss) }
+                if let ss = try? await InkFiles.strokes(u, library.api) { inking = Inking(node: n.id, file: n.file, strokes: ss) }
                 else { error = String(localized: "この手書きを読み込めませんでした") }
             }
         case nil: break
@@ -927,7 +929,7 @@ struct BoardView: View {
     @ViewBuilder private func toolRow(_ b: Board, _ several: [Board.Node]) -> some View {
         HStack(spacing: 4) {
             if let failed, !showsDraft, stored?.base != ver.version { // the one shown is another version's
-                Text(failed).font(.footnote).foregroundStyle(.secondary).padding(.leading, 12).task(id: attempt) { await later() }
+                Text(failed).font(.footnote).foregroundStyle(.secondary).padding(.leading, 12).task(id: failures) { await later() }
                 Button("もう一度") { attempt += 1 }.buttonStyle(.glass)
             } else if !editable {
                 Text(draft != nil ? "下書きは v\(latest) にあります"

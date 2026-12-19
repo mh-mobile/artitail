@@ -29,6 +29,8 @@ import UIKit
     private(set) var related: [String: [Related]] = [:]
     /// Ones that couldn't be read, and why (deleted elsewhere: not found)
     private(set) var detailErrors: [String: String] = [:]
+    /// Those of them not there (deleted): not asked for again by itself
+    private(set) var gone: Set<String> = []
     /// Boards being edited, by artifact, until saved or thrown away: another artifact opened and this one again,
     /// or the app closed and opened again, the draft is there
     private(set) var drafts: [String: BoardDraft] = [:]
@@ -106,7 +108,7 @@ import UIKit
         #else
         let env = "production"
         #endif
-        pushOn = (try? await api.registerPush(token: token.map { String(format: "%02x", $0) }.joined(), team: team, env: env, topic: topic)) ?? pushOn
+        pushOn = (try? await api.registerPush(token: token.map { String(format: "%02x", $0) }.joined(), team: team, env: env, topic: topic)) // failed: nil, asked again by refresh
     }
     /// Whether the Mac tells this phone of what's published; false: it has no key for it; nil: not said yet
     private(set) var pushOn: Bool?
@@ -116,7 +118,7 @@ import UIKit
     /// (narrowed, done, further down) doesn't have it to say there's a new version
     private(set) var refreshes = 0
     func reopen(_ id: String) async {
-        if case .loaded = phase, details[id] != nil, !rows.contains(where: { $0.id == id }) { await open(id) }
+        if case .loaded = phase, details[id] != nil, !rows.contains(where: { $0.id == id }) { await open(id, keep: true) }
     }
 
     /// While the app is in use: the list, and an artifact open, read again as soon as a version is published (on this
@@ -186,7 +188,8 @@ import UIKit
     }
 
     /// The artifact read and put, if this read is still the newest
-    @discardableResult func open(_ id: String) async -> Artifact? {
+    /// keep: one on the screen stays there though it is deleted (what is drawn or written on it can still be taken)
+    @discardableResult func open(_ id: String, keep: Bool = false) async -> Artifact? {
         turn[id, default: 0] += 1
         let t = turn[id]
         do {
@@ -196,12 +199,14 @@ import UIKit
             related[id] = r.related ?? []
             if r.unread == true, (seenHere[id] ?? 0) < r.artifact.version { unread.insert(id) } else { unread.remove(id) }
             detailErrors[id] = nil
+            gone.remove(id)
             return r.artifact
         } catch is CancellationError {
         } catch let e as URLError where e.code == .cancelled { // gone back before it came: no failure
         } catch let e as APIError where e.status == 404 {
-            guard turn[id] == t else { return nil }
+            guard turn[id] == t, !keep else { return nil }
             details[id] = nil
+            gone.insert(id)
             detailErrors[id] = String(localized: "見つかりません")
         } catch {
             if turn[id] == t, details[id] == nil { detailErrors[id] = Library.say(error) }

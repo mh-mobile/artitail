@@ -200,7 +200,7 @@ func (p *Push) send(t PushTarget, id string, v int) {
 			if s == 200 {
 				p.moved(t.Token, other.Env)
 			}
-			if w != "BadDeviceToken" {
+			if e != nil || s == 200 || s == 410 || later(s, w) { // else it knows nothing of it either, or refuses our key
 				t, status, why, err = other, s, w, e
 			}
 		}
@@ -221,8 +221,7 @@ func (p *Push) send(t PushTarget, id string, v int) {
 			p.drop(t.Token) // the app is gone, or the token is of another build
 			return
 		}
-		again := err != nil || status == 429 || status >= 500 || why == "ExpiredProviderToken"
-		if !again || i >= len(p.Waits) {
+		if err == nil && !later(status, why) || i >= len(p.Waits) {
 			return
 		}
 		time.Sleep(p.Waits[i])
@@ -233,6 +232,11 @@ func (p *Push) send(t PushTarget, id string, v int) {
 			return
 		}
 	}
+}
+
+// later: Apple took neither the push nor offence at it
+func later(status int, why string) bool {
+	return status == 429 || status >= 500 || why == "ExpiredProviderToken"
 }
 
 // post sends it once: Apple's answer and, refused, its reason

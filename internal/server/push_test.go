@@ -317,7 +317,12 @@ func TestPushTriesAgain(t *testing.T) {
 		t.Fatal(g, p.list)
 	}
 	p.Hosts["production"] = host
-	if g := tell(9, func(string, int) (int, string) { return 400, "BadDeviceToken" }); g != "production9 sandbox9" || len(p.list) != 0 {
+	if g := tell(9, func(env string, _ int) (int, string) { // the other host refuses the key: the first's word stands
+		if env == "sandbox" {
+			return 403, "BadEnvironmentKeyInToken"
+		}
+		return 400, "BadDeviceToken"
+	}); g != "production9 sandbox9" || len(p.list) != 0 {
 		t.Fatal(g, p.list)
 	}
 }

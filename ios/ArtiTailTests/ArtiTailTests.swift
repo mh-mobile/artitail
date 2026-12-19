@@ -328,11 +328,12 @@ import UIKit
 /// An artifact on the screen is read again though the list (narrowed) doesn't have it; gone back before it came: no failure left to be shown the next time
 @MainActor @Test func shownReadAgain() async throws {
     final class Server: Transport, @unchecked Sendable {
-        var version = 1, fails: URLError.Code?
+        var version = 1, gone = false, fails: URLError.Code?
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             var body = #"{"files_url":"https://f.example","artifacts":[]}"#
             if r.url?.path() == "/api/artifacts/a" {
                 if let fails { throw URLError(fails) }
+                if gone { return (Data(), HTTPURLResponse(url: r.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!) }
                 body = #"{"artifact":{"id":"a","title":"a","entry":"i.html","version":\#(version),"versions":[]}}"#
             }
             return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
@@ -355,6 +356,11 @@ import UIKit
     #expect(lib.refreshes == n + 1 && lib.details["a"]?.version == 1)
     await lib.reopen("a") // as the view shown does
     #expect(lib.details["a"]?.version == 2)
+    server.gone = true // deleted elsewhere: what is on the screen stays, till opened again
+    await lib.reopen("a")
+    #expect(lib.details["a"]?.version == 2 && lib.gone.isEmpty)
+    await lib.open("a")
+    #expect(lib.details["a"] == nil && lib.gone == ["a"])
 }
 
 /// Settings' commands name this ArtiTail's /mcp, from its address (a path or a slash typed with it dropped)
