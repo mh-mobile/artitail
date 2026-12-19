@@ -2,6 +2,7 @@ import Foundation
 import ImageIO
 import Testing
 import UniformTypeIdentifiers
+import UIKit
 @testable import ArtiTail
 
 /// The server's JSON as Go writes it: times with and without fractions, fields left out when empty
@@ -704,8 +705,60 @@ import UniformTypeIdentifiers
     #expect(Library(api: api, drafts: file).drafts == ["a": w]) // with the board it was made from (one kept without it reads too)
     lib.keep("a", draft: nil)
     #expect(Library(api: api, drafts: file).drafts.isEmpty)
+    // One that can't be read is put aside, the others kept; a file that can't be at all, too: none written over
+    let aside = { try FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path(percentEncoded: false)).filter { $0.contains("unread") } }
+    let one = String(decoding: try JSONEncoder().encode(d), as: UTF8.self)
+    try Data(#"{"a":\#(one),"b":{"base":"x"}}"#.utf8).write(to: file)
+    #expect(Library(api: api, drafts: file).drafts == ["a": d])
+    #expect(try aside().count == 1)
+    #expect(Library(api: api, drafts: file).drafts == ["a": d]) // written again without it: read as any
+    #expect(try aside().count == 1)
+    for f in try aside() { try FileManager.default.removeItem(at: file.deletingLastPathComponent().appending(path: f)) }
     try Data("{".utf8).write(to: file)
-    #expect(Library(api: api, drafts: file).drafts.isEmpty)
+    let none = Library(api: api, drafts: file)
+    #expect(none.drafts.isEmpty)
+    none.keepDrafts()
+    let kept = try #require(try aside().first)
+    #expect(try Data(contentsOf: file.deletingLastPathComponent().appending(path: kept)) == Data("{".utf8))
+}
+
+/// A comment and a question not sent outlive their sheet and the app; sent, what was sent goes and what was written
+/// meanwhile stays; not sent (offline), all of it stays
+@MainActor @Test func unsentKept() async throws {
+    final class Wire: Transport, @unchecked Sendable {
+        var ok = false, during: (@MainActor () -> Void)?
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            await during?()
+            guard ok else { throw URLError(.notConnectedToInternet) }
+            let body = #"{"artifact":{"id":"a","title":"T","entry":"i.html","version":1,"files":[],"versions":[]}}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let file = FileManager.default.temporaryDirectory.appending(path: "un sent-\(UUID().uuidString)/a.json")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let wire = Wire(), api = API(base: URL(string: "https://a.example")!, transport: wire)
+    let lib = Library(api: api, drafts: file)
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 30)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 40, height: 30)) }
+    let png = try #require(image.pngData()), pic = try #require(await Pic.make(png))
+    lib.write("a") { $0.text = "大きく "; $0.pics = [pic]; $0.question = "なぜ？" }
+    lib.write("b") { $0.text = "x" }
+    lib.write("b") { $0.text = "" }
+    lib.keepUnsent()
+    let again = Library(api: api, drafts: file)
+    #expect(again.unsent["a"]?.text == "大きく " && again.unsent["a"]?.question == "なぜ？" && again.unsent["a"]?.pics.map(\.jpeg) == [pic.jpeg] && again.unsent["b"] == nil)
+    await #expect(throws: URLError.self) { try await again.sendComment("a", version: 1, at: nil, on: nil) }
+    #expect(again.unsent["a"]?.text == "大きく " && again.unsent["a"]?.pics.count == 1 && again.sending.isEmpty)
+    let pic2 = Pic(jpeg: pic.jpeg, image: pic.image)
+    wire.ok = true
+    wire.during = {
+        #expect(again.sending == ["a"])
+        again.write("a") { $0.text = "次"; $0.pics.append(pic2) }
+    }
+    try await again.sendComment("a", version: 1, at: nil, on: nil)
+    #expect(again.unsent["a"]?.text == "次" && again.unsent["a"]?.pics.map(\.id) == [pic2.id])
+    wire.during = nil
+    try await again.sendComment("a", version: 1, at: nil, on: nil)
+    #expect(Library(api: api, drafts: file).unsent["a"]?.text == "" && Library(api: api, drafts: file).unsent["a"]?.question == "なぜ？")
 }
 
 /// A draft is written a second after its last change too: an app ended without going to the background (a crash,

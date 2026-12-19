@@ -9,9 +9,10 @@ The app keeps these on the phone:
 - The address you typed.
 - The thumbnails and photos it has shown, so they aren't sent again. They are in the app's cache, 500 MB at most, not backed up and unreadable while the phone is locked.
 - For the widget, the titles and thumbnails of the last few artifacts.
+- Comments (with their pictures) and Ask AI questions you haven't sent, per server and not backed up.
 - Board drafts and the videos and audio saved for offline. Both are kept per server and not backed up.
 - When each sentence of a sound's script is said (the times only), in the app's cache.
-- Whiteboard drafts, in the storage of the app's web view.
+- Whiteboard drafts, and handwriting on a board you are still writing, in the storage of the app's web view.
 - The project and the device picked in the list's filters.
 
 The app doesn't keep pages or the list. **Settings** › **Connect to another ArtiTail** leaves the server and deletes everything in that list from the phone. That includes board and whiteboard drafts you haven't saved. Nothing on the server is deleted.

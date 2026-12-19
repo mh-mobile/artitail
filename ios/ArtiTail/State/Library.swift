@@ -58,10 +58,22 @@ import Observation
         self.api = api
         draftsFile = file
         saved = Saved(dir: dir)
-        // one that can't be read (an older app's) is left behind, not the app with it
-        if let file, let d = try? Data(contentsOf: file), let kept = try? JSONDecoder().decode([String: BoardDraft].self, from: d) {
-            drafts = kept
+        guard let file else { return }
+        if let d = try? Data(contentsOf: unsentFile(file)), let kept = try? PropertyListDecoder().decode([String: Unsent].self, from: d) { unsent = kept }
+        // Drafts that can't be read (an older app's, a damaged file) are put aside, not written over by the next write
+        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return }
+        let kept = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: Draft].self, from: $0) }
+        drafts = kept?.compactMapValues(\.read) ?? [:]
+        if kept == nil || drafts.count < kept!.count {
+            try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("unread-\(Int(Date.now.timeIntervalSince1970))"))
+            keepDrafts()
         }
+    }
+
+    /// A board draft of the file, or nil for one that can't be read (the others can)
+    private struct Draft: Decodable {
+        let read: BoardDraft?
+        init(from d: any Decoder) throws { read = try? BoardDraft(from: d) }
     }
 
     /// Each project once, whatever its case (of the status shown)
@@ -242,6 +254,56 @@ import Observation
         return try Board(Data(try await api.text(fileURL(files, id, ver.version, ver.entry)).utf8))
     }
 
+    // MARK: written and not sent
+
+    /// What is written on each artifact and not sent (a comment, a question): a sheet closed, another artifact opened
+    /// or the app closed, it's there
+    private(set) var unsent: [String: Unsent] = [:]
+    /// The artifacts whose comment is on its way
+    private(set) var sending: Set<String> = []
+    @ObservationIgnored private var unsentWrite: Task<Void, Never>?
+    private func unsentFile(_ drafts: URL) -> URL { drafts.appendingPathExtension("unsent") }
+
+    /// Changed as it is typed; on the phone a second after the last change, and as the app goes to the background
+    func write(_ id: String, _ f: (inout Unsent) -> Void) {
+        var u = unsent[id] ?? Unsent()
+        f(&u)
+        unsent[id] = u.isEmpty ? nil : u
+        unsentWrite?.cancel()
+        unsentWrite = Task {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { keepUnsent() }
+        }
+    }
+
+    func keepUnsent() {
+        unsentWrite?.cancel()
+        unsentWrite = nil
+        guard !closed, let draftsFile else { return }
+        let file = unsentFile(draftsFile)
+        // ponytail: one file, written whole (4 pictures: up to 4 MB); a file per artifact if many are left unsent
+        if unsent.isEmpty { try? FileManager.default.removeItem(at: file) } else {
+            let e = PropertyListEncoder()
+            e.outputFormat = .binary
+            if let d = try? e.encode(unsent) { try? writeDrafts(d, to: file) }
+        }
+    }
+
+    /// The comment written on id, sent: what was sent is taken off it, what was written meanwhile stays. Here, not in
+    /// its sheet: closed meanwhile, the answer is still heard
+    func sendComment(_ id: String, version: Int, at: Double?, on spot: CommentSpot?) async throws {
+        guard let u = unsent[id], !sending.contains(id) else { return }
+        sending.insert(id)
+        defer { sending.remove(id) }
+        let text = u.text.trimmingCharacters(in: .whitespacesAndNewlines), sent = Set(u.pics.map(\.id))
+        try await addComment(id, version: version, at: at, on: spot, text: text, images: u.pics.map(\.jpeg))
+        write(id) {
+            if $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { $0.text = "" }
+            $0.pics.removeAll { sent.contains($0.id) }
+        }
+        keepUnsent() // at once: not there to be sent again
+    }
+
     /// The draft as it is now (a move: many times a second). Written to the phone a second after the last change
     /// (an app ended without going to the background, a crash or an update, keeps it), and as the app goes to the
     /// background (keepDrafts); one saved or thrown away, at once, so it doesn't come back.
@@ -263,6 +325,7 @@ import Observation
         closed = true
         draftsWrite?.cancel()
         draftsWrite = nil
+        unsentWrite?.cancel()
     }
 
     /// The drafts written to the phone, in the app's own files
@@ -276,18 +339,21 @@ import Observation
                 catch let error as CocoaError where error.code == .fileNoSuchFile { /* already removed */ }
             } else {
                 // Encode before touching the previous file: a failed encoding must never remove a good draft.
-                let d = try JSONEncoder().encode(drafts)
-                var dir = draftsFile.deletingLastPathComponent()
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                var off = URLResourceValues()
-                off.isExcludedFromBackup = true
-                try? dir.setResourceValues(off)
-                try d.write(to: draftsFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                try writeDrafts(try JSONEncoder().encode(drafts), to: draftsFile)
             }
             draftsSaveFailed = false
         } catch {
             draftsSaveFailed = true // edits stay in drafts, including changes made after this failure
         }
+    }
+
+    private func writeDrafts(_ d: Data, to file: URL) throws {
+        var dir = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var off = URLResourceValues()
+        off.isExcludedFromBackup = true
+        try? dir.setResourceValues(off)
+        try d.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     /// A draft as a new version, its other files kept and it their entry. Not if a version came after the one it

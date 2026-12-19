@@ -349,7 +349,7 @@ private struct UploadSheet: View {
 struct EditSheet: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
-    let artifact: Artifact
+    @State private var artifact: Artifact // as it was when the sheet opened: what changed here is told by it, not by a newer one read meanwhile
     @State private var title: String
     @State private var description: String
     @State private var tags: String
@@ -358,7 +358,7 @@ struct EditSheet: View {
     @State private var error: String?
 
     init(artifact: Artifact) {
-        self.artifact = artifact
+        _artifact = State(initialValue: artifact)
         _title = State(initialValue: artifact.title)
         _description = State(initialValue: artifact.description ?? "")
         _tags = State(initialValue: (artifact.tags ?? []).joined(separator: ", "))

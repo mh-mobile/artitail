@@ -29,14 +29,17 @@ import WidgetKit
         use(u)
     }
 
-    /// Leaves the server, and what this phone kept of it: the list's filters, board and whiteboard drafts, videos saved, the
+    /// Leaves the server, and what this phone kept of it: the list's filters, board and whiteboard drafts, what was written and not sent, videos saved, the
     /// images read, when scripts are said, and the widget's last artifacts (it drops them when it finds no address)
     func forget() {
         library?.close() // its drafts not written again once they are removed here
         for k in [Server.key, "filter.project", "filter.device"] { defaults.removeObject(forKey: k) }
         if let url {
             Downloads.shared.cancel(in: Server.saved(url).lastPathComponent) // the videos on their way too
-            try? FileManager.default.removeItem(at: Server.drafts(url))
+            let kept = Server.drafts(url), dir = kept.deletingLastPathComponent() // and beside them: what wasn't sent, drafts that couldn't be read
+            for f in (try? FileManager.default.contentsOfDirectory(atPath: dir.path(percentEncoded: false))) ?? [] where f.hasPrefix(kept.lastPathComponent) {
+                try? FileManager.default.removeItem(at: dir.appending(path: f))
+            }
             Saved.locked { try? FileManager.default.removeItem(at: Server.saved(url)) } // not while a save ending puts its file there
         }
         try? FileManager.default.removeItem(at: scriptTimesKept)

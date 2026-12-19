@@ -73,7 +73,7 @@ struct AskView: View {
     let version: Int
     let playhead: Playhead?
     @FocusState private var typing: Bool
-    @State private var q = ""
+    private var q: String { library.unsent[id]?.question ?? "" }
 
     var body: some View {
         NavigationStack {
@@ -104,7 +104,7 @@ struct AskView: View {
             }
             .defaultScrollAnchor(.bottom)
             .safeAreaBar(edge: .bottom) {
-                ComposeBar(text: $q, prompt: Text("この成果物について質問")) {
+                ComposeBar(text: Binding { q } set: { t in library.write(id) { $0.question = t } }, prompt: Text("この成果物について質問")) {
                     if talk.answering {
                         RoundButton(symbol: "stop.fill", label: "止める") { talk.stop() }
                     } else {
@@ -127,7 +127,7 @@ struct AskView: View {
     private func send() {
         let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        q = ""
+        library.write(id) { $0.question = "" }
         talk.reset("\(id)/\(version)") // a new version came meanwhile: asked about it, without the earlier turns
         talk.ask(text, at: playhead?.seconds, api: library.api, id: id, version: version)
     }

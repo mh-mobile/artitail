@@ -17,13 +17,13 @@ struct CommentsView: View {
     @State private var delivery: CommentDelivery?
     @State private var deliveryFailed = false
     @State private var deliverySequence = 0
-    @State private var text = ""
-    @State private var pics: [Pic] = []
+    private var text: String { library.unsent[id]?.text ?? "" } // what is written: the library's, kept till it is sent
+    private var pics: [Pic] { library.unsent[id]?.pics ?? [] }
     @State private var picked: [PhotosPickerItem] = []
     @State private var reading = 0 // pictures on their way: a photo may still come from iCloud
     @State private var canPaste = false
     @State private var viewed: Viewed?
-    @State private var sending = false
+    private var sending: Bool { library.sending.contains(id) }
     @State private var error: String?
     @State private var sent: LocalizedStringKey?
     @State private var feel: Feel?
@@ -244,7 +244,7 @@ struct CommentsView: View {
                         .frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 8))
                         .accessibilityLabel(Text("画像 \(i + 1)"))
                         .overlay(alignment: .topTrailing) {
-                            Button { pics.removeAll { $0.id == p.id } } label: {
+                            Button { library.write(id) { $0.pics.removeAll { $0.id == p.id } } } label: {
                                 Image(systemName: "xmark.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
                                     .frame(width: 32, height: 32).contentShape(.rect)
                             }
@@ -275,14 +275,14 @@ struct CommentsView: View {
         reading += take
         Task {
             for i in 0..<take {
-                if let d = try? await read(i), let p = await Pic.make(d) { pics.append(p) } else { error = String(localized: "この画像は付けられません") }
+                if let d = try? await read(i), let p = await Pic.make(d) { library.write(id) { $0.pics.append(p) } } else { error = String(localized: "この画像は付けられません") }
                 reading -= 1
             }
         }
     }
 
     private var composeBar: some View {
-        ComposeBar(text: $text, prompt: Text("v\(shown) へのコメント（次の版への要望）"), lines: 3...6) {
+        ComposeBar(text: Binding { text } set: { t in library.write(id) { $0.text = t } }, prompt: Text("v\(shown) へのコメント（次の版への要望）"), lines: 3...6) {
             VStack(spacing: 8) {
                 PhotosPicker(selection: $picked, maxSelectionCount: max(1, Pic.most - pics.count - reading), matching: .images) {
                     Image(systemName: "photo").font(.body).frame(width: 26, height: 26)
@@ -291,13 +291,8 @@ struct CommentsView: View {
                 .disabled(sending || pics.count + reading >= Pic.most)
                 .accessibilityLabel(Text("画像を付ける"))
                 RoundButton(symbol: "arrow.up", label: "送る") {
-                    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    sending = true
                     run {
-                        defer { sending = false }
-                        try await library.addComment(id, version: shown, at: playhead?.seconds, on: dropped ? nil : target, text: t, images: pics.map(\.jpeg))
-                        if text.trimmingCharacters(in: .whitespacesAndNewlines) == t { text = "" } // written on meanwhile: kept
-                        pics = []
+                        try await library.sendComment(id, version: shown, at: playhead?.seconds, on: dropped ? nil : target)
                         feel = Feel(.impact(weight: .light))
                     }
                 }
@@ -321,12 +316,38 @@ private struct Viewed: Identifiable {
     let urls: [URL]
 }
 
+/// What is written on an artifact and not sent: a comment, its pictures, a question to AI
+struct Unsent: Codable {
+    var text = ""
+    var pics: [Pic] = []
+    var question = ""
+    var isEmpty: Bool { text.isEmpty && pics.isEmpty && question.isEmpty }
+}
+
 /// A picture for the comment being written
-struct Pic: Identifiable {
+struct Pic: Identifiable, Codable {
     static let most = 4
-    let id = UUID()
+    let id: UUID
     let jpeg: Data
     let image: UIImage
+
+    init(jpeg: Data, image: UIImage) {
+        id = UUID()
+        self.jpeg = jpeg
+        self.image = image
+    }
+
+    // Kept on the phone as its JPEG
+    init(from d: any Decoder) throws {
+        let jpeg = try d.singleValueContainer().decode(Data.self)
+        guard let small = shrink(jpeg, side: 200).flatMap(UIImage.init(data:)) else { throw CocoaError(.fileReadCorruptFile) }
+        self.init(jpeg: jpeg, image: small)
+    }
+
+    func encode(to e: any Encoder) throws {
+        var c = e.singleValueContainer()
+        try c.encode(jpeg)
+    }
 
     /// JPEG, which every agent's model reads, 1600 pixels on its long side at most and under 1 MB (the server takes 1.5)
     @concurrent static func make(_ data: Data) async -> Pic? {

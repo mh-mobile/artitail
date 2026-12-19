@@ -5,6 +5,12 @@ const elements=new Map(), pending=[];
 let poll;
 const $=k=>{if(!elements.has(k))elements.set(k,new Element());return elements.get(k)};
 const ctx=vm.createContext({$,el:(...a)=>{const e=new Element(...a);if(e.id)elements.set('#'+e.id,e);return e},t:(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),ago:s=>s,mmss:s=>s,cur:null,aiSt:{owner:true},document:{visibilityState:'visible'},setInterval:f=>{poll=f},AbortController,matchMedia:()=>({matches:false}),navigator:{},fetch:(url,opts)=>new Promise(resolve=>pending.push({url,opts,resolve})),Set,console,aiFor:'',bd:null,idOf:s=>s.split('/')[0],bdNode:(b,id)=>b.nodes.find(n=>n.id===id),bdLine:(b,id)=>b.edges.find(e=>e.id===id),bdSpot:c=>c.node?'メモ「'+c.node+'」':'線',bdOnLatest:()=>ctx.bd.want===ctx.bd.latest});
+// What is typed and not sent, kept by the browser: 12-ask.js's part of it
+const store=new Map(), idb=new Map();
+ctx.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+const part=fs.readFileSync('ui/js/12-ask.js','utf8').match(/^const drafts = new Map[^]*?^for \(const q of .*addEventListener\("input".*$/m)[0].replace(/^const idOf.*$/m,'').replace('const drafts','var drafts');
+vm.runInContext(part,ctx);
+ctx.indexedDB={open(){const o={};setImmediate(()=>{o.result={close(){},transaction(){const tx={objectStore:()=>({get:k=>({result:idb.get(k)}),put:(v,k)=>{idb.set(k,v);return {}},delete:k=>{idb.delete(k);return {}}})};setImmediate(()=>tx.oncomplete());return tx}};o.onsuccess()});return o}};
 vm.runInContext(fs.readFileSync('ui/js/13-comments.js','utf8'),ctx);
 const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r));
 (async()=>{
@@ -55,7 +61,7 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  ctx.cur.comments=[{id:'c9',version:2,node:'n1',text:'x',created:'2026-12-12'}];evalJS('renderCm()');assert.match(flat($('#cm-log')),/メモ「n1」/);
  // Pictures: kept for the artifact they were added on, sent with its comment, shown with it
  const alerts=[], seen=[];
- Object.assign(ctx,{alert:s=>alerts.push(s),load(){},put(){},videoAt:()=>null,drafts:new Map(),bd:null,viewPhotos:(i,l)=>seen.push([i,l.length]),
+ Object.assign(ctx,{alert:s=>alerts.push(s),load(){},put(){},videoAt:()=>null,bd:null,viewPhotos:(i,l)=>seen.push([i,l.length]),
   shrunkPic:async f=>f.name==='bad'?{url:''}:{url:'data:image/jpeg;base64,'+f.name}});
  const strip=()=>$('#cm-pics').children.map(c=>c.children[0].src.split(',')[1]).join(), file=name=>({name,type:'image/png'});
  ctx.aiFor='a/2';ctx.cur={...base,id:'a'};ctx.files=['p1','bad','p2'].map(file);
@@ -78,6 +84,15 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  const thumbs=$('#cm-log').children[0].children.find(c=>c.className==='cm-i').children;
  assert.equal(thumbs.map(b=>b.children[0].src).join(),'/api/artifacts/a/comments/c7/images/1,/api/artifacts/a/comments/c7/images/2');
  thumbs[1].onclick();assert.equal(seen.join(),'1,2');assert.equal($('#cm-log').children[0].children.some(c=>c.className==='cm-t'),false,'no empty line for no text');
+ // Kept by the browser till sent: a page opened again has the words and the pictures, and none of what was sent
+ const type=(q,s)=>{$(q).value=s;$(q).listeners.input()}, again=()=>evalJS('drafts.clear();cmPics.clear()'), settle=async()=>{for(let i=0;i<6;i++)await flush()};
+ ctx.aiFor='k/2';ctx.cur={...base,id:'k'};type('#cm-q','大きく ');type('#ai-q','なぜ？');
+ ctx.files=[file('q1'),file('q2')];await evalJS('cmPicAdd(files)');await settle();again();
+ assert.equal(evalJS('drafted("k","#cm-q")'),'大きく ');assert.equal(evalJS('drafted("k","#ai-q")'),'なぜ？');assert.equal(evalJS('drafted("a","#cm-q")'),'','another artifact: none');
+ evalJS('cmPicsShow()');await settle();assert.equal(strip(),'q1,q2','the pictures too');
+ pending.length=0;adding=evalJS('cmAdd()');pending.pop().resolve({ok:true,json:async()=>({artifact:ctx.cur})});await adding;await settle();again();
+ assert.equal(evalJS('drafted("k","#cm-q")'),'','sent');evalJS('cmPicsShow()');await settle();assert.equal(strip(),'');
+ ctx.localStorage=null;type('#cm-q','x');assert.equal(evalJS('drafted("k","#cm-q")'),'x','a browser that keeps nothing: till the page goes');
  process.exitCode=0;
  console.log('Comment UI: sent-comment labels, stale responses, literal version notes and artifact switching passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});

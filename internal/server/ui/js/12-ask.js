@@ -37,15 +37,26 @@ function aiPlace() {
 for (const ev of ["timeupdate", "seeked", "loadedmetadata", "emptied"]) $("#body").addEventListener(ev, aiPlace, true); // they don't bubble
 for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("focus", () => { player()?.pause(); aiPlace(); });
 // Unsent text belongs to the artifact it was typed on: kept for it, never sent about another one. A new version
-// keeps it (a comment is for the next version anyway).
+// keeps it (a comment is for the next version anyway). Kept in this browser as it is typed, till it is sent: a page
+// closed, or dropped by iOS, loses none of it (a browser that won't keep it: till the page goes).
 const drafts = new Map();
 const idOf = key => key.split("/")[0];
+function draft(id, q, text) {
+  if (!id) return;
+  drafts.set(id + q, text);
+  try { if (text) localStorage.setItem("artitail.text." + id + q, text); else localStorage.removeItem("artitail.text." + id + q); } catch {}
+}
+function drafted(id, q) {
+  if (drafts.has(id + q)) return drafts.get(id + q);
+  try { return localStorage.getItem("artitail.text." + id + q) || ""; } catch { return ""; }
+}
+for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("input", () => draft(idOf(aiFor), q, $(q).value));
 function aiReset(key) {
   aiCtl?.abort();
   // Same artifact: the fields are left alone (setting them moves the caret and ends a Japanese conversion)
   if (idOf(key) !== idOf(aiFor)) for (const q of ["#ai-q", "#cm-q"]) {
-    if ($(q).value) drafts.set(idOf(aiFor) + q, $(q).value); else drafts.delete(idOf(aiFor) + q);
-    $(q).value = drafts.get(idOf(key) + q) || "";
+    draft(idOf(aiFor), q, $(q).value);
+    $(q).value = drafted(idOf(key), q);
   }
   // Comments are the artifact's: what the panel said about them stays when only the version changes (a deleted one)
   if (!($("#ai").dataset.mode === "cm" && idOf(key) === idOf(aiFor))) $("#ai-st").textContent = "";
@@ -109,7 +120,7 @@ async function aiAsk() {
   const [id, v] = key.split("/");
   const ans = el("p", { className: "a" });
   $("#ai-log").append(el("p", { className: "q" }, ...(at === null ? [] : [el("span", { className: "at", textContent: mmss(at) })]), q), ans);
-  $("#ai-q").value = "";
+  $("#ai-q").value = ""; draft(idOf(key), "#ai-q", "");
   const log = $("#ai-log"), down = () => { log.scrollTop = log.scrollHeight; };
   down();
   // The server takes 10 earlier turns, 40 KB (and a 64 KB body): keep under both, counting them as sent
@@ -146,7 +157,7 @@ async function aiAsk() {
     aiCtl = null;
     $("#ai-go").textContent = t("送る");
     $("#ai-st").textContent = $("#ai").classList.contains("min") ? t(err ? "答えられませんでした" : "答えました") : "";
-    if (err && !text && !$("#ai-q").value) $("#ai-q").value = q; // nothing came: no retyping
+    if (err && !text && !$("#ai-q").value) { $("#ai-q").value = q; draft(idOf(key), "#ai-q", q); } // nothing came: no retyping
   }
   if (err) ans.append(el("span", { className: "err", textContent: err }));
   else if (aiFor === key) aiHist.push({ q: at === null ? q : t("（{0} の場面）", mmss(at)) + q, a: text });

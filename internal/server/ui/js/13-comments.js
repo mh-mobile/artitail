@@ -141,12 +141,38 @@ function cmThumbs(id, c) {
   const imgs = Array.from({ length: c.images }, (_, i) => el("img", { src: `/api/artifacts/${encodeURIComponent(id)}/comments/${c.id}/images/${i + 1}`, alt: t("画像 {0}", i + 1), loading: "lazy" }));
   return el("div", { className: "cm-i" }, ...imgs.map((img, i) => el("button", { type: "button", title: t("大きく見る"), onclick: () => viewPhotos(i, imgs) }, img)));
 }
-// Pictures for the comment being written, till it is sent: by artifact, as its text is (drafts)
+// Pictures for the comment being written, till it is sent: by artifact, as its text is (drafts), and kept in this
+// browser as it is. In IndexedDB: four are past what localStorage holds
 const cmPics = new Map(), cmPicsMax = 4;
+const picDB = (mode, f) => new Promise(done => { // f(store)'s answer; none when the browser won't
+  try {
+    const o = indexedDB.open("artitail", 1);
+    o.onupgradeneeded = () => o.result.createObjectStore("pics");
+    o.onerror = () => done();
+    o.onsuccess = () => {
+      const db = o.result, tx = db.transaction("pics", mode), r = f(tx.objectStore("pics"));
+      tx.oncomplete = () => { db.close(); done(r.result); };
+      tx.onabort = () => { db.close(); done(); };
+    };
+  } catch { done(); }
+});
+function cmPicsSet(id, list) {
+  cmPics.set(id, list);
+  picDB("readwrite", s => list.length ? s.put(list.map(p => p.url), id) : s.delete(id));
+}
+async function cmPicsLoad(id) {
+  cmPics.set(id, []); // read once
+  const urls = await picDB("readonly", s => s.get(id));
+  if (!urls?.length) return;
+  const now = cmPics.get(id), list = [...urls.map(url => ({ url })), ...now].slice(0, cmPicsMax);
+  if (now.length) cmPicsSet(id, list); else cmPics.set(id, list); // one added while they were read
+  if (idOf(aiFor) === id) cmPicsShow();
+}
 function cmPicsShow() {
   const id = idOf(aiFor), list = cmPics.get(id) || [];
+  if (id && !cmPics.has(id)) cmPicsLoad(id);
   $("#cm-pics").replaceChildren(...list.map((p, i) => el("span", {}, el("img", { src: p.url, alt: t("画像 {0}", i + 1) }),
-    el("button", { type: "button", textContent: "✕", ariaLabel: t("画像 {0} を外す", i + 1), onclick: () => { cmPics.set(id, (cmPics.get(id) || []).filter(x => x !== p)); cmPicsShow(); } }))));
+    el("button", { type: "button", textContent: "✕", ariaLabel: t("画像 {0} を外す", i + 1), onclick: () => { cmPicsSet(id, (cmPics.get(id) || []).filter(x => x !== p)); cmPicsShow(); } }))));
 }
 // JPEG, which every agent's model reads, and a new picture: nothing of where a photo was taken goes with it.
 // A server's limit is 1.5 MB: 1.3M characters of base64 are under 1
@@ -157,7 +183,7 @@ async function cmPicAdd(files) {
     const list = cmPics.get(id) || [];
     if (list.length >= cmPicsMax) { alert(t("1 つのコメントに付けられる画像は {0} 枚までです", cmPicsMax)); break; }
     if (!url) { alert(t("この画像は付けられません")); continue; }
-    cmPics.set(id, [...list, { url }]);
+    cmPicsSet(id, [...list, { url }]);
     if (idOf(aiFor) === id) cmPicsShow();
   }
 }
@@ -183,9 +209,10 @@ async function cmAdd() {
   if (pics.length) $("#ai-st").textContent = t("送っています…"); // a while, on a slow line
   try {
     if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) })) {
-      cmPics.set(idOf(key), (cmPics.get(idOf(key)) || []).filter(p => !pics.includes(p))); // one added meanwhile stays
+      cmPicsSet(idOf(key), (cmPics.get(idOf(key)) || []).filter(p => !pics.includes(p))); // one added meanwhile stays
       cmPicsShow();
-      if (idOf(aiFor) === idOf(key)) { if ($("#cm-q").value.trim() === text) $("#cm-q").value = ""; } else drafts.delete(idOf(key) + "#cm-q"); // sent: not kept as a draft
+      if (idOf(aiFor) === idOf(key) && $("#cm-q").value.trim() === text) $("#cm-q").value = "";
+      if (drafted(idOf(key), "#cm-q").trim() === text) draft(idOf(key), "#cm-q", ""); // sent: not kept; written on meanwhile: kept
     }
   } finally { $("#cm-go").disabled = false; }
 }

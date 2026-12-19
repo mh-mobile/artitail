@@ -84,6 +84,7 @@ struct RootView: View {
             if now == .background {
                 WidgetCenter.shared.reloadAllTimelines() // what was added or done here, on the home screen
                 library.keepDrafts() // iOS may close the app now: its board drafts stay
+                library.keepUnsent()
             }
         }
         // Notifications: asked of the owner only (the server tells no one else); a tapped one opens its artifact
