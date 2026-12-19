@@ -21,17 +21,18 @@ struct WhiteboardView: View {
 
 /// A board's handwriting drawn on: the web app's editor (inkEdit), its 完了 the strokes given to done (thrown: said
 /// there, and the editor stays open), its キャンセル closing this. Till it is open (the page not come, or the strokes
-/// too many for it), 閉じる here.
+/// too many for it), 閉じる here. What is drawn is kept in the web view's storage till either, under draft (artifact/file).
 struct InkWeb: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
+    let draft: String
     let strokes: [InkStroke]
     let done: @MainActor ([InkStroke]) throws -> Void
     @State private var open = false
     @State private var unread = false
 
     var body: some View {
-        let text = String(decoding: (try? JSONEncoder().encode(String(decoding: Ink.data(strokes), as: UTF8.self))) ?? Data(#""""#.utf8), as: UTF8.self)
+        let quoted = { (s: String) in String(decoding: (try? JSONEncoder().encode(s)) ?? Data(#""""#.utf8), as: UTF8.self) }
         WebView(url: inkPage(library.api.base, nil), said: { m in
             switch m as? String {
             case "open": open = true
@@ -45,9 +46,9 @@ struct InkWeb: View {
             }
             return nil
         }, then: """
-            { const ss = inkRead(\(text)), say = m => webkit.messageHandlers.artitail.postMessage(m);
+            { const ss = inkRead(\(quoted(String(decoding: Ink.data(strokes), as: UTF8.self)))), say = m => webkit.messageHandlers.artitail.postMessage(m);
               if (!ss) say("unread"); // not opened empty: its 完了 would throw them away
-              else { inkEdit(ss, { title: t("手書き"), done: async ss => (await say({ ink: inkText(ss) })) === true }).addEventListener("close", () => say("closed")); say("open"); } }
+              else { inkEdit(ss, { title: t("手書き"), draft: \(quoted(draft)), done: async ss => (await say({ ink: inkText(ss) })) === true }).addEventListener("close", () => say("closed")); say("open"); } }
             """)
         .ignoresSafeArea() // the page keeps to the safe areas itself
         .overlay {

@@ -7,7 +7,7 @@ class Element {
     this.append(...children);
   }
   append(...children) { for (const c of children) { this.children.push(c); if (c && typeof c === 'object') c.parent = this; } }
-  replaceChildren(...children) { this.children = []; this.append(...children); }
+  replaceChildren(...children) { for (const c of this.children) if (c instanceof Element) c.isConnected = false; this.children = []; for (const c of children) if (c instanceof Element) c.isConnected = true; this.append(...children); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); }
   matches(s) { return s.startsWith('.') ? this.classList.contains(s.slice(1)) : this.tag === s; }
   closest(s) { return s.split(',').some(x => this.matches(x.trim())) ? this : this.parent?.closest(s); }
@@ -720,12 +720,23 @@ async function inkTests() {
   run('ip.tool = "lasso"; ip.P.sel.clear(); ip.P.sel.add(ip.P.strokes[0].id)'); pe('pointerdown', 25, 900, 17000, 900); pe('pointercancel', 25, 900, 17050, 900);
   assert.equal(run('ip.P.sel.size'), 1, 'a palm taken with the lasso: the selection kept');
   run('ip.tool = "pen"');
+  // The editor's strokes kept as they are drawn: the page gone, opened again it goes on from them; 完了 or キャンセル drops them
+  ctx.editing = [{id:'s1', tool:'pen', color:'ink', width:4, pts:[[0,0],[68,18]]}]; ctx.confirm = () => true; ctx.got = [];
+  const hand = 'artitail.hand.test/handwriting/a.ink', openInk = ok => { ctx.ok = ok; return run('inkEdit(editing, {title:"x", draft:"test/handwriting/a.ink", done: async ss => { got.push(ss.length); return ok; }})'); };
+  const dot = d => { const pl = d.querySelector('.inkplane'), e = {button:0, pointerId:1, clientX:9, clientY:9, preventDefault(){}}; pl.listeners.pointerdown(e); pl.listeners.pointerup(e); };
+  const press = async (d, label) => { await d.querySelector('.inktop').children.find(b => b.textContent === label).onclick(); };
+  let d = openInk(false); assert.ok(!saved.has(hand), 'nothing drawn: none'); dot(d); assert.ok(saved.has(hand));
+  d = openInk(false); assert.equal(d.querySelector('.inkplane').children[0].children[0].children.length, 2, 'the page dropped: from there');
+  await press(d, '完了'); assert.equal(ctx.got.at(-1), 2); assert.ok(saved.has(hand), 'refused: kept');
+  d = openInk(true); await press(d, '完了'); assert.ok(!saved.has(hand), 'done');
+  d = openInk(true); dot(d); await press(d, 'キャンセル'); assert.ok(!saved.has(hand), 'thrown away');
   // Handwriting on a board: edited, a new file; the node keeps its id and scale, moved as its strokes' box moved
   setup({nodes:[{id:'h', type:'file', file:'handwriting/old.ink', x:10, y:20, width:52, height:27}]});
   ctx.oldInk = [{id:'s1', tool:'pen', color:'ink', width:4, pts:[[0,0],[68,18]]}]; // bounds -18 -18 104 54: scale 0.5
   run('bdInkRead = async () => oldInk; inkEdit = (ss, o) => { globalThis.edited = {ss, o}; }');
   await run('bdInk("h")');
   same(run('edited.ss'), ctx.oldInk, 'opened on its strokes');
+  assert.equal(run('edited.o.draft'), 'test/handwriting/old.ink', 'kept under its file');
   ctx.newInk = [...ctx.oldInk, {id:'s2', tool:'pen', color:'1', width:4, pts:[[-40,-10]]}]; // bounds -58 -28 144 64
   assert.equal(await run('edited.o.done(newInk)'), true);
   const h = run('bdNode(bd.data,"h")');
@@ -801,14 +812,16 @@ async function inkTests() {
     return {ok:true, text:async () => run('inkText')(url === '/files/w/1/wb.ink' ? ctx.base : ctx.theirs)};
   };
   ctx.confirm = () => { throw Error('asked'); };
-  assert.equal((await run('inkSave("w", "wb.ink", {base:1, strokes:null}, mine)')).version, 4, 'the artifact saved');
+  const merged = await run('inkSave("w", "wb.ink", {base:1, strokes:null}, mine)');
+  assert.equal(merged.artifact.version, 4, 'the artifact saved');
+  same(merged.strokes.map(s => s.id), ['a', 't', 'n'], 'and its strokes');
   assert.equal(bodies[1][0], '3');
   same(run('inkRead')(bodies[1][1]).map(s => s.id), ['a', 't', 'n'], 'their delete of b and add of t, my add of n');
   // A whiteboard drawn on where it is shown: 保存 only with something to save (a draft), 変更を捨てる throws it away; an
   // older version only looked at, この版から書く its strokes as the latest's draft
   const two = run('inkText')([S('a')]), page = new Element();
   Object.assign(ctx, {$: s => s === '#body' ? page : new Element(), shown: 'w/2', fetch: async () => ({ok:true, text:async () => two}), requestAnimationFrame: () => {},
-    parseHash: () => ({id:'w'}), location: {hash:'#w/v1'}, show: () => { ctx.reshown = (ctx.reshown || 0) + 1; }, confirm: () => true});
+    parseHash: () => ({id:'w'}), location: {hash:'#w/v1'}, setTimeout, kind: ctx.realKind, show: () => { ctx.reshown = (ctx.reshown || 0) + 1; }, confirm: () => true});
   const W = {id:'w', version:2, title:'W', versions:[{version:1, entry:'wb.ink'}, {version:2, entry:'wb.ink'}]};
   const bar = () => Object.fromEntries(page.querySelector('.inksave').children.map(b => [b.textContent, b]));
   saved.delete('artitail.ink.w');
@@ -827,33 +840,90 @@ async function inkTests() {
   page.querySelector('.inkbar').children.find(b => b.textContent === 'この版から書く').onclick();
   assert.equal(JSON.parse(saved.get('artitail.ink.w')).base, 2, 'its strokes, a draft of the latest');
   assert.equal(ctx.location.hash, 'w', 'and the latest shown');
+  const count = () => page.querySelector('.inkplane').children[0].children[0].children.length;
+  const ask = label => page.querySelector('.inkbar').children.find(b => b.textContent === label);
+  // The latest is another file now (an agent's version): the draft isn't written over, opened here or thrown away first
+  const old = JSON.stringify({base:1, entry:'old.ink', text:run('inkText')([S('a'), S('n'), S('m')])});
+  saved.set('artitail.ink.w', old); ctx.shown = 'w/2/2';
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  assert.ok(!page.querySelector('.inktools') && ask('下書きを捨てる'), 'asked first, not drawn on');
+  assert.equal(saved.get('artitail.ink.w'), old, 'the draft as it was');
+  ask('下書きを開く').onclick(); ctx.shown = 'w/2/2';
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  assert.equal(count(), 3, 'opened on this one'); assert.ok(!bar()['保存'].disabled);
+  // The latest is a page now: the draft on the version it was made from, saved over the page
+  const under = {id:'w', version:3, versions:[...W.versions, {version:3, entry:'index.html'}]};
+  saved.set('artitail.ink.w', JSON.stringify({base:1, entry:'wb.ink', text:run('inkText')([S('a'), S('n')])}));
+  assert.equal(run('bdHome')(under), 1, 'shown on its version');
+  ctx.shown = 'w/1/3'; await run('whiteboard')(under, {version:1, entry:'wb.ink'});
+  assert.equal(count(), 2); assert.ok(!bar()['保存'].disabled, 'and drawn on there');
+  saved.set('artitail.ink.w', JSON.stringify({base:9, entry:'wb.ink', text:two})); assert.equal(run('bdHome')(under), 2, 'its version deleted: the newest of its file');
+  saved.delete('artitail.ink.w'); assert.equal(run('bdHome')(under), 3, 'no draft: the page');
+  // Not read (offline): said, with a retry, and asked for again at the next refresh; one drawn on stays
+  const net = ctx.fetch; ctx.fetch = async () => { throw Error('offline'); };
+  page.replaceChildren(); ctx.shown = 'w/2/2'; await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  assert.equal(ctx.shown, '', 'read again'); assert.ok(page.children[0].children.some(b => b.textContent === 'もう一度'), 'or by hand');
+  ctx.fetch = net; ctx.shown = 'w/2/2'; await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  const stays = page.children[0]; ctx.fetch = async () => ({ok:false}); ctx.shown = 'w/3/3';
+  await run('whiteboard')({...W, version:3, versions:[...W.versions, {version:3, entry:'wb.ink'}]}, {version:3, entry:'wb.ink'}); assert.equal(page.children[0], stays); ctx.fetch = net;
+  // The same stroke added on both sides is what I saved, the answer lost: no conflict, no version made twice
+  ctx.sentBefore = [S('a'), S('n')]; ctx.more = [S('a'), S('n'), S('o')];
+  same(run('inkMerge([sentBefore[0]], more, sentBefore)').map(s => s.id), ['a', 'n', 'o'], 'and what was drawn after it');
+  let posts = 0;
+  ctx.fetch = async (u, o = {}) => o.method === 'POST' ? (posts++, {ok:false, status:409}) : u === '/api/artifacts/w' ? {ok:true, json:async () => ({artifact:{id:'w', version:3, versions:[{version:3, entry:'wb.ink'}]}})}
+    : {ok:true, text:async () => run('inkText')(ctx.sentBefore)};
+  ctx.confirm = () => { throw Error('asked'); };
+  assert.equal((await run('inkSave("w", "wb.ink", {base:2, strokes:[sentBefore[0]]}, sentBefore)')).artifact.version, 3);
+  assert.equal(posts, 1, 'not sent again'); ctx.fetch = net; ctx.confirm = () => true;
   // Saved: the draft dropped only if it is the one sent (not one drawn on a whiteboard shown again meanwhile); shown
   // once, by put, and not pulled back to from another artifact looked at now
   const draw = n => { const pl = page.querySelector('.inkplane'); pl.listeners.pointerdown({button:0, pointerId:1, clientX:n, clientY:n, preventDefault(){}, target:pl});
     pl.listeners.pointermove({pointerId:1, clientX:n + 30, clientY:n, preventDefault(){}}); pl.listeners.pointerup({pointerId:1, clientX:n + 30, clientY:n, preventDefault(){}}); };
   let release, puts = [];
-  Object.assign(ctx, {put: x => puts.push(x), inkSave: () => new Promise(r => { release = r; })});
+  const V3 = {artifact:{id:'w', version:3, versions:[...W.versions, {version:3, entry:'wb.ink'}]}};
+  Object.assign(ctx, {put: x => puts.push(x), inkSave: (id, name, from, mine) => new Promise(r => { release = x => r(x && {...x, strokes: x.strokes || mine}); })});
+  // Saved: drawn on still, the tools, view and undo as they were; the version's own refresh, come first, builds nothing
+  saved.delete('artitail.ink.w'); ctx.shown = 'w/2/2'; ctx.location = {hash:'#w'}; page.replaceChildren();
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  const tb = label => page.querySelector('.inktools').children.find(b => b.title === label), zoom = () => page.querySelector('.pct').textContent;
+  tb('マーカー').onclick(); tb('太さ 8').onclick(); page.querySelector('.inkzoom').children.find(b => b.title === '拡大').onclick(); draw(10);
+  const board = page.querySelector('.inkv'), z = zoom(); bar()['保存'].onclick();
+  ctx.shown = 'w/3/3'; const came = run('whiteboard')(V3.artifact, {version:3, entry:'wb.ink'});
+  await new Promise(r => setTimeout(r)); release(V3); await came;
+  assert.equal(page.querySelector('.inkv'), board, 'the same one'); assert.equal(ctx.shown, 'w/3/3'); assert.ok(bar()['保存'].disabled, 'saved');
+  assert.ok(tb('マーカー').classList.contains('on') && tb('太さ 8').classList.contains('on') && zoom() === z && !tb('取り消し').disabled);
+  tb('取り消し').onclick(); assert.equal(JSON.parse(saved.get('artitail.ink.w')).base, 3, 'undone after it: a draft of the version saved');
+  tb('やり直す').onclick(); assert.ok(!saved.has('artitail.ink.w'), 'as saved again: none');
+  // Merged with another's: theirs drawn too, and no undo back past them
+  draw(50); bar()['保存'].onclick(); release({artifact:{...V3.artifact, version:4}, strokes:[S('a'), S('t'), S('u'), S('v')]}); await new Promise(r => setTimeout(r));
+  assert.equal(page.querySelector('.inkv'), board); assert.equal(count(), 4); assert.ok(tb('取り消し').disabled);
+  // Another's version: built again once the line being drawn ends, with the tools and view as they were, the line in its draft
+  const pl = page.querySelector('.inkplane'); pl.listeners.pointerdown({button:0, pointerId:1, clientX:5, clientY:5, preventDefault(){}, target:pl});
+  ctx.shown = 'w/5/5'; const theirs = run('whiteboard')({...V3.artifact, version:5, versions:[...V3.artifact.versions, {version:5, entry:'wb.ink'}]}, {version:5, entry:'wb.ink'});
+  await new Promise(r => setTimeout(r, 150)); assert.equal(page.querySelector('.inkv'), board, 'not under the pen');
+  pl.listeners.pointerup({pointerId:1, clientX:5, clientY:5, preventDefault(){}}); await theirs;
+  assert.notEqual(page.querySelector('.inkv'), board); assert.equal(count(), 5); assert.ok(tb('マーカー').classList.contains('on') && zoom() === z);
+  page.replaceChildren(); puts = []; ctx.reshown = 1;
   saved.delete('artitail.ink.w'); ctx.shown = 'w/2/2'; ctx.location = {hash:'#w'};
   await run('whiteboard')(W, {version:2, entry:'wb.ink'});
   draw(10); assert.ok(!bar()['保存'].disabled, 'drawn: to save');
-  const first = page.querySelector('.inkv'); bar()['保存'].onclick();
-  await run('whiteboard')(W, {version:2, entry:'wb.ink'}); // a version came meanwhile: shown again, from the draft
-  first.isConnected = false; draw(200); const later = saved.get('artitail.ink.w');
-  release({id:'w', version:3}); await new Promise(r => setTimeout(r));
+  bar()['保存'].onclick(); page.replaceChildren(); // another looked at, and this one again before the answer: from the draft
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'}); draw(200); const later = saved.get('artitail.ink.w');
+  release(V3); await new Promise(r => setTimeout(r));
   assert.equal(saved.get('artitail.ink.w'), later, 'the draft drawn meanwhile kept');
   assert.equal(puts.length, 1, 'put'); assert.equal(ctx.reshown, 1, 'and shown by it alone');
   assert.equal(ctx.shown, 'w/2/2', 'the one drawn on meanwhile not built again');
   // The version saved came before the answer: shown again from the draft, not drawn on; the draft dropped, so built again
   await run('whiteboard')(W, {version:2, entry:'wb.ink'}); saved.delete('artitail.ink.w'); draw(10);
-  const sv = page.querySelector('.inkv'); bar()['保存'].onclick();
-  await run('whiteboard')(W, {version:2, entry:'wb.ink'}); sv.isConnected = false;
-  release({id:'w', version:3}); await new Promise(r => setTimeout(r));
+  bar()['保存'].onclick(); page.replaceChildren();
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'});
+  release(V3); await new Promise(r => setTimeout(r));
   assert.ok(!saved.has('artitail.ink.w') && ctx.shown === '', 'built again by put: no 保存 left on for what is saved');
   ctx.shown = 'w/2/2';
   ctx.location = {hash:'#other/v1'}; ctx.parseHash = () => ({id:'other', v:1});
   await run('whiteboard')(W, {version:2, entry:'wb.ink'});
-  const third = page.querySelector('.inkv'); bar()['保存'].onclick(); third.isConnected = false; // another artifact looked at
-  release({id:'w', version:3}); await new Promise(r => setTimeout(r));
+  bar()['保存'].onclick(); page.replaceChildren(); // another artifact looked at
+  release(V3); await new Promise(r => setTimeout(r));
   assert.equal(ctx.location.hash, '#other/v1', 'not pulled back from another');
   assert.ok(!saved.has('artitail.ink.w'), 'the draft sent dropped');
   ctx.parseHash = () => ({id:'w'});

@@ -175,7 +175,7 @@ struct BoardView: View {
                 if let from = w.from, draft?.board == from.board { library.keep(id, draft: nil) } // written as the app went away, on the one read
             }
         }
-        .fullScreenCover(item: $inking) { e in InkWeb(strokes: e.strokes) { ss in try inked(ss, e) } }
+        .fullScreenCover(item: $inking) { e in InkWeb(draft: "\(id)/\(e.file ?? "")", strokes: e.strokes) { ss in try inked(ss, e) } }
         .sheet(item: $opened) { OpenedFileSheet(file: $0) }
         .sheet(isPresented: $comments) { CommentsView(id: id, shown: saved ?? ver.version, playhead: nil, pick: pick) }
         .sheet(item: $conflict) { request in

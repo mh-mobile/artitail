@@ -547,17 +547,18 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .inkring { position:absolute; pointer-events:none; border:1.5px solid var(--muted); border-radius:50%; transform:translate(-50%, -50%); background:color-mix(in srgb, var(--muted) 10%, transparent); }
 #body .inkv { flex:1; display:flex; position:relative; min-width:0; }
 .inkbar, .inktools, .inkzoom, .inksub, .inksel, .inksave { position:absolute; z-index:3; display:flex; align-items:center; gap:4px; padding:6px; border-radius:14px; background:var(--card); box-shadow:var(--card-shadow); font-size:13px; }
-.inkbar { left:50%; bottom:12px; transform:translateX(-50%); }
+.inkbar { left:50%; bottom:12px; transform:translateX(-50%); width:max-content; max-width:calc(100% - 24px); }
 .inkbar button, .inktop button, .inksave button, .inksub button, .inksel button, .inkzoom button, .inktools .tool {
   padding:7px 12px; border:0; border-radius:10px; background:var(--fill); color:var(--fg); font:inherit; font-weight:600; cursor:pointer; white-space:nowrap; }
 .inkbar .go, .inktop .go, .inksave .go { background:var(--accent); color:#fff; }
-.inkbar span { padding:0 6px; color:var(--muted); }
+.inkbar span, .inksave span { padding:0 6px; color:var(--muted); }
 dialog.inked { width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:0; border:0; background:var(--card); color:var(--fg); }
 dialog.inked[open] { display:flex; flex-direction:column; }
 .inktop { display:flex; align-items:center; gap:8px; padding:calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 8px calc(10px + env(safe-area-inset-left)); border-bottom:1px solid var(--line); }
 .inktop b { flex:1; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .inktop button:disabled, .inksave button:disabled { opacity:.5; }
 .inksave { left:12px; top:12px; }
+@media (max-width:650px) { .inksave span { display:none; } } /* the zoom is beside it; 保存 asks before it goes over the latest */
 .inktools .tool:disabled { opacity:.35; }
 .inkbody { flex:1; min-height:0; display:flex; position:relative; }
 .inktools { left:50%; bottom:calc(12px + env(safe-area-inset-bottom)); transform:translateX(-50%); max-width:calc(100% - 20px); overflow-x:auto; scrollbar-width:none; }

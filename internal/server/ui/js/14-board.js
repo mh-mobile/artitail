@@ -144,8 +144,8 @@ const bdShown = (b, files) => Object.fromEntries(Object.entries(files || {}).fil
 // the board the draft was made from, so it can still be saved (over the page: the conflict review says so) or
 // discarded; the newest board for a draft whose base is gone
 function bdHome(a) {
-  const d = kind(a.versions.find(x => x.version === a.version)?.entry) !== "ボード" && bdLoad(a.id);
-  if (!d) return a.version;
+  const k = kind(a.versions.find(x => x.version === a.version)?.entry), d = k !== "ボード" && bdLoad(a.id);
+  if (!d) return k !== "ボード" && k !== "ホワイトボード" && inkHome(a) || a.version; // a whiteboard's too
   const boards = a.versions.filter(x => kind(x.entry) === "ボード").map(x => x.version);
   return boards.includes(d.base) ? d.base : boards.length ? Math.max(...boards) : a.version;
 }
@@ -830,7 +830,7 @@ async function bdInk(nid) {
     if (!strokes) return alert(t("この手書きを読み込めませんでした"));
   }
   const was = inkBounds(strokes);
-  inkEdit(strokes, { title: t("手書き"), done: async ss => {
+  inkEdit(strokes, { title: t("手書き"), draft: art + "/" + (n?.file || ""), done: async ss => {
     if (bd?.art !== art) { alert(t("ボードが替わったため、ここには置けません。")); return false; }
     if (!bdEditable()) { alert(t("いまはこのボードを編集できません。最新の版で、保存が終わってから完了を押してください。")); return false; }
     const m0 = n && bdNode(bd.data, n.id), on = m0?.type === "file" && m0.file === n.file ? m0 : null;
