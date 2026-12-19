@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"io"
 	"path"
 	"regexp"
 	"strings"
@@ -25,59 +26,128 @@ type textHit struct {
 
 var searchSem = make(chan struct{}, 2) // two at once: each may read searchMax
 
-const searchFileMax = 8 << 20 // of each file: a page in one file starts with its scripts and pictures, megabytes of them
+// Of each file, searchFileMax is read (a page in one file can start with megabytes of scripts and pictures), and of
+// all the files together searchMax: past it, the rest isn't read (partial). What is read past a file's first
+// searchFirst counts for searchLong instead, so a few long files don't keep the others from being read.
+const searchFirst, searchFileMax = 512 << 10, 8 << 20
 
-var searchMax = 256 << 20 // of one search, all files together: past it, the rest isn't read (partial)
+var searchMax, searchLong = 256 << 20, 256 << 20
 
-var (
-	reSpace  = regexp.MustCompile(`\s+`)
-	reMdMark = regexp.MustCompile("[*`\\[]+|~~|\\]\\([^)\\s]*\\)") // what Markdown puts inside a sentence: **bold**, `code`, [a link](to)
-)
+var reSpace = regexp.MustCompile(`\s+`)
 
-// Tags inside a sentence: what they mark joins the words around it. Any other tag is a space.
-var inlineTag = func() map[string]bool {
+func tagSet(s string) map[string]bool {
 	m := map[string]bool{}
-	for _, t := range strings.Fields("a abbr b bdi bdo cite code data del dfn em font i ins kbd mark q rp rt ruby s samp small span strong sub sup time tt u var wbr") {
+	for _, t := range strings.Fields(s) {
 		m[t] = true
 	}
 	return m
-}()
+}
 
-// pageWords is the words of an HTML page as they are read: not its scripts and styles (one cut short neither),
-// nor a ruby's reading, which would split the word it is over.
-func pageWords(b []byte) string {
+var (
+	inlineTag = tagSet("a abbr b bdi bdo cite code data del dfn em font i ins kbd mark q rp rt ruby s samp small span strong sub sup time tt u var wbr") // inside a sentence
+	unseenTag = tagSet("script style iframe noembed noframes noscript")                                                                                  // what is in them isn't read on the page
+)
+
+// pageWords is the words of an HTML page as they are read. joined: the tags inside a sentence join what is around
+// them (Tail<b>scale</b>) and a ruby's reading is left out, as it would split its word; else they are spaces, as
+// between two links or labels.
+func pageWords(b []byte, joined bool) string {
 	var s strings.Builder
 	z := html.NewTokenizer(bytes.NewReader(b))
-	in := "" // the tag just opened
+	in, foreign := "", 0 // the tag just opened; how deep in SVG or MathML, where <style/> is closed at once
 	for {
 		switch tt := z.Next(); tt {
 		case html.ErrorToken:
 			return s.String()
 		case html.TextToken:
-			if in != "script" && in != "style" && in != "rt" && in != "rp" {
+			if !unseenTag[in] && !(joined && (in == "rt" || in == "rp")) {
 				s.Write(z.Text())
 			}
 		case html.StartTagToken, html.SelfClosingTagToken, html.EndTagToken:
 			name, _ := z.TagName()
 			in = string(name)
-			if !inlineTag[in] {
+			if !joined || !inlineTag[in] {
 				s.WriteByte(' ')
 			}
-			if tt == html.EndTagToken {
+			switch root := in == "svg" || in == "math"; {
+			case tt == html.EndTagToken:
+				if root && foreign > 0 {
+					foreign--
+				}
 				in = ""
+			case tt == html.SelfClosingTagToken && (foreign > 0 || root):
+				z.NextIsNotRawText()
+				in = ""
+			case root:
+				foreign++
 			}
 		}
 	}
+}
+
+// mdWords is Markdown without the marks inside its sentences: **bold**, _em_, `code`, [a link](to), [one][ref].
+// One pass, and a link's end is looked for no further than mdLinkMax: a file made to be slow isn't.
+func mdWords(s string) string {
+	const mdLinkMax = 500
+	word := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	var out strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; c {
+		case '*', '`', '[':
+		case '~', '_':
+			j := i
+			for j < len(s) && s[j] == c {
+				j++
+			}
+			before, _ := utf8.DecodeLastRuneInString(s[:i])
+			after, _ := utf8.DecodeRuneInString(s[j:])
+			if c == '~' && j-i != 2 || c == '_' && word(before) && word(after) { // ~/x, snake_case
+				out.WriteString(s[i:j])
+			}
+			i = j - 1
+		case ']':
+			if i+1 == len(s) || s[i+1] != '(' && s[i+1] != '[' {
+				continue
+			}
+			open, depth := s[i+1], 0
+			for j := i + 1; j < min(len(s), i+mdLinkMax); j++ {
+				if s[j] == open {
+					depth++
+				} else if open == '(' && s[j] == ')' || open == '[' && s[j] == ']' {
+					if depth--; depth == 0 {
+						i = j
+						break
+					}
+				}
+			}
+		default:
+			out.WriteByte(c)
+		}
+	}
+	return out.String()
+}
+
+// readings are the ways to read a file's text, each tried when the ones before it don't have what is looked for.
+func readings(file string, b []byte) []func() string {
+	switch strings.ToLower(path.Ext(file)) {
+	case ".html", ".htm":
+		return []func() string{func() string { return pageWords(b, true) }, func() string { return pageWords(b, false) }}
+	case ".md", ".markdown", ".mdx": // as written first, for what has a mark in it
+		return []func() string{func() string { return string(b) }, func() string { return mdWords(string(b)) }}
+	}
+	return []func() string{func() string { return string(b) }}
 }
 
 // queryRE finds q in any case. Japanese and Chinese have no spaces between words: a line broken in the source
 // puts one there, so it is let through.
 func queryRE(q string) *regexp.Regexp {
 	var s strings.Builder
-	var last rune
-	cjk := func(r rune) bool { return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) || r == 'ー' }
+	last := ' '
+	cjk := func(r rune) bool { // their punctuation too
+		return unicode.Is(unicode.Han, r) || r >= 0x3000 && r <= 0x30FF || r >= 0xFF00 && r <= 0xFFEF
+	}
 	for _, r := range reSpace.ReplaceAllString(q, " ") {
-		if cjk(last) && cjk(r) {
+		if last != ' ' && r != ' ' && (cjk(last) || cjk(r)) {
 			s.WriteString(" ?")
 		}
 		s.WriteString(regexp.QuoteMeta(string(r)))
@@ -111,7 +181,7 @@ func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits 
 		return nil, false, ctx.Err()
 	}
 	defer func() { <-searchSem }()
-	left := searchMax
+	left, long := searchMax, searchLong
 	for _, m := range list {
 		for _, f := range m.Files {
 			if err := ctx.Err(); err != nil {
@@ -123,24 +193,21 @@ func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits 
 			if left <= 0 {
 				return hits, true, nil
 			}
-			b, cut, ok := a.readOther(m.ID, m.Version, f, min(searchFileMax, left))
+			b, cut, ok := a.readSearched(m, f, min(searchFileMax, searchFirst+long))
 			if !ok {
 				continue
 			}
-			left -= len(b)
-			s := string(b)
-			ext := strings.ToLower(path.Ext(f))
-			if ext == ".html" || ext == ".htm" {
-				s = pageWords(b)
+			left -= min(len(b), searchFirst)
+			long -= max(len(b)-searchFirst, 0)
+			found := false
+			for _, read := range readings(f, b) {
+				s := reSpace.ReplaceAllString(read(), " ")
+				if at := re.FindStringIndex(s); at != nil {
+					hits[m.ID], found = textHit{File: f, Text: around(s, at[0], at[1])}, true
+					break
+				}
 			}
-			s = reSpace.ReplaceAllString(s, " ")
-			at := re.FindStringIndex(s)
-			if at == nil && (ext == ".md" || ext == ".markdown" || ext == ".mdx") {
-				s = reMdMark.ReplaceAllString(s, "") // as it is read; first as written, for what has a mark in it
-				at = re.FindStringIndex(s)
-			}
-			if at != nil {
-				hits[m.ID] = textHit{File: f, Text: around(s, at[0], at[1])}
+			if found {
 				break
 			}
 			partial = partial || cut
@@ -149,9 +216,25 @@ func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits 
 	return hits, partial, nil
 }
 
+// readSearched reads up to n bytes of a file of m's latest version, cut when there is more; not ok: gone, or a
+// binary one (a NUL near its start). A bad byte in a text is left out, not the whole text.
+func (a *App) readSearched(m *store.Meta, file string, n int) (b []byte, cut, ok bool) {
+	f, err := a.Store.Open(m.ID, m.Version, file)
+	if err != nil {
+		return nil, false, false
+	}
+	defer f.Close()
+	if b, err = io.ReadAll(io.LimitReader(f, int64(n)+1)); err != nil || bytes.IndexByte(b[:min(len(b), searchFirst)], 0) >= 0 {
+		return nil, false, false
+	}
+	cut = len(b) > n
+	return bytes.ToValidUTF8(b[:min(len(b), n)], nil), cut, true
+}
+
 // around is s[i:j] with some words each side.
 func around(s string, i, j int) string {
-	before, after := []rune(s[:i]), []rune(s[j:])
+	// Only what can be shown, not all of a long text
+	before, after := []rune(strings.ToValidUTF8(s[max(0, i-13*utf8.UTFMax):i], "")), []rune(strings.ToValidUTF8(s[j:min(len(s), j+81*utf8.UTFMax)], ""))
 	pre, post := "", ""
 	if len(before) > 12 { // few: a narrow row shows the match
 		before, pre = before[len(before)-12:], "…"

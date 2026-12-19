@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"artitail/internal/store"
 )
@@ -63,9 +64,9 @@ func TestTextSearchAsRead(t *testing.T) {
 		`'></a><p>Tail<b>sca</b>le の<strong>東</strong>京<ruby>都<rt>と</rt></ruby>庁、長い文の途
 	中で折り返す</p><p>End</p><p>Start</p><!-- medlar > medlar -->`}).ID
 	publish(t, app, "", map[string]string{"index.html": "<p>x</p>" + script})
-	md := publish(t, app, "", map[string]string{"a.md": "**認証**の`設定`は[手順書](https://example.com/x)を見る。2*3*4 snake_case"}).ID
-	for q, want := range map[string]string{"tailscale": html, "東京都庁": html, "途中で折り返す": html, "end start": html, "endstart": "", "loquat": "", "quince": "", "medlar": "",
-		"認証の設定は手順書を見る": md, "2*3*4": md, "**認証**": md, "example.com/x": md, "snake_case": md} {
+	md := publish(t, app, "", map[string]string{"a.md": "**認証**の`設定`は[手順書](https://example.com/x)を見る。2*3*4 snake_case ~/x _斜_体 [第一章](https://example.com/a_(b) \"t\")と[付録][ref]。\n"}).ID
+	for q, want := range map[string]string{"tailscale": html, "東京都庁": html, "途中で折り返す": html, "、長い文の": html, "end start": html, "endstart": "", "loquat": "", "quince": "", "medlar": "",
+		"認証の設定は手順書を見る": md, "2*3*4": md, "**認証**": md, "example.com/x": md, "snake_case": md, "~/x": md, "第一章と付録。": md} {
 		hits, partial, err := a.textHits(t.Context(), mustList(t, a), q)
 		n := 1
 		if want == "" {
@@ -89,4 +90,61 @@ func mustList(t *testing.T, a *App) []*store.Meta {
 		t.Fatal(err)
 	}
 	return l
+}
+
+// What a browser reads and the text search did not: labels side by side, a page with a bad byte or an empty
+// <style/> in a picture; and what it doesn't read.
+func TestPageWords(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	pages := map[string]string{
+		"home about":     `<a>Home</a><a>About</a>`,
+		"foo.bar":        `<span>foo</span><span>.bar</span>`,
+		"よみがな":           `<ruby>字<rt>よみがな</rt></ruby>`,
+		"after the mark": strings.Repeat("a ", 400<<10) + "\xff<p>after the mark",
+		"after a style":  `<svg><style/><script/></svg><p>after a style`,
+		"しかし、今日は":        "<p>しかし、\n  今日は",
+		"に「引用」を":         "<p>に\n「引用」\nを",
+	}
+	for q, body := range pages {
+		id := publish(t, app, "", map[string]string{"index.html": body}).ID
+		if hits, _, err := a.textHits(t.Context(), mustList(t, a), q); err != nil || hits[id].File == "" {
+			t.Errorf("%s: %+v %v", q, hits, err)
+		}
+	}
+	publish(t, app, "", map[string]string{"index.html": `<svg><title/></svg><script>let medlar</script><noscript><img src="https://medlar.example"></noscript><iframe><b>medlar</b></iframe><svg><title>x`})
+	if hits, _, _ := a.textHits(t.Context(), mustList(t, a), "medlar"); len(hits) != 0 {
+		t.Errorf("not read on the page: %+v", hits)
+	}
+}
+
+// Files made to be slow aren't: the time to read one grows with its size only.
+func TestSearchHostile(t *testing.T) {
+	const n = 1 << 20
+	q := queryRE(strings.Repeat("か", searchQueryMax))
+	for _, unit := range []string{"](*", "][", "](", "[", "]", "_", "_a", "*", "~", "<", "<a ", "<svg>", "<svg><style/>", "<title>", "</", "<!--", "&", "か "} {
+		x := strings.Repeat(unit, n/len(unit))
+		for _, f := range []string{"a.md", "a.html"} {
+			start := time.Now()
+			for _, read := range readings(f, []byte(x)) {
+				q.FindStringIndex(reSpace.ReplaceAllString(read(), " "))
+			}
+			if d := time.Since(start); d > 5*time.Second {
+				t.Errorf("%s of %q: %v", f, unit, d)
+			}
+		}
+	}
+}
+
+// A few long files don't use up what is read of the others, older ones.
+func TestSearchLongFilesLeaveRoom(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	defer func(m, l int) { searchMax, searchLong = m, l }(searchMax, searchLong)
+	searchMax, searchLong = 2<<20, 1<<20
+	old := publish(t, app, "", map[string]string{"a.md": "medlar"}).ID
+	for range 3 {
+		publish(t, app, "", map[string]string{"a.txt": strings.Repeat("x ", 1<<20)})
+	}
+	if hits, partial, _ := a.textHits(t.Context(), mustList(t, a), "medlar"); hits[old].File == "" || !partial {
+		t.Errorf("%+v partial %v", hits, partial)
+	}
 }
