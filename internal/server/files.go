@@ -108,8 +108,9 @@ func (a *App) FilesHandler() http.Handler {
 				}
 			}
 		}
-		// A page shown goes to the address with its key (not a link's file to save)
-		if q := r.URL.Query(); !own && runs(name) && r.Header.Get("Sec-Fetch-Mode") == "navigate" && !q.Has("render") && !q.Has("source") && !q.Has("download") {
+		// A page shown goes to the address with its key (not a link's file to save). Not in Safari, nor the app: there its
+		// Referer names it, whatever the address it reads a file by (serveStored)
+		if q := r.URL.Query(); !own && runs(name) && r.Header.Get("Sec-Fetch-Mode") == "navigate" && !webKit(r) && !q.Has("source") && !q.Has("download") {
 			to := "/" + id + "~" + pageKey(id) + "/" + ver + "/" + escapePath(name)
 			if r.URL.RawQuery != "" {
 				to += "?" + r.URL.RawQuery
@@ -225,6 +226,12 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 		return
 	}
 	http.ServeContent(w, r, name, time.Time{}, f) // handles Range (needed for AVPlayer seeking)
+}
+
+// webKit: asked for by Safari, or the app's view of a page (every browser on an iPhone is one)
+func webKit(r *http.Request) bool {
+	ua := r.UserAgent()
+	return strings.Contains(ua, "AppleWebKit/") && !strings.Contains(ua, "Chrome/")
 }
 
 // runs: a document that can run script, by its name (HTML, XHTML, XML, SVG)

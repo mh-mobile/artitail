@@ -75,7 +75,7 @@ function typed() { apply(); clearTimeout(typeTimer); typeTimer = setTimeout(() =
 function apply() {
   const raw = folded($("#q").value);
   // "#foo" looks for tags only, "@foo" for the device that first published it
-  const by = /^[#@]/.test(raw) ? raw[0] : "", q = by ? raw.slice(1) : raw;
+  const by = /^[#@]/.test(raw) ? raw[0] : "", q = raw.replace(/^[#@] ?/, "");
   const f = facets || { all: 0, projects: [], no_project: 0, devices: [], tags: [], open: 0, done: 0 };
   spell = new Map(f.projects.map(x => [x.name.toLowerCase(), x.name]));
   if (proj && proj !== NONE) proj = spelled(proj);
@@ -98,7 +98,7 @@ function apply() {
   items = all;
   // Suggestions: tags, or with "@" the devices (picking one sets the device picker)
   const m = new Map((by === "@" ? f.devices : f.tags).map(x => [x.name, x.n]));
-  sugs = raw ? [...m.keys()].filter(k => (by === "@" ? k !== dev : !picked.has(k)) && k.toLowerCase().includes(q))
+  sugs = raw ? [...m.keys()].filter(k => (by === "@" ? k !== dev : !picked.has(k)) && folded(k).includes(q))
     .map(k => [k, m.get(k), by === "@" ? "@" : "#"]) : [];
   $("#tags").hidden = !picked.size;
   $("#tags").replaceChildren(...[...picked].map(tag => {

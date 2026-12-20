@@ -268,11 +268,11 @@ $("#cm-stop").addEventListener("click", async () => {
   cmAgents();
 });
 
-// Done: off the owner's list (until a new version), or back on it. latest: the server refuses it if a newer version came.
+// Done: off the owner's list (until a new version), or back on it. latest: the server refuses it if a newer version came (one is out that isn't shown yet, as another plays).
 $("#vdone").addEventListener("click", () => cur && setDoneOf(cur));
 async function setDoneOf(a) {
   const r = await fetch(`/api/artifacts/${encodeURIComponent(a.id)}/done`, { method: "PATCH", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ done: !a.done, latest: a.version }) }).catch(() => null);
+    body: JSON.stringify({ done: !a.done, latest: !parseHash().v && playing(a) || a.version }) }).catch(() => null);
   if (r?.ok) put((await r.json()).artifact);
   else alert(r ? (await r.text()).trim() || t("エラー {0}", r.status) : t("送れませんでした"));
   load();

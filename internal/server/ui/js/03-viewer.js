@@ -24,9 +24,10 @@ function emptyViewer(text) {
 // The version of a whose video or sound is in hand (begun, and not at its end) when it isn't the latest, else 0: it is
 // shown without being asked for, so it was the latest as it began
 function playing(a) {
-  const m = $("#body video, #body audio"), [id, v] = shown.split("/");
+  const m = player(), [id, v] = shown.split("/");
   return m && id === a.id && +v < a.version && a.versions.some(x => x.version === +v) && (!m.paused || m.currentTime > 1) && !m.ended ? +v : 0;
 }
+let wentTo = ""; // the address show() last ran at
 const shownV = a => parseHash().v || playing(a) || bdHome(a); // the version of a on the screen
 // The latest, when one before it plays on
 function toNewest() {
@@ -42,7 +43,10 @@ function show() {
   if (cur && cur.id !== id) cur = null; // another artifact's: never acted on from this one
   const a = cur;
   if (id && !a && gone !== id) fetchOne(id);
-  const on = a && !want && playing(a); // a newer version came while one plays: that one plays on, the newer said beside it
+  // A newer version came while one plays: that one plays on, the newer said beside it. Not when the address moved (from
+  // /v1 to the latest)
+  const on = a && !want && wentTo === location.hash && playing(a);
+  wentTo = location.hash;
   const ver = a && a.versions.find(x => x.version === (want || on || bdHome(a)));
   // The version asked for is gone (deleted elsewhere): the latest, in place of it in the history
   if (a && want && !ver) {
@@ -154,10 +158,10 @@ function show() {
     // ?keys: ⌥E / ⌥U typed in it come here (keys.js, the "message" in 05-keys.js)
     case "HTML": case "Markdown": v = el("iframe", { src: url + (url.includes("?") ? "&keys" : "?keys"), title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"); break;
     // #t=0.1 makes iOS paint the first frame instead of a black box before play.
-    // Photos and other videos that came with it are under it: the version's entry is one of them, not all there is
+    // Photos and other videos that came with it are under it: the version's entry is one of them, not all there is (its poster isn't one)
     case "動画": {
       const film = f => el("video", { src: fileURL(a.id, ver.version, f) + "#t=0.1", controls: true, playsInline: true, preload: "metadata" });
-      const more = k => ver.files.filter(f => kind(f) === k && f !== ver.entry).sort(byName), films = more("動画"), pics = more("画像");
+      const more = k => ver.files.filter(f => kind(f) === k && f !== ver.entry && !/^(poster|thumb|thumbnail|cover)\.[^/]+$/i.test(f)).sort(byName), films = more("動画"), pics = more("画像");
       v = film(ver.entry);
       if (films.length + pics.length) {
         const main = v;

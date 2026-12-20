@@ -97,6 +97,7 @@ function gallery(srcs, names) {
   g.addEventListener("scroll", mark, { passive: true });
   // heights are known only as photos load, and the stage can change size
   g.addEventListener("load", mark, true);
+  g.addEventListener("loadedmetadata", mark, true); // a video's
   new ResizeObserver(mark).observe(g);
   return el("div", { className: "gwrap" }, g, up, down);
 }

@@ -2,7 +2,7 @@
 const assert = require('assert'), fs = require('fs'), vm = require('vm');
 const src = f => fs.readFileSync('ui/js/' + f, 'utf8'), fn = (f, name) => src(f).match(new RegExp('^function ' + name + '\\([\\s\\S]*?\\n}', 'm'))[0];
 let media = null;
-const ctx = vm.createContext({ shown: 'a/2', $: () => media });
+const ctx = vm.createContext({ shown: 'a/2', player: () => media });
 vm.runInContext(fn('03-viewer.js', 'playing') + fn('15-ink.js', 'inkSelAt') + ';globalThis.f = { playing, inkSelAt }', ctx);
 const { playing, inkSelAt } = ctx.f, a = v => ({ id: 'a', version: v, versions: [1, 2, 3].filter(x => x <= v).map(version => ({ version })) });
 const m = o => { media = { paused: false, ended: false, currentTime: 0, ...o }; };

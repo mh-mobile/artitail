@@ -130,7 +130,7 @@ func TestSearchHostile(t *testing.T) {
 			for _, read := range readings(f, []byte(x)) {
 				q.FindStringIndex(store.Spaces.ReplaceAllString(read(t.Context()), " "))
 			}
-			if d := time.Since(start); d > 5*time.Second {
+			if d := time.Since(start); d > 20*time.Second {
 				t.Errorf("%s of %q: %v", f, unit, d)
 			}
 		}

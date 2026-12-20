@@ -100,6 +100,18 @@ func TestPageKey(t *testing.T) {
 			t.Errorf("%s %s: %d to %q, %s", c.mode, c.path, rec.Code, got, rec.Header().Get("Cache-Control"))
 		}
 	}
+	// Safari and the app name the page in the Referer: shown as it is, so what it reads by a whole address (/<id>/…) is
+	// read too
+	for ua, want := range map[string]int{
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148":         200,
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15": 200,
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36": 302,
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:150.0) Gecko/20100101 Firefox/150.0":                                  302,
+	} {
+		if rec := do(files, "GET", "/"+m.ID+"/v1/index.html", "", "Sec-Fetch-Mode", "navigate", "User-Agent", ua); rec.Code != want {
+			t.Errorf("%s: %d", ua, rec.Code)
+		}
+	}
 	// A page another one's link leads to doesn't learn where from
 	if p := do(files, "GET", k+"/v1/index.html", "").Header().Get("Referrer-Policy"); p != "no-referrer" {
 		t.Errorf("Referrer-Policy %q", p)
