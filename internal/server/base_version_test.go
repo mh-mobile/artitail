@@ -103,6 +103,20 @@ func TestRequestIDOverMCPAndHTTP(t *testing.T) {
 	if m, _ := a.Store.Get(v1.ID); m.Version != 2 {
 		t.Errorf("v%d", m.Version)
 	}
+	// The same id with other contents is another publish: refused, not answered as if it were made
+	if text, isErr := call(t, cs, "publish_artifact", map[string]any{"title": "t", "project": "", "request_id": "a", "files": []map[string]any{{"path": "index.html", "content": "other"}}}); !isErr || !strings.Contains(text, v1.ID+" v1 with other contents") {
+		t.Errorf("MCP, a with another page: %v %s", isErr, text)
+	}
+	for name, c := range map[string][2]map[string]string{"file": {{"title": "one"}, {"index.html": "2"}}, "title": {{"title": "two"}, {"index.html": "1"}}, "name": {{"title": "one"}, {"a.html": "1"}}} {
+		b, ct := multipartBody(t, map[string]string{"title": "one"}, map[string]string{"index.html": "1"})
+		if rec := post(app, b, ct, "Idempotency-Key", "k-"+name); rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		b, ct = multipartBody(t, c[0], c[1])
+		if rec := post(app, b, ct, "Idempotency-Key", "k-"+name); rec.Code != 400 || !strings.Contains(rec.Body.String(), "with other contents") {
+			t.Errorf("HTTP, another %s: %d %s", name, rec.Code, rec.Body)
+		}
+	}
 	// A key that made a new artifact, sent again with another's id: refused, not that artifact's answer
 	b, ct := multipartBody(t, map[string]string{"title": "new"}, map[string]string{"index.html": "z"})
 	if rec := post(app, b, ct, "Idempotency-Key", "c"); rec.Code != 200 {

@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -127,7 +128,7 @@ func TestSearchHostile(t *testing.T) {
 		for _, f := range []string{"a.md", "a.html"} {
 			start := time.Now()
 			for _, read := range readings(f, []byte(x)) {
-				q.FindStringIndex(reSpace.ReplaceAllString(read(t.Context()), " "))
+				q.FindStringIndex(store.Spaces.ReplaceAllString(read(t.Context()), " "))
 			}
 			if d := time.Since(start); d > 5*time.Second {
 				t.Errorf("%s of %q: %v", f, unit, d)
@@ -168,5 +169,26 @@ func TestSearchSlowPage(t *testing.T) {
 	hits, partial, err := a.textHits(t.Context(), mustList(t, a), "medlar")
 	if d := time.Since(start); hits[old].File == "" || !partial || err != nil || d > 2500*time.Millisecond {
 		t.Errorf("%+v partial %v %v in %v", hits, partial, err, d)
+	}
+}
+
+// Words are found however they are spaced: the full-width space a Japanese keyboard types, &nbsp;, two of them.
+func TestSearchSpaces(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	b, ct := multipartBody(t, map[string]string{"title": "Claude Code", "tags": "my　tag"}, map[string]string{"index.html": "<p>東京　タワー 100&nbsp;km</p>"})
+	if rec := post(app, b, ct); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	publish(t, app, "", map[string]string{"index.html": "x"})
+	cs := mcpClient(t, a)
+	for _, q := range []string{"Claude Code", "claude　code", "Claude  Code ", "東京 タワー", "東京　タワー", "100 km", "100　km", "#my tag", "#　my　tag"} {
+		var got struct{ Total int }
+		json.Unmarshal(do(app, "GET", "/api/artifacts?limit=9&q="+url.QueryEscape(q), "").Body.Bytes(), &got)
+		if got.Total != 1 {
+			t.Errorf("%q: %d", q, got.Total)
+		}
+	}
+	if text, isErr := call(t, cs, "list_artifacts", map[string]any{"query": "claude　code"}); isErr || strings.Count(text, `"id"`) != 1 {
+		t.Errorf("list_artifacts: %s", text)
 	}
 }

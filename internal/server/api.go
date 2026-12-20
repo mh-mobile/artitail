@@ -2,6 +2,8 @@ package server
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"mime"
@@ -68,10 +70,12 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	owner, asked := a.isOwner(r), []string(nil)
 	// The owner publishing from the page or the app has seen it; from a terminal (curl, an agent), not
 	in.Seen = owner && (r.Header.Get("Sec-Fetch-Site") == "same-origin" || r.Header.Get(appHeader) != "")
+	sum := sha256.New() // of the files and fields (aside's left out)
 	m, err := a.Store.Publish(&in, func(put func(string, io.Reader) error) error {
 		for {
 			p, err := mr.NextPart()
 			if err == io.EOF {
+				in.RequestSum = hex.EncodeToString(sum.Sum(nil))
 				return nil
 			} else if err != nil {
 				return err
@@ -79,14 +83,19 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 			// Part.FileName() strips directories, so read the raw parameter.
 			_, params, _ := mime.ParseMediaType(p.Header.Get("Content-Disposition"))
 			if fn := params["filename"]; fn != "" {
-				if err := put(fn, p); err != nil {
+				file := sha256.New()
+				if err := put(fn, io.TeeReader(p, file)); err != nil {
 					return err
 				}
+				fmt.Fprintf(sum, "file %q %x\n", fn, file.Sum(nil))
 				continue
 			}
 			v, err := io.ReadAll(io.LimitReader(p, 64<<10+1))
 			if err != nil { // what was read is cut short: never saved as if whole
 				return fmt.Errorf("field %q: %w", p.FormName(), err)
+			}
+			if !slices.Contains(aside, p.FormName()) {
+				fmt.Fprintf(sum, "%q %q\n", p.FormName(), v)
 			}
 			if len(v) > 64<<10 { // cut, it could end mid-character and drop the rest unseen
 				return fmt.Errorf("field %q is too long (64 KB at most)", p.FormName())

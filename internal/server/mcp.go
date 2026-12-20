@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -753,6 +754,21 @@ func dropped(m *store.Meta) (out []string) {
 	return out
 }
 
+// aside: the fields an agent may leave out or word otherwise as it makes a call again: not what is published
+// (store.Meta.RequestSum).
+var aside = []string{"request_id", "base_version", "change_note", "resolves"}
+
+// argsSum is a hash of what a call publishes: its tool and arguments, but aside's, in whatever order their keys come.
+func argsSum(req *mcp.CallToolRequest) string {
+	var v map[string]any
+	json.Unmarshal(req.Params.Arguments, &v)
+	for _, k := range aside {
+		delete(v, k)
+	}
+	b, _ := json.Marshal([]any{req.Params.Name, v})
+	return fmt.Sprintf("%x", sha256.Sum256(b))
+}
+
 // mcpPublish publishes what add puts as a version, for publish_artifact, patch_artifact and edit_board; size is about how
 // many bytes it puts. add may change meta (it runs after Publish's request_id check, before the version is made).
 func (a *App) mcpPublish(req *mcp.CallToolRequest, in PublishIn, size int64, add func(meta *store.Meta, put func(string, io.Reader) error) error) (PublishOut, error) {
@@ -762,7 +778,7 @@ func (a *App) mcpPublish(req *mcp.CallToolRequest, in PublishIn, size int64, add
 	if free, ok := store.FreeSpace(a.Store.Dir()); ok && free-size < mcpSpare {
 		return PublishOut{}, errDiskFull
 	}
-	meta := &store.Meta{ChangeNote: in.ChangeNote, ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown", KeepFiles: in.KeepFiles, BaseVersion: in.BaseVersion, RequestID: in.RequestID, Related: in.Related}
+	meta := &store.Meta{ChangeNote: in.ChangeNote, ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown", KeepFiles: in.KeepFiles, BaseVersion: in.BaseVersion, RequestID: in.RequestID, RequestSum: argsSum(req), Related: in.Related}
 	meta.Creator, meta.Bot = caller(req) // a bot's new version only of its own: Publish checks
 	if req.Extra != nil && req.Extra.Header != nil {
 		meta.CreatedBy = req.Extra.Header.Get(whoHeader) // set by the /mcp wrapper, per request

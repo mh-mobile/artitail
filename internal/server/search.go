@@ -38,8 +38,6 @@ var searchMax, searchLong = 256 << 20, 256 << 20
 // attributes), and only two searches run at once. What is left is said not to be read (partial).
 var searchPageTime, searchTime = time.Second, 20 * time.Second
 
-var reSpace = regexp.MustCompile(`\s+`)
-
 func tagSet(s string) map[string]bool {
 	m := map[string]bool{}
 	for _, t := range strings.Fields(s) {
@@ -155,7 +153,7 @@ func queryRE(q string) *regexp.Regexp {
 	cjk := func(r rune) bool { // their punctuation too
 		return unicode.Is(unicode.Han, r) || r >= 0x3000 && r <= 0x30FF || r >= 0xFF00 && r <= 0xFFEF
 	}
-	for _, r := range reSpace.ReplaceAllString(q, " ") {
+	for _, r := range store.Spaces.ReplaceAllString(q, " ") {
 		if last != ' ' && r != ' ' && (cjk(last) || cjk(r)) {
 			s.WriteString(" ?")
 		}
@@ -211,7 +209,7 @@ func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits 
 			found := false
 			for _, read := range readings(f, b) {
 				slow, done := context.WithTimeout(ctx, searchPageTime)
-				s := reSpace.ReplaceAllString(read(slow), " ")
+				s := store.Spaces.ReplaceAllString(read(slow), " ")
 				cut = cut || slow.Err() != nil
 				done()
 				if at := re.FindStringIndex(s); at != nil {

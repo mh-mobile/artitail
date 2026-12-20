@@ -64,10 +64,11 @@ func parseListQuery(r *http.Request) listQuery {
 
 // scoped splits the search: "#" looks at tags only, "@" at the device, else the text
 func (q listQuery) scoped() (by byte, text string) {
-	if q.Q != "" && (q.Q[0] == '#' || q.Q[0] == '@') {
-		return q.Q[0], strings.ToLower(strings.TrimSpace(q.Q[1:]))
+	t := store.Fold(q.Q)
+	if t != "" && (t[0] == '#' || t[0] == '@') {
+		return t[0], strings.TrimSpace(t[1:])
 	}
-	return 0, strings.ToLower(q.Q)
+	return 0, t
 }
 
 // textSearch: the files' text is searched too (two characters or more, not a tag or device search)
@@ -119,11 +120,11 @@ func (q listQuery) matches(m *store.Meta) bool {
 	}
 	switch by {
 	case '#':
-		return slices.ContainsFunc(m.Tags, func(tag string) bool { return strings.Contains(strings.ToLower(tag), t) })
+		return slices.ContainsFunc(m.Tags, func(tag string) bool { return strings.Contains(store.Fold(tag), t) })
 	case '@':
-		return strings.Contains(strings.ToLower(m.Versions[0].CreatedBy), t)
+		return strings.Contains(store.Fold(m.Versions[0].CreatedBy), t)
 	}
-	return strings.Contains(strings.ToLower(strings.Join([]string{m.Title, m.Description, strings.Join(m.Tags, " "), kindWords(m.Entry), m.Entry, m.Project}, "\n")), t)
+	return strings.Contains(store.Fold(strings.Join([]string{m.Title, m.Description, strings.Join(m.Tags, " "), kindWords(m.Entry), m.Entry, m.Project}, "\x00")), t)
 }
 
 // inStatus: done or not as asked. A search finds both (what was finished is still looked for), unless it's of the

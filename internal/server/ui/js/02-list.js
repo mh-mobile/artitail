@@ -24,6 +24,8 @@ function projBadge(p) {
   b.setAttribute("aria-hidden", "true");
   return b;
 }
+// As the server compares what is searched (store.Fold): any case, a full-width space as any other
+const folded = s => s.toLowerCase().replace(/\s+/g, " ").trim();
 // Names differing only in case are one project, as the server finds them (?project=)
 const inProj = a => !proj || (proj === NONE ? !a.project : (a.project || "").toLowerCase() === proj.toLowerCase());
 const inDev = a => !dev || a.device === dev;
@@ -33,9 +35,9 @@ const follow = a => {
   const r = a && brief(a);
   if (!r) return;
   if ([...picked].some(tag => !(r.tags || []).includes(tag))) picked.clear();
-  const raw = $("#q").value.trim().toLowerCase(), by = raw[0], q = raw.replace(/^[#@]/, ""); // as list.go's matches
+  const raw = folded($("#q").value), by = raw[0], q = raw.replace(/^[#@] ?/, ""); // as list.go's matches
   const fields = by === "#" ? r.tags || [] : by === "@" ? [r.device] : [r.title, r.description, ...(r.tags || []), r.project, r.entry];
-  if (q && !fields.join("\n").toLowerCase().includes(q)) $("#q").value = "";
+  if (q && !fields.some(f => folded(f || "").includes(q))) $("#q").value = "";
   if (!inDev(r)) { dev = r.device || ""; try { localStorage.setItem("artitail.device", dev); } catch {} }
   if (!inProj(r)) { proj = r.project || NONE; try { localStorage.setItem("artitail.project", proj); } catch {} }
   if (!!r.done !== done) done = !!r.done;
@@ -71,7 +73,7 @@ let typeTimer = 0;
 function typed() { apply(); clearTimeout(typeTimer); typeTimer = setTimeout(() => load(true), 300); }
 // Shows what's read: the pickers, the suggestions and the rows (nothing is asked of the server here)
 function apply() {
-  const raw = $("#q").value.trim().toLowerCase();
+  const raw = folded($("#q").value);
   // "#foo" looks for tags only, "@foo" for the device that first published it
   const by = /^[#@]/.test(raw) ? raw[0] : "", q = by ? raw.slice(1) : raw;
   const f = facets || { all: 0, projects: [], no_project: 0, devices: [], tags: [], open: 0, done: 0 };
@@ -134,7 +136,7 @@ async function load(fresh) {
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
     filesURL = j.files_url; all = j.artifacts.map(readHere); next = j.next || ""; total = j.total; facets = j.facets;
-    hits = new Map(Object.entries(j.hits || {})); hitQ = q.toLowerCase();
+    hits = new Map(Object.entries(j.hits || {})); hitQ = folded(q);
     loaded = true; $("#ver-app").textContent = j.version || "";
     kindColors = j.colors || {}; paintKinds();
     if (all.some(x => x.id === gone)) gone = ""; // back (a backup read in): it opens again
@@ -316,7 +318,7 @@ function render() {
     ...sugs.map(sg => el("li", { className: "sug" }, el("button", { onclick: () => pickSug(sg) },
       el("span", { className: "h", textContent: sg[2] }), el("span", { textContent: sg[0] }), el("span", { className: "n", textContent: sg[1] })))));
   let g = "";
-  const hq = hitQ === $("#q").value.trim().toLowerCase() ? hitQ : "";
+  const hq = hitQ === folded($("#q").value) ? hitQ : "";
   for (const a of items) { // server sorts newest first, so groups come out in order
     if (group(a.updated) !== g) rows.push(el("li", { className: "group", textContent: g = group(a.updated) }));
     rows.push(el("li", {}, el("a", { href: "#" + a.id },

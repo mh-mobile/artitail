@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -73,6 +74,8 @@ type Meta struct {
 	// RequestID: the caller's id for this publish (MCP request_id, HTTP Idempotency-Key); the same again, from
 	// the same device, gets the first one's result (a retry after a lost answer). Never stored
 	RequestID string `json:"-"`
+	// RequestSum: a hash of what the request sends: the same id with other contents is another publish, not a retry
+	RequestSum string `json:"-"`
 	// IDLater: ID comes with the files (HTTP's multipart), so a request id is matched only once they are read
 	IDLater bool `json:"-"`
 	// Unseen: the first version published that the owner hasn't seen; unread while the latest is it or newer
@@ -239,16 +242,17 @@ type Store struct {
 
 type reqDone struct {
 	asked, id string // the id the publish named ("": a new artifact), and the artifact it made a version of
+	sum       string // its RequestSum
 	v         int
 	at        time.Time
 }
 
 var reqKeep = 24 * time.Hour
 
-// ErrRequestReused: a request id sent again with another artifact's id (or a new one's).
+// ErrRequestReused: a request id sent again with another artifact's id (or a new one's), or other contents.
 var ErrRequestReused = errors.New("request_id was used for another publish: send a new one for each publish")
 
-// errLater: a request id known, sent with an id not known yet (HTTP sends it with the files): decided then.
+// errLater: a request id known, sent with an id and contents not known yet (HTTP's are in its body): decided then.
 var errLater = errors.New("later")
 
 // replayed is the result of the publish in.RequestID named before, if it was done (ok); under s.mu.
@@ -264,10 +268,10 @@ func (s *Store) replayed(in *Meta, early bool) (m *Meta, ok bool, err error) {
 	if !done || time.Since(d.at) >= reqKeep {
 		return nil, false, nil
 	}
-	if d.asked != in.ID || early && in.IDLater {
-		if early {
-			return nil, false, errLater
-		}
+	if early && (in.IDLater || d.asked != in.ID) {
+		return nil, false, errLater
+	}
+	if d.asked != in.ID {
 		return nil, true, ErrRequestReused
 	}
 	if m, err = s.get(d.id); err != nil {
@@ -279,6 +283,9 @@ func (s *Store) replayed(in *Meta, early bool) (m *Meta, ok bool, err error) {
 	i := slices.IndexFunc(m.Versions, func(x VersionInfo) bool { return x.Version == d.v })
 	if i < 0 {
 		return nil, false, nil
+	}
+	if d.sum != in.RequestSum { // answered with the first one's, this one would be lost and said to be published
+		return nil, true, fmt.Errorf("%w. Nothing was published now: that one made %s v%d with other contents", ErrRequestReused, d.id, d.v)
 	}
 	// As it was then: what a publish answers (dropped, resolved) is read from its version and the one before
 	v := m.Versions[i]
@@ -300,7 +307,7 @@ func (s *Store) done(in, m *Meta) {
 			delete(s.reqs, k)
 		}
 	}
-	s.reqs[in.Creator+"\x00"+in.RequestID] = reqDone{in.ID, m.ID, m.Version, now}
+	s.reqs[in.Creator+"\x00"+in.RequestID] = reqDone{in.ID, m.ID, in.RequestSum, m.Version, now}
 }
 
 // Dir is the data folder.
@@ -1204,13 +1211,19 @@ func (s *Store) InArtifact(id string, v int, f func()) {
 
 func (s *Store) Get(id string) (*Meta, error) { return s.get(id) }
 
+// Spaces: one or more, the full-width one a Japanese keyboard types and &nbsp; too (\s is ASCII's only).
+var Spaces = regexp.MustCompile(`[\s\p{Z}]+`)
+
+// Fold is s as a search compares it: in any case, however its words are spaced.
+func Fold(s string) string { return strings.ToLower(Spaces.ReplaceAllString(s, " ")) }
+
 // List returns artifacts newest first, filtered by a substring query and/or tag.
 func (s *Store) List(q, tag, project string) ([]*Meta, error) {
 	ents, err := os.ReadDir(s.dir)
 	if err != nil {
 		return nil, err
 	}
-	q = strings.ToLower(q)
+	q = strings.TrimSpace(Fold(q))
 	out := []*Meta{}
 	for _, e := range ents {
 		m, err := s.get(e.Name())
@@ -1220,7 +1233,7 @@ func (s *Store) List(q, tag, project string) ([]*Meta, error) {
 		if tag != "" && !slices.Contains(m.Tags, tag) || project != "" && !strings.EqualFold(m.Project, project) {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(m.Title+"\n"+m.Description+"\n"+strings.Join(m.Tags, " ")+"\n"+m.Entry+"\n"+m.Project), q) {
+		if q != "" && !strings.Contains(Fold(strings.Join([]string{m.Title, m.Description, strings.Join(m.Tags, " "), m.Entry, m.Project}, "\x00")), q) {
 			continue
 		}
 		out = append(out, m)

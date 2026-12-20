@@ -257,12 +257,13 @@ func TestEditBoard(t *testing.T) {
 		return string(b)
 	}
 	ops := func(o ...map[string]any) []map[string]any { return o }
-	out, e := edit(map[string]any{"base_version": 1, "request_id": "r1", "ops": ops(
+	first := map[string]any{"base_version": 1, "request_id": "r1", "ops": ops(
 		map[string]any{"op": "add_node", "node": map[string]any{"id": "c", "type": "text", "text": "c<d", "x": 10.4, "y": 20.6}},
 		map[string]any{"op": "update_node", "id": "a", "set": map[string]any{"text": "new", "label": nil, "x": 5.5}},
 		map[string]any{"op": "add_edge", "edge": map[string]any{"fromNode": "c", "toNode": "a", "label": "l"}},
 		map[string]any{"op": "delete_node", "id": "b"},
-	)})
+	)}
+	out, e := edit(first)
 	if e != "" || out.Version != 2 {
 		t.Fatalf("edit: %+v %s", out, e)
 	}
@@ -296,8 +297,12 @@ func TestEditBoard(t *testing.T) {
 		f.Close()
 		t.Error("v2 kept the handwriting its board no longer shows")
 	}
-	if again, e := edit(map[string]any{"base_version": 1, "request_id": "r1", "ops": ops(map[string]any{"op": "delete_node", "id": "b"})}); e != "" || again.Version != 2 {
+	if again, e := edit(first); e != "" || again.Version != 2 {
 		t.Errorf("retry: %+v %s", again, e)
+	}
+	// Its id with other ops isn't a retry: not answered as if they were made
+	if _, e := edit(map[string]any{"base_version": 1, "request_id": "r1", "ops": ops(map[string]any{"op": "delete_node", "id": "b"})}); !strings.Contains(e, m.ID+" v2 with other contents") {
+		t.Errorf("r1 with other ops: %q", e)
 	}
 	eid := got.Edges[0]["id"].(string)
 	for _, c := range []struct {
