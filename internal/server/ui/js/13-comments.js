@@ -89,7 +89,7 @@ function cmAct(c, method, body) {
 }
 // The version and moment a comment is about: open that version, then jump once its video is ready.
 function seekTo(id, v, at) {
-  const go = () => { const vid = player(); if (!vid) return; const s = () => { vid.currentTime = at; }; vid.readyState >= 1 ? s() : vid.addEventListener("loadedmetadata", s, { once: true }); };
+  const go = () => { const vid = entryPlayer(); if (!vid) return; const s = () => { vid.currentTime = at; }; vid.readyState >= 1 ? s() : vid.addEventListener("loadedmetadata", s, { once: true }); };
   const { id: hid, v: hv } = parseHash();
   if (hid === id && (cur && shownV(cur)) === v) return go();
   location.hash = `${id}/v${v}`;
@@ -269,10 +269,11 @@ $("#cm-stop").addEventListener("click", async () => {
 });
 
 // Done: off the owner's list (until a new version), or back on it. latest: the server refuses it if a newer version came (one is out that isn't shown yet, as another plays).
+const upTo = a => !parseHash().v && playing(a) || a.version;
 $("#vdone").addEventListener("click", () => cur && setDoneOf(cur));
-async function setDoneOf(a) {
+async function setDoneOf(a, latest = upTo(a)) {
   const r = await fetch(`/api/artifacts/${encodeURIComponent(a.id)}/done`, { method: "PATCH", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ done: !a.done, latest: !parseHash().v && playing(a) || a.version }) }).catch(() => null);
+    body: JSON.stringify({ done: !a.done, latest }) }).catch(() => null);
   if (r?.ok) put((await r.json()).artifact);
   else alert(r ? (await r.text()).trim() || t("エラー {0}", r.status) : t("送れませんでした"));
   load();

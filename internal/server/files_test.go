@@ -112,6 +112,10 @@ func TestPageKey(t *testing.T) {
 			t.Errorf("%s: %d", ua, rec.Code)
 		}
 	}
+	if rec := do(files, "GET", "/"+m.ID+"/v1/index.html", "", "Sec-Fetch-Mode", "navigate", "User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+		"Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8"); rec.Code != 302 {
+		t.Errorf("Chrome's device mode: %d", rec.Code)
+	}
 	// A page another one's link leads to doesn't learn where from
 	if p := do(files, "GET", k+"/v1/index.html", "").Header().Get("Referrer-Policy"); p != "no-referrer" {
 		t.Errorf("Referrer-Policy %q", p)

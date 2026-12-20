@@ -44,9 +44,9 @@ addEventListener("focus", () => { if (cur?.unread) show(); }); // looked at agai
 // isn't read again. False: not now
 function doneKey(key) {
   if (cur?.id !== parseHash().id || !aiSt?.owner) return false;
-  const a = cur, i = items.findIndex(x => x.id === a.id), on = key === "u" || !a.done;
+  const a = cur, i = items.findIndex(x => x.id === a.id), on = key === "u" || !a.done, seen = upTo(a); // before the address moves
   if (on) location.hash = (i < 0 ? null : items[i + 1] ?? items[i - 1])?.id ?? "";
-  key === "e" ? setDoneOf(a) : markUnread(a);
+  key === "e" ? setDoneOf(a, seen) : markUnread(a);
   return true;
 }
 $("#unr").addEventListener("click", () => { $("#morem").hidePopover(); doneKey("u"); });

@@ -161,7 +161,8 @@ function show() {
     // Photos and other videos that came with it are under it: the version's entry is one of them, not all there is (its poster isn't one)
     case "動画": {
       const film = f => el("video", { src: fileURL(a.id, ver.version, f) + "#t=0.1", controls: true, playsInline: true, preload: "metadata" });
-      const more = k => ver.files.filter(f => kind(f) === k && f !== ver.entry && !/^(poster|thumb|thumbnail|cover)\.[^/]+$/i.test(f)).sort(byName), films = more("動画"), pics = more("画像");
+      const more = k => ver.files.filter(f => kind(f) === k && f !== ver.entry).sort(byName), films = more("動画");
+      const pics = more("画像").filter(f => !/^(poster|thumb|thumbnail|cover)\.[^/]+$/i.test(f));
       v = film(ver.entry);
       if (films.length + pics.length) {
         const main = v;

@@ -29,7 +29,8 @@ $("#set-ask").addEventListener("change", async e => {
 let lastPlayed = null; // of several, the one begun last
 document.addEventListener("play", e => { lastPlayed = e.target; }, true);
 const player = () => lastPlayed?.closest("#body") ? lastPlayed : $("#body video, #body audio"); // or of the sound
-const videoAt = () => { const v = player(); return v && v.readyState >= 1 && isFinite(v.duration) ? Math.max(0, Math.min(v.currentTime, v.duration - 0.25)) : null; };
+const entryPlayer = () => $("#body video, #body audio"); // the version's entry, the first: what a moment is of
+const videoAt = () => { const v = player(); return v && v === entryPlayer() && v.readyState >= 1 && isFinite(v.duration) ? Math.max(0, Math.min(v.currentTime, v.duration - 0.25)) : null; };
 const mmss = t => { t = Math.floor(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = String(t % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`; };
 function aiPlace() {
   const at = videoAt();

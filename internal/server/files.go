@@ -228,10 +228,11 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 	http.ServeContent(w, r, name, time.Time{}, f) // handles Range (needed for AVPlayer seeking)
 }
 
-// webKit: asked for by Safari, or the app's view of a page (every browser on an iPhone is one)
+// webKit: asked for by Safari, or the app's view of a page (every browser on an iPhone is one). Chrome made to say it is
+// an iPhone's (its device mode) still asks for APNG by name
 func webKit(r *http.Request) bool {
 	ua := r.UserAgent()
-	return strings.Contains(ua, "AppleWebKit/") && !strings.Contains(ua, "Chrome/")
+	return strings.Contains(ua, "AppleWebKit/") && !strings.Contains(ua, "Chrome/") && !strings.Contains(r.Header.Get("Accept"), "image/apng")
 }
 
 // runs: a document that can run script, by its name (HTML, XHTML, XML, SVG)
