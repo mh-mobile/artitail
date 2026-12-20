@@ -1985,6 +1985,9 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(try await sharedText(NSItemProvider(item: "選んだ文" as NSString, typeIdentifier: id)) == "選んだ文")
     #expect(try await sharedText(NSItemProvider(item: Data("選んだ文".utf8) as NSData, typeIdentifier: UTType.utf8PlainText.identifier)) == "選んだ文")
     #expect(try await sharedText(NSItemProvider(item: NSAttributedString(string: "選んだ文"), typeIdentifier: id)) == "選んだ文")
+    for e in [String.Encoding.utf16, .utf16LittleEndian] { // with its order said, and not
+        #expect(try await sharedText(NSItemProvider(item: "選んだ文".data(using: e)! as NSData, typeIdentifier: UTType.utf16PlainText.identifier)) == "選んだ文")
+    }
     #expect(try await sharedText(NSItemProvider(object: URL(string: "https://example.com")! as NSURL)) == nil) // a link: read as one
 }
 
@@ -1995,6 +1998,7 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(offline(NSError(domain: AVFoundationErrorDomain, code: -11800, userInfo: [NSUnderlyingErrorKey: lost])))
     #expect(!offline(NSError(domain: AVFoundationErrorDomain, code: AVError.fileFormatNotRecognized.rawValue, userInfo: [NSUnderlyingErrorKey: NSError(domain: NSOSStatusErrorDomain, code: -12847)])))
     #expect(!offline(nil))
+    #expect(!offline(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))) // an answer: it isn't there
 }
 
 /// A version played, or paused part way, stays when a newer one comes; one not begun, ended or let go doesn't
@@ -2021,4 +2025,15 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     head.version = 1
     await player.seek(to: CMTime(seconds: 10, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     #expect(head.held(in: try versions(2)) == nil, "ended")
+    head.asked = true
+    #expect(head.held(in: try versions(2)) == 1, "a comment about it is being written")
+    head.asked = false
+    let bad = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).wav")
+    defer { try? FileManager.default.removeItem(at: bad) }
+    try Data("no sound".utf8).write(to: bad)
+    let broken = AVPlayer(url: bad)
+    head.player = broken
+    broken.play()
+    for _ in 0..<100 where broken.currentItem?.status != .failed { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(head.held(in: try versions(2)) == nil, "can't be played")
 }

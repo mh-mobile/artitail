@@ -5,10 +5,13 @@ import SwiftUI
 @MainActor @Observable final class Playhead {
     @ObservationIgnored weak var player: AVPlayer?
     var version = 0 // whose player it is; 0: let go
+    var asked = false // a comment or a question about it is being written: it stays, whatever it does
 
     /// The version playing, or paused part way, when the latest is another: it plays on, the newer said beside it
     func held(in a: Artifact) -> Int? {
         guard version > 0, version < a.version, a.versions.contains(where: { $0.version == version }), let p = player else { return nil }
+        if asked { return version }
+        if p.currentItem?.status == .failed, !offline(p.currentItem?.error) { return nil } // it can't be played: the newer one may
         let at = p.currentTime().seconds, end = p.currentItem?.duration.seconds ?? .nan
         return p.timeControlStatus != .paused || at > 1 && !(at >= end - 0.5) ? version : nil
     }

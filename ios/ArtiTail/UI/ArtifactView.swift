@@ -27,8 +27,14 @@ struct ArtifactView: View {
             if let a = library.details[id], let files = library.filesURL, let ver = a.at(version ?? playhead.held(in: a) ?? home(a)) {
                 // The description over the page, as a bar the page scrolls under
                 Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick, open: { select($0) }) { version = nil }
-                    .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, newest: version == nil && ver.version < home(a) ? { playhead.version = 0 } : nil, select: select) } }
+                    .environment(\.openURL, OpenURLAction { u in // a board's link to another artifact: as a page's
+                        guard let other = Row.led(u, from: a.id, files: files, app: library.api.base) else { return .systemAction }
+                        select(other)
+                        return .handled
+                    })
+                    .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, newest: behind(a, ver) ? { playhead.version = 0 } : nil, select: select) } }
                     .onChange(of: ver.version, initial: true) { _, v in playhead.version = v }
+                    .onChange(of: showComments || asking) { _, on in playhead.asked = on }
                     .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
                     // the latest, shown: read. Not while the app isn't looked at (a video playing, locked): the
                     // 30 s refresh brings a new version in
@@ -69,7 +75,7 @@ struct ArtifactView: View {
                 .sheet(isPresented: $editing) { EditSheet(artifact: a) }
                 .sheet(isPresented: $diffing) { DiffView(id: a.id, version: ver.version) }
                 .adding($add, versionOf: VersionTarget(id: a.id, title: a.title), project: a.project) { added in
-                    if added.id == a.id { version = home(added) == added.version ? nil : added.version } else { select(added.id) } // its new version (pinned: a page over a draft's board), or a new one
+                    if added.id == a.id { playhead.version = 0; version = home(added) == added.version ? nil : added.version } else { select(added.id) } // its new version (pinned: a page over a draft's board), or a new one
                 }
                 .confirmationDialog("「\(a.title)」を削除しますか？", isPresented: $askDelete, titleVisibility: .visible) {
                     if a.versions.count > 1 {
@@ -200,7 +206,7 @@ struct ArtifactView: View {
                 }
                 if library.isOwner { // off the list until a new version (the list's 完了 shows it), or back
                     let on = a.done == true
-                    Button { run { try await library.markDone(a.id, latest: a.version, done: !on) } } label: {
+                    Button { run { try await library.markDone(a.id, latest: behind(a, ver) ? ver.version : a.version, done: !on) } } label: {
                         Label(on ? "完了を外す" : "完了にする", systemImage: on ? "arrow.uturn.backward.circle" : "checkmark.circle")
                     }
                 }
@@ -210,6 +216,9 @@ struct ArtifactView: View {
             }
         }
     }
+
+    /// An older version is shown as it plays on, the latest not seen yet (Playhead.held)
+    private func behind(_ a: Artifact, _ ver: VersionInfo) -> Bool { version == nil && ver.version < home(a) }
 
     private func run(_ f: @escaping () async throws -> Void) {
         Task {
@@ -340,9 +349,9 @@ private struct Content: View {
 }
 
 extension Content {
-    /// Photos and videos that came with the version's video: under it, as it is only one of them
+    /// Photos and videos that came with the version's video: under it, as it is only one of them (its poster isn't)
     var others: [String] {
-        ver.files.filter { $0 != ver.entry && (Kind(of: $0) == .video || Kind(of: $0) == .image && !$0.lowercased().hasSuffix(".svg")) }.sorted(by: byStem)
+        ver.files.filter { $0 != ver.entry && $0.wholeMatch(of: /(poster|thumb|thumbnail|cover)\.[^\/]+/.ignoresCase()) == nil && (Kind(of: $0) == .video || Kind(of: $0) == .image && !$0.lowercased().hasSuffix(".svg")) }.sorted(by: byStem)
     }
 
     func page(_ url: URL) -> some View {
@@ -376,7 +385,7 @@ private struct Photos: View {
     var body: some View {
         ScrollView {
             ForEach(films.indices, id: \.self) { i in
-                VideoView(url: films[i], playhead: i == 0 ? playhead : Playhead())
+                VideoView(url: films[i], playhead: playhead, lead: i == 0)
                     .containerRelativeFrame(.vertical) { h, _ in h * 0.6 }
             }
             LazyVStack(spacing: 8) {

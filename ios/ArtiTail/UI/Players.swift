@@ -29,6 +29,10 @@ struct WebView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = said == nil ? .nonPersistent() : .default()
         config.allowsInlineMediaPlayback = true
+        if leads != nil { // when the reader last pressed something in it (a press a script makes isn't one), where the page can't change it
+            config.userContentController.addUserScript(WKUserScript(source: "var pressed = 0; addEventListener('click', e => { if (e.isTrusted) pressed = Date.now() }, true)",
+                                                                    injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient))
+        }
         if said != nil { config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "artitail") }
         let v = said == nil ? WKWebView(frame: .zero, configuration: config) : AppPage(frame: .zero, configuration: config)
         if said != nil { v.isOpaque = false; v.backgroundColor = .clear; v.scrollView.backgroundColor = .clear } // no white till the page draws (dark mode)
@@ -161,7 +165,9 @@ struct WebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let u = action.request.url else { return .cancel }
             if action.targetFrame?.isMainFrame != false, let other = leads?(u) {
-                if action.navigationType == .linkActivated { open(other) } // a page's script doesn't take the screen away
+                // A link, or a button whose script goes there; a page doesn't take the screen away by itself
+                let pressed = try? await webView.evaluateJavaScript("Date.now() - pressed < 2000", in: action.sourceFrame, contentWorld: .defaultClient)
+                if pressed as? Bool == true { open(other) }
                 return .cancel
             }
             let ours = u.host() == home?.host() && u.port == home?.port || u.scheme == "about" || u.scheme == "blob" || u.scheme == "data"
@@ -236,6 +242,7 @@ final class AppPage: WKWebView {
 struct VideoView: UIViewControllerRepresentable {
     let url: URL
     let playhead: Playhead
+    var lead = true // the playhead's from the start; another beside it, once it is played
 
     func makeCoordinator() -> Again { Again() }
 
@@ -244,34 +251,73 @@ struct VideoView: UIViewControllerRepresentable {
         let player = AVPlayer(url: url)
         c.player = player
         context.coordinator.task = Task { [url, weak player] in
+            var lost = Lost()
             while !Task.isCancelled, let p = player {
-                p.retry { AVPlayerItem(url: url) }
+                p.retry(&lost) { AVPlayerItem(url: url) }
                 try? await Task.sleep(for: .seconds(5))
             }
         }
-        playhead.player = c.player
+        if lead { playhead.player = player } else { player.currentItem?.preferredForwardBufferDuration = 1 } // not all of it read till it is played
+        context.coordinator.playing = player.observe(\.timeControlStatus) { [weak playhead] p, _ in
+            Task { @MainActor in
+                guard p.timeControlStatus != .paused else { return }
+                playhead?.player = p
+                p.currentItem?.preferredForwardBufferDuration = 0
+            }
+        }
         c.allowsPictureInPicturePlayback = true
         c.canStartPictureInPictureAutomaticallyFromInline = true
         return c
     }
 
     func updateUIViewController(_ c: AVPlayerViewController, context: Context) {
-        playhead.player = c.player
+        if lead, playhead.player == nil { playhead.player = c.player }
     }
 
     static func dismantleUIViewController(_ c: AVPlayerViewController, coordinator: Again) {
         coordinator.task?.cancel()
+        coordinator.playing = nil
         c.player?.pause()
     }
 
-    @MainActor final class Again { var task: Task<Void, Never>? }
+    @MainActor final class Again {
+        var task: Task<Void, Never>?
+        var playing: NSKeyValueObservation?
+    }
+}
+
+/// What AVPlayer.retry saw as it last looked
+struct Lost {
+    var at = CMTime.invalid, read = CMTime.invalid // where it waited, and what it had read
+    var rounds = 0 // looks since with neither moved
+    var looked = ContinuousClock.now
 }
 
 extension AVPlayer {
-    /// What couldn't be read for want of a connection is asked for again, from where it was. What can't be played isn't:
-    /// it would be read over and over.
-    @discardableResult func retry(_ item: () -> AVPlayerItem) -> Bool {
-        guard let was = currentItem, was.status == .failed, offline(was.error) else { return false }
+    /// Looked at every 5 s: what couldn't be read for want of a connection is asked for again, from where it was. What
+    /// can't be played isn't: it would be read over and over.
+    @discardableResult func retry(_ lost: inout Lost, _ item: () -> AVPlayerItem) -> Bool {
+        let now = ContinuousClock.now
+        // The app was asleep meanwhile: what waited to play doesn't begin by itself as it is opened again, hours later
+        if now - lost.looked > .seconds(60), timeControlStatus == .waitingToPlayAtSpecifiedRate { pause() }
+        lost.looked = now
+        guard let was = currentItem else { return false }
+        // The connection lost while it plays: AVPlayer says nothing and waits for good, unless it is asked again
+        if was.status == .readyToPlay, timeControlStatus == .waitingToPlayAtSpecifiedRate {
+            let read = was.loadedTimeRanges.last?.timeRangeValue.end ?? .zero
+            lost.rounds = lost.at == currentTime() && lost.read == read ? lost.rounds + 1 : 0
+            (lost.at, lost.read) = (currentTime(), read)
+            if lost.rounds >= 2 {
+                lost.rounds = 0
+                // Just past what it has, and not where it is: to a time read, or its own, it asks for nothing
+                let now = currentTime(), edge = abs((now - read).seconds) < 1 ? read : now // moved there by hand, what is read is elsewhere
+                let past = edge + CMTime(seconds: 0.1, preferredTimescale: 600)
+                seek(to: now == past ? past + CMTime(seconds: 0.1, preferredTimescale: 600) : past, toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+            return false
+        }
+        lost.rounds = 0
+        guard was.status == .failed, offline(was.error) else { return false }
         let at = currentTime(), on = timeControlStatus != .paused
         replaceCurrentItem(with: item())
         if at.seconds > 0 { seek(to: at) }
@@ -280,10 +326,12 @@ extension AVPlayer {
     }
 }
 
-/// The connection's error, however deep in it (AVFoundation wraps it)
+/// The connection's error, however deep in it (AVFoundation wraps it): not an answer that it isn't there
 func offline(_ error: (any Error)?) -> Bool {
     guard let e = error as NSError? else { return false }
-    return e.domain == NSURLErrorDomain || e.domain == NSPOSIXErrorDomain || offline(e.userInfo[NSUnderlyingErrorKey] as? any Error)
+    let lost: [URLError.Code] = [.timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed, .notConnectedToInternet,
+                                 .secureConnectionFailed, .internationalRoamingOff, .callIsActive, .dataNotAllowed]
+    return e.domain == NSURLErrorDomain && lost.contains { $0.rawValue == e.code } || e.domain == NSPOSIXErrorDomain || offline(e.userInfo[NSUnderlyingErrorKey] as? any Error)
 }
 
 /// A sound (a spoken summary, a voice memo): its buttons always in view, where the system's player shows them only
@@ -322,7 +370,13 @@ struct SoundView: View {
             }
         }
         .task(id: script) {
-            guard let script, let (d, r) = try? await URLSession.artitail.data(from: script), (r as? HTTPURLResponse)?.statusCode == 200 else { return }
+            guard let script else { return }
+            var got: (Data, URLResponse)?
+            while got == nil, !Task.isCancelled { // as the sound: again, till there is a connection
+                got = try? await URLSession.artitail.data(from: script)
+                if got == nil { try? await Task.sleep(for: .seconds(5)) }
+            }
+            guard let (d, r) = got, (r as? HTTPURLResponse)?.statusCode == 200 else { return }
             lines = scriptSentences(String(decoding: d, as: UTF8.self))
             finding = true
             times = (try? await scriptTimes(lines.map(\.text), in: url, script: script)) ?? []
@@ -443,6 +497,7 @@ struct SoundView: View {
     private(set) var trying = false // not read yet, and asked for again
     private let session: MPNowPlayingSession
     private let item: () -> AVPlayerItem
+    private var lost = Lost()
 
     init(_ url: URL, title: String) {
         item = {
@@ -477,7 +532,7 @@ struct SoundView: View {
         }
     }
 
-    func again() { if player.retry(item) { trying = true } else if player.currentItem?.status == .readyToPlay { trying = false } }
+    func again() { if player.retry(&lost, item) { trying = true } else if player.currentItem?.status == .readyToPlay { trying = false } }
 
     func toggle() { player.timeControlStatus == .paused ? play() : player.pause() }
 

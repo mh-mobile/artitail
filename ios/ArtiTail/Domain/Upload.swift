@@ -46,7 +46,8 @@ func uploadable(_ files: [UploadFile]) -> [UploadFile] {
     switch try await p.loadItem(forTypeIdentifier: type.identifier) {
     case let s as String: return s
     case let s as NSAttributedString: return s.string
-    case let d as Data: return String(data: d, encoding: type.conforms(to: .utf16PlainText) ? .utf16 : .utf8)
+    case let d as Data: // UTF-16 that doesn't say its order: the phone's
+        return String(data: d, encoding: !type.conforms(to: .utf16PlainText) ? .utf8 : [0xFE, 0xFF].contains(d.first) ? .utf16 : .utf16LittleEndian)
     case let u as URL where u.isFileURL: return try String(contentsOf: u, encoding: .utf8)
     default: return nil
     }

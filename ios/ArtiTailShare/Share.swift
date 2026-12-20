@@ -101,10 +101,12 @@ private enum Item {
 
     /// Text and links only: no file behind them
     private static let textual: [UTType] = [.plainText, .utf8PlainText, .utf16PlainText, .text, .url]
+    /// The same text with its looks, beside the plain one
+    private static let styled: [UTType] = [.rtf, .rtfd, .flatRTFD, .html]
 
     @MainActor static func read(_ p: NSItemProvider, into dir: URL) async throws -> Item? {
         let types = p.registeredContentTypes
-        if types.allSatisfy({ textual.contains($0) }) {
+        if types.allSatisfy({ textual.contains($0) || styled.contains($0) && types.contains { $0.conforms(to: .plainText) } }) {
             if let s = try await sharedText(p) { return .text(Pasted(s)) }
             if let u = try await url(p) { return .text(Pasted(u.absoluteString)) } // a link alone
             return nil
