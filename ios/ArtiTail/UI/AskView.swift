@@ -4,6 +4,7 @@ import SwiftUI
 /// Where the video shown is: Ask AI and comments say which scene they're about.
 @MainActor @Observable final class Playhead {
     @ObservationIgnored weak var player: AVPlayer?
+    @ObservationIgnored var aside = false // the player is another video's than the version's entry, which a moment is of
     var version = 0 // whose player it is; 0: let go
     var asked = false // a comment or a question about it is being written: it stays, whatever it does
 
@@ -17,7 +18,7 @@ import SwiftUI
     }
 
     var seconds: Double? {
-        guard let t = player?.currentTime().seconds, t.isFinite, t >= 0 else { return nil }
+        guard !aside, let t = player?.currentTime().seconds, t.isFinite, t >= 0 else { return nil }
         return t
     }
 }

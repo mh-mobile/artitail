@@ -1986,7 +1986,9 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(try await sharedText(NSItemProvider(item: Data("選んだ文".utf8) as NSData, typeIdentifier: UTType.utf8PlainText.identifier)) == "選んだ文")
     #expect(try await sharedText(NSItemProvider(item: NSAttributedString(string: "選んだ文"), typeIdentifier: id)) == "選んだ文")
     for e in [String.Encoding.utf16, .utf16LittleEndian] { // with its order said, and not
-        #expect(try await sharedText(NSItemProvider(item: "選んだ文".data(using: e)! as NSData, typeIdentifier: UTType.utf16PlainText.identifier)) == "選んだ文")
+        for s in ["選んだ文", "濾過した水"] { // 濾's first byte is one an order mark begins with
+            #expect(try await sharedText(NSItemProvider(item: s.data(using: e)! as NSData, typeIdentifier: UTType.utf16PlainText.identifier)) == s)
+        }
     }
     #expect(try await sharedText(NSItemProvider(object: URL(string: "https://example.com")! as NSURL)) == nil) // a link: read as one
 }

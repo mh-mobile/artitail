@@ -166,8 +166,10 @@ struct WebView: UIViewRepresentable {
             guard let u = action.request.url else { return .cancel }
             if action.targetFrame?.isMainFrame != false, let other = leads?(u) {
                 // A link, or a button whose script goes there; a page doesn't take the screen away by itself
+                // (Markdown's page runs no scripts, so says no press either; its links are only pressed)
+                let plain = action.navigationType == .linkActivated && action.sourceFrame.request.url.map { Kind(of: $0.lastPathComponent) } == .doc
                 let pressed = try? await webView.evaluateJavaScript("Date.now() - pressed < 2000", in: action.sourceFrame, contentWorld: .defaultClient)
-                if pressed as? Bool == true { open(other) }
+                if plain || pressed as? Bool == true { open(other) }
                 return .cancel
             }
             let ours = u.host() == home?.host() && u.port == home?.port || u.scheme == "about" || u.scheme == "blob" || u.scheme == "data"
@@ -257,11 +259,12 @@ struct VideoView: UIViewControllerRepresentable {
                 try? await Task.sleep(for: .seconds(5))
             }
         }
-        if lead { playhead.player = player } else { player.currentItem?.preferredForwardBufferDuration = 1 } // not all of it read till it is played
-        context.coordinator.playing = player.observe(\.timeControlStatus) { [weak playhead] p, _ in
+        if lead { (playhead.player, playhead.aside) = (player, false) } else { player.currentItem?.preferredForwardBufferDuration = 1 } // not all of it read till it is played
+        context.coordinator.playing = player.observe(\.timeControlStatus) { [weak playhead, lead] p, _ in
             Task { @MainActor in
                 guard p.timeControlStatus != .paused else { return }
                 playhead?.player = p
+                playhead?.aside = !lead
                 p.currentItem?.preferredForwardBufferDuration = 0
             }
         }
@@ -289,7 +292,8 @@ struct VideoView: UIViewControllerRepresentable {
 /// What AVPlayer.retry saw as it last looked
 struct Lost {
     var at = CMTime.invalid, read = CMTime.invalid // where it waited, and what it had read
-    var rounds = 0 // looks since with neither moved
+    var rounds = 0, wait = 2 // looks since with neither moved, and how many till it is asked again
+    var from = CMTime.invalid // where that began
     var looked = ContinuousClock.now
 }
 
@@ -307,16 +311,17 @@ extension AVPlayer {
             let read = was.loadedTimeRanges.last?.timeRangeValue.end ?? .zero
             lost.rounds = lost.at == currentTime() && lost.read == read ? lost.rounds + 1 : 0
             (lost.at, lost.read) = (currentTime(), read)
-            if lost.rounds >= 2 {
-                lost.rounds = 0
+            if lost.rounds >= lost.wait {
+                (lost.rounds, lost.wait) = (0, min(lost.wait * 2, 6)) // a slow link is given longer
                 // Just past what it has, and not where it is: to a time read, or its own, it asks for nothing
-                let now = currentTime(), edge = abs((now - read).seconds) < 1 ? read : now // moved there by hand, what is read is elsewhere
-                let past = edge + CMTime(seconds: 0.1, preferredTimescale: 600)
+                let now = currentTime()
+                if !(abs((now - lost.from).seconds) < 1) { lost.from = abs((now - read).seconds) < 1 ? read : now } // moved there by hand, what is read is elsewhere
+                let past = lost.from + CMTime(seconds: 0.1, preferredTimescale: 600)
                 seek(to: now == past ? past + CMTime(seconds: 0.1, preferredTimescale: 600) : past, toleranceBefore: .zero, toleranceAfter: .zero)
             }
             return false
         }
-        lost.rounds = 0
+        (lost.rounds, lost.wait, lost.from) = (0, 2, .invalid)
         guard was.status == .failed, offline(was.error) else { return false }
         let at = currentTime(), on = timeControlStatus != .paused
         replaceCurrentItem(with: item())
@@ -360,7 +365,7 @@ struct SoundView: View {
         }
         .onAppear {
             if sound == nil { sound = Sound(url, title: title) } // its first url: one saved meanwhile plays on
-            playhead.player = sound?.player
+            (playhead.player, playhead.aside) = (sound?.player, false)
         }
         .onDisappear { sound?.player.pause() }
         .task { // not read: again by itself, till it comes

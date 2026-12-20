@@ -351,7 +351,10 @@ private struct Content: View {
 extension Content {
     /// Photos and videos that came with the version's video: under it, as it is only one of them (its poster isn't)
     var others: [String] {
-        ver.files.filter { $0 != ver.entry && $0.wholeMatch(of: /(poster|thumb|thumbnail|cover)\.[^\/]+/.ignoresCase()) == nil && (Kind(of: $0) == .video || Kind(of: $0) == .image && !$0.lowercased().hasSuffix(".svg")) }.sorted(by: byStem)
+        ver.files.filter {
+            $0 != ver.entry && (Kind(of: $0) == .video || Kind(of: $0) == .image && !$0.lowercased().hasSuffix(".svg")
+                && $0.wholeMatch(of: /(poster|thumb|thumbnail|cover)\.[^\/]+/.ignoresCase()) == nil)
+        }.sorted(by: byStem)
     }
 
     func page(_ url: URL) -> some View {
