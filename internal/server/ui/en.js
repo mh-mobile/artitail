@@ -60,6 +60,7 @@ const EN = {
   "下書きを捨てる": "Discard draft",
   "上書きして保存": "Save over it",
   "下書き": "Draft",
+  "ホーム画面の ArtiTail からは保存できません。Safari で開いて、書き出してください": "A file can't be saved from ArtiTail on the home screen. Open it in Safari and export there",
   "新しい版 v{0} が出ています": "New version v{0} is out",
   "v{0} から": "From v{0}",
   "下書きを捨てますか？": "Discard the draft?",

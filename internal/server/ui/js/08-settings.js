@@ -40,6 +40,8 @@ $("#set-export").addEventListener("click", async e => {
   if (exportState === "ok") { exportState = ""; return; }
   e.preventDefault();
   if (exportState) return;
+  // Added to an iPhone's home screen, iOS saves no file from it, and says nothing
+  if (navigator.standalone) return impSay(t("ホーム画面の ArtiTail からは保存できません。Safari で開いて、書き出してください"));
   exportState = "asking";
   impSay(t("書き出しています…（全部をまとめるので、少しかかります）"), true);
   const r = await fetch("/api/export", { method: "POST" }).catch(() => null);

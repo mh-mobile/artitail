@@ -21,6 +21,20 @@ function emptyViewer(text) {
   $("#body").replaceChildren(el("div", { className: "empty" }, capsule("ファイル"), el("div", { textContent: text })));
 }
 
+// The version of a whose video or sound is in hand (begun, and not at its end) when it isn't the latest, else 0: it is
+// shown without being asked for, so it was the latest as it began
+function playing(a) {
+  const m = $("#body video, #body audio"), [id, v] = shown.split("/");
+  return m && id === a.id && +v < a.version && a.versions.some(x => x.version === +v) && (!m.paused || m.currentTime > 1) && !m.ended ? +v : 0;
+}
+const shownV = a => parseHash().v || playing(a) || bdHome(a); // the version of a on the screen
+// The latest, when one before it plays on
+function toNewest() {
+  $("#body").replaceChildren();
+  shown = "";
+  show();
+}
+
 function show() {
   const { id, v: want } = parseHash();
   document.body.classList.toggle("open", !!id);
@@ -28,7 +42,8 @@ function show() {
   if (cur && cur.id !== id) cur = null; // another artifact's: never acted on from this one
   const a = cur;
   if (id && !a && gone !== id) fetchOne(id);
-  const ver = a && a.versions.find(x => x.version === (want || bdHome(a)));
+  const on = a && !want && playing(a); // a newer version came while one plays: that one plays on, the newer said beside it
+  const ver = a && a.versions.find(x => x.version === (want || on || bdHome(a)));
   // The version asked for is gone (deleted elsewhere): the latest, in place of it in the history
   if (a && want && !ver) {
     // Newer than the one read: just published, so read it again once before giving up on it
@@ -79,8 +94,9 @@ function show() {
     // The diff of the one shown, as the menu's last item: a button of its own didn't fit the row beside two panes
     ...(ver && a.versions.indexOf(ver) > 0 ? [el("option", { value: "diff", textContent: t("前の版との差分…") })] : []));
   if (a) fitSelect($("#ver"));
-  $("#vnote").hidden = !ver?.change_note;
-  $("#vnote").textContent = ver?.change_note ? t("この版の変更：{0}", ver.change_note) : "";
+  $("#vnote").hidden = !ver?.change_note && !on;
+  $("#vnote").replaceChildren(...on ? [t("新しい版 v{0} が出ています", a.version), el("button", { type: "button", textContent: t("開く"), onclick: toNewest })]
+    : ver?.change_note ? [t("この版の変更：{0}", ver.change_note)] : []);
   if (!ver) {
     shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = $("#vrel").hidden = true;
     $("#vt").textContent = a || gone === id ? "" : all.find(x => x.id === id)?.title || ""; // its row's title while it comes
@@ -138,7 +154,18 @@ function show() {
     // ?keys: ⌥E / ⌥U typed in it come here (keys.js, the "message" in 05-keys.js)
     case "HTML": case "Markdown": v = el("iframe", { src: url + (url.includes("?") ? "&keys" : "?keys"), title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"); break;
     // #t=0.1 makes iOS paint the first frame instead of a black box before play.
-    case "動画": v = el("video", { src: url + "#t=0.1", controls: true, playsInline: true, preload: "metadata" }); break;
+    // Photos and other videos that came with it are under it: the version's entry is one of them, not all there is
+    case "動画": {
+      const film = f => el("video", { src: fileURL(a.id, ver.version, f) + "#t=0.1", controls: true, playsInline: true, preload: "metadata" });
+      const more = k => ver.files.filter(f => kind(f) === k && f !== ver.entry).sort(byName), films = more("動画"), pics = more("画像");
+      v = film(ver.entry);
+      if (films.length + pics.length) {
+        const main = v;
+        v = gallery(pics.map(f => fileURL(a.id, ver.version, f)), pics);
+        v.querySelector(".gallery").prepend(main, ...films.map(film));
+      }
+      break;
+    }
     case "音声": v = el("div", { className: "empty audio" }, capsule("音声"), el("div", { textContent: ver.entry }), el("audio", { src: url, controls: true, preload: "metadata" }));
       soundScript(v, a, ver);
       break;
@@ -199,7 +226,7 @@ $("#morem").addEventListener("click", e => { if (e.target.closest("a, button")) 
 // Esc or another artifact ends it. Several photos keep their own (04-diff.js); ⌘-click still opens a tab.
 const full = on => { document.body.classList.toggle("full", on); $("#unfull").hidden = !on; };
 $("#full").addEventListener("click", e => {
-  if (e.metaKey || e.ctrlKey || e.shiftKey || $("#body .gallery")) return;
+  if (e.metaKey || e.ctrlKey || e.shiftKey || $("#body .gallery") && !$("#body video")) return;
   e.preventDefault();
   full(true);
 });

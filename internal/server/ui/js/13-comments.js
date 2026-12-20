@@ -91,7 +91,7 @@ function cmAct(c, method, body) {
 function seekTo(id, v, at) {
   const go = () => { const vid = player(); if (!vid) return; const s = () => { vid.currentTime = at; }; vid.readyState >= 1 ? s() : vid.addEventListener("loadedmetadata", s, { once: true }); };
   const { id: hid, v: hv } = parseHash();
-  if (hid === id && (hv || cur && bdHome(cur)) === v) return go();
+  if (hid === id && (cur && shownV(cur)) === v) return go();
   location.hash = `${id}/v${v}`;
   setTimeout(go, 0); // show() runs on hashchange, before this
 }

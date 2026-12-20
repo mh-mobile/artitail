@@ -36,7 +36,7 @@ function diffView(ops) {
 }
 const STATUS = { changed: "変更", added: "新規", removed: "なくなった" };
 async function openDiff() {
-  const a = cur, ver = a && a.versions.find(x => x.version === (parseHash().v || bdHome(a))); // the one shown
+  const a = cur, ver = a && a.versions.find(x => x.version === shownV(a)); // the one shown
   if (!ver) return;
   $("#df-what").textContent = t("読み込み中…");
   $("#df-list").replaceChildren();
@@ -133,7 +133,7 @@ $("#lb").addEventListener("close", () => $("#lb-s").replaceChildren());
 // With several photos, "open" opens the viewer on the photo in view (you can swipe from there), not a new tab
 $("#full").addEventListener("click", e => {
   const g = $("#body .gallery");
-  if (!g) return;
+  if (!g || g.querySelector("video")) return;
   e.preventDefault();
   const top = g.getBoundingClientRect().top;
   const i = [...g.querySelectorAll("img")].findIndex(x => { const r = x.getBoundingClientRect(); return (r.top + r.bottom) / 2 > top; });

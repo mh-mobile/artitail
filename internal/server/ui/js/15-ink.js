@@ -301,6 +301,15 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {}, at = nul
   };
 }
 
+// Where a selection's buttons go (w × h, centred on x), in a stage of W × H: above it, else below it, else over it; in
+// the stage, not under what is at its top (to over: 保存, 変更を捨てる, the zoom) or bottom (from under: the tools). box:
+// the selection's top and bottom there.
+function inkSelAt({ x, top, bottom }, w, h, { W, over, under }) {
+  const gap = 8, lo = over + gap, hi = under - gap - h;
+  const y = top - gap - h >= lo ? Math.min(top - gap - h, hi) : bottom + gap <= hi ? Math.max(bottom + gap, lo) : lo;
+  return { x: Math.max(w / 2 + gap, Math.min(W - w / 2 - gap, x)), y };
+}
+
 // The tools over the strokes, in body: pen … hand, colors, widths, undo, redo and 全部消す below; 複製 … over a selection;
 // the zoom (as a percentage) at the top right. change(strokes) after each change. keys(e, letters): a key pressed (letters: P M E L H
 // pick a tool, not where E is the app's 完了). was: the P of the ones before, on the same whiteboard: its tool, color,
@@ -316,7 +325,12 @@ function inkTools(body, strokes, change, was) {
     btn(t("複製"), () => p.duplicateSel()), btn(t("色を変える"), () => p.colorSel(p.P.color)), btn(t("削除"), () => p.deleteSel(), "danger"));
   p.P.onsel = b => {
     sel.hidden = !b;
-    if (b) { const k = p.P.view.k; Object.assign(sel.style, { left: (b.x + b.w / 2) * k + p.P.view.x + "px", top: Math.max(8, b.y * k + p.P.view.y - 44) + "px" }); }
+    if (!b) return;
+    const { x, y, k } = p.P.view, s = stage.getBoundingClientRect(), r = sel.getBoundingClientRect();
+    const tops = [...body.querySelectorAll(".inksave, .inkzoom")].map(e => e.getBoundingClientRect().bottom - s.top);
+    const at = inkSelAt({ x: (b.x + b.w / 2) * k + x, top: b.y * k + y, bottom: (b.y + b.h) * k + y }, r.width, r.height,
+      { W: s.width, over: Math.max(0, ...tops), under: tools.getBoundingClientRect().top - s.top });
+    Object.assign(sel.style, { left: at.x + "px", top: at.y + "px" });
   };
   const tool = (name, label) => btn(label, () => { p.tool = name; bars(); }, "tool", label);
   const toolBtns = { pen: tool("pen", t("ペン")), marker: tool("marker", t("マーカー")), eraser: tool("eraser", t("消しゴム")), lasso: tool("lasso", t("囲む")), hand: tool("hand", t("動かす")) };

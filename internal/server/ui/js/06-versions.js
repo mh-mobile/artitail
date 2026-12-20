@@ -2,7 +2,8 @@
 $("#ver").addEventListener("change", e => {
   const a = cur;
   if (!a) return;
-  if (e.target.value === "diff") { e.target.value = String(parseHash().v || bdHome(a)); openDiff(); return; } // still the one shown
+  if (e.target.value === "diff") { e.target.value = String(shownV(a)); openDiff(); return; } // still the one shown
+  if (+e.target.value === a.version && !parseHash().v && playing(a)) return toNewest(); // the address is that of the latest already
   location.hash = a.id + (+e.target.value === bdHome(a) ? "" : "/v" + e.target.value); // bdHome: the latest, unless a board's draft waits
 });
 // With several versions, deleting the one shown is the default; all of them is the other choice.
