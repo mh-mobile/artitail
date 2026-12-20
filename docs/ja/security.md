@@ -5,7 +5,7 @@
 ## ホスト
 
 - `https://artitail.<tailnet>.ts.net`: UI（幅の広い画面や開いた折りたたみ端末では 2 ペイン）、JSON API、`/mcp` の MCP。ポート 80 は、`http://artitail/…`（証明書のない MagicDNS の短い名前）を、ここの同じパスへ転送するだけです。
-- `https://artitail-files.<tailnet>.ts.net`: 成果物のファイル。別のオリジンで配信します。HTML はサンドボックスの中で動くので（`allow-same-origin` のない iframe と、CSP の `sandbox` ヘッダー）、アプリには届きません。ページが読み込み・送信できるのは TLS（https）の宛先だけです（`default-src https: wss:` と自分のオリジン、インラインのコード、`data:`、`blob:`。フォームは `https:` へ）。見ている端末の `http://localhost` や LAN のサーバーには届きません。TLS の宛先（API、CDN、tailnet のほかのサイト）には届き、ページが開くリンクやポップアップは制限されません。成果物のファイルを読めるのは、その成果物自身のページのスクリプトとアプリだけです。id を知っていても、ほかの成果物のページやほかのサイトのページからは読めません（ページは自分のアドレスをこのホストにだけ送り（`Referrer-Policy: same-origin`）、同じ成果物の下のアドレスから来た読み取りだけを通します）。Range リクエストが使えるので、iOS でも動画をシークできます。ボード（`.canvas`）とホワイトボード・手書き（`.ink`）は、公開するときに確かめ、サーバーがスクリプトなしで描きます。ホワイトボードの SVG に入るのは数と確かめた色だけで、`default-src 'none'` のもとで表示します。
+- `https://artitail-files.<tailnet>.ts.net`: 成果物のファイル。別のオリジンで配信します。HTML はサンドボックスの中で動くので（`allow-same-origin` のない iframe と、CSP の `sandbox` ヘッダー）、アプリには届きません。ページが読み込み・送信できるのは TLS（https）の宛先だけです（`default-src https: wss:` と自分のオリジン、インラインのコード、`data:`、`blob:`。フォームは `https:` へ）。見ている端末の `http://localhost` や LAN のサーバーには届きません。TLS の宛先（API、CDN、tailnet のほかのサイト）には届き、ページが開くリンクやポップアップは制限されません。成果物のファイルを読めるのは、その成果物自身のページのスクリプトとアプリだけです。id を知っていても、ほかの成果物のページやほかのサイトのページからは読めません（ページは、その成果物だけの鍵が入ったアドレス `/<id>~<鍵>/v<n>/…` で表示され、その鍵のある読み取りだけを通します。Safari では、同じ成果物の下のアドレスから来た読み取りも通します。ページはそのアドレスをこのホストにしか送りません）。スクリプトのファイルは例外です。アドレスを知っているページはそれを実行でき、スクリプトが設定した値を知ることができます。Range リクエストが使えるので、iOS でも動画をシークできます。ボード（`.canvas`）とホワイトボード・手書き（`.ink`）は、公開するときに確かめ、サーバーがスクリプトなしで描きます。ホワイトボードの SVG に入るのは数と確かめた色だけで、`default-src 'none'` のもとで表示します。
 
 ## だれが何をできるか
 
@@ -77,7 +77,10 @@ ArtiTail のノードはあなたの端末として tailnet に参加します�
 
 ArtiTail の状態フォルダが漏れたかもしれないときは、次のようにします。
 1. 管理画面（Machines）で、ArtiTail の 3 つのマシンを削除します。これで、その鍵はすぐに使えなくなります。
-2. APNs の鍵を置いていれば、Apple Developer のサイト（Keys）で無効にします。
-3. 信用できなくなった公開リンクを、設定で取り消します。そのあと ArtiTail を起動し直すと、ログに出るログイン用のリンクから、新しいノードとして参加します。
+2. `brew services stop artitail` で ArtiTail を止めます。
+3. ノードごとのフォルダ（`~/Library/Application Support/artitail` の中の `artitail`、`artitail-files`、`artitail-share`）にある `tailscaled.state` を消します。漏れた鍵はこの中にあります。残したまま次にログインすると、写し取られたほうも含めて、同じ鍵をもう一度有効にしてしまいます。`artitail-tags` があれば残します（新しいノードが同じタグを求めます）。
+4. APNs の鍵を置いていれば、Apple Developer のサイト（Keys）で無効にします。新しい `AuthKey_….p8` を置くときに、古いものはフォルダから取り除きます。
+5. `brew services start artitail` で起動し直します。ログに出るログイン用のリンクから、新しいノードとして参加します。
+6. 信用できなくなった公開リンクを、設定で取り消します。
 
 フォルダを写し取られにくくするには、`tmutil addexclusion ~/Library/Application\ Support/artitail` で Time Machine の対象から外し（成果物は[書き出し](usage.md#バックアップ)でバックアップします）、FileVault をオンにします。

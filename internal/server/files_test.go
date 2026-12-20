@@ -54,6 +54,12 @@ func TestFilesCORS(t *testing.T) {
 		{files, "/" + m.ID + "/v1/data.json", "null", "http://evil.example/", ""},
 		{files, "/" + m.ID + "/v1/data.json", "null", "", ""},
 		{files, "/" + m.ID + "/v1/data.json", "null", a.FilesURL + ".evil.example/", ""},
+		// By the key in a page's address: Chrome and Firefox send no Referer from a sandboxed page
+		{files, "/" + m.ID + "~" + pageKey(m.ID) + "/v1/data.json", "null", "", "null"},
+		{files, "/" + m.ID + "~" + pageKey(m.ID) + "/latest/data.json", "null", "", "null"},
+		{files, "/" + m.ID + "~" + pageKey(other.ID) + "/v1/data.json", "null", "", ""}, // another artifact's key
+		{files, "/" + m.ID + "~/v1/data.json", "null", "", ""},
+		{files, "/" + m.ID + "~" + pageKey(m.ID) + "/v1/data.json", "http://evil.example", "", ""},
 		{files, "/" + m.ID + "/v1/data.json", a.AppURL, "", a.AppURL},
 		{files, "/" + m.ID + "/v1/data.json", "http://evil.example", "", ""},
 		{files, "/" + m.ID + "/v1/data.json", "", "", ""},
@@ -65,6 +71,41 @@ func TestFilesCORS(t *testing.T) {
 		if got := rec.Header().Get("Access-Control-Allow-Origin"); rec.Code != 200 || got != c.want || !strings.Contains(rec.Header().Get("Vary"), "Origin") {
 			t.Errorf("%s from %q (%q): %d, allowed %q, Vary %q", c.path, c.origin, c.referer, rec.Code, got, rec.Header().Get("Vary"))
 		}
+	}
+}
+
+// A page shown is sent to the address with its key, and only a page shown: what asks for it otherwise (the app to send
+// it, another page's fetch) gets the file, and doesn't learn the key.
+func TestPageKey(t *testing.T) {
+	a, app, sh := newShareApp(t)
+	files := a.FilesHandler()
+	m := publish(t, app, "", map[string]string{"index.html": "x", "sub/図 1.html": "y", "a.svg": "<svg/>", "p.pdf": "%PDF", "n.md": "# n"})
+	k := "/" + m.ID + "~" + pageKey(m.ID)
+	for _, c := range []struct{ path, mode, want string }{
+		{"/v1/index.html?keys", "navigate", k + "/v1/index.html?keys"},
+		{"/latest/index.html", "navigate", k + "/latest/index.html"},
+		{"~old/v1/index.html", "navigate", k + "/v1/index.html"}, // from before a restart
+		{"/v1/sub/%E5%9B%B3%201.html", "navigate", k + "/v1/sub/%E5%9B%B3%201.html"},
+		{"/v1/a.svg", "navigate", k + "/v1/a.svg"},
+		{"~" + pageKey(m.ID) + "/v1/index.html", "navigate", ""},
+		{"/v1/index.html", "cors", ""},
+		{"/v1/index.html", "", ""},
+		{"/v1/index.html?download", "navigate", ""},
+		{"/v1/index.html?source", "navigate", ""},
+		{"/v1/n.md?render", "navigate", ""},
+		{"/v1/p.pdf", "navigate", ""},
+	} {
+		rec := do(files, "GET", "/"+m.ID+c.path, "", "Sec-Fetch-Mode", c.mode)
+		if got := rec.Header().Get("Location"); got != c.want || c.want == "" && rec.Code != 200 || c.want != "" && (rec.Code != 302 || rec.Header().Get("Cache-Control") != "no-store") {
+			t.Errorf("%s %s: %d to %q, %s", c.mode, c.path, rec.Code, got, rec.Header().Get("Cache-Control"))
+		}
+	}
+	// A page another one's link leads to doesn't learn where from
+	if p := do(files, "GET", k+"/v1/index.html", "").Header().Get("Referrer-Policy"); p != "no-referrer" {
+		t.Errorf("Referrer-Policy %q", p)
+	}
+	if rec := do(sh, "GET", "/s/"+makeShare(t, app, m.ID, `{"days":1}`).Token+"/index.html", "", "Sec-Fetch-Mode", "navigate"); rec.Code != 200 {
+		t.Errorf("shared: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 }
 
