@@ -105,7 +105,7 @@ private enum Item {
     @MainActor static func read(_ p: NSItemProvider, into dir: URL) async throws -> Item? {
         let types = p.registeredContentTypes
         if types.allSatisfy({ textual.contains($0) }) {
-            if types.contains(where: { $0.conforms(to: .plainText) }), let s = try await string(p) { return .text(Pasted(s)) }
+            if let s = try await sharedText(p) { return .text(Pasted(s)) }
             if let u = try await url(p) { return .text(Pasted(u.absoluteString)) } // a link alone
             return nil
         }
@@ -135,14 +135,6 @@ private enum Item {
               let dst = CGImageDestinationCreateWithURL(to as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { throw CocoaError(.fileReadCorruptFile) }
         CGImageDestinationAddImageFromSource(dst, src, 0, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
         guard CGImageDestinationFinalize(dst) else { throw CocoaError(.fileWriteUnknown) }
-    }
-
-    @MainActor private static func string(_ p: NSItemProvider) async throws -> String? {
-        try await withCheckedThrowingContinuation { c in
-            _ = p.loadObject(ofClass: String.self) { s, error in
-                if let error { c.resume(throwing: error) } else { c.resume(returning: s) }
-            }
-        }
     }
 
     @MainActor private static func url(_ p: NSItemProvider) async throws -> URL? {

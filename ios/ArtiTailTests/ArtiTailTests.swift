@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import ImageIO
 import Testing
@@ -1961,4 +1962,63 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(scriptLanguage(["OpenAIがGPT-5.5とCodexを発表しました。", "Claude CodeはMCPとSkillsに対応です。", "GitHub CopilotもXcode 27.3で使えます。", "Google DeepMindのGemini Live Duplex 1もAI Studioで試せます。"]) == "ja")
     #expect(scriptLanguage(["Good morning. The team went to 東京 and had 寿司 for lunch, then worked on the release."]) == "en")
     #expect(scriptLanguage(["Les équipes ont publié une nouvelle version de leur agent aujourd'hui."]) == "fr")
+}
+
+/// A link in an artifact's page to another one: a file's on the files host (with a page's key in it), or the page's #<id>
+@Test func linksToAnotherArtifact() {
+    let files = URL(string: "https://files.example"), app = URL(string: "https://app.example"), me = "0123456789ab", other = "ba9876543210"
+    func led(_ s: String) -> String? { Row.led(URL(string: s)!, from: me, files: files, app: app) }
+    #expect(led("https://files.example/\(other)/v1/index.html") == other)
+    #expect(led("https://files.example/\(other)~00ff/latest/a/b.html") == other)
+    #expect(led("https://app.example/#\(other)") == other)
+    #expect(led("https://app.example#\(other)/v2") == other)
+    for s in ["https://files.example/\(me)/v1/b.html", "https://files.example/\(me)~00ff/v1/b.html", "https://files.example/_/keys.js", "https://files.example/",
+              "https://app.example/#\(me)", "https://app.example/api/export#\(other)", "https://app.example/", "https://evil.example/#\(other)", "https://files.example:8443/\(other)/v1/", "about:blank"] {
+        #expect(led(s) == nil, "\(s)")
+    }
+}
+
+/// Text another app shares, however it made the item: as an object, as an archived one (Safari's selection), as bytes
+@Test @MainActor func sharedTextIsRead() async throws {
+    let id = UTType.plainText.identifier
+    #expect(try await sharedText(NSItemProvider(object: "選んだ文" as NSString)) == "選んだ文")
+    #expect(try await sharedText(NSItemProvider(item: "選んだ文" as NSString, typeIdentifier: id)) == "選んだ文")
+    #expect(try await sharedText(NSItemProvider(item: Data("選んだ文".utf8) as NSData, typeIdentifier: UTType.utf8PlainText.identifier)) == "選んだ文")
+    #expect(try await sharedText(NSItemProvider(item: NSAttributedString(string: "選んだ文"), typeIdentifier: id)) == "選んだ文")
+    #expect(try await sharedText(NSItemProvider(object: URL(string: "https://example.com")! as NSURL)) == nil) // a link: read as one
+}
+
+/// Only a lost connection is tried again: what can't be played would be read over and over
+@Test func offlineErrors() {
+    let lost = NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost)
+    #expect(offline(lost))
+    #expect(offline(NSError(domain: AVFoundationErrorDomain, code: -11800, userInfo: [NSUnderlyingErrorKey: lost])))
+    #expect(!offline(NSError(domain: AVFoundationErrorDomain, code: AVError.fileFormatNotRecognized.rawValue, userInfo: [NSUnderlyingErrorKey: NSError(domain: NSOSStatusErrorDomain, code: -12847)])))
+    #expect(!offline(nil))
+}
+
+/// A version played, or paused part way, stays when a newer one comes; one not begun, ended or let go doesn't
+@Test @MainActor func aVersionPlayingStays() async throws {
+    let u = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).wav")
+    defer { try? FileManager.default.removeItem(at: u) }
+    let f = AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1)!, b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: 80_000)!
+    b.frameLength = 80_000
+    do { try AVAudioFile(forWriting: u, settings: f.settings).write(from: b) }
+    func versions(_ n: Int) throws -> Artifact {
+        let v = (1...n).map { #"{"version":\#($0),"entry":"a.wav","files":["a.wav"],"created":"2026-12-07T00:00:00Z"}"# }.joined(separator: ",")
+        return try API.decoder.decode(ArtifactResponse.self, from: Data(#"{"artifact":{"id":"a1","title":"T","entry":"a.wav","version":\#(n),"files":["a.wav"],"versions":[\#(v)]}}"#.utf8)).artifact
+    }
+    let head = Playhead(), player = AVPlayer(url: u)
+    head.player = player
+    head.version = 1
+    for _ in 0..<100 where player.currentItem?.status != .readyToPlay { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(head.held(in: try versions(2)) == nil, "not begun")
+    await player.seek(to: CMTime(seconds: 4, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    #expect(head.held(in: try versions(2)) == 1)
+    #expect(head.held(in: try versions(1)) == nil, "the latest itself")
+    head.version = 0
+    #expect(head.held(in: try versions(2)) == nil, "let go")
+    head.version = 1
+    await player.seek(to: CMTime(seconds: 10, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    #expect(head.held(in: try versions(2)) == nil, "ended")
 }

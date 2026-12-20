@@ -2,8 +2,16 @@ import AVKit
 import SwiftUI
 
 /// Where the video shown is: Ask AI and comments say which scene they're about.
-@MainActor final class Playhead {
-    weak var player: AVPlayer?
+@MainActor @Observable final class Playhead {
+    @ObservationIgnored weak var player: AVPlayer?
+    var version = 0 // whose player it is; 0: let go
+
+    /// The version playing, or paused part way, when the latest is another: it plays on, the newer said beside it
+    func held(in a: Artifact) -> Int? {
+        guard version > 0, version < a.version, a.versions.contains(where: { $0.version == version }), let p = player else { return nil }
+        let at = p.currentTime().seconds, end = p.currentItem?.duration.seconds ?? .nan
+        return p.timeControlStatus != .paused || at > 1 && !(at >= end - 0.5) ? version : nil
+    }
 
     var seconds: Double? {
         guard let t = player?.currentTime().seconds, t.isFinite, t >= 0 else { return nil }

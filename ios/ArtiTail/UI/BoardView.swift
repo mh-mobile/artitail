@@ -484,16 +484,16 @@ struct BoardView: View {
             }
     }
 
-    /// All of it in what is seen (beside the side column, under the bars), at 1.5× at most
+    /// All of it in what is seen, at 1.5× at most: size is that already, without the list, the side column and the bottom
     /// covered: the bottom it may not use (the keyboard, which the page doesn't make room for)
     private func fit(_ area: CGRect? = nil, animated: Bool = false, covered: CGFloat = 0) {
         guard let b = current?.board, size.width > 0, overBottom > 0 else { return } // its tools measured (8 with none)
         fitted = true
         let r = (area ?? b.bounds).insetBy(dx: -40, dy: -40)
         let top = seenTop
-        let w = size.width - inset.leading - inset.trailing, h = max(size.height - top - max(overBottom, covered), 80) // over its bottom: the tools or the keyboard
+        let w = size.width, h = max(size.height - top - max(overBottom, covered), 80) // over its bottom: the tools or the keyboard
         let s = max(min(w / r.width, h / r.height, 1.5), 0.05)
-        let o = CGPoint(x: inset.leading + (w - r.width * s) / 2 - r.minX * s, y: top + (h - r.height * s) / 2 - r.minY * s)
+        let o = CGPoint(x: (w - r.width * s) / 2 - r.minX * s, y: top + (h - r.height * s) / 2 - r.minY * s)
         withAnimation(animated && !reduceMotion ? .snappy : nil) {
             scale = s
             offset = o
@@ -638,7 +638,7 @@ struct BoardView: View {
 
     /// The middle of what is seen, on the board: between what is over its top and its tools
     private var middle: CGPoint {
-        CGPoint(x: (inset.leading + (size.width - inset.leading - inset.trailing) / 2 - offset.x) / scale,
+        CGPoint(x: (size.width / 2 - offset.x) / scale,
                 y: (seenTop + (size.height - seenTop - overBottom) / 2 - offset.y) / scale)
     }
 

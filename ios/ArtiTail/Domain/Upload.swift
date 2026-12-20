@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// A file to send: where it is on the phone, and the name it gets in the artifact.
 struct UploadFile: Hashable, Sendable {
@@ -35,6 +36,19 @@ func uploadable(_ files: [UploadFile]) -> [UploadFile] {
         }
         seen.insert(f.name.lowercased())
         return f
+    }
+}
+
+/// The text another app shares (its selection): handed over as a string, or as bytes or styled text, by how that app
+/// made the item (Safari's selection isn't one loadObject(ofClass: String.self) reads). nil: none to read.
+@MainActor func sharedText(_ p: NSItemProvider) async throws -> String? {
+    guard let type = p.registeredContentTypes.first(where: { $0.conforms(to: .plainText) }) else { return nil }
+    switch try await p.loadItem(forTypeIdentifier: type.identifier) {
+    case let s as String: return s
+    case let s as NSAttributedString: return s.string
+    case let d as Data: return String(data: d, encoding: type.conforms(to: .utf16PlainText) ? .utf16 : .utf8)
+    case let u as URL where u.isFileURL: return try String(contentsOf: u, encoding: .utf8)
+    default: return nil
     }
 }
 

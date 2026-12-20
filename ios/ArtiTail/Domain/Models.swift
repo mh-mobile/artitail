@@ -35,6 +35,14 @@ extension Row {
             : url.fragment?.split(separator: "/").first.map(String.init)
         return id.flatMap { isID($0) ? $0 : nil }
     }
+
+    /// The other artifact a link in the page of one (id) leads to: a file's address on the files host, /<id>[~<key>]/…,
+    /// or the page's https://…/#<id>. nil: not a link to one, or to itself
+    static func led(_ u: URL, from id: String, files: URL?, app: URL?) -> String? {
+        let to = sameOrigin(files, u.scheme, u.host(), u.port) ? u.pathComponents.dropFirst().first?.split(separator: "~").first.map(String.init)
+            : sameOrigin(app, u.scheme, u.host(), u.port) && u.path().count <= 1 ? linked(u) : nil
+        return to.flatMap { isID($0) && $0 != id ? $0 : nil }
+    }
 }
 
 /// A page of the list (GET /api/artifacts?limit=…). An older server sends every row and none of the rest.
@@ -188,6 +196,12 @@ enum Kind: String, Sendable, CaseIterable {
         case .file: String(localized: "ファイル")
         }
     }
+}
+
+/// Of home's origin: its scheme, host and port (none or 0: the scheme's own)
+func sameOrigin(_ home: URL?, _ scheme: String?, _ host: String?, _ port: Int?) -> Bool {
+    guard let home else { return false }
+    return scheme == home.scheme && host == home.host() && (port ?? 0) == (home.port ?? 0)
 }
 
 /// Where a file of a version is served (the files host): /<id>/v<n>/<path, each part escaped>

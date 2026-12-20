@@ -24,10 +24,11 @@ struct ArtifactView: View {
 
     var body: some View {
         Group {
-            if let a = library.details[id], let files = library.filesURL, let ver = a.at(version ?? home(a)) {
+            if let a = library.details[id], let files = library.filesURL, let ver = a.at(version ?? playhead.held(in: a) ?? home(a)) {
                 // The description over the page, as a bar the page scrolls under
-                Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick) { version = nil }
-                    .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, select: select) } }
+                Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick, open: { select($0) }) { version = nil }
+                    .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, newest: version == nil && ver.version < home(a) ? { playhead.version = 0 } : nil, select: select) } }
+                    .onChange(of: ver.version, initial: true) { _, v in playhead.version = v }
                     .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
                     // the latest, shown: read. Not while the app isn't looked at (a video playing, locked): the
                     // 30 s refresh brings a new version in
@@ -135,7 +136,7 @@ struct ArtifactView: View {
         if a.versions.count > 1 {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Picker("版", selection: Binding(get: { ver.version }, set: { version = $0 == home(a) ? nil : $0 })) {
+                    Picker("版", selection: Binding(get: { ver.version }, set: { version = $0 == home(a) ? nil : $0; playhead.version = 0 })) {
                         ForEach(a.versions.reversed()) { v in
                             Text(v.version == a.version ? "v\(v.version)（最新）" : "v\(v.version)")
                                 .tag(v.version)
@@ -241,6 +242,7 @@ private struct Header: View {
     @Environment(Library.self) private var library
     let artifact: Artifact
     let ver: VersionInfo
+    let newest: (() -> Void)? // opens the latest, when one before it plays on (Playhead.held)
     let select: (String?) -> Void
     @State private var expanded = false
 
@@ -250,8 +252,14 @@ private struct Header: View {
         let related = library.related[a.id] ?? []
         let d = a.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let note = ver.changeNote ?? ""
-        if !d.isEmpty || !related.isEmpty || !note.isEmpty {
+        if !d.isEmpty || !related.isEmpty || !note.isEmpty || newest != nil {
             VStack(alignment: .leading, spacing: 6) {
+                if let newest {
+                    HStack {
+                        Text("新しい版 v\(a.version) が出ています").font(.footnote).foregroundStyle(.orange)
+                        Button("開く", action: newest).font(.footnote).buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    }
+                }
                 if !d.isEmpty {
                     Text(d).font(.footnote).foregroundStyle(.secondary).lineLimit(expanded ? nil : 2)
                         .onTapGesture { withAnimation { expanded.toggle() } }
@@ -289,6 +297,7 @@ private struct Content: View {
     let title: String
     let playhead: Playhead
     let pick: BoardPick
+    let open: (String) -> Void // another artifact, a link in the page led to
     let toLatest: () -> Void // the latest version picked (a board's older one restored, as its draft)
     @State private var covered = EdgeInsets() // the side column and the bottom, over a page that runs under them
     @State private var drawn = false // the page loaded (or took long): its picture over it till then
@@ -307,6 +316,10 @@ private struct Content: View {
         case .audio:
             SoundView(url: library.saved.local(id, ver.version) ?? url, title: title, playhead: playhead,
                       script: scriptFile(ver.files, of: ver.entry).map { fileURL(files, id, ver.version, $0) }).id("\(id)/\(ver.version)")
+        case .video where !others.isEmpty:
+            Photos(urls: others.filter { Kind(of: $0) == .image }.map { fileURL(files, id, ver.version, $0) },
+                   films: [library.saved.local(id, ver.version) ?? url] + others.filter { Kind(of: $0) == .video }.map { fileURL(files, id, ver.version, $0) }, playhead: playhead)
+                .id("\(id)/\(ver.version)")
         case .video:
             VideoView(url: library.saved.local(id, ver.version) ?? url, playhead: playhead).id("\(id)/\(ver.version)") // saved here: from the phone
                 .ignoresSafeArea(edges: .bottom) // under the bars the buttons would cover the picture
@@ -327,8 +340,14 @@ private struct Content: View {
 }
 
 extension Content {
+    /// Photos and videos that came with the version's video: under it, as it is only one of them
+    var others: [String] {
+        ver.files.filter { $0 != ver.entry && (Kind(of: $0) == .video || Kind(of: $0) == .image && !$0.lowercased().hasSuffix(".svg")) }.sorted(by: byStem)
+    }
+
     func page(_ url: URL) -> some View {
-        WebView(url: url, covered: covered) { withAnimation(.easeOut(duration: 0.25)) { drawn = true } }
+        WebView(url: url, covered: covered, loaded: { withAnimation(.easeOut(duration: 0.25)) { drawn = true } },
+                leads: { Row.led($0, from: id, files: files, app: library.api.base) }, open: open)
             .overlay {
                 // Not a black page while it loads: the picture the card or the list showed, the page fading in over it
                 if !drawn {
@@ -350,10 +369,16 @@ extension Content {
 /// Photos uploaded together: all of them, in order. A tap or a pinch shows one full screen, to zoom.
 private struct Photos: View {
     let urls: [URL]
+    var films: [URL] = [] // videos over them, the first the version's entry
+    var playhead = Playhead()
     @State private var open: URL?
 
     var body: some View {
         ScrollView {
+            ForEach(films.indices, id: \.self) { i in
+                VideoView(url: films[i], playhead: i == 0 ? playhead : Playhead())
+                    .containerRelativeFrame(.vertical) { h, _ in h * 0.6 }
+            }
             LazyVStack(spacing: 8) {
                 ForEach(urls, id: \.self) { u in
                     CachedImage(url: u) { phase in

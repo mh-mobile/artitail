@@ -16,6 +16,10 @@ struct WebView: UIViewRepresentable {
     /// The app's own page (the web app, not an artifact's): its storage kept (a whiteboard's draft), no swipe back
     /// (a stroke from the edge), and what it says (webkit.messageHandlers.artitail.postMessage) answered here
     var said: (@MainActor (Any) async throws -> Any?)?
+    /// The other artifact a link leads to (Row.led), and what opens it: not this view, whose title, comments and questions
+    /// are this one's
+    var leads: ((URL) -> String?)?
+    var open: (String) -> Void = { _ in }
     /// Run once the page has loaded (the app's page only)
     var then: String?
 
@@ -37,6 +41,8 @@ struct WebView: UIViewRepresentable {
         context.coordinator.home = url
         context.coordinator.loaded = loaded
         context.coordinator.inPlace = inPlace
+        context.coordinator.leads = leads
+        context.coordinator.open = open
         context.coordinator.said = said
         context.coordinator.then = then
         context.coordinator.first = then
@@ -50,6 +56,8 @@ struct WebView: UIViewRepresentable {
 
     func updateUIView(_ v: WKWebView, context: Context) {
         inset(v)
+        context.coordinator.leads = leads
+        context.coordinator.open = open
         context.coordinator.said = said // another artifact's (the view kept, its id another): said to the one shown
         guard context.coordinator.home != url else { return }
         context.coordinator.home = url
@@ -68,6 +76,8 @@ struct WebView: UIViewRepresentable {
         var home: URL?
         var inPlace = false
         var loaded: () -> Void = {}
+        var leads: ((URL) -> String?)?
+        var open: (String) -> Void = { _ in }
         var said: (@MainActor (Any) async throws -> Any?)?
         var then: String?
         var first: String? // then, for the page loaded again from nothing
@@ -150,6 +160,10 @@ struct WebView: UIViewRepresentable {
         // (anyone on the tailnet can publish one) doesn't open Safari or another app (a universal link) unasked
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let u = action.request.url else { return .cancel }
+            if action.targetFrame?.isMainFrame != false, let other = leads?(u) {
+                if action.navigationType == .linkActivated { open(other) } // a page's script doesn't take the screen away
+                return .cancel
+            }
             let ours = u.host() == home?.host() && u.port == home?.port || u.scheme == "about" || u.scheme == "blob" || u.scheme == "data"
             if ours || action.targetFrame?.isMainFrame == false { return .allow }
             if action.navigationType == .linkActivated, u.scheme == "http" || u.scheme == "https" || u.scheme == "mailto" {
@@ -161,6 +175,7 @@ struct WebView: UIViewRepresentable {
         // target=_blank and window.open: Safari (inPlace, the files host's: here, as a link tapped is)
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             guard let u = action.request.url, u.scheme == "http" || u.scheme == "https" else { return nil }
+            if let other = leads?(u) { open(other); return nil }
             if inPlace, u.scheme == home?.scheme, u.host() == home?.host(), u.port == home?.port { webView.load(action.request) } else { UIApplication.shared.open(u) }
             return nil
         }
@@ -187,12 +202,6 @@ struct WebView: UIViewRepresentable {
             }
         }
     }
-}
-
-/// Of home's origin: its scheme, host and port (none or 0: the scheme's own)
-func sameOrigin(_ home: URL?, _ scheme: String?, _ host: String?, _ port: Int?) -> Bool {
-    guard let home else { return false }
-    return scheme == home.scheme && host == home.host() && (port ?? 0) == (home.port ?? 0)
 }
 
 /// The app's page: drawn on, so what a stroke would set off around it is off while it is shown: the swipe back from
@@ -228,9 +237,18 @@ struct VideoView: UIViewControllerRepresentable {
     let url: URL
     let playhead: Playhead
 
+    func makeCoordinator() -> Again { Again() }
+
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let c = AVPlayerViewController()
-        c.player = AVPlayer(url: url)
+        let player = AVPlayer(url: url)
+        c.player = player
+        context.coordinator.task = Task { [url, weak player] in
+            while !Task.isCancelled, let p = player {
+                p.retry { AVPlayerItem(url: url) }
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
         playhead.player = c.player
         c.allowsPictureInPicturePlayback = true
         c.canStartPictureInPictureAutomaticallyFromInline = true
@@ -241,9 +259,31 @@ struct VideoView: UIViewControllerRepresentable {
         playhead.player = c.player
     }
 
-    static func dismantleUIViewController(_ c: AVPlayerViewController, coordinator: ()) {
+    static func dismantleUIViewController(_ c: AVPlayerViewController, coordinator: Again) {
+        coordinator.task?.cancel()
         c.player?.pause()
     }
+
+    @MainActor final class Again { var task: Task<Void, Never>? }
+}
+
+extension AVPlayer {
+    /// What couldn't be read for want of a connection is asked for again, from where it was. What can't be played isn't:
+    /// it would be read over and over.
+    @discardableResult func retry(_ item: () -> AVPlayerItem) -> Bool {
+        guard let was = currentItem, was.status == .failed, offline(was.error) else { return false }
+        let at = currentTime(), on = timeControlStatus != .paused
+        replaceCurrentItem(with: item())
+        if at.seconds > 0 { seek(to: at) }
+        if on { play() }
+        return true
+    }
+}
+
+/// The connection's error, however deep in it (AVFoundation wraps it)
+func offline(_ error: (any Error)?) -> Bool {
+    guard let e = error as NSError? else { return false }
+    return e.domain == NSURLErrorDomain || e.domain == NSPOSIXErrorDomain || offline(e.userInfo[NSUnderlyingErrorKey] as? any Error)
 }
 
 /// A sound (a spoken summary, a voice memo): its buttons always in view, where the system's player shows them only
@@ -275,6 +315,12 @@ struct SoundView: View {
             playhead.player = sound?.player
         }
         .onDisappear { sound?.player.pause() }
+        .task { // not read: again by itself, till it comes
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                sound?.again()
+            }
+        }
         .task(id: script) {
             guard let script, let (d, r) = try? await URLSession.artitail.data(from: script), (r as? HTTPURLResponse)?.statusCode == 200 else { return }
             lines = scriptSentences(String(decoding: d, as: UTF8.self))
@@ -351,8 +397,9 @@ struct SoundView: View {
                         .font(.system(size: 64)).foregroundStyle(.tint)
                         .accessibilityHidden(true)
                 }
-                if item?.status == .failed {
+                if item?.status == .failed || sound?.trying == true && item?.status != .readyToPlay {
                     Text("再生できませんでした").foregroundStyle(.secondary)
+                    if sound?.trying == true || offline(item?.error) { Button("もう一度") { sound?.again() } }
                     ShareLink(item: url) { Text("開く・共有") }
                 } else {
                     VStack(spacing: 4) {
@@ -393,14 +440,19 @@ struct SoundView: View {
 @MainActor final class Sound {
     static let step = 15.0
     let player: AVPlayer
+    private(set) var trying = false // not read yet, and asked for again
     private let session: MPNowPlayingSession
+    private let item: () -> AVPlayerItem
 
     init(_ url: URL, title: String) {
-        // Exact times: guessed from the bit rate, a tapped sentence played another place (.aac, some .mp3)
-        let item = AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
-        item.audioTimePitchAlgorithm = .timeDomain // a voice, also when faster
-        item.nowPlayingInfo = [MPMediaItemPropertyTitle: title]
-        player = AVPlayer(playerItem: item)
+        item = {
+            // Exact times: guessed from the bit rate, a tapped sentence played another place (.aac, some .mp3)
+            let item = AVPlayerItem(asset: AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
+            item.audioTimePitchAlgorithm = .timeDomain // a voice, also when faster
+            item.nowPlayingInfo = [MPMediaItemPropertyTitle: title]
+            return item
+        }
+        player = AVPlayer(playerItem: item())
         session = MPNowPlayingSession(players: [player])
         session.automaticallyPublishesNowPlayingInfo = true
         let c = session.remoteCommandCenter
@@ -424,6 +476,8 @@ struct SoundView: View {
             return .success
         }
     }
+
+    func again() { if player.retry(item) { trying = true } else if player.currentItem?.status == .readyToPlay { trying = false } }
 
     func toggle() { player.timeControlStatus == .paused ? play() : player.pause() }
 
