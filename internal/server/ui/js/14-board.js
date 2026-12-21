@@ -175,7 +175,8 @@ const bdEditable = () => bdOnLatest() && !bd.busy;
 function bdKeep(b, before, added) {
   const from = bd.draft || bd.undone, base = from?.base ?? bd.dataV, was = from ? from.was : before, c = canon(b);
   const files = bdShown(b, Object.assign(bd.pics ||= {}, bd.draft?.files, added));
-  bd.draft = !bdUnderPage() && (c === was || c === canon(bd.read)) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...from?.top ? { top: from.top } : {}, ...from?.restored ? { restored: from.restored } : {}, ...from?.sent ? { sent: from.sent, over: from.over } : {}, ...Object.keys(files).length ? { files } : {} };
+  // sent and not answered: it may be saved, and then this takes it back
+  bd.draft = !bdUnderPage() && !from?.sent && (c === was || c === canon(bd.read)) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...from?.top ? { top: from.top } : {}, ...from?.restored ? { restored: from.restored } : {}, ...from?.sent ? { sent: from.sent, over: from.over } : {}, ...Object.keys(files).length ? { files } : {} };
   bd.undone = bd.draft ? null : from;
   bd.saved = 0;
   if (!bd.draft) bd.past = [];
@@ -1006,7 +1007,7 @@ function bdForm(art, name, base, board, files) {
 // till the owner says to save over it (over: the latest they were told of). The comments the versions saved over
 // addressed are open again.
 async function bdSave(over, carry = []) { // carry: files of the draft's base to send with it (over a page)
-  const d = bd?.draft, art = bd?.art;
+  const b = bd, d = bd?.draft, art = bd?.art;
   if (!d || bd.busy || !over && !bdOnLatest()) return; // over: from the dialog
   bd.busy = true;
   Object.assign(bd, { sel: null, many: new Set(), lasso: false });
@@ -1038,16 +1039,17 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
     const r = await fetch("/api/artifacts", { method: "POST", body: fd });
     conflict = r.status === 409;
     // Refused, so not saved: only one sent before is still looked for (it may be what came meanwhile). An error on the way (5xx): not known
-    if (!r.ok && r.status < 500) bdSent(art, d, ...before);
+    // Shown again meanwhile (bd another): it may have been sent again from there, so what was sent is let be
+    if (!r.ok && r.status < 500 && (bd === b || bd?.art !== art)) bdSent(art, d, ...before);
     if (!r.ok && !conflict) throw new Error((await r.text()).trim() || r.status);
     if (!conflict) { m = (await r.json()).artifact; v = m.version; m = await bdReopen(art, d, m); } // v: before it: another may come meanwhile
   } catch (e) {
     alert(t("保存できませんでした：{0}", e.message));
   }
   if (m) return bdSaved(art, d, m, v);
-  if (bd?.art !== art) return;
+  if (bd !== b) return;
   if (conflict && await mine().catch(() => false)) return; // the one before may have come only now
-  if (bd?.art !== art) return;
+  if (bd !== b) return;
   bd.busy = false; // not before it is looked for: a note begun meanwhile would go with the redraw
   bdShow();
   if (!conflict) bdOwn(); // its version may have been told of while the answer was waited for

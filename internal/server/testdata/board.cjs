@@ -237,6 +237,14 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
     // Nothing can be begun on the board while the one sent before is looked for
     begin();lost=false;late=true;await run('bdSave()');{const net=ctx.fetch,seen=[];ctx.fetch=async(u,o={})=>{if(o.method!=='POST')seen.push(run('bd.busy'));return net(u,o);};await run('bdSave()');ctx.fetch=net;assert.ok(seen.length>2&&seen.every(Boolean),'busy till it is known');}
     assert.deepEqual([run('bdFrom')([{version:1,files:['a']},{version:2,files:['a','x']},{version:3,files:['x']},{version:4}],1,'a'),run('bdFrom')([{version:1,files:['a']},{version:2,files:['x']},{version:3,files:['x']},{version:4}],1,'x'),run('bdFrom')([],1,'x')],[1,3,0]);
+    // Said to have failed, so undone: a draft that takes the version back once it is found
+    begin();await run('bdSave()');run('bdUndo()');assert.ok(kept(),'not gone');run('bd.newest=bd.latest=bd.want=2');await run('bdOwn()');assert.deepEqual([kept().base,kept().board.nodes[0].text],[2,'a']);
+    // Sent twice (the board shown again meanwhile), the second taken first, the first refused before that is heard: the second's stays its own
+    begin();lost=false;{const net=ctx.fetch,held=[];ctx.fetch=(u,o={})=>o.method==='POST'?new Promise(r=>held.push(()=>net(u,o).then(r))):net(u,o);
+      const first=run('bdSave()');run('bd={...bd,busy:false,draft:bdLoad("test")}');const second=run('bdSave()');await new Promise(r=>setTimeout(r));
+      there.push('{}');await held[0]();await first;assert.equal(run('bd.busy'),true,'the second still on its way');assert.ok(kept().sent,'and looked for');
+      there.pop();await held[1]();await second;ctx.fetch=net;}
+    assert.equal(ctx.conflicts,0);assert.equal(run('bd.saved'),2);assert.equal(kept(),null);
     // An older version looked at: left there
     begin();await run('bdSave()');run('bd.newest=bd.latest=2;bd.want=1');await run('bdOwn()');assert.ok(!run('bd.saved'));assert.ok(kept());
     // Handwriting taken off and saved, the answer lost, then back by undo: the draft goes on from that version, and its file from the one before

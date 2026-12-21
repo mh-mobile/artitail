@@ -372,11 +372,20 @@ import UIKit
         draftRevisions[id, default: 0] += 1
         drafts[id] = draft
         draftsWrite?.cancel()
-        if draft == nil { return keepDrafts() }
+        if draft == nil {
+            if unheard[id] != nil { hear(id, nil) }
+            return keepDrafts()
+        }
         draftsWrite = Task {
             try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled { keepDrafts() }
         }
+    }
+    /// The draft edited: none when its board is the one stored, or the one it was made from, again. Not under a page
+    /// (home): it stays till saved or thrown away, else the page would take the board's place. Nor while one sent isn't
+    /// answered: it may be saved, and then this takes it back
+    func edited(_ id: String, _ d: BoardDraft, stored: Board?, underPage: Bool) {
+        keep(id, draft: !underPage && unheard[id] == nil && (d.board == stored || d.board == d.was) ? nil : d)
     }
     @ObservationIgnored private var draftsWrite: Task<Void, Never>?
     @ObservationIgnored private var closed = false

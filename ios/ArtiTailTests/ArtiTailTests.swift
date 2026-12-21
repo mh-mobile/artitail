@@ -1145,6 +1145,21 @@ import UIKit
         _ = await other.value
         #expect(lib.unread == ["a"])
     }
+    do { // said to have failed, so all of it undone: that takes the version back once it is found
+        let (s, lib, d) = start(), base = try Board(Data(#"{"nodes":[]}"#.utf8))
+        var undone = d
+        undone.board = base
+        lib.edited("a", undone, stored: base, underPage: false)
+        #expect(lib.drafts["a"] == nil) // nothing sent: nothing to save
+        lib.keep("a", draft: d)
+        s.way = .lost
+        await #expect(throws: URLError.self) { try await lib.send("a", d) }
+        lib.edited("a", undone, stored: base, underPage: false)
+        #expect(try await lib.came("a")?.version == 2)
+        #expect(lib.drafts["a"]?.base == 2 && lib.drafts["a"]?.board == base)
+        lib.keep("a", draft: nil) // thrown away: nothing looked for any more
+        #expect(lib.unheard.isEmpty)
+    }
     do { // whether it came can't be read: not taken for another's, nor sent
         let (s, lib, d) = start()
         s.way = .lost

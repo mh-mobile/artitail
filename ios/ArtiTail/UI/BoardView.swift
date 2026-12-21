@@ -717,9 +717,7 @@ struct BoardView: View {
         let was = draft == nil ? before : draft?.was
         let files = d.files.merging(pics.filter { d.board.shows($0.key) }) { a, _ in a }
         let next = BoardDraft(base: draft?.base ?? stored?.base ?? d.base, name: d.name, board: d.board, files: files, was: was, top: draft?.top, restored: draft?.restored)
-        // under a page (home), it stays till saved or thrown away: gone, the page would take the board's place
-        let underPage = (library.details[id]?.version ?? latest) > latest
-        library.keep(id, draft: !underPage && (next.board == stored?.board || next.board == was) ? nil : next)
+        library.edited(id, next, stored: stored?.board, underPage: (library.details[id]?.version ?? latest) > latest)
         saved = nil
     }
 
