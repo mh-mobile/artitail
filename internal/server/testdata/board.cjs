@@ -225,7 +225,19 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
     assert.equal(there.length,3);assert.equal(opened.length,1,'saved over v2, its comments open again though the answer was lost');
     begin();lost=false;there.push(there[0]);await run('bdSave()');assert.equal(ctx.conflicts,1);assert.equal(kept().sent,undefined,'refused at once: nothing to look for');
     begin();lost=false;bad=true;await run('bdSave()');await run('bdSave()');assert.deepEqual(posts,[1],'an error on the way: it may be there, and is');assert.equal(run('bd.saved'),2);
-    begin();lost=false;late=true;await run('bdSave()');assert.equal(there.length,1);await run('bdSave()');assert.equal(there.length,2);assert.equal(ctx.conflicts,0,'the one before came only as it was sent again: mine');assert.equal(run('bd.draft'),null);assert.equal(kept(),null);
+    begin();lost=false;late=true;await run('bdSave()');assert.equal(there.length,1);await run('bdSave()');assert.equal(there.length,2);assert.equal(ctx.conflicts,0,'the one before came only as it was sent again: mine');assert.equal(posts.length,2);assert.equal(run('bd.draft'),null);assert.equal(kept(),null);
+    // Edited on while it is sent, another board opened and this one again, then refused: what is kept is what was edited last
+    begin();lost=false;there.push(there[0]);{const p=run('bdSave()');run('bd.draft=bdLoad("test");bd.busy=false;bdEdit(b => b.nodes[0].text="mine, and more")');await p;}
+    assert.equal(kept().board.nodes[0].text,'mine, and more');assert.equal(kept().sent,undefined);
+    // Told of the version before the save is known to have failed: seen then
+    begin();lost=false;{const net=ctx.fetch;ctx.fetch=async(u,o={})=>{const r=await net(u,o);if(o.method==='POST'){run('bd.newest=bd.latest=bd.want=2;bdOwn()');throw Error('offline');}return r;};await run('bdSave()');await new Promise(r=>setTimeout(r));ctx.fetch=net;}
+    assert.equal(run('bd.saved'),2);assert.equal(kept(),null);
+    // Refused after it was sent again and settled: not written back
+    begin();lost=false;there.push(there[0]);{const p=run('bdSave()');run('bdStore("test",null);bd.draft=null');await p;}assert.equal(kept(),null);
+    // An older version looked at: left there
+    begin();await run('bdSave()');run('bd.newest=bd.latest=2;bd.want=1');await run('bdOwn()');assert.ok(!run('bd.saved'));assert.ok(kept());
+    // Handwriting taken off and saved, the answer lost, then back by undo: the draft goes on from that version, and its file from the one before
+    begin();await run('bdSave()');run('bdEdit(b => b.nodes[1].text="back")');run('bd.newest=bd.latest=bd.want=2');await run('bdOwn()');assert.equal(kept().base,2);assert.equal(kept().restored,1);
     ctx.realConflict=real;run('bdConflict=realConflict');Object.assign(ctx,{kind:kinds,fileURL:urls});saved.clear();
   }
   // While another board is shown, settlement rebases later edits instead of deleting them.

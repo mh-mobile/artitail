@@ -41,6 +41,14 @@ assert.deepEqual([asked, D('#ed').open], [4, true], 'asked each time, and stays'
 yes = true; press('#ed'); assert.equal(D('#ed').open, false); yes = false; asked = 0;
 D('#addm-paste').on.click[0](); press('#pa'); assert.deepEqual([asked, D('#pa').open], [0, false]);
 D('#addm-paste').on.click[0](); D('#pa-text').value = '<p>x</p>'; for (let i = 0; i < 4; i++) press('#pa'); assert.deepEqual([asked, D('#pa').open], [4, true]);
+// A file pasted over a text: the text is still there, when nothing in it can be added too
+yes = true; press('#pa'); yes = false; vm.runInContext('var upBack = null, opens = false, addFor = null; function ask() { if (opens) $("#up").open = true; }', dx);
+for (const opens of [false, true]) {
+  D('#addm-paste').on.click[0](); D('#pa-text').value = 'typed'; dx.opens = opens; D('#up').open = false;
+  D('#pa-text').on.paste[0]({ clipboardData: { files: [{ name: '.x', type: 'image/png' }], getData: () => '' }, preventDefault() {} });
+  assert.deepEqual([D('#pa').open, D('#pa-text').value, !!dx.upBack?.keep], [!opens, 'typed', opens]);
+  D('#pa').open = false;
+}
 
 ctx.bd = { box: { isConnected: true }, many: new Set(), rewire: {} };
 assert.equal(esc(), 0, 'a line being joined again on a board: kept');

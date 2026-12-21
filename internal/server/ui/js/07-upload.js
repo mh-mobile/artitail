@@ -137,7 +137,7 @@ function send() {
     if (x.closed) return void (x.status >= 200 && x.status < 300 && bdPutUnchanged(art, p) ? bdPutDone(art, JSON.parse(x.responseText).artifact, p) : fetchOne(art));
     if (p && x.status === 409) { fetchOne(art); return failed(t("ほかの版が先に保存されたので、置いていません。最新の版でもう一度置いてください。")); }
     if (x.status < 200 || x.status >= 300) return failed(t("追加できませんでした：") + (x.responseText.trim() || x.status));
-    xhr = upBack = null;
+    xhr = null; if (!upBack?.keep) upBack = null; // keep: a text not added with it
     $("#up").close();
     const m = JSON.parse(x.responseText).artifact;
     if (p) return bdPutDone(art, m, p);

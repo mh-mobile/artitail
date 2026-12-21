@@ -125,6 +125,7 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  assert.equal(await retry([...ctx.cur.comments,{id:'new',version:2,text:'直して',created:'2026-12-13'}]),0,'there already');assert.equal($('#cm-q').value,'');assert.equal(evalJS('drafted("k","#cm-q")'),'');
  type('#cm-q','直して');await lose();assert.equal(await retry(ctx.cur.comments),1,'not there (the old one of the same words is another)');
  type('#cm-q','直して');await lose();type('#cm-q','');type('#cm-q','別');pending.length=0;adding=evalJS('cmAdd()');assert.equal(pending[0].opts.method,'POST','begun again: nothing to look for');await ok();await adding;
+ type('#cm-q','直して');await lose();pending.length=0;adding=evalJS('cmAdd()');{const was=ctx.cur,q=pending.pop();ctx.cur={...vs(1),id:'other'};q.resolve({ok:true,json:async()=>({artifact:was})});await adding;assert.equal(pending.filter(p=>p.opts.method==='POST').length,0,'another opened meanwhile: not posted there');ctx.cur=was;}assert.equal(evalJS('drafted("k","#cm-q")'),'直して');assert.equal(await retry(ctx.cur.comments),1);
  // Longer than the server takes: kept whole, said, and not sent
  $('#ai').dataset.mode='cm';$('#cm-q').dataset={max:'1000'};type('#cm-q','😀'.repeat(1000));assert.equal($('#ai-long').hidden,true,'counted as the server does');
  type('#cm-q','あ'.repeat(1203));assert.equal($('#ai-long').hidden,false);assert.match($('#ai-long').textContent,/1203/);pending.length=0;await evalJS('cmAdd()');assert.equal(pending.length,0);assert.equal(evalJS('drafted("k","#cm-q")').length,1203);

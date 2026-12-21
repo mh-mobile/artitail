@@ -243,6 +243,7 @@ async function cmAdd() {
   try {
     const there = !!drafted(id, "#cm-tried") && await cmThereAlready(id, text, pics.length);
     if (there === null) return void ($("#ai-st").textContent = t("送れませんでした"));
+    if (cur?.id !== id) return; // another opened meanwhile: not sent to that one; still written on this one
     if (!there) draft(id, "#cm-tried", JSON.stringify((cur?.comments || []).map(c => c.id)));
     const sent = there || await cmSend("POST", "", { version: v, text, ...(at == null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) });
     if (sent !== null) draft(id, "#cm-tried", ""); // sent, or refused: nothing to look for

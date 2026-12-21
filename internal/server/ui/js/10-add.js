@@ -38,9 +38,10 @@ $("#pa-text").addEventListener("paste", e => {
   if (!fs.length || e.clipboardData.getData("text/plain").includes("\n")) return;
   e.preventDefault();
   $("#pa").close();
-  const back = $("#pa-text").value.trim() && paste; // a text there already: not lost with it
+  const back = $("#pa-text").value.trim() && Object.assign(() => paste(), { keep: true }); // a text there already: not lost with it, the file added or not
   ask(fs.map(f => ({ file: f, name: f.name || "image." + (f.type.split("/")[1] || "png") })), "", addFor);
-  upBack = back || null;
+  if (back && !$("#up").open) back(); // nothing in it can be added
+  else upBack = back || null;
 });
 $("#pa-text").addEventListener("input", () => { $("#pa-kind").value = kindOf(unfence($("#pa-text").value)); });
 $("#pa-go").addEventListener("click", () => {

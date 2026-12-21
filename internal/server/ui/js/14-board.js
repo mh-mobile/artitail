@@ -1003,7 +1003,7 @@ function bdForm(art, name, base, board, files) {
 // Saved as a new version of the one it was made from (its other files kept); refused (409) if another came since,
 // till the owner says to save over it (over: the latest they were told of). The comments the versions saved over
 // addressed are open again.
-async function bdSave(over, carry = [], again) { // again: refused, but one sent before may be what came; carry: files of the draft's base to send with it (over a page)
+async function bdSave(over, carry = []) { // carry: files of the draft's base to send with it (over a page)
   const d = bd?.draft, art = bd?.art;
   if (!d || bd.busy || !over && !bdOnLatest()) return; // over: from the dialog
   bd.busy = true;
@@ -1015,18 +1015,18 @@ async function bdSave(over, carry = [], again) { // again: refused, but one sent
   const vs = (cur?.id === art && cur.versions) || [], has = vs.find(v => v.version === (over || d.base))?.files || [];
   const back = d.restored ? Object.keys(bdShown(d.board, Object.fromEntries((vs.find(v => v.version === d.restored)?.files || []).map(f => [f, 1]))))
     .filter(f => !d.files?.[f] && !has.includes(f) && !carry.includes(f)) : [];
-  try {
-    // Sent before, and no answer heard: if it was saved, that is what the draft goes on from
+  // Sent before, and no answer heard: if it was saved, that is what the draft goes on from
+  const mine = async () => {
     const own = d.sent && await bdMine(art, d);
-    if (own) {
-      bdSaved(art, d, own.m, own.v);
-      if (canon(d.board) === d.sent || bd?.art !== art) return;
-      bd.busy = false;
-      return bdSave();
-    }
+    if (!own) return false;
+    bdSaved(art, d, own.m, own.v);
+    if (canon(d.board) !== d.sent && bd?.art === art) await bdSave();
+    return true;
+  };
+  try {
+    if (d.sent && await mine()) return;
     const before = [d.sent, d.over];
-    d.sent = canon(d.board); d.over = over || undefined; // kept before it goes: the page may be closed meanwhile
-    bdStore(art, d);
+    bdSent(art, d, canon(d.board), over || undefined); // kept before it goes: the page may be closed meanwhile
     const fd = bdForm(art, d.name, over || d.base, d.board, d.files);
     for (const f of [...carry, ...back]) {
       const r = await fetch(fileURL(art, back.includes(f) ? d.restored : d.base, f));
@@ -1036,18 +1036,27 @@ async function bdSave(over, carry = [], again) { // again: refused, but one sent
     const r = await fetch("/api/artifacts", { method: "POST", body: fd });
     conflict = r.status === 409;
     // Refused, so not saved: only one sent before is still looked for (it may be what came meanwhile). An error on the way (5xx): not known
-    if (!r.ok && r.status < 500) { [d.sent, d.over] = before; bdStore(art, d); }
+    if (!r.ok && r.status < 500) bdSent(art, d, ...before);
     if (!r.ok && !conflict) throw new Error((await r.text()).trim() || r.status);
-    if (!conflict) { m = (await r.json()).artifact; m = await bdReopen(art, d, m); }
+    if (!conflict) { m = (await r.json()).artifact; v = m.version; m = await bdReopen(art, d, m); } // v: before it: another may come meanwhile
   } catch (e) {
     alert(t("保存できませんでした：{0}", e.message));
   }
-  if (m) return bdSaved(art, d, m, m.version);
+  if (m) return bdSaved(art, d, m, v);
   if (bd?.art !== art) return;
   bd.busy = false;
-  if (conflict && d.sent && !again) return bdSave(over, carry, true); // the one before may have come only now
+  if (conflict && await mine().catch(() => false)) return; // the one before may have come only now
+  if (bd?.art !== art) return;
   bdShow();
+  if (!conflict) bdOwn(); // its version may have been told of while the answer was waited for
   if (conflict) { fetchOne(art); bdConflict(); } // the draft line learns of the newer version; the review reads its own
+}
+// What was sent and not answered, on the draft d sent and on the one there is now (edited since, another board shown):
+// that one is kept, never the one sent over it
+function bdSent(art, d, sent, over) {
+  const now = bd?.art === art ? bd.draft : bdLoad(art), same = now && now.base === d.base && now.sent === d.sent; // not: saved meanwhile, or sent again
+  Object.assign(d, { sent, over });
+  if (same) bdStore(art, Object.assign(now, { sent, over }));
 }
 // Saved over versions the owner was told of (d.over): the comments they addressed are open again. m after that.
 async function bdReopen(art, d, m) {
@@ -1059,13 +1068,13 @@ async function bdReopen(art, d, m) {
   return m;
 }
 // The draft d as sent (d.sent) is version v of m: settled, even when another board is shown now. Edited since, that goes
-// on as a draft of v.
+// on as a draft of v; what it shows again that v hasn't (handwriting taken off, then back by undo) is of the version it was made from.
 function bdSaved(art, d, m, v) {
   const sent = JSON.parse(d.sent), current = bd?.art === art ? bd.draft : bdLoad(art);
   // the pictures sent are in the version now; one pasted since stays the draft's
   const there = [...m.versions?.find(x => x.version === v)?.files || [], ...Object.keys(bdShown(sent, d.files))];
   const files = Object.fromEntries(Object.entries(current?.files || {}).filter(([f]) => !there.includes(f)));
-  const more = current && canon(current.board) !== d.sent ? { base: v, name: d.name, board: current.board, was: d.sent, ...Object.keys(files).length ? { files } : {} } : null;
+  const more = current && canon(current.board) !== d.sent ? { base: v, name: d.name, board: current.board, was: d.sent, restored: current.restored ?? d.base, ...Object.keys(files).length ? { files } : {} } : null;
   bdStore(art, more);
   if (bd?.art !== art) return;
   bd.busy = false;
@@ -1094,7 +1103,7 @@ async function bdMine(art, d) {
 // another's version; asked once for each newer one, when nothing is being done on the board
 async function bdOwn() {
   const b = bd, d = b.draft;
-  if (!d?.sent || b.newest <= d.base || b.asked === b.newest || b.busy) return;
+  if (!d?.sent || b.newest <= d.base || b.asked === b.newest || b.busy || !bdOnLatest()) return; // an older one looked at: left there
   b.asked = b.newest;
   const own = await bdMine(b.art, d).catch(() => { b.asked = 0; });
   if (own && bd === b && b.draft?.sent === d.sent && b.draft.base === d.base && !b.busy && !b.writing && !b.drag && !b.rewire && !b.link) bdSaved(b.art, d, own.m, own.v);

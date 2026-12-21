@@ -218,6 +218,9 @@ import UIKit
         return nil
     }
 
+    /// The artifact as it is now, whatever other reads are under way (open is overtaken by a later one, and says nothing)
+    func read(_ id: String) async throws { put(try await api.artifact(id).artifact) }
+
     /// The owner saw version `version` of `id`, the latest: read here at once, and on the server for the other devices
     func seen(_ id: String, version: Int) async {
         guard unread.contains(id), details[id]?.version == version, (seenHere[id] ?? 0) < version else { return }
@@ -425,11 +428,15 @@ import UIKit
                 (d, review) = (now, nil)
             }
             do {
-                let a: Artifact
-                if let review { a = try await saveReviewed(review) } else { a = try await save(id, d) }
-                settle(id, d, saved: a.version) // edits made while it was sent go on the version saved
-                return (a.version, d)
-            } catch let e as APIError where e.status == 409 && again { again = false } // the one before may have come only now
+                let v = try await review == nil ? save(id, d).version : saveReviewed(review!).version
+                settle(id, d, saved: v) // edits made while it was sent go on the version saved
+                return (v, d)
+            } catch let e as APIError where e.status == 409 && again { // the one before may have come only now
+                again = false
+                guard let c = try await came(id) else { throw e }
+                guard let now = drafts[id] else { return c }
+                (d, review) = (now, nil)
+            }
         }
     }
 
@@ -440,7 +447,8 @@ import UIKit
         guard let files = filesURL else { throw URLError(.cannotConnectToHost) }
         let a = try await api.artifact(id).artifact, board = try Board(s.draft.board.data())
         for v in a.versions where v.version > s.over ?? s.draft.base && v.entry == s.draft.name {
-            guard let b = try? Board(Data(try await api.text(fileURL(files, id, v.version, v.entry)).utf8)), b == board else { continue }
+            let data = try await api.data(fileURL(files, id, v.version, v.entry)) // not read: not known yet
+            guard let b = try? Board(data), b == board else { continue }
             let a = await reopenDone(a, s)
             guard unheard[id] == s else { return nil } // settled meanwhile, or sent again
             put(a)
@@ -466,7 +474,7 @@ import UIKit
     /// since): then the draft is the latest, that one stays among the versions, and the comments the versions
     /// after the draft's addressed are open again (what addressed them isn't in it). The draft stays till the
     /// caller settles it.
-    func save(_ id: String, _ d: BoardDraft, over latest: Int? = nil) async throws -> Artifact {
+    @discardableResult func save(_ id: String, _ d: BoardDraft, over latest: Int? = nil) async throws -> (artifact: Artifact, version: Int) {
         let sent = SentBoard(draft: d, over: latest)
         var d = d
         if let r = d.restored, let a = details[id], let files = filesURL { // what the restored version showed that the latest hasn't
@@ -492,11 +500,12 @@ import UIKit
             if unheard[id] == sent { hear(id, before) } // refused, so not saved. An error on the way (5xx): not known
             throw e
         }
+        let v = a.version // before the comments: another may come meanwhile
         a = await reopenDone(a, sent)
         turn[a.id, default: 0] += 1
         details[a.id] = a
         Task { await refresh() }
-        return a
+        return (a, v)
     }
 
     /// After d was saved as version v: the draft gone, or, edited while it was sent, building on v (with the
@@ -505,7 +514,7 @@ import UIKit
         hear(id, nil)
         if let now = drafts[id], now.base == d.base, now.name == d.name {
             draftRevisions[id, default: 0] += 1
-            drafts[id] = now.board == d.board ? nil : BoardDraft(base: v, name: d.name, board: now.board, files: now.files.filter { d.files[$0.key] == nil || !d.board.shows($0.key) }, was: d.board)
+            drafts[id] = now.board == d.board ? nil : BoardDraft(base: v, name: d.name, board: now.board, files: now.files.filter { d.files[$0.key] == nil || !d.board.shows($0.key) }, was: d.board, restored: now.restored ?? d.base) // what it shows again that v hasn't (handwriting taken off, then undone): from there
         }
         keepDrafts()
     }
@@ -564,7 +573,7 @@ import UIKit
                                    draft: try BoardChanges(base: baseline, changed: request.draft.board), carry: carry, board: newest.version, page: newest != latest)
     }
 
-    func saveReviewed(_ review: BoardConflictReview) async throws -> Artifact {
+    @discardableResult func saveReviewed(_ review: BoardConflictReview) async throws -> (artifact: Artifact, version: Int) {
         guard isCurrent(review.request) else { throw BoardReviewError.stale }
         var d = review.request.draft
         for (f, url) in review.carry { d.files[f] = try await api.data(url) }

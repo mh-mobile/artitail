@@ -380,9 +380,11 @@ struct Unsent: Codable {
     /// begun on, if that version is still there
     func about(shown: Int, versions: [Int], now: Double?, selected: CommentSpot? = nil) -> CommentAbout {
         if let selected { return CommentAbout(version: shown, spot: selected) }
-        if let on, on.version != shown { return versions.contains(on.version) ? on : CommentAbout(version: shown, at: now) }
+        if let on, on.version > 0, on.version != shown { return versions.contains(on.version) ? on : CommentAbout(version: shown, at: now) }
         return CommentAbout(version: shown, at: on?.at ?? now, spot: on?.spot)
     }
+
+    private enum Old: String, CodingKey { case at, spot }
 
     // Each read for itself: a picture that can't be takes none of the words with it
     init(from d: any Decoder) throws {
@@ -391,6 +393,10 @@ struct Unsent: Codable {
         pics = ((try? c.decode([Readable<Pic>].self, forKey: .pics)) ?? []).compactMap(\.read)
         question = (try? c.decode(String.self, forKey: .question)) ?? ""
         on = try? c.decode(CommentAbout.self, forKey: .on)
+        if on == nil, let o = try? d.container(keyedBy: Old.self) { // an older app's, which kept no version (0: the one shown)
+            let at = try? o.decode(Double.self, forKey: .at), spot = try? o.decode(CommentSpot.self, forKey: .spot)
+            if at != nil || spot != nil { on = CommentAbout(version: 0, at: at, spot: spot) }
+        }
         tried = try? c.decode([String].self, forKey: .tried)
     }
 }

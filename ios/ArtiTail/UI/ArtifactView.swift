@@ -236,14 +236,19 @@ struct ArtifactView: View {
     /// The version a link says (none: the latest, which follows new ones), and its file. One made since this was read: read first
     private func go(_ p: Place, read: Bool = false) {
         guard let a = library.details[id] else { return }
-        if let v = p.version, a.at(v) == nil, !read { Task { await library.open(id); go(p, read: true) }; return }
+        if let v = p.version, a.at(v) == nil, !read {
+            Task {
+                do { try await library.read(id); go(p, read: true) } catch { self.error = Library.say(error) }
+            }
+            return
+        }
         let ver = p.version.flatMap { a.at($0) }
         version = ver?.version == home(a) ? nil : ver?.version
         playhead.version = 0
         if p.version != nil, ver == nil { error = String(localized: "この版はもうありません") }
         else if let f = p.file, let files = library.filesURL, let ver = ver ?? a.at(home(a)), f != ver.entry, ver.files.contains(f) {
             let u = fileURL(files, id, ver.version, f)
-            opened = OpenedFile(url: Kind(of: f) == .doc ? u.appending(queryItems: [URLQueryItem(name: "render", value: nil)]) : u, name: (f as NSString).lastPathComponent)
+            opened = OpenedFile(url: [.doc, .board, .whiteboard].contains(Kind(of: f)) ? u.appending(queryItems: [URLQueryItem(name: "render", value: nil)]) : u, name: (f as NSString).lastPathComponent)
         }
     }
 

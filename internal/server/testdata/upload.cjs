@@ -79,11 +79,11 @@ let stopped = false; xhrs.at(-1).abort = () => { stopped = true; }; upClose();
 assert.equal(stopped, true, 'closed while sending: stopped');
 // A text pasted, then the dialog left without adding it: back where it was pasted. Added: not
 let back = 0;
-for (const [status, want] of [[0, 1], [200, 0]]) {
-  back = 0; ctx.canPut = false; ask(null, ''); els['#up'].close = upClose; ctx.put = ctx.follow = ctx.load = () => {}; ctx.back = () => { back++; };
+for (const [status, want, keep] of [[0, 1], [200, 0], [200, 1, true]]) { // keep: a file was added, not the text
+  back = 0; ctx.canPut = false; ask(null, ''); els['#up'].close = upClose; ctx.put = ctx.follow = ctx.load = () => {}; ctx.back = Object.assign(() => { back++; }, { keep });
   vm.runInContext('upBack = back', ctx);
   if (status) { ctx.send(); Object.assign(xhrs.at(-1), { status, responseText: '{"artifact":{"id":"n","version":1}}' }); xhrs.at(-1).onload(); } else upClose();
-  assert.equal(back, want, 'status ' + status);
+  assert.equal(back, want, 'status ' + status + (keep ? ' keep' : ''));
 }
 // A sound's script: found among its files, its lines split by who says them (as the app's, ArtiTailTests scripts())
 const { scriptFile, scriptLines } = vm.runInNewContext(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const scriptFile = [\s\S]*?^const scriptLines = [\s\S]*?^\}\);$/m)[0] + '({ scriptFile, scriptLines })');
