@@ -1010,15 +1010,17 @@ import UIKit
 @MainActor @Test func boardSavedAnswerLost() async throws {
     enum Way { case answered, lost, never, broken, late } // late: refused here, as the one before came only now
     final class Server: Transport, @unchecked Sendable {
-        var way = Way.answered, unread = false, isUnread = false, forms: [String] = [], other = false, posts: [String] = [], boards = [#"{"nodes":[]}"#], done: [String] = [], waiting: String?
+        var way = Way.answered, unread = false, isUnread = false, slow = false, forms: [String] = [], other = false, inks: [Int: String] = [:], posts: [String] = [], boards = [#"{"nodes":[]}"#], done: [String] = [], waiting: String?
         var version: Int { boards.count }
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let path = r.url?.path() ?? ""
             let answer = { (s: String, code: Int) in (Data(s.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!) }
             if r.url?.host() == "f.example", path.hasSuffix("x.ink") { return answer("INK1", 200) }
+            if r.url?.host() == "f.example", path.hasSuffix("y.ink") { return answer(path.contains("/v2/") ? "INK2" : "none", path.contains("/v2/") ? 200 : 404) }
             if r.url?.host() == "f.example", unread { throw URLError(.timedOut) }
             if r.url?.host() == "f.example" { return answer(boards[Int(path.split(separator: "/")[1].dropFirst())! - 1], 200) }
             if path == "/api/artifacts", r.httpMethod != "POST" { return answer(#"{"files_url":"https://f.example","artifacts":[]}"#, 200) }
+            if slow { slow = false; try await Task.sleep(for: .milliseconds(200)) }
             if path.contains("/comments/") {
                 done.append(path)
                 if other { boards.append(#"{"nodes":[]}"#); other = false } // someone's, just then
@@ -1036,7 +1038,7 @@ import UIKit
                 if way == .lost { throw URLError(.networkConnectionLost) }
                 if way == .broken { return answer("bad gateway", 502) }
             }
-            let vs = (1...version).map { #"{"version":\#($0),"entry":"b.canvas","files":["b.canvas"\#($0 == 1 ? #","handwriting/x.ink""# : "")],"created":"2026-12-06T00:00:00Z"}"# }.joined(separator: ",")
+            let vs = (1...version).map { #"{"version":\#($0),"entry":"b.canvas","files":["b.canvas"\#($0 == 1 ? #","handwriting/x.ink""# : "")\#(inks[$0].map { #","\#($0)""# } ?? "")],"created":"2026-12-06T00:00:00Z"}"# }.joined(separator: ",")
             let c = done.isEmpty ? #","done_in":2"# : ""
             return answer(#"{"artifact":{"id":"a","title":"a","entry":"b.canvas","version":\#(version),"versions":[\#(vs)],"comments":[{"id":"c","version":1,"text":"x","by":"me","created":"2026-12-06T00:00:00Z"\#(c)}]}\#(isUnread ? #","unread":true"# : "")}"#, 200)
         }
@@ -1095,6 +1097,39 @@ import UIKit
         #expect(try await lib.send("a", more).version == 3)
         #expect(s.forms.last?.contains("INK1") == true)
     }
+    do { // the same, with one drawn in a version whose answer was lost too: only that version has it
+        let (s, lib, d) = start(), ink = Board.handwriting + "y.ink"
+        func save(_ b: Board, _ files: [String: Data] = [:]) async throws {
+            var now = try #require(lib.drafts["a"])
+            now.board = b
+            now.files.merge(files) { $1 }
+            lib.keep("a", draft: now)
+            await #expect(throws: URLError.self) { try await lib.send("a", now) }
+        }
+        s.way = .lost
+        var drawn = d.board
+        _ = drawn.addFile(ink, size: CGSize(width: 100, height: 100), at: .zero)
+        s.inks[2] = ink
+        try await save(drawn, [ink: Data("INK2".utf8)])
+        try await save(try board("without it"))
+        #expect(s.version == 3)
+        s.way = .answered
+        var back = try #require(lib.drafts["a"])
+        back.board = drawn
+        lib.keep("a", draft: back)
+        #expect(try await lib.send("a", back).version == 4)
+        #expect(s.forms.last?.contains("INK2") == true)
+    }
+    do { // over another's version with the same board as the draft's: the draft's own is the one after it
+        let (s, lib, d) = start()
+        s.boards.append(String(decoding: try d.board.data(), as: UTF8.self))
+        let request = try #require(lib.conflictRequest("a", draft: d))
+        await lib.refresh()
+        let review = try await lib.review(request, files: URL(string: "https://f.example")!)
+        s.way = .lost
+        await #expect(throws: URLError.self) { try await lib.send("a", d, review: review) }
+        #expect(try await lib.came("a")?.version == 3)
+    }
     do { // and one drawn since the version it was first made from: from the newest that has it
         let vs = [(1, ["b.canvas"]), (2, ["b.canvas", "handwriting/y.ink"]), (3, ["b.canvas"])].map { VersionInfo(version: $0.0, entry: "b.canvas", files: $0.1, created: .now) }
         let a = Artifact(id: "a", title: "a", entry: "b.canvas", version: 3, versions: vs)
@@ -1103,9 +1138,11 @@ import UIKit
     do { // a version just made, read as another read of it is under way: known to be unread, to be marked read as it is shown
         let (s, lib, _) = start()
         s.isUnread = true
-        async let other = lib.open("a")
+        s.slow = true // the first answers last
+        let other = Task { await lib.open("a") }
+        while s.slow { try await Task.sleep(for: .milliseconds(5)) }
         try await lib.read("a")
-        _ = await other
+        _ = await other.value
         #expect(lib.unread == ["a"])
     }
     do { // whether it came can't be read: not taken for another's, nor sent
