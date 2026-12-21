@@ -817,6 +817,7 @@ struct BoardView: View {
         for f in c.sent.files.keys { pics[f] = nil } // in the version now
         if (stored?.base ?? 0) < c.version { stored = BoardDraft(base: c.version, name: c.sent.name, board: c.sent.board) }
         saved = c.version
+        error = nil // the save said to have failed is this one
         feel = Feel(.success)
     }
 

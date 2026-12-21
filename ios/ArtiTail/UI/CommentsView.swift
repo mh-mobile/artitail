@@ -236,7 +236,7 @@ struct CommentsView: View {
                 .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
             } else if library.unsent[id]?.on != nil, let begun = to.begun(shown: shown, now: playhead?.seconds) {
                 HStack(spacing: 8) { // a new version came, or it plays on: said, and it can be made now's
-                    Text("書きはじめた \(begun) へのコメントになります").lineLimit(1)
+                    Text("書きはじめた \(begun) へのコメントになります").lineLimit(2)
                     Button("いま見ているところにする") { write { $0.on = nil } }.buttonStyle(.borderless)
                 }
                 .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
