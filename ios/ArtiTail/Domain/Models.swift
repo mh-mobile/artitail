@@ -23,25 +23,39 @@ struct Row: Identifiable, Hashable, Sendable, Codable {
     var unread: Bool?
 }
 
+/// What a link opens: an artifact, a version of it (nil: the latest) and a file of that (nil: its entry)
+struct Place: Hashable, Sendable {
+    let id: String
+    var version: Int?
+    var file: String?
+
+    /// id[~key], v<n> or latest, the file's path. nil: no artifact's id
+    init?(_ parts: [String]) {
+        guard let id = parts.first?.split(separator: "~").first.map(String.init), Row.isID(id) else { return nil }
+        self.id = id
+        version = parts.dropFirst().first.flatMap { $0.hasPrefix("v") ? Int($0.dropFirst()) : nil }
+        file = parts.count > 2 ? parts.dropFirst(2).joined(separator: "/") : nil
+    }
+}
+
 extension Row {
     /// An artifact id as the server makes them (12 hex digits). One from outside (a link, a notification) is checked
     /// before it goes into a request's path: "../export" would ask for another route.
     static func isID(_ s: String) -> Bool { s.wholeMatch(of: /[0-9a-fA-F]{12}/) != nil }
 
     /// The artifact a link opens: artitail://open?id=<id> (a widget), or the page's https://…/#<id>[/v<n>] (a universal link)
-    static func linked(_ url: URL) -> String? {
-        let id = url.scheme == "artitail"
-            ? URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value
-            : url.fragment?.split(separator: "/").first.map(String.init)
-        return id.flatMap { isID($0) ? $0 : nil }
+    static func linked(_ url: URL) -> Place? {
+        Place(url.scheme == "artitail"
+            ? URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value.map { [$0] } ?? []
+            : (url.fragment ?? "").split(separator: "/").prefix(2).map(String.init))
     }
 
-    /// The other artifact a link in the page of one (id) leads to: a file's address on the files host, /<id>[~<key>]/…,
-    /// or the page's https://…/#<id>. nil: not a link to one, or to itself
-    static func led(_ u: URL, from id: String, files: URL?, app: URL?) -> String? {
-        let to = sameOrigin(files, u.scheme, u.host(), u.port) ? u.pathComponents.dropFirst().first?.split(separator: "~").first.map(String.init)
-            : sameOrigin(app, u.scheme, u.host(), u.port) && u.path().count <= 1 ? linked(u) : nil
-        return to.flatMap { isID($0) && $0 != id ? $0 : nil }
+    /// Where a link in the page of an artifact (id) leads: a file's address on the files host, /<id>[~<key>]/v<n>/…, or
+    /// the page's https://…/#<id>[/v<n>]. nil: not a link to an artifact, or to a file of its own (the page goes there)
+    static func led(_ u: URL, from id: String, files: URL?, app: URL?) -> Place? {
+        if sameOrigin(files, u.scheme, u.host(), u.port) { return Place(u.pathComponents.filter { $0 != "/" }).flatMap { $0.id == id ? nil : $0 } }
+        guard sameOrigin(app, u.scheme, u.host(), u.port), u.path().count <= 1 else { return nil }
+        return linked(u).flatMap { $0.id == id && $0.version == nil ? nil : $0 }
     }
 }
 

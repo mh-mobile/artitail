@@ -208,27 +208,36 @@ struct CommentsView: View {
         Text(s).padding(.horizontal, 7).padding(.vertical, 1).background(.fill.tertiary, in: Capsule())
     }
 
-    /// The node or edge the comment is about: the one selected, or the one it was begun on (gone on with later)
-    private var spot: CommentSpot? {
-        if dropped { return nil }
-        return target ?? library.unsent[id]?.spot.flatMap { pick?.board?.name($0) == nil ? nil : $0 }
+    /// What the comment is about: the node or edge selected, or the version, the moment, the node it was begun on. A node
+    /// the board drawn no longer has is let go
+    private func about(_ u: Unsent) -> CommentAbout {
+        var to = u.about(shown: shown, versions: library.details[id]?.versions.map(\.version) ?? [], now: playhead?.seconds, selected: dropped ? nil : target)
+        if to.version == shown, let s = to.spot, let b = pick?.board, b.name(s) == nil { to.spot = nil }
+        return to
     }
+    private var about: CommentAbout { about(library.unsent[id] ?? Unsent()) }
 
-    /// The comment changed, and what it is about kept with it. A video opened again is at 0 till it is moved
+    /// The comment changed, and what it is about kept with it
     private func write(_ f: (inout Unsent) -> Void) {
         library.write(id) {
             f(&$0)
-            if let s = target, !dropped { $0.spot = s }
-            if let t = playhead?.seconds, t > 0 { $0.at = t }
+            $0.on = about($0)
         }
     }
 
     private var compose: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let s = spot {
+            let to = about
+            if to.version == shown, let s = to.spot {
                 HStack(spacing: 8) {
                     Text("\(name(s)) へのコメントになります").lineLimit(1)
-                    Button("指定をやめる") { dropped = true; library.write(id) { $0.spot = nil } }.buttonStyle(.borderless)
+                    Button("指定をやめる") { dropped = true; library.write(id) { $0.on?.spot = nil } }.buttonStyle(.borderless)
+                }
+                .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
+            } else if library.unsent[id]?.on != nil, let begun = to.begun(shown: shown, now: playhead?.seconds) {
+                HStack(spacing: 8) { // a new version came, or it plays on: said, and it can be made now's
+                    Text("書きはじめた \(begun) へのコメントになります").lineLimit(1)
+                    Button("いま見ているところにする") { write { $0.on = nil } }.buttonStyle(.borderless)
                 }
                 .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
             }
@@ -310,11 +319,10 @@ struct CommentsView: View {
                 .disabled(sending || pics.count + reading >= Pic.most)
                 .accessibilityLabel(Text("画像を付ける"))
                 RoundButton(symbol: "arrow.up", label: "送る") {
-                    let now = playhead?.seconds
-                    let at = now.map { $0 > 0 ? $0 : library.unsent[id]?.at ?? $0 }
+                    let to = about
                     Task {
                         do {
-                            try await library.sendComment(id, version: shown, at: at, on: spot)
+                            try await library.sendComment(id, about: to)
                             feel = Feel(.impact(weight: .light))
                         } catch {
                             if here.gone { library.unsentWhy = Library.say(error) } else { self.error = Library.say(error) }
@@ -341,19 +349,40 @@ private struct Viewed: Identifiable {
     let urls: [URL]
 }
 
+/// The version a comment is about, its video's moment, or its board's node or edge
+struct CommentAbout: Codable, Equatable {
+    var version: Int
+    var at: Double?
+    var spot: CommentSpot?
+
+    /// Which it was begun on, where that isn't what is shown now
+    func begun(shown: Int, now: Double?) -> String? {
+        let old = version != shown, moved = at.map { old || Int($0) != Int(now ?? $0) } ?? false
+        let parts = (old ? ["v\(version)"] : []) + (moved ? [mmss(at ?? 0)] : [])
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+}
+
 /// What is written on an artifact and not sent: a comment, its pictures, a question to AI
 struct Unsent: Codable {
     var text = ""
     var pics: [Pic] = []
     var question = ""
-    /// What the comment is about, as it was written: a board's node or edge, a video's moment
-    var spot: CommentSpot?
-    var at: Double?
+    /// What the comment is about, from when it was begun
+    var on: CommentAbout?
     /// Sent, and no answer heard yet: the comments there were before it
     var tried: [String]?
     var isEmpty: Bool { text.isEmpty && pics.isEmpty && question.isEmpty }
 
     init() {}
+
+    /// What it is about if sent now, on version shown (now: its video's moment): what is selected there, or what it was
+    /// begun on, if that version is still there
+    func about(shown: Int, versions: [Int], now: Double?, selected: CommentSpot? = nil) -> CommentAbout {
+        if let selected { return CommentAbout(version: shown, spot: selected) }
+        if let on, on.version != shown { return versions.contains(on.version) ? on : CommentAbout(version: shown, at: now) }
+        return CommentAbout(version: shown, at: on?.at ?? now, spot: on?.spot)
+    }
 
     // Each read for itself: a picture that can't be takes none of the words with it
     init(from d: any Decoder) throws {
@@ -361,8 +390,7 @@ struct Unsent: Codable {
         text = (try? c.decode(String.self, forKey: .text)) ?? ""
         pics = ((try? c.decode([Readable<Pic>].self, forKey: .pics)) ?? []).compactMap(\.read)
         question = (try? c.decode(String.self, forKey: .question)) ?? ""
-        spot = try? c.decode(CommentSpot.self, forKey: .spot)
-        at = try? c.decode(Double.self, forKey: .at)
+        on = try? c.decode(CommentAbout.self, forKey: .on)
         tried = try? c.decode([String].self, forKey: .tried)
     }
 }

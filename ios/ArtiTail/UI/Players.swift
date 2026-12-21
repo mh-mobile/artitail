@@ -18,8 +18,8 @@ struct WebView: UIViewRepresentable {
     var said: (@MainActor (Any) async throws -> Any?)?
     /// The other artifact a link leads to (Row.led), and what opens it: not this view, whose title, comments and questions
     /// are this one's
-    var leads: ((URL) -> String?)?
-    var open: (String) -> Void = { _ in }
+    var leads: ((URL) -> Place?)?
+    var open: (Place) -> Void = { _ in }
     /// Run once the page has loaded (the app's page only)
     var then: String?
 
@@ -80,8 +80,8 @@ struct WebView: UIViewRepresentable {
         var home: URL?
         var inPlace = false
         var loaded: () -> Void = {}
-        var leads: ((URL) -> String?)?
-        var open: (String) -> Void = { _ in }
+        var leads: ((URL) -> Place?)?
+        var open: (Place) -> Void = { _ in }
         var said: (@MainActor (Any) async throws -> Any?)?
         var then: String?
         var first: String? // then, for the page loaded again from nothing

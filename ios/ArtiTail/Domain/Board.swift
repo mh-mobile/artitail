@@ -74,6 +74,12 @@ extension BoardDraft: Codable {
     }
 }
 
+/// A draft sent as a new version, no answer heard yet: it may be one by now
+struct SentBoard: Sendable, Equatable, Codable {
+    let draft: BoardDraft
+    let over: Int? // the version it was saved over, as reviewed
+}
+
 /// A review belongs to one exact draft revision, even if a later draft has identical contents.
 struct BoardConflictRequest: Identifiable, Sendable {
     let id = UUID()

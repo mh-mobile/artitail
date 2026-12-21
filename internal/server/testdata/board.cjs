@@ -204,11 +204,11 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   // since, the edits go on from it; a version of someone else's, before or after it, is told apart
   {
     const kinds=ctx.kind,urls=ctx.fileURL,said=[];ctx.kind=()=>'ボード';ctx.alert=m=>said.push(m);ctx.confirm=()=>true;ctx.fileURL=(id,v)=>'/f/'+v;ctx.fetchOne=()=>{};ctx.show=()=>{};
-    let there=[],posts=[],lost=false,opened=[];
+    let there=[],posts=[],lost=false,opened=[],late=null,bad=false;
     const m=()=>({id:'test',version:there.length,versions:there.map((x,i)=>({version:i+1,entry:'b.canvas',files:['b.canvas']})),comments:[{id:'c',done_in:2}]});
     ctx.fetch=async(u,o={})=>{
       if(o.method==='PATCH'){opened.push(u);return {ok:true,json:async()=>({artifact:m()})};}
-      if(o.method==='POST'){const base=+o.body.get('base_version');posts.push(base);if(base!==there.length)return {ok:false,status:409};there.push(await o.body.get('file').text());if(lost){lost=false;throw Error('offline');}return {ok:true,status:200,json:async()=>({artifact:m()})};}
+      if(o.method==='POST'){const base=+o.body.get('base_version'),b=await o.body.get('file').text();posts.push(base);if(late===true){late=b;throw Error('offline');}if(late){there.push(late);late=null;}if(base!==there.length)return {ok:false,status:409};there.push(b);if(bad){bad=false;return {ok:false,status:502,text:async()=>'bad gateway'};}if(lost){lost=false;throw Error('offline');}return {ok:true,status:200,json:async()=>({artifact:m()})};}
       return u.startsWith('/f/')?{ok:true,text:async()=>there[+u.slice(3)-1]}:{ok:true,json:async()=>({artifact:m()})};
     };
     const begin=()=>{setup();saved.clear();there=[JSON.stringify(original)];posts=[];said.length=0;ctx.conflicts=0;run('bdConflict=()=>{conflicts++}');run('bdEdit(b => b.nodes[0].text="mine")');lost=true;}, kept=()=>JSON.parse(saved.get('artitail.board.test')||'null');
@@ -218,11 +218,14 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
     begin();await run('bdSave()');run('bd.draft=bdLoad("test");bdEdit(b => b.nodes[1].text="more")');await run('bdSave()'); // the page opened again meanwhile
     assert.deepEqual(posts,[1,2],'the edits, on the one saved');assert.equal(there.length,3);assert.equal(JSON.parse(there[2]).nodes[1].text,'more');assert.equal(ctx.conflicts,0);assert.equal(run('bd.draft'),null);
     begin();await run('bdSave()');run('bd.newest=bd.latest=bd.want=2');await run('bdOwn()');assert.equal(run('bd.draft'),null,'seen as it comes');assert.equal(run('bd.saved'),2);assert.deepEqual(posts,[1]);
-    begin();await run('bdSave()');there[1]=there[1].replace('mine','theirs');await run('bdSave()');assert.equal(ctx.conflicts,1,'another\'s: asked, as before');assert.equal(there.length,2);assert.equal(kept().board.nodes[0].text,'mine');assert.equal(kept().sent,undefined,'refused: nothing to look for');
+    begin();await run('bdSave()');there[1]=there[1].replace('mine','theirs');await run('bdSave()');assert.equal(ctx.conflicts,1,'another\'s: asked, as before');assert.equal(there.length,2);assert.equal(kept().board.nodes[0].text,'mine');assert.ok(kept().sent.includes('mine'),'the one sent before is still looked for');
     begin();await run('bdSave()');run('bdEdit(b => b.nodes[1].text="more")');there.push(there[1].replace('"c"','"agent"'));await run('bdSave()');
     assert.equal(ctx.conflicts,1,'and one of theirs after mine: asked');assert.equal(there.length,3);assert.equal(kept().base,2,'on mine');assert.equal(kept().board.nodes[1].text,'more');
     there=[JSON.stringify(original),JSON.stringify(original)];setup();run('bdEdit(b => b.nodes[0].text="over")');lost=true;opened=[];await run('bdSave(2)');assert.equal(opened.length,0);await run('bdSave(2)');
     assert.equal(there.length,3);assert.equal(opened.length,1,'saved over v2, its comments open again though the answer was lost');
+    begin();lost=false;there.push(there[0]);await run('bdSave()');assert.equal(ctx.conflicts,1);assert.equal(kept().sent,undefined,'refused at once: nothing to look for');
+    begin();lost=false;bad=true;await run('bdSave()');await run('bdSave()');assert.deepEqual(posts,[1],'an error on the way: it may be there, and is');assert.equal(run('bd.saved'),2);
+    begin();lost=false;late=true;await run('bdSave()');assert.equal(there.length,1);await run('bdSave()');assert.equal(there.length,2);assert.equal(ctx.conflicts,0,'the one before came only as it was sent again: mine');assert.equal(run('bd.draft'),null);assert.equal(kept(),null);
     ctx.realConflict=real;run('bdConflict=realConflict');Object.assign(ctx,{kind:kinds,fileURL:urls});saved.clear();
   }
   // While another board is shown, settlement rebases later edits instead of deleting them.

@@ -235,6 +235,7 @@ private struct PasteSheet: View {
                         Button("次へ") { dismiss(); done(p) }.disabled(p.text.isEmpty)
                     }
                 }
+                .interactiveDismissDisabled(!p.text.isEmpty)
         }
     }
 }
@@ -355,6 +356,7 @@ struct EditSheet: View {
     @State private var tags: String
     @State private var project: String
     @State private var saving = false
+    @State private var asking = false
     @State private var error: String?
 
     init(artifact: Artifact) {
@@ -385,10 +387,20 @@ struct EditSheet: View {
             .navigationTitle("編集")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("やめる") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("やめる") { if changed { asking = true } else { dismiss() } }
+                        .confirmationDialog("変更を捨てますか？", isPresented: $asking, titleVisibility: .visible) {
+                            Button("変更を捨てる", role: .destructive) { dismiss() }
+                        }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("保存", action: save).disabled(saving) }
             }
+            .interactiveDismissDisabled(changed) // a swipe down lost what was written
         }
+    }
+
+    private var changed: Bool {
+        title != artifact.title || description != artifact.description ?? "" || project != artifact.project ?? "" || tags != (artifact.tags ?? []).joined(separator: ", ")
     }
 
     private func save() {

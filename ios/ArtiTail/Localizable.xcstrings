@@ -2942,6 +2942,56 @@
         }
       }
     },
+    "書きはじめた %@ へのコメントになります": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This comment will be about %@, where you began it"
+          }
+        }
+      }
+    },
+    "いま見ているところにする": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make it about what is shown now"
+          }
+        }
+      }
+    },
+    "変更を捨てますか？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard your changes?"
+          }
+        }
+      }
+    },
+    "変更を捨てる": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard changes"
+          }
+        }
+      }
+    },
+    "この版はもうありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This version is gone"
+          }
+        }
+      }
+    },
     "指定をやめる": {
       "localizations": {
         "en": {

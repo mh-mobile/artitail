@@ -510,6 +510,10 @@ struct BoardView: View {
             .onChange(of: commentSpot, initial: true) { _, s in pick.spot = s }
             .onChange(of: current?.board, initial: true) { _, b in pick.board = b; refind() }
             .onChange(of: finding) { refind() }
+            // A version came: the draft's own, if its save wasn't answered. Not taken for another's
+            .task(id: "\(library.details[id]?.version ?? latest)/\(ver.version)/\(busy)") {
+                if !busy, showsDraft, let c = try? await library.came(id) { came(c) }
+            }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onScreen = $0 }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
                 // its frame is the screen's; on the phone the window is the screen (a hardware keyboard: the bar only)
@@ -795,16 +799,7 @@ struct BoardView: View {
         Task {
             defer { busy = false }
             do {
-                let a: Artifact
-                if let review { a = try await library.saveReviewed(review) }
-                else { a = try await library.save(artifact, d) }
-                library.settle(artifact, d, saved: a.version) // edits made while it was sent go on the version saved
-                for f in d.files.keys { pics[f] = nil } // in the version now
-                // At once, with the draft settled: not the version before (nor the draft with the new number
-                // beside it) while the new one is read. Not over a newer one read meanwhile.
-                if (stored?.base ?? 0) < a.version { stored = BoardDraft(base: a.version, name: d.name, board: d.board) }
-                saved = a.version
-                feel = Feel(.success)
+                came(try await library.send(artifact, d, review: review))
             } catch let e as APIError where e.status == 409 {
                 // The draft as it is now, edited while it was sent too: its review, not a warning alone
                 if let now = library.drafts[artifact] { conflict = library.conflictRequest(artifact, draft: now) }
@@ -814,6 +809,15 @@ struct BoardView: View {
                 self.error = Library.say(error)
             }
         }
+    }
+
+    /// Saved as version v: at once, with the draft settled, not the version before (nor the draft with the new number
+    /// beside it) while the new one is read. Not over a newer one read meanwhile
+    private func came(_ c: (version: Int, sent: BoardDraft)) {
+        for f in c.sent.files.keys { pics[f] = nil } // in the version now
+        if (stored?.base ?? 0) < c.version { stored = BoardDraft(base: c.version, name: c.sent.name, board: c.sent.board) }
+        saved = c.version
+        feel = Feel(.success)
     }
 
     // MARK: controls
@@ -1042,16 +1046,16 @@ struct BoardView: View {
     }
 }
 
-private struct OpenedFile: Identifiable {
+struct OpenedFile: Identifiable {
     let url: URL
     let name: String
     var title: String? // the name given its node (名前)
     var id: URL { url }
 }
 
-/// A file node's file, as its artifact would show it: a page (its links to the files host kept here), a video in
+/// A file node's file (or one a link leads to), as its artifact would show it: a page (its links to the files host kept here), a video in
 /// the system's player, anything else to share or open in another app (WebKit would show a blank page)
-private struct OpenedFileSheet: View {
+struct OpenedFileSheet: View {
     let file: OpenedFile
     @State private var drawn = false
     @State private var playhead = Playhead()

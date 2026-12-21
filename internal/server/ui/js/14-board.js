@@ -1003,7 +1003,7 @@ function bdForm(art, name, base, board, files) {
 // Saved as a new version of the one it was made from (its other files kept); refused (409) if another came since,
 // till the owner says to save over it (over: the latest they were told of). The comments the versions saved over
 // addressed are open again.
-async function bdSave(over, carry = []) { // carry: files of the draft's base to send with it (over a page)
+async function bdSave(over, carry = [], again) { // again: refused, but one sent before may be what came; carry: files of the draft's base to send with it (over a page)
   const d = bd?.draft, art = bd?.art;
   if (!d || bd.busy || !over && !bdOnLatest()) return; // over: from the dialog
   bd.busy = true;
@@ -1024,6 +1024,7 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
       bd.busy = false;
       return bdSave();
     }
+    const before = [d.sent, d.over];
     d.sent = canon(d.board); d.over = over || undefined; // kept before it goes: the page may be closed meanwhile
     bdStore(art, d);
     const fd = bdForm(art, d.name, over || d.base, d.board, d.files);
@@ -1034,7 +1035,8 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
     }
     const r = await fetch("/api/artifacts", { method: "POST", body: fd });
     conflict = r.status === 409;
-    if (!r.ok) { delete d.sent; delete d.over; bdStore(art, d); } // refused, so not saved: nothing to look for
+    // Refused, so not saved: only one sent before is still looked for (it may be what came meanwhile). An error on the way (5xx): not known
+    if (!r.ok && r.status < 500) { [d.sent, d.over] = before; bdStore(art, d); }
     if (!r.ok && !conflict) throw new Error((await r.text()).trim() || r.status);
     if (!conflict) { m = (await r.json()).artifact; m = await bdReopen(art, d, m); }
   } catch (e) {
@@ -1043,6 +1045,7 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
   if (m) return bdSaved(art, d, m, m.version);
   if (bd?.art !== art) return;
   bd.busy = false;
+  if (conflict && d.sent && !again) return bdSave(over, carry, true); // the one before may have come only now
   bdShow();
   if (conflict) { fetchOne(art); bdConflict(); } // the draft line learns of the newer version; the review reads its own
 }

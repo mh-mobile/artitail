@@ -7,6 +7,7 @@ struct ArtifactView: View {
     @Environment(Server.self) private var server
     @Environment(\.openURL) private var openURL
     let id: String
+    @Binding var place: Place? // where a link led (here, once it's this one's): its version, and its file over it
     let select: (String?) -> Void // another artifact (a related one), or none (this one deleted)
     @State private var version: Int? // nil: the latest, which follows new versions
     @State private var showComments = false
@@ -18,6 +19,7 @@ struct ArtifactView: View {
     @State private var playhead = Playhead()
     @State private var pick = BoardPick()
     @State private var add: AddSource?
+    @State private var opened: OpenedFile? // the file a link led to, not the version's entry
     @State private var error: String?
     @State private var full = false // the page alone on the screen: no bars, no list beside it
     @Environment(\.scenePhase) private var phase
@@ -26,14 +28,16 @@ struct ArtifactView: View {
         Group {
             if let a = library.details[id], let files = library.filesURL, let ver = a.at(version ?? playhead.held(in: a) ?? home(a)) {
                 // The description over the page, as a bar the page scrolls under
-                Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick, open: { select($0) }) { version = nil }
+                Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick, open: lead) { version = nil }
                     .environment(\.openURL, OpenURLAction { u in // a board's link to another artifact: as a page's
                         guard let other = Row.led(u, from: a.id, files: files, app: library.api.base) else { return .systemAction }
-                        select(other)
+                        lead(other)
                         return .handled
                     })
                     .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, newest: behind(a, ver) ? { playhead.version = 0 } : nil, select: select) } }
                     .onChange(of: ver.version, initial: true) { _, v in playhead.version = v }
+                    .onChange(of: place, initial: true) { _, p in if let p, p.id == id { place = nil; go(p) } }
+                    .sheet(item: $opened) { OpenedFileSheet(file: $0) }
                     .onChange(of: showComments || asking) { _, on in playhead.asked = on }
                     .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
                     // the latest, shown: read. Not while the app isn't looked at (a video playing, locked): the
@@ -122,7 +126,10 @@ struct ArtifactView: View {
         // start it again, which was a spinner for good
         .task { Task { await library.open(id) } }
         .onChange(of: library.refreshes) { Task { await library.reopen(id) } }
-        .onDisappear { talk.stop() } // another artifact, or back to the list: no one reads the answer
+        .onDisappear {
+            talk.stop() // another artifact, or back to the list: no one reads the answer
+            if place?.id == id { place = nil } // a link's version never shown (it couldn't be read): not the next time it is opened
+        }
         .onChange(of: library.details[id]?.versions) { _, now in
             if let v = version, !(now ?? []).contains(where: { $0.version == v }) { version = nil } // deleted elsewhere
         }
@@ -220,6 +227,26 @@ struct ArtifactView: View {
     /// An older version is shown as it plays on, the latest not seen yet (Playhead.held)
     private func behind(_ a: Artifact, _ ver: VersionInfo) -> Bool { version == nil && ver.version < home(a) }
 
+    /// A link pressed in it
+    private func lead(_ p: Place) {
+        place = p
+        if p.id != id { select(p.id) }
+    }
+
+    /// The version a link says (none: the latest, which follows new ones), and its file. One made since this was read: read first
+    private func go(_ p: Place, read: Bool = false) {
+        guard let a = library.details[id] else { return }
+        if let v = p.version, a.at(v) == nil, !read { Task { await library.open(id); go(p, read: true) }; return }
+        let ver = p.version.flatMap { a.at($0) }
+        version = ver?.version == home(a) ? nil : ver?.version
+        playhead.version = 0
+        if p.version != nil, ver == nil { error = String(localized: "この版はもうありません") }
+        else if let f = p.file, let files = library.filesURL, let ver = ver ?? a.at(home(a)), f != ver.entry, ver.files.contains(f) {
+            let u = fileURL(files, id, ver.version, f)
+            opened = OpenedFile(url: Kind(of: f) == .doc ? u.appending(queryItems: [URLQueryItem(name: "render", value: nil)]) : u, name: (f as NSString).lastPathComponent)
+        }
+    }
+
     private func run(_ f: @escaping () async throws -> Void) {
         Task {
             do { try await f() } catch { self.error = Library.say(error) }
@@ -306,7 +333,7 @@ private struct Content: View {
     let title: String
     let playhead: Playhead
     let pick: BoardPick
-    let open: (String) -> Void // another artifact, a link in the page led to
+    let open: (Place) -> Void // where a link in the page led
     let toLatest: () -> Void // the latest version picked (a board's older one restored, as its draft)
     @State private var covered = EdgeInsets() // the side column and the bottom, over a page that runs under them
     @State private var drawn = false // the page loaded (or took long): its picture over it till then

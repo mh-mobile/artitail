@@ -10,6 +10,7 @@ struct DigestView: View {
     @State private var deck: Deck?
     @State private var failed: String?
     @State private var reading: String?
+    @State private var place: Place?
     @State private var opened: Set<String> = [] // cards whose page was read here: read on the server since
     @State private var drag = CGSize.zero
     @GestureState private var dragging = false
@@ -53,7 +54,7 @@ struct DigestView: View {
                 }
             }
             .navigationDestination(item: $reading) { id in
-                ArtifactView(id: id, select: { other in
+                ArtifactView(id: id, place: $place, select: { other in
                     // a related one; this one deleted (the card's: on to the next)
                     if let other {
                         reading = other

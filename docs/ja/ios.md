@@ -84,7 +84,7 @@
 
 ## リンクをアプリで開く
 
-ArtiTail のページへのリンク（`https://artitail.<tailnet>.ts.net/#<id>`。エージェントが返す `view_url`）を、メッセージ、Slack、Claude などほかのアプリでタップすると、アプリでその成果物が開きます（ユニバーサルリンク）。Safari でアドレスを打ったときや、ページの中でタップしたときは Safari のままです。
+ArtiTail のページへのリンク（`https://artitail.<tailnet>.ts.net/#<id>`。エージェントが返す `view_url`）を、メッセージ、Slack、Claude などほかのアプリでタップすると、アプリでその成果物が開きます（ユニバーサルリンク）。リンクの末尾が `/v<番号>` なら、その版が開きます。Safari でアドレスを打ったときや、ページの中でタップしたときは Safari のままです。
 
 - ビルドの前に `Config/Local.xcconfig` に ArtiTail のアドレスを `ARTITAIL_HOST = artitail.<tailnet>.ts.net` と書きます（[ビルド](#ビルド)）。
 - iPhone の「設定 › デベロッパ › Associated Domains Development」を一度オンにします。Apple のサーバーは tailnet に届かないので、サーバーの `/.well-known/apple-app-site-association` は iPhone が自分で読みます。iOS がそれを許すのは、このスイッチがオンの開発用ビルドだけです。

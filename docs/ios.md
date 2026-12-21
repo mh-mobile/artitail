@@ -84,7 +84,7 @@ While the app is open on the owner's iPhone, a version published (on the Mac, by
 
 ## Links open in the app
 
-A link to your ArtiTail's page (`https://artitail.<tailnet>.ts.net/#<id>`, the `view_url` an agent gives), tapped in another app such as Messages, Slack or Claude, opens that artifact in the app (a universal link). Typed in Safari, or tapped in the page itself, it stays in Safari.
+A link to your ArtiTail's page (`https://artitail.<tailnet>.ts.net/#<id>`, the `view_url` an agent gives), tapped in another app such as Messages, Slack or Claude, opens that artifact in the app (a universal link), at that version if the link ends in `/v<n>`. Typed in Safari, or tapped in the page itself, it stays in Safari.
 
 - Write your ArtiTail's address in `Config/Local.xcconfig` as `ARTITAIL_HOST = artitail.<tailnet>.ts.net` before you build (see [Build](#build)).
 - On the iPhone, turn on Settings › Developer › Associated Domains Development, once. Apple's servers can't reach a tailnet, so the phone reads the server's `/.well-known/apple-app-site-association` itself, which iOS allows only for development builds with this switch on.

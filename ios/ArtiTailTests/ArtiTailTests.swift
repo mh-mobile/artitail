@@ -825,7 +825,7 @@ import UIKit
     lib.keepUnsent()
     let again = Library(api: api, drafts: file)
     #expect(again.unsent["a"]?.text == "大きく " && again.unsent["a"]?.question == "なぜ？" && again.unsent["a"]?.pics.map(\.jpeg) == [pic.jpeg] && again.unsent["b"] == nil)
-    await #expect(throws: URLError.self) { try await again.sendComment("a", version: 1, at: nil, on: nil) }
+    await #expect(throws: URLError.self) { try await again.sendComment("a", about: CommentAbout(version: 1)) }
     #expect(again.unsent["a"]?.text == "大きく " && again.unsent["a"]?.pics.count == 1 && again.sending.isEmpty)
     let pic2 = Pic(jpeg: pic.jpeg, image: pic.image)
     wire.ok = true
@@ -833,11 +833,31 @@ import UIKit
         #expect(again.sending == ["a"])
         again.write("a") { $0.text = "次"; $0.pics.append(pic2) }
     }
-    try await again.sendComment("a", version: 1, at: nil, on: nil)
+    try await again.sendComment("a", about: CommentAbout(version: 1))
     #expect(again.unsent["a"]?.text == "次" && again.unsent["a"]?.pics.map(\.id) == [pic2.id])
     wire.during = nil
-    try await again.sendComment("a", version: 1, at: nil, on: nil)
+    try await again.sendComment("a", about: CommentAbout(version: 1))
     #expect(Library(api: api, drafts: file).unsent["a"]?.text == "" && Library(api: api, drafts: file).unsent["a"]?.question == "なぜ？")
+}
+
+/// A comment is about what it was begun on: a new version that comes, or the video playing on, doesn't move it
+@Test func commentStaysWhereItWasBegun() throws {
+    var u = Unsent()
+    #expect(u.about(shown: 2, versions: [1, 2], now: 5) == CommentAbout(version: 2, at: 5))
+    u.on = CommentAbout(version: 1, at: 15.4)
+    #expect(u.about(shown: 1, versions: [1], now: 40) == CommentAbout(version: 1, at: 15.4))
+    #expect(u.about(shown: 2, versions: [1, 2], now: 40) == CommentAbout(version: 1, at: 15.4))
+    #expect(u.about(shown: 2, versions: [2], now: 40) == CommentAbout(version: 2, at: 40)) // that version deleted
+    #expect(u.about(shown: 2, versions: [1, 2], now: nil, selected: .node("n")) == CommentAbout(version: 2, spot: .node("n")))
+    u.on = CommentAbout(version: 1, spot: .node("n"))
+    #expect(u.about(shown: 1, versions: [1], now: nil).spot == .node("n") && u.about(shown: 2, versions: [1, 2], now: nil).version == 1)
+    u.on = CommentAbout(version: 1) // begun before the video was ready
+    #expect(u.about(shown: 1, versions: [1], now: 3).at == 3)
+    #expect(CommentAbout(version: 1, at: 15.4).begun(shown: 2, now: 40) == "v1 0:15" && CommentAbout(version: 1).begun(shown: 2, now: nil) == "v1")
+    #expect(CommentAbout(version: 2, at: 15.4).begun(shown: 2, now: 40) == "0:15" && CommentAbout(version: 2, at: 15.4).begun(shown: 2, now: 15.9) == nil)
+    #expect(CommentAbout(version: 2, at: 15.4).begun(shown: 2, now: nil) == nil)
+    u.text = "x"
+    #expect(try PropertyListDecoder().decode(Unsent.self, from: PropertyListEncoder().encode(u)).on == u.on)
 }
 
 /// A comment the server has, its answer lost on the way (the app left, the line cut), isn't sent twice: not by 送る
@@ -863,19 +883,19 @@ import UIKit
     wire.comments = ["大きく"] // the same words before: not this one
     let lib = Library(api: api, drafts: file)
     await lib.open("a")
-    lib.write("a") { $0.text = "大きく "; $0.spot = .node("n"); $0.at = 42 }
+    lib.write("a") { $0.text = "大きく "; $0.on = CommentAbout(version: 1, at: 42, spot: .node("n")) }
     wire.arrives = false
-    await #expect(throws: URLError.self) { try await lib.sendComment("a", version: 1, at: nil, on: nil) }
+    await #expect(throws: URLError.self) { try await lib.sendComment("a", about: CommentAbout(version: 1)) }
     wire.arrives = true
-    await #expect(throws: URLError.self) { try await lib.sendComment("a", version: 1, at: nil, on: nil) }
+    await #expect(throws: URLError.self) { try await lib.sendComment("a", about: CommentAbout(version: 1)) }
     #expect(wire.posts == 2 && wire.comments.count == 2) // it wasn't there: sent
     let again = Library(api: api, drafts: file)
-    #expect(again.unsent["a"]?.text == "大きく " && again.unsent["a"]?.spot == .node("n") && again.unsent["a"]?.at == 42)
-    try await again.sendComment("a", version: 1, at: nil, on: nil)
+    #expect(again.unsent["a"]?.text == "大きく " && again.unsent["a"]?.on == CommentAbout(version: 1, at: 42, spot: .node("n")))
+    try await again.sendComment("a", about: CommentAbout(version: 1))
     #expect(wire.posts == 2 && again.unsent["a"] == nil && again.details["a"]?.comments?.count == 2)
     wire.lost = false
     again.write("a") { $0.text = "大きく" } // meant again: sent
-    try await again.sendComment("a", version: 1, at: nil, on: nil)
+    try await again.sendComment("a", about: CommentAbout(version: 1))
     #expect(wire.posts == 3 && again.unsent["a"] == nil)
     again.write("a") { $0.text = "x" }
     again.keepUnsent()
@@ -980,6 +1000,114 @@ import UIKit
     lib.keep("a", draft: later)
     lib.settle("a", d, saved: 2)
     #expect(lib.drafts["a"]?.base == 2 && lib.drafts["a"]?.files == [gone: Data("PNG2".utf8)])
+}
+
+/// A board save whose answer was lost: the version it made is the draft's own, not another's to be asked about or
+/// saved over. What was changed since goes on from it, after the app is opened again too
+@MainActor @Test func boardSavedAnswerLost() async throws {
+    enum Way { case answered, lost, never, broken, late } // late: refused here, as the one before came only now
+    final class Server: Transport, @unchecked Sendable {
+        var way = Way.answered, posts: [String] = [], boards = [#"{"nodes":[]}"#], done: [String] = [], waiting: String?
+        var version: Int { boards.count }
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let path = r.url?.path() ?? ""
+            let answer = { (s: String, code: Int) in (Data(s.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!) }
+            if r.url?.host() == "f.example" { return answer(boards[Int(path.split(separator: "/")[1].dropFirst())! - 1], 200) }
+            if path == "/api/artifacts", r.httpMethod != "POST" { return answer(#"{"files_url":"https://f.example","artifacts":[]}"#, 200) }
+            if path.contains("/comments/") { done.append(path) }
+            if path == "/api/artifacts" {
+                let form = String(decoding: r.httpBody ?? Data(), as: UTF8.self)
+                let board = form.split(separator: "\r\n").first { $0.hasPrefix("{") }.map(String.init) ?? ""
+                posts.append(board)
+                if way == .never { waiting = board; throw URLError(.timedOut) }
+                if way == .late, let w = waiting { boards.append(w); waiting = nil }
+                let base = form.components(separatedBy: "name=\"base_version\"\r\n\r\n").last?.split(separator: "\r\n").first.map(String.init)
+                guard base == "\(version)" else { return answer("conflict", 409) }
+                boards.append(board)
+                if way == .lost { throw URLError(.networkConnectionLost) }
+                if way == .broken { return answer("bad gateway", 502) }
+            }
+            let vs = (1...version).map { #"{"version":\#($0),"entry":"b.canvas","files":["b.canvas"],"created":"2026-12-06T00:00:00Z"}"# }.joined(separator: ",")
+            let c = done.isEmpty ? #","done_in":2"# : ""
+            return answer(#"{"artifact":{"id":"a","title":"a","entry":"b.canvas","version":\#(version),"versions":[\#(vs)],"comments":[{"id":"c","version":1,"text":"x","by":"me","created":"2026-12-06T00:00:00Z"\#(c)}]}}"#, 200)
+        }
+    }
+    func board(_ text: String) throws -> Board { try Board(Data(#"{"nodes":[{"id":"n","type":"text","text":"\#(text)","x":0.1,"y":0,"width":100,"height":100}]}"#.utf8)) }
+    let file = FileManager.default.temporaryDirectory.appending(path: "sent-\(UUID().uuidString)/a.json")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    func start() -> (Server, Library, BoardDraft) {
+        let s = Server(), d = BoardDraft(base: 1, name: "b.canvas", board: try! board("one"))
+        let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: s), drafts: file)
+        lib.keep("a", draft: d)
+        return (s, lib, d)
+    }
+    for way in [Way.lost, .broken] {
+        let (s, lib, d) = start()
+        s.way = way
+        await #expect(throws: (any Error).self) { try await lib.send("a", d) }
+        #expect(lib.drafts["a"] == d && s.version == 2)
+        s.way = .answered
+        let c = try await lib.send("a", d) // saved already: nothing is sent
+        #expect(c.version == 2 && s.posts.count == 1 && lib.drafts["a"] == nil && lib.unheard.isEmpty && lib.details["a"]?.version == 2)
+    }
+    do { // changed since, the app opened again: goes on from its own version
+        let (s, lib, d) = start()
+        s.way = .lost
+        await #expect(throws: URLError.self) { try await lib.send("a", d) }
+        lib.keepDrafts()
+        s.way = .answered
+        let again = Library(api: lib.api, drafts: file)
+        var more = try #require(again.drafts["a"])
+        more.board = try board("two")
+        again.keep("a", draft: more)
+        #expect(try await again.send("a", more).version == 3)
+        #expect(s.posts.count == 2 && s.boards.last == s.posts.last && again.drafts["a"] == nil)
+        #expect(!FileManager.default.fileExists(atPath: file.appendingPathExtension("sent").path(percentEncoded: false)))
+    }
+    do { // seen as the version comes: only what was changed since is left, on it
+        let (s, lib, d) = start()
+        s.way = .lost
+        await #expect(throws: URLError.self) { try await lib.send("a", d) }
+        var more = d
+        more.board = try board("two")
+        lib.keep("a", draft: more)
+        #expect(try await lib.came("a")?.version == 2)
+        #expect(lib.drafts["a"]?.base == 2 && lib.drafts["a"]?.board == more.board && lib.unheard.isEmpty)
+        #expect(try await lib.came("a") == nil)
+    }
+    do { // it never came: sent again, and another's version is still another's
+        let (s, lib, d) = start()
+        s.way = .never
+        await #expect(throws: URLError.self) { try await lib.send("a", d) }
+        #expect(try await lib.came("a") == nil && lib.drafts["a"] == d)
+        s.way = .answered
+        s.boards.append(#"{"nodes":[{"id":"x","type":"text","text":"theirs","x":0,"y":0,"width":100,"height":100}]}"#)
+        await #expect(throws: APIError.self) { try await lib.send("a", d) }
+        #expect(s.version == 2 && lib.drafts["a"] == d)
+    }
+    do { // it comes only as it is sent again
+        let (s, lib, d) = start()
+        s.way = .never
+        await #expect(throws: URLError.self) { try await lib.send("a", d) }
+        s.way = .late
+        #expect(try await lib.send("a", d).version == 2)
+        #expect(s.version == 2 && lib.drafts["a"] == nil)
+    }
+    do { // refused at once: nothing to look for
+        let (s, lib, d) = start()
+        s.boards.append(#"{"nodes":[]}"#)
+        await #expect(throws: APIError.self) { try await lib.send("a", d) }
+        #expect(lib.unheard.isEmpty && lib.drafts["a"] == d)
+        // saved over it, the answer lost: what v2 addressed is open again
+        let request = try #require(lib.conflictRequest("a", draft: d))
+        let review = try await lib.review(request, files: URL(string: "https://f.example")!)
+        s.way = .lost
+        await #expect(throws: URLError.self) { try await lib.send("a", d, review: review) }
+        #expect(s.done.isEmpty && lib.isCurrent(request))
+        s.way = .answered
+        #expect(try await lib.send("a", d, review: review).version == 3)
+        #expect(s.version == 3 && s.done == ["/api/artifacts/a/comments/c"] && lib.details["a"]?.openComments == 1)
+    }
 }
 
 /// An older board restored (この版に戻す) and saved: the handwriting it shows that the latest no longer has goes with
@@ -1265,9 +1393,11 @@ import UIKit
 }
 
 @Test func linksOpenTheirArtifact() {
-    #expect(Row.linked(URL(string: "artitail://open?id=0123456789ab")!) == "0123456789ab")
-    #expect(Row.linked(URL(string: "https://artitail.example.ts.net/#0123456789ab")!) == "0123456789ab")
-    #expect(Row.linked(URL(string: "https://artitail.example.ts.net/#0123456789ab/v2")!) == "0123456789ab")
+    #expect(Row.linked(URL(string: "artitail://open?id=0123456789ab")!) == Place(["0123456789ab"]))
+    #expect(Row.linked(URL(string: "https://artitail.example.ts.net/#0123456789ab")!) == Place(["0123456789ab"]))
+    let v2 = Row.linked(URL(string: "https://artitail.example.ts.net/#0123456789ab/v2")!)
+    #expect(v2?.id == "0123456789ab" && v2?.version == 2 && v2?.file == nil)
+    #expect(Row.linked(URL(string: "https://artitail.example.ts.net/#0123456789ab/v")!)?.version == nil)
     #expect(Row.linked(URL(string: "https://artitail.example.ts.net/")!) == nil)
     #expect(Row.linked(URL(string: "https://artitail.example.ts.net/#../export")!) == nil)
 }
@@ -1967,11 +2097,13 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
 /// A link in an artifact's page to another one: a file's on the files host (with a page's key in it), or the page's #<id>
 @Test func linksToAnotherArtifact() {
     let files = URL(string: "https://files.example"), app = URL(string: "https://app.example"), me = "0123456789ab", other = "ba9876543210"
-    func led(_ s: String) -> String? { Row.led(URL(string: s)!, from: me, files: files, app: app) }
-    #expect(led("https://files.example/\(other)/v1/index.html") == other)
-    #expect(led("https://files.example/\(other)~00ff/latest/a/b.html") == other)
-    #expect(led("https://app.example/#\(other)") == other)
-    #expect(led("https://app.example#\(other)/v2") == other)
+    func led(_ s: String) -> [String]? { Row.led(URL(string: s)!, from: me, files: files, app: app).map { [$0.id, $0.version.map(String.init) ?? "-", $0.file ?? "-"] } }
+    #expect(led("https://files.example/\(other)/v1/index.html") == [other, "1", "index.html"])
+    #expect(led("https://files.example/\(other)~00ff/latest/a/b%20c.html?x#y") == [other, "-", "a/b c.html"])
+    #expect(led("https://files.example/\(other)/v12/") == [other, "12", "-"])
+    #expect(led("https://app.example/#\(other)") == [other, "-", "-"])
+    #expect(led("https://app.example#\(other)/v2") == [other, "2", "-"])
+    #expect(led("https://app.example/#\(me)/v2") == [me, "2", "-"]) // its own older version
     for s in ["https://files.example/\(me)/v1/b.html", "https://files.example/\(me)~00ff/v1/b.html", "https://files.example/_/keys.js", "https://files.example/",
               "https://app.example/#\(me)", "https://app.example/api/export#\(other)", "https://app.example/", "https://evil.example/#\(other)", "https://files.example:8443/\(other)/v1/", "about:blank"] {
         #expect(led(s) == nil, "\(s)")

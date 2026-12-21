@@ -35,6 +35,9 @@ import UIKit
     /// or the app closed and opened again, the draft is there
     private(set) var drafts: [String: BoardDraft] = [:]
     private var draftRevisions: [String: Int] = [:]
+    /// The drafts sent whose answer wasn't heard (the line cut, the app closed): looked for among the versions, before
+    /// one is taken for another's
+    @ObservationIgnored private(set) var unheard: [String: SentBoard] = [:]
     /// The in-memory edits/removals have not reached the phone. Cleared only by a successful write or removal.
     private(set) var draftsSaveFailed = false
     /// Where this server's drafts are kept on the phone (nil: not kept), and what is written and not sent
@@ -68,6 +71,7 @@ import UIKit
         unsentFile = texts?.good == nil ? nil : typed
         drafts = boards?.good ?? [:]
         unsent = texts?.good ?? [:]
+        unheard = sentFile.flatMap { f in Self.kept(f) { try JSONDecoder().decode([String: Readable<SentBoard>].self, from: $0) } }?.good ?? [:]
         draftsSaveFailed = file != nil && draftsFile == nil // said: what is drawn now won't be kept
         if boards?.aside == true { keepDrafts() }
         if texts?.aside == true { keepUnsent() }
@@ -296,7 +300,7 @@ import UIKit
     func write(_ id: String, _ f: (inout Unsent) -> Void) {
         var u = unsent[id] ?? Unsent()
         f(&u)
-        if u.text.isEmpty && u.pics.isEmpty { u.spot = nil; u.at = nil; u.tried = nil } // no comment: about nothing
+        if u.text.isEmpty && u.pics.isEmpty { u.on = nil; u.tried = nil } // no comment: about nothing
         unsent[id] = u.isEmpty ? nil : u
         unsentWrite?.cancel()
         unsentWrite = Task {
@@ -319,7 +323,7 @@ import UIKit
 
     /// The comment written on id, sent: what was sent is taken off it, what was written meanwhile stays. Here, not in
     /// its sheet: closed meanwhile, the answer is still heard
-    func sendComment(_ id: String, version: Int, at: Double?, on spot: CommentSpot?) async throws {
+    func sendComment(_ id: String, about: CommentAbout) async throws {
         guard let u = unsent[id], !sending.contains(id) else { return }
         sending.insert(id)
         // The app left right after 送る: a while more from iOS, to hear the answer
@@ -340,7 +344,7 @@ import UIKit
         if let there { put(there) } else {
             write(id) { $0.tried = before }
             keepUnsent() // before it goes: iOS may close the app meanwhile
-            try await addComment(id, version: version, at: at, on: spot, text: text, images: u.pics.map(\.jpeg))
+            try await addComment(id, version: about.version, at: about.at, on: about.spot, text: text, images: u.pics.map(\.jpeg))
         }
         write(id) {
             $0.tried = nil
@@ -393,6 +397,15 @@ import UIKit
         }
     }
 
+    private var sentFile: URL? { draftsFile?.appendingPathExtension("sent") }
+
+    private func hear(_ id: String, _ s: SentBoard?) {
+        unheard[id] = s
+        guard !closed, let sentFile else { return }
+        if unheard.isEmpty { try? FileManager.default.removeItem(at: sentFile) }
+        else if let d = try? JSONEncoder().encode(unheard) { try? writeDrafts(d, to: sentFile) }
+    }
+
     private func writeDrafts(_ d: Data, to file: URL) throws {
         var dir = file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -402,12 +415,59 @@ import UIKit
         try d.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
+    /// The draft saved (as reviewed, or on its base) and settled: the version it is, and the draft as sent. One sent
+    /// before and not answered is looked for first: if it was saved, what was changed since goes on from it
+    func send(_ id: String, _ draft: BoardDraft, review: BoardConflictReview? = nil) async throws -> (version: Int, sent: BoardDraft) {
+        var d = draft, review = review, again = unheard[id] != nil
+        while true {
+            if let c = try await came(id) {
+                guard let now = drafts[id] else { return c }
+                (d, review) = (now, nil)
+            }
+            do {
+                let a: Artifact
+                if let review { a = try await saveReviewed(review) } else { a = try await save(id, d) }
+                settle(id, d, saved: a.version) // edits made while it was sent go on the version saved
+                return (a.version, d)
+            } catch let e as APIError where e.status == 409 && again { again = false } // the one before may have come only now
+        }
+    }
+
+    /// The version the draft sent before is, if it was saved: the draft settled on it. nil: none is
+    func came(_ id: String) async throws -> (version: Int, sent: BoardDraft)? {
+        guard let s = unheard[id], let d = drafts[id], d.base == s.draft.base, d.name == s.draft.name else { return nil }
+        if filesURL == nil { await refresh() } // the app just opened
+        guard let files = filesURL else { throw URLError(.cannotConnectToHost) }
+        let a = try await api.artifact(id).artifact, board = try Board(s.draft.board.data())
+        for v in a.versions where v.version > s.over ?? s.draft.base && v.entry == s.draft.name {
+            guard let b = try? Board(Data(try await api.text(fileURL(files, id, v.version, v.entry)).utf8)), b == board else { continue }
+            let a = await reopenDone(a, s)
+            guard unheard[id] == s else { return nil } // settled meanwhile, or sent again
+            put(a)
+            settle(id, s.draft, saved: v.version)
+            return (v.version, s.draft)
+        }
+        return nil
+    }
+
+    /// Saved over a version: what the versions after the draft's addressed isn't in it, so their comments are open
+    /// again. One not opened again stays as it was, and is still open in the app to undo
+    private func reopenDone(_ a: Artifact, _ s: SentBoard) async -> Artifact {
+        var a = a
+        guard let over = s.over else { return a }
+        for c in a.comments ?? [] where (c.doneIn ?? 0) > max(s.draft.base, s.draft.top ?? 0) && (c.doneIn ?? 0) <= over {
+            if let b = try? await api.setDone(a.id, comment: c.id, done: false) { a = b }
+        }
+        return a
+    }
+
     /// A draft as a new version, its other files kept and it their entry. Not if a version came after the one it
     /// was read from (409), unless saved over latest, the version the owner was told of (409 again if another came
     /// since): then the draft is the latest, that one stays among the versions, and the comments the versions
     /// after the draft's addressed are open again (what addressed them isn't in it). The draft stays till the
     /// caller settles it.
     func save(_ id: String, _ d: BoardDraft, over latest: Int? = nil) async throws -> Artifact {
+        let sent = SentBoard(draft: d, over: latest)
         var d = d
         if let r = d.restored, let a = details[id], let files = filesURL { // what the restored version showed that the latest hasn't
             let have = Set(a.at(nil)?.files ?? [])
@@ -425,12 +485,14 @@ import UIKit
             try data.write(to: f)
             files.append(UploadFile(url: f, name: name))
         }
-        var a = try await api.upload(files, as: .board(of: id, entry: d.name, base: latest ?? d.base)) { _ in }
-        if let latest { // saved: one not opened again stays as it was, and is still open in the app to undo
-            for c in a.comments ?? [] where (c.doneIn ?? 0) > max(d.base, d.top ?? 0) && (c.doneIn ?? 0) <= latest {
-                if let b = try? await api.setDone(id, comment: c.id, done: false) { a = b }
-            }
+        let before = unheard[id]
+        hear(id, sent) // before it goes: iOS may close the app meanwhile
+        var a: Artifact
+        do { a = try await api.upload(files, as: .board(of: id, entry: d.name, base: latest ?? d.base)) { _ in } } catch let e as APIError where e.status < 500 {
+            if unheard[id] == sent { hear(id, before) } // refused, so not saved. An error on the way (5xx): not known
+            throw e
         }
+        a = await reopenDone(a, sent)
         turn[a.id, default: 0] += 1
         details[a.id] = a
         Task { await refresh() }
@@ -440,9 +502,10 @@ import UIKit
     /// After d was saved as version v: the draft gone, or, edited while it was sent, building on v (with the
     /// images it sent there, not here)
     func settle(_ id: String, _ d: BoardDraft, saved v: Int) {
+        hear(id, nil)
         if let now = drafts[id], now.base == d.base, now.name == d.name {
             draftRevisions[id, default: 0] += 1
-            drafts[id] = now == d ? nil : BoardDraft(base: v, name: d.name, board: now.board, files: now.files.filter { d.files[$0.key] == nil || !d.board.shows($0.key) }, was: d.board)
+            drafts[id] = now.board == d.board ? nil : BoardDraft(base: v, name: d.name, board: now.board, files: now.files.filter { d.files[$0.key] == nil || !d.board.shows($0.key) }, was: d.board)
         }
         keepDrafts()
     }
