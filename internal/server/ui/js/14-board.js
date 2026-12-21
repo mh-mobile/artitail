@@ -80,6 +80,7 @@ addEventListener("beforeunload", e => {
 async function board(a, ver, fresh) {
   const same = bd?.box.isConnected && bd.art === a.id; // the same board: where it was looked at stays
   if (same) Object.assign(bd, { latest: bdHome(a), newest: a.version, want: ver.version });
+  if (same) bdOwn();
   if (same && !fresh && bd.v === ver.version) { bdSeq++; bdMarks(); return bdBars(); } // not a read asked for before
   if (!same) bd?.writing?.(true); // another board: a note being written on this one is kept first
   const seq = ++bdSeq, url = fileURL(a.id, ver.version, ver.entry);
@@ -107,7 +108,7 @@ async function board(a, ver, fresh) {
   Object.assign(bd, { v: ver.version, name: ver.entry, read });
   if (bd.writing || bd.drag || bd.rewire) { bd.later = true; return bdBars(); } // drawn once it's done: it goes on what it was begun on
   bdShow();
-  if (!same) bdFit();
+  if (!same) { bdFit(); bdOwn(); }
   if ($("#ai").open && $("#ai").dataset.mode === "cm") renderCm(); // its comments say what they are about, from it
 }
 
@@ -128,7 +129,7 @@ function bdLoad(art) {
       d.files = d.files && typeof d.files === "object" && !Array.isArray(d.files) ? Object.fromEntries(Object.entries(d.files).filter(([k, v]) => bdFilesOK({ [k]: v }))) : {};
       if (!Object.keys(d.files).length) delete d.files;
     }
-    return d && Number.isInteger(d.base) && (d.top === undefined || Number.isInteger(d.top)) && (d.restored === undefined || Number.isInteger(d.restored)) && typeof d.name === "string" && ["undefined", "string"].includes(typeof d.was) && boardRead(JSON.stringify(d.board)) ? d : null;
+    return d && Number.isInteger(d.base) && (d.top === undefined || Number.isInteger(d.top)) && (d.restored === undefined || Number.isInteger(d.restored)) && typeof d.name === "string" && ["undefined", "string"].includes(typeof d.was) && ["undefined", "string"].includes(typeof d.sent) && boardRead(JSON.stringify(d.board)) ? d : null;
   } catch { return null; }
 }
 
@@ -172,7 +173,7 @@ const bdEditable = () => bdOnLatest() && !bd.busy;
 function bdKeep(b, before, added) {
   const from = bd.draft || bd.undone, base = from?.base ?? bd.dataV, was = from ? from.was : before, c = canon(b);
   const files = bdShown(b, Object.assign(bd.pics ||= {}, bd.draft?.files, added));
-  bd.draft = !bdUnderPage() && (c === was || c === canon(bd.read)) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...from?.top ? { top: from.top } : {}, ...from?.restored ? { restored: from.restored } : {}, ...Object.keys(files).length ? { files } : {} };
+  bd.draft = !bdUnderPage() && (c === was || c === canon(bd.read)) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...from?.top ? { top: from.top } : {}, ...from?.restored ? { restored: from.restored } : {}, ...from?.sent ? { sent: from.sent, over: from.over } : {}, ...Object.keys(files).length ? { files } : {} };
   bd.undone = bd.draft ? null : from;
   bd.saved = 0;
   if (!bd.draft) bd.past = [];
@@ -830,7 +831,7 @@ async function bdInk(nid) {
     if (!strokes) return alert(t("この手書きを読み込めませんでした"));
   }
   const was = inkBounds(strokes);
-  inkEdit(strokes, { title: t("手書き"), draft: art + "/" + (n?.file || ""), done: async ss => {
+  inkEdit(strokes, { title: t("手書き"), draft: art + "/" + (n?.file || ""), closed: () => bd?.art === art && bdBars(), done: async ss => {
     if (bd?.art !== art) { alert(t("ボードが替わったため、ここには置けません。")); return false; }
     if (!bdEditable()) { alert(t("いまはこのボードを編集できません。最新の版で、保存が終わってから完了を押してください。")); return false; }
     const m0 = n && bdNode(bd.data, n.id), on = m0?.type === "file" && m0.file === n.file ? m0 : null;
@@ -846,6 +847,13 @@ async function bdInk(nid) {
     bdSelect(id);
     return true;
   } });
+}
+// Handwriting begun on this board and never finished (the page closed meanwhile): the node whose it is, null for a new
+// one, undefined for none
+function bdHand() {
+  const has = f => inkHas("artitail.hand." + bd.art + "/" + f);
+  const n = (bd.data.nodes || []).find(n => n?.type === "file" && typeof n.file === "string" && boardInk(n.file) && has(n.file));
+  return n ? n.id : has("") ? null : undefined;
 }
 // Handwriting's strokes as saved (a version's file never changes: read once; the last 200 kept)
 const bdInks = new Map();
@@ -1002,13 +1010,23 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
   Object.assign(bd, { sel: null, many: new Set(), lasso: false });
   bdMarks();
   bdBars();
-  const fd = bdForm(art, d.name, over || d.base, d.board, d.files);
-  let m = null, conflict = false;
+  let m = null, conflict = false, v = 0; // v: the version of m it is saved as
   // A restored board's files the version saved over doesn't have (handwriting edited since: not kept), from it
   const vs = (cur?.id === art && cur.versions) || [], has = vs.find(v => v.version === (over || d.base))?.files || [];
   const back = d.restored ? Object.keys(bdShown(d.board, Object.fromEntries((vs.find(v => v.version === d.restored)?.files || []).map(f => [f, 1]))))
     .filter(f => !d.files?.[f] && !has.includes(f) && !carry.includes(f)) : [];
   try {
+    // Sent before, and no answer heard: if it was saved, that is what the draft goes on from
+    const own = d.sent && await bdMine(art, d);
+    if (own) {
+      bdSaved(art, d, own.m, own.v);
+      if (canon(d.board) === d.sent || bd?.art !== art) return;
+      bd.busy = false;
+      return bdSave();
+    }
+    d.sent = canon(d.board); d.over = over || undefined; // kept before it goes: the page may be closed meanwhile
+    bdStore(art, d);
+    const fd = bdForm(art, d.name, over || d.base, d.board, d.files);
     for (const f of [...carry, ...back]) {
       const r = await fetch(fileURL(art, back.includes(f) ? d.restored : d.base, f));
       if (!r.ok) throw new Error(t("{0} を読み込めませんでした（HTTP {1}）", f, r.status));
@@ -1016,38 +1034,68 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
     }
     const r = await fetch("/api/artifacts", { method: "POST", body: fd });
     conflict = r.status === 409;
+    if (!r.ok) { delete d.sent; delete d.over; bdStore(art, d); } // refused, so not saved: nothing to look for
     if (!r.ok && !conflict) throw new Error((await r.text()).trim() || r.status);
-    if (!conflict) m = (await r.json()).artifact;
-    for (const c of over && m?.comments || []) if (c.done_in > Math.max(d.base, d.top || 0) && c.done_in <= over) {
-      const x = await fetch(`/api/artifacts/${encodeURIComponent(art)}/comments/${encodeURIComponent(c.id)}`,
-        { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: false }) }).catch(() => null);
-      m = (x?.ok && (await x.json().catch(() => null))?.artifact) || m;
-    }
+    if (!conflict) { m = (await r.json()).artifact; m = await bdReopen(art, d, m); }
   } catch (e) {
     alert(t("保存できませんでした：{0}", e.message));
   }
-  // Settle the same board even when another is now shown. Later edits keep their own draft on the new base.
-  let more = null;
-  if (m) {
-    const current = bd?.art === art ? bd.draft : bdLoad(art);
-    // the pictures sent are in the version now; one pasted while it was sent stays the draft's
-    const files = Object.fromEntries(Object.entries(current?.files || {}).filter(([f]) => !(f in (d.files || {}))));
-    more = current && canon(current.board) !== canon(d.board) ? { base: m.version, name: d.name, board: current.board, was: canon(d.board), ...Object.keys(files).length ? { files } : {} } : null;
-    bdStore(art, more);
-  }
+  if (m) return bdSaved(art, d, m, m.version);
   if (bd?.art !== art) return;
   bd.busy = false;
-  if (m) { // the version saved is the draft as sent: drawn at once, not read again (nor one asked for before)
-    bdSeq++;
-    for (const f in d.files || {}) delete bd.pics?.[f]; // in the version now: not to be sent again
-    // Edited meanwhile (the board shown again while it was sent): that goes on from the version saved
-    bd.draft = more;
-    Object.assign(bd, { v: m.version, latest: m.version, newest: m.version, want: m.version, name: d.name, read: d.board, past: more ? bd.past : [], next: more ? bd.next : [], saved: m.version });
-    put(m); // the list and the viewer
-    if (parseHash().id === art && parseHash().v) location.hash = art; // saved from #id/vN: the one saved, not vN
-  }
   bdShow();
   if (conflict) { fetchOne(art); bdConflict(); } // the draft line learns of the newer version; the review reads its own
+}
+// Saved over versions the owner was told of (d.over): the comments they addressed are open again. m after that.
+async function bdReopen(art, d, m) {
+  for (const c of d.over && m.comments || []) if (c.done_in > Math.max(d.base, d.top || 0) && c.done_in <= d.over) {
+    const x = await fetch(`/api/artifacts/${encodeURIComponent(art)}/comments/${encodeURIComponent(c.id)}`,
+      { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: false }) }).catch(() => null);
+    m = (x?.ok && (await x.json().catch(() => null))?.artifact) || m;
+  }
+  return m;
+}
+// The draft d as sent (d.sent) is version v of m: settled, even when another board is shown now. Edited since, that goes
+// on as a draft of v.
+function bdSaved(art, d, m, v) {
+  const sent = JSON.parse(d.sent), current = bd?.art === art ? bd.draft : bdLoad(art);
+  // the pictures sent are in the version now; one pasted since stays the draft's
+  const there = [...m.versions?.find(x => x.version === v)?.files || [], ...Object.keys(bdShown(sent, d.files))];
+  const files = Object.fromEntries(Object.entries(current?.files || {}).filter(([f]) => !there.includes(f)));
+  const more = current && canon(current.board) !== d.sent ? { base: v, name: d.name, board: current.board, was: d.sent, ...Object.keys(files).length ? { files } : {} } : null;
+  bdStore(art, more);
+  if (bd?.art !== art) return;
+  bd.busy = false;
+  bdSeq++;
+  for (const f of there) delete bd.pics?.[f]; // in the version now: not to be sent again
+  Object.assign(bd, { draft: more, undone: null, past: more ? bd.past : [], next: more ? bd.next : [], saved: v });
+  // The version saved is the draft as sent: drawn at once, not read again (nor one asked for before). One that came after
+  // it: read as any newer one is (put → show → board)
+  if (v === m.version) Object.assign(bd, { v, latest: v, newest: v, want: v, name: d.name, read: sent });
+  put(m); // the list and the viewer
+  if (parseHash().id === art && parseHash().v) location.hash = art; // saved from #id/vN: the one saved, not vN
+  bdShow();
+}
+// The version d.sent was saved as, when no answer to it was heard: one after d's base (or what it went over) that is that
+// board, to the letter. null: none. Throws when that can't be told now.
+async function bdMine(art, d) {
+  const get = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) throw new Error(t("エラー {0}", r.status)); return r; };
+  let m = (await (await get("/api/artifacts/" + encodeURIComponent(art))).json()).artifact;
+  for (const v of m.versions || []) if (v.version > (d.over || d.base) && v.entry === d.name) {
+    const b = boardRead(await (await get(fileURL(art, v.version, v.entry))).text());
+    if (b && canon(b) === d.sent) return { m: await bdReopen(art, d, m), v: v.version };
+  }
+  return null;
+}
+// A newer version came, and a save of this draft's was never answered: that one, maybe. Said so then as a save, not as
+// another's version; asked once for each newer one, when nothing is being done on the board
+async function bdOwn() {
+  const b = bd, d = b.draft;
+  if (!d?.sent || b.newest <= d.base || b.asked === b.newest || b.busy) return;
+  b.asked = b.newest;
+  const own = await bdMine(b.art, d).catch(() => { b.asked = 0; });
+  if (own && bd === b && b.draft?.sent === d.sent && b.draft.base === d.base && !b.busy && !b.writing && !b.drag && !b.rewire && !b.link) bdSaved(b.art, d, own.m, own.v);
+  else if (own) b.asked = 0;
 }
 
 // Where the board can be edited, said on another version: its draft's, the latest, or none (a page: this one restored)
@@ -1076,6 +1124,9 @@ function bdBars() {
     top.push(el("span", { className: "ok", textContent: t("v{0} を保存しました", bd.saved) }),
       b(t("コメントで伝える"), () => $("#cmt").click()), b("✕", () => { bd.saved = 0; bdBars(); }, "iconbtn", tip(t("閉じる"))));
   }
+  const hand = latest && !bd.busy && !$("dialog.inked") ? bdHand() : undefined;
+  if (hand !== undefined) top.push(el("div", { className: "draft-warning", role: "status" },
+    el("span", { textContent: t("書きかけの手書きがあります") }), b(t("続きを書く"), () => bdInk(hand))));
   if (bdUnstored.has(bd.art)) top.push(el("div", { className: "draft-warning", role: "status" },
     el("span", { textContent: t("このブラウザに下書きの変更を保存できていません。ページを閉じると、編集内容が失われたり、古い下書きが戻る場合があります。") +
       (bd.draft?.files ? t("貼った画像で容量が足りないのかもしれません。保存すると空きます。") : "") }),
@@ -1138,7 +1189,7 @@ function bdBars() {
     el("button", { type: "button", className: "go", onclick: bdAdd }, icon("add"), t("メモを追加")));
   // Put in again only when what they show changes: a menu open stays open, and a click that ends the writing of a
   // note (its blur redraws) still lands on what it was pressed on
-  const k1 = JSON.stringify([bdUnstored.has(bd.art), d && latest && [d.base, bd.latest, bd.newest, !!bd.busy, !!d.files], !d && latest && bd.next.length > 0, bd.saved]);
+  const k1 = JSON.stringify([hand === undefined ? 0 : [hand], bdUnstored.has(bd.art), d && latest && [d.base, bd.latest, bd.newest, !!bd.busy, !!d.files], !d && latest && bd.next.length > 0, bd.saved]);
   const k2 = JSON.stringify([latest || [!!d, bd.latest, bd.v === bd.want], !!bd.busy, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), line && [line.id, line.fromEnd, line.toEnd, line.color], n && [n.id, n.type, n.color, n.type === "link" ? httpURL(n.url) : bdFileURL(n)],
     n && (bd.data.edges || []).some(e => e && (e.fromNode === n.id || e.toNode === n.id))]);
   if (k1 !== bd.k1) { bd.k1 = k1; bd.top.replaceChildren(...top); bd.top.hidden = !top.length; }

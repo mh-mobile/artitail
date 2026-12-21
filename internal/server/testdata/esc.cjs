@@ -28,5 +28,19 @@ for (top of [':popover-open', 'dialog[open]:modal']) assert.equal(esc(), 0, top 
 top = '';
 assert.equal(esc({ isComposing: true }), 0, 'a word being converted: kept');
 assert.equal(esc({ keyCode: 229 }), 0);
+// A dialog with something written asks at every Esc, and stays when the answer is no (Chrome closes one at an Esc after a
+// refused cancel, so it is the key that is held)
+const js = f => fs.readFileSync('ui/js/' + f, 'utf8'), dlg = {}, D = s => dlg[s] ||= { value: '', on: {}, addEventListener(k, f) { (this.on[k] ||= []).push(f); }, showModal() { this.open = true; }, close() { this.open = false; }, focus() {} };
+let asked = 0, yes = false;
+const dx = vm.createContext({ $: D, t: s => s, confirm: () => { asked++; return yes; }, enter: () => false, addEventListener() {}, cur: { id: 'a', title: 'T', description: 'd' }, edTags: { v: [], set(x) { this.v = x; }, get() { return this.v; } }, edProj: v => { D('#ed-proj').value = v; } });
+vm.runInContext(js('01-shared.js').match(/^function onEsc[^]*?^}$/m)[0] + js('11-edit.js') + js('10-add.js'), dx);
+const press = s => { const e = { key: 'Escape', target: D(s), preventDefault() { this.held = true; } }; for (const f of D(s).on.keydown || []) f(e); assert.equal(e.held, true, s + ': the key held'); };
+D('#edit').on.click[0](); press('#ed'); assert.deepEqual([asked, D('#ed').open], [0, false], 'nothing changed: closed');
+D('#edit').on.click[0](); D('#ed-desc').value = 'long text'; for (let i = 0; i < 4; i++) press('#ed');
+assert.deepEqual([asked, D('#ed').open], [4, true], 'asked each time, and stays'); D('#ed-no').on.click[0](); assert.equal(asked, 5);
+yes = true; press('#ed'); assert.equal(D('#ed').open, false); yes = false; asked = 0;
+D('#addm-paste').on.click[0](); press('#pa'); assert.deepEqual([asked, D('#pa').open], [0, false]);
+D('#addm-paste').on.click[0](); D('#pa-text').value = '<p>x</p>'; for (let i = 0; i < 4; i++) press('#pa'); assert.deepEqual([asked, D('#pa').open], [4, true]);
+
 ctx.bd = { box: { isConnected: true }, many: new Set(), rewire: {} };
 assert.equal(esc(), 0, 'a line being joined again on a board: kept');

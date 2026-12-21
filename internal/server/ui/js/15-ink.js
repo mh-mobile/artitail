@@ -343,10 +343,12 @@ function inkTools(body, strokes, change, was) {
   const wds = INK_WIDTHS.map(w => { const b = btn("", () => { p.P.width = w; bars(); }, "wd", t("太さ {0}", w)); b.append(el("span", { style: `height:${Math.max(2, w)}px` })); b.dataset.w = w; return b; });
   const undo = btn("", () => p.undo(), "iconbtn", t("取り消し")), redo = btn("", () => p.redo(), "iconbtn", t("やり直す"));
   undo.append(icon("undo")); redo.append(icon("redo"));
-  const clear = btn(t("全部消す"), () => { if (p.P.strokes.length && confirm(t("全部消しますか？"))) p.edit(() => []); }, "tool"); // ↩ brings them back
+  const clear = btn("", () => { if (p.P.strokes.length && confirm(t("全部消しますか？"))) p.edit(() => []); }, "tool clear", t("全部消す")); // ↩ brings them back
+  clear.append(icon("trash"), el("span", { textContent: t("全部消す") })); // on a phone its picture alone
   const erases = [["stroke", t("線ごと消す")], ["part", t("なぞった所だけ消す")]].map(([m, label]) => { const b = btn(label, () => { p.P.erase = m; bars(); }); b.dataset.m = m; return b; });
   sub.append(...erases);
   tools.append(...Object.values(toolBtns), el("span", { className: "sep" }), ...sws, el("span", { className: "sep" }), ...wds, el("span", { className: "sep" }), undo, redo, clear);
+  const foot = el("div", { className: "inkfoot" }, sub, tools); // the tools in as many rows as they need, 消しゴム's own above them
   const pct = el("span", { className: "pct", textContent: "100%" });
   p.P.onview = k => { pct.textContent = Math.round(k * 100) + "%"; };
   function bars() {
@@ -357,7 +359,7 @@ function inkTools(body, strokes, change, was) {
     sub.hidden = p.P.tool !== "eraser";
     undo.disabled = !p.P.past.length; redo.disabled = !p.P.next.length; clear.disabled = !p.P.strokes.length;
   }
-  body.append(stage, sel, sub, tools,
+  body.append(stage, sel, foot,
     el("div", { className: "inkzoom" }, btn("−", () => { const r = stage.getBoundingClientRect(); p.zoom(0.8, r.left + r.width / 2, r.top + r.height / 2); }, "", t("縮小")),
       pct, btn("+", () => { const r = stage.getBoundingClientRect(); p.zoom(1.25, r.left + r.width / 2, r.top + r.height / 2); }, "", t("拡大")),
       btn(t("全体"), () => p.fit(), "", t("全体を表示"))));
@@ -378,7 +380,7 @@ function inkTools(body, strokes, change, was) {
 // The editor: the whole window, strokes drawn on till 完了 (done(strokes): saved, true; else it stays open) or
 // キャンセル (asked first if anything changed): a board's handwriting. draft: the key what is drawn is kept under in this
 // browser till either (the page dropped meanwhile: opened again, it goes on from there)
-function inkEdit(strokes, { title, done, draft }) {
+function inkEdit(strokes, { title, done, draft, closed }) {
   const d = el("dialog", { className: "inked" }), body = el("div", { className: "inkbody" });
   const start = inkText(strokes), key = draft && "artitail.hand." + draft;
   let busy = false;
@@ -400,8 +402,8 @@ function inkEdit(strokes, { title, done, draft }) {
     if (key) inkStore(key, null);
     d.close();
   };
-  d.addEventListener("cancel", e => { e.preventDefault(); cancel(); }); // Esc
-  d.addEventListener("close", () => d.remove());
+  onEsc(d, cancel);
+  d.addEventListener("close", () => { d.remove(); closed?.(); });
   d.append(el("div", { className: "inktop" }, btn(t("キャンセル"), cancel), el("b", { textContent: title }), ok), body);
   d.addEventListener("keydown", e => { if (!busy) keys(e, true); });
   d.addEventListener("keyup", e => { if (e.key === " ") p.hold(false); });
@@ -430,6 +432,7 @@ function inkStore(key, d) { // d null: removed. False: only held here
   inkUnstored.set(key, d);
   try { if (d) localStorage.setItem(key, JSON.stringify(d)); else localStorage.removeItem(key); inkUnstored.delete(key); return true; } catch { return false; }
 }
+const inkHas = key => { if (inkUnstored.has(key)) return !!inkUnstored.get(key); try { return !!localStorage.getItem(key); } catch { return false; } };
 function inkKept(key) {
   if (inkUnstored.has(key)) return inkUnstored.get(key);
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }

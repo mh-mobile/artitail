@@ -467,7 +467,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
   box-sizing:border-box; border-radius:50%; background:var(--accent); border:calc(3px / var(--k, 1)) solid var(--stage); cursor:crosshair; touch-action:none; } /* drawn from: a line */
 #body .board svg.edges path.guide { stroke:#e5484d; stroke-width:calc(1px / var(--k, 1)); fill:none; }
 #body .board svg.edges path.draft { stroke:var(--accent); stroke-width:calc(2.5px / var(--k, 1)); stroke-dasharray:calc(6px / var(--k, 1)); }
-#body .board textarea.write { position:absolute; box-sizing:border-box; z-index:2; margin:0; resize:none; font:15px/1.45 -apple-system, system-ui, sans-serif; padding:10px 12px;
+#body .board textarea.write { position:absolute; box-sizing:border-box; z-index:2; margin:0; resize:none; font:16px/1.45 -apple-system, system-ui, sans-serif; padding:10px 12px; /* 16: under it iOS zooms the page in, for good */
   border:2px solid var(--accent); border-radius:10px; background:var(--card); color:var(--fg); outline:none; user-select:text; -webkit-user-select:text; cursor:text; }
 #body .board svg.edges { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; }
 #body .board.edit svg.edges .hit { fill:none; stroke:transparent; stroke-width:calc(18px / var(--k, 1)); pointer-events:stroke; cursor:pointer; } /* a line, to click */
@@ -506,7 +506,8 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #vnote button { color:var(--link); font-weight:600; padding:0 0 0 8px; }
 #cm-delivery { padding: 0 14px; }
 #cm-on { margin:0 16px 6px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
-#ai.min #cm-on { display:none; }
+#ai.min #cm-on, #ai.min #ai-long { display:none; }
+#ai-long { margin:0 16px 6px; font-size:12px; color:var(--danger); }
 
 /* A selected line's endpoints keep a 44px touch target at any zoom. */
 #body .board .endpoint { position:absolute; z-index:2; width:calc(44px / var(--k, 1)); height:calc(44px / var(--k, 1)); transform:translate(-50%, -50%); cursor:grab; }
@@ -514,6 +515,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #body .board .n.drop { outline:calc(3px / var(--k, 1)) dashed var(--accent); }
 
 #body .board .bar .draft-warning { flex-basis:100%; display:flex; align-items:center; gap:10px; border-top:1px solid var(--line); padding-top:8px; color:var(--fg); font-size:13px; }
+#body .board .bar .draft-warning:first-child { border-top:0; padding-top:0; }
 #body .board .bar .draft-warning span { flex:1; min-width:0; }
 #body .board .bar .draft-warning button { flex-shrink:0; }
 
@@ -568,7 +570,11 @@ dialog.inked[open] { display:flex; flex-direction:column; }
 @media (max-width:650px) { .inksave span { display:none; } } /* the zoom is beside it; 保存 asks before it goes over the latest */
 .inktools .tool:disabled { opacity:.35; }
 .inkbody { flex:1; min-height:0; display:flex; position:relative; }
-.inktools { left:50%; bottom:calc(12px + env(safe-area-inset-bottom)); transform:translateX(-50%); max-width:calc(100% - 20px); overflow-x:auto; scrollbar-width:none; }
+.inkfoot { position:absolute; z-index:3; left:50%; bottom:calc(12px + env(safe-area-inset-bottom)); transform:translateX(-50%); width:max-content; max-width:calc(100% - 20px);
+  display:flex; flex-direction:column; align-items:center; gap:8px; pointer-events:none; }
+.inkfoot > * { position:static; pointer-events:auto; }
+.inktools { flex-wrap:wrap; justify-content:center; }
+.inktools .clear .ic { display:none; }
 .inktools .tool { background:none; color:var(--muted); }
 .inktools .tool.on { background:var(--fill); color:var(--fg); }
 .inktools .sep { width:1px; height:24px; background:var(--line); margin:0 4px; flex:none; }
@@ -579,8 +585,19 @@ dialog.inked[open] { display:flex; flex-direction:column; }
 .inktools .wd.on { background:var(--fill); color:var(--fg); }
 .inktools .iconbtn { width:36px; height:36px; flex:none; border-radius:10px; font-size:16px; }
 .inktools .iconbtn:disabled { opacity:.35; }
+@media (max-width:650px) { /* two rows on a phone: the tools, then colors, widths and undo. None out of sight */
+  .inktools { gap:4px 3px; }
+  .inktools .tool { padding:7px 8px; }
+  .inktools .sep { display:none; }
+  .inktools .sep:first-of-type { display:block; flex-basis:100%; width:0; height:0; margin:0; }
+  .inktools .clear { order:-1; }
+  .inktools .tool:not(.clear) { order:-2; }
+  .inktools .clear .ic { display:inline-flex; }
+  .inktools .clear span:not(.ic) { display:none; }
+  .inktools .wd { width:28px; }
+}
+@media (max-width:440px) { .inktools .sw, .inktools .wd { width:24px; } .inktools .sw { height:24px; } .inktools .iconbtn { width:32px; } }
 .inkzoom .pct { min-width:46px; text-align:center; color:var(--muted); font-weight:600; font-variant-numeric:tabular-nums; }
-.inksub { left:50%; bottom:calc(70px + env(safe-area-inset-bottom)); transform:translateX(-50%); }
 .inksub button { background:none; color:var(--muted); }
 .inksub button.on { background:var(--fill); color:var(--fg); }
 .inksel { transform:translateX(-50%); }

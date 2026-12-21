@@ -1,15 +1,15 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
-class Element { constructor(tag='div',props={},...children){Object.assign(this,{tag,children,hidden:false,textContent:'',listeners:{},dataset:{mode:'cm'},classList:{contains:()=>false}},props)} addEventListener(k,f){this.listeners[k]=f} replaceChildren(...c){this.children=c} }
+class Element { constructor(tag='div',props={},...children){Object.assign(this,{tag,children,hidden:false,textContent:'',value:'',listeners:{},dataset:{mode:'cm'},classList:{contains:()=>false}},props)} addEventListener(k,f){this.listeners[k]=f} replaceChildren(...c){this.children=c} }
 process.exitCode=1; // till the end is reached: an await never answered ends node quietly
 const elements=new Map(), pending=[];
 let poll;
 const $=k=>{if(!elements.has(k))elements.set(k,new Element());return elements.get(k)};
-const ctx=vm.createContext({$,el:(...a)=>{const e=new Element(...a);if(e.id)elements.set('#'+e.id,e);return e},t:(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),ago:s=>s,mmss:s=>s,cur:null,aiSt:{owner:true},document:{visibilityState:'visible'},setInterval:f=>{poll=f},AbortController,matchMedia:()=>({matches:false}),navigator:{},fetch:(url,opts)=>new Promise(resolve=>pending.push({url,opts,resolve})),Set,console,aiFor:'',bd:null,idOf:s=>s.split('/')[0],bdNode:(b,id)=>b.nodes.find(n=>n.id===id),bdLine:(b,id)=>b.edges.find(e=>e.id===id),bdSpot:c=>c.node?'メモ「'+c.node+'」':'線',bdOnLatest:()=>ctx.bd.want===ctx.bd.latest});
+const ctx=vm.createContext({$,el:(...a)=>{const e=new Element(...a);if(e.id)elements.set('#'+e.id,e);return e},t:(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),ago:s=>s,mmss:s=>s,cur:null,aiSt:{owner:true},document:{visibilityState:'visible'},setInterval:f=>{poll=f},AbortController,matchMedia:()=>({matches:false}),videoAt:()=>null,player:()=>null,navigator:{},fetch:(url,opts)=>new Promise(resolve=>pending.push({url,opts,resolve})),Set,console,aiFor:'',bd:null,idOf:s=>s.split('/')[0],bdNode:(b,id)=>b.nodes.find(n=>n.id===id),bdLine:(b,id)=>b.edges.find(e=>e.id===id),bdSpot:c=>c.node?'メモ「'+c.node+'」':'線',bdOnLatest:()=>ctx.bd.want===ctx.bd.latest});
 // What is typed and not sent, kept by the browser: 12-ask.js's part of it
 const store=new Map(), idb=new Map();
 ctx.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
 const ask=fs.readFileSync('ui/js/12-ask.js','utf8'), part=ask.match(/^const drafts = new Map[^]*?^for \(const q of .*addEventListener\("input".*$/m)[0].replace(/^const idOf.*$/m,'').replace('const drafts','var drafts');
-vm.runInContext(part,ctx);vm.runInContext(ask.match(/^function aiReset[^]*?^}$/m)[0],ctx);
+vm.runInContext(part,ctx);vm.runInContext(ask.match(/^function aiLong[^]*?^}$/m)[0],ctx);vm.runInContext(ask.match(/^function aiReset[^]*?^}$/m)[0],ctx);
 ctx.indexedDB={open(){const o={};setImmediate(()=>{o.result={close(){},transaction(){const tx={objectStore:()=>({get:k=>({result:idb.get(k)}),put:(v,k)=>{idb.set(k,v);return {}},delete:k=>{idb.delete(k);return {}}})};setImmediate(()=>tx.oncomplete());return tx}};o.onsuccess()});return o}};
 vm.runInContext(fs.readFileSync('ui/js/13-comments.js','utf8'),ctx);
 const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r));
@@ -106,6 +106,30 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  ctx.bd={...brd};type('#cm-q','x');ctx.bd={...brd,sel:null};$('#cm-on button').listeners.click();assert.equal(evalJS('cmOn()'),null);
  ctx.bd=null;let now=42;Object.assign(ctx,{videoAt:()=>now,player:()=>({})});type('#cm-q','ここ');now=0;pending.length=0;adding=evalJS('cmAdd()');req=pending.pop();assert.equal(JSON.parse(req.opts.body).at,42);
  req.resolve({ok:true,json:async()=>({artifact:ctx.cur})});await adding;Object.assign(ctx,{videoAt:()=>null,player:()=>null});
+ // Begun on v2 at 0:15: about that, though the video went on and a new version came, till the owner makes it now's
+ const vs=n=>({...base,id:'k',version:n,versions:[1,2,3].slice(0,n).map(version=>({version})),comments:[]}), body=()=>JSON.parse(pending.pop().opts.body), ok=async()=>{pending.at(-1).resolve({ok:true,json:async()=>({artifact:ctx.cur})});};
+ now=15.4;Object.assign(ctx,{videoAt:()=>now,player:()=>({}),cur:vs(2),aiFor:'k/2'});$('#cm-on').hidden=true;
+ type('#cm-q','こ');assert.equal($('#cm-on').hidden,true,'at the moment shown: nothing to say');
+ now=60;type('#cm-q','ここ');assert.equal($('#cm-on').hidden,false);assert.match($('#cm-on span').textContent,/15\.4/);
+ pending.length=0;adding=evalJS('cmAdd()');assert.deepEqual([JSON.parse(pending.at(-1).opts.body).version,JSON.parse(pending.at(-1).opts.body).at],[2,15.4]);await ok();await adding;
+ type('#cm-q','ここ');now=70;ctx.cur=vs(3);ctx.aiFor='k/3';evalJS('cmOnShow()');assert.match($('#cm-on span').textContent,/v2 60/);
+ pending.length=0;adding=evalJS('cmAdd()');assert.deepEqual([JSON.parse(pending.at(-1).opts.body).version,JSON.parse(pending.at(-1).opts.body).at],[2,60]);await ok();await adding;
+ ctx.cur=vs(2);ctx.aiFor='k/2';type('#cm-q','ここ');ctx.cur=vs(3);ctx.aiFor='k/3';now=5;evalJS('cmOnShow()');$('#cm-on button').listeners.click();assert.equal($('#cm-on').hidden,true);
+ pending.length=0;adding=evalJS('cmAdd()');assert.deepEqual([JSON.parse(pending.at(-1).opts.body).version,JSON.parse(pending.at(-1).opts.body).at],[3,5]);await ok();await adding;
+ ctx.cur=vs(2);ctx.aiFor='k/2';now=0;type('#cm-q','頭');now=30;pending.length=0;adding=evalJS('cmAdd()');assert.equal(JSON.parse(pending.at(-1).opts.body).at,0,'begun at the very start');await ok();await adding;
+ ctx.aiFor='k/2';type('#cm-q','消えた版');ctx.cur={...vs(3),versions:[{version:3}]};ctx.aiFor='k/3';now=7;pending.length=0;adding=evalJS('cmAdd()');assert.deepEqual([JSON.parse(pending.at(-1).opts.body).version,JSON.parse(pending.at(-1).opts.body).at],[3,7],'its version deleted: what is shown');await ok();await adding;
+ // Its answer lost: sent again only if it isn't there
+ Object.assign(ctx,{videoAt:()=>null,player:()=>null,cur:{...vs(2),comments:[{id:'old',version:1,text:'直して',created:'2026-12-12'}]},aiFor:'k/2'});
+ const lose=async()=>{pending.length=0;adding=evalJS('cmAdd()');await flush();pending.at(-1).resolve(Promise.reject(Error('offline')));await adding;}, retry=async cs=>{pending.length=0;adding=evalJS('cmAdd()');const q=pending.pop();assert.equal(q.opts.method,undefined,'asked first');q.resolve({ok:true,json:async()=>({artifact:{...ctx.cur,comments:cs}})});await settle();const posted=pending.filter(p=>p.opts.method==='POST');for(const p of posted)p.resolve({ok:true,json:async()=>({artifact:ctx.cur})});await adding;return posted.length};
+ type('#cm-q','直して');await lose();assert.equal($('#cm-q').value,'直して');again();
+ assert.equal(await retry([...ctx.cur.comments,{id:'new',version:2,text:'直して',created:'2026-12-13'}]),0,'there already');assert.equal($('#cm-q').value,'');assert.equal(evalJS('drafted("k","#cm-q")'),'');
+ type('#cm-q','直して');await lose();assert.equal(await retry(ctx.cur.comments),1,'not there (the old one of the same words is another)');
+ type('#cm-q','直して');await lose();type('#cm-q','');type('#cm-q','別');pending.length=0;adding=evalJS('cmAdd()');assert.equal(pending[0].opts.method,'POST','begun again: nothing to look for');await ok();await adding;
+ // Longer than the server takes: kept whole, said, and not sent
+ $('#ai').dataset.mode='cm';$('#cm-q').dataset={max:'1000'};type('#cm-q','😀'.repeat(1000));assert.equal($('#ai-long').hidden,true,'counted as the server does');
+ type('#cm-q','あ'.repeat(1203));assert.equal($('#ai-long').hidden,false);assert.match($('#ai-long').textContent,/1203/);pending.length=0;await evalJS('cmAdd()');assert.equal(pending.length,0);assert.equal(evalJS('drafted("k","#cm-q")').length,1203);
+ type('#cm-q','短く');assert.equal($('#ai-long').hidden,true);
+ const page=fs.readFileSync('ui/index.html','utf8');for(const [q,n] of [['ai-q',2000],['cm-q',1000]]){const tag=page.match(new RegExp('<textarea id="'+q+'"[^>]*>'))[0];assert.ok(tag.includes('data-max="'+n+'"')&&!tag.includes('maxlength'),q);}
  ctx.localStorage=null;type('#cm-q','x');assert.equal(evalJS('drafted("k","#cm-q")'),'x','a browser that keeps nothing: till the page goes');
  process.exitCode=0;
  console.log('Comment UI: sent-comment labels, stale responses, literal version notes and artifact switching passed.');

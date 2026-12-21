@@ -57,6 +57,12 @@ const ICONS = {
   redo: `<svg ${P}><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>`,
   comment: `<svg ${P}><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>`,
 };
+// Esc in dialog d asks f instead of closing it. At the key: Chrome closes a dialog at an Esc pressed again after one
+// refused, with no cancel event to refuse. The event too, for what closes one without a key (Android's back).
+function onEsc(d, f) {
+  d.addEventListener("keydown", e => { if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); f(); } });
+  d.addEventListener("cancel", e => { if (e.target === d) { e.preventDefault(); f(); } }); // not a file input's in it
+}
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
 for (const [sel, name] of [["#gear", "gear"], ["#add", "add"], ["#addv", "newver"], ["#reload", "reload"], ["#vreload", "reload"], ["#full", "open"], ["#share", "share"], ["#edit", "edit"], ["#unr", "unread"], ["#del", "trash"], ["#more", "more"], ["#ask", "sparkle"], ["#cmt", "comment"], ["#cm-pic", "image"], ["#ai-min", "down"], ["#back", "back"], ["#side", "side"]]) $(sel).prepend(icon(name)); // before a label (the ⋯ menu's)
 $("[data-icon=search]").innerHTML = ICONS.search;

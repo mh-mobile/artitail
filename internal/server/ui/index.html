@@ -58,13 +58,14 @@
   <div class="aih"><h2 id="ai-h"><span id="ai-t">AI に聞く</span><small id="ai-st" aria-live="polite"></small></h2><button id="ai-min" class="iconbtn" type="button" aria-label="たたむ" aria-expanded="true" aria-controls="ai-log"></button><button id="ai-x" class="iconbtn" type="button" aria-label="閉じる（答えも止める）">✕</button></div>
   <p class="note ask-only">この Mac の Claude Code が、見ている版について答えます。版のテキストファイル（画面に出ていないものも）とタイトル・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。</p>
   <div id="ai-log" class="ask-only" aria-live="polite"></div>
-  <div class="aif ask-only"><textarea id="ai-q" rows="1" maxlength="2000" placeholder="この成果物について質問" aria-label="質問" enterkeyhint="send"></textarea><button id="ai-go" type="button">送る</button></div>
+  <div class="aif ask-only"><textarea id="ai-q" rows="1" data-max="2000" placeholder="この成果物について質問" aria-label="質問" enterkeyhint="send"></textarea><button id="ai-go" type="button">送る</button></div>
   <p class="note cm-only">次の版への要望を書いておけます。あなたのエージェント（Claude Code など）に頼むと、ArtiTail の MCP で読んで直し、対応した版がここに出ます。<button id="cm-grok" type="button" class="linkbtn" hidden>Grok Bot に頼む</button> <button id="cm-copy" type="button" class="linkbtn">エージェントに頼む文をコピー</button> <button id="cm-send" type="button" class="linkbtn" hidden>待っているエージェントに送る</button> <button id="cm-stop" type="button" class="linkbtn" hidden>待つのをやめさせる</button></p>
   <p id="cm-delivery" class="cm-only" role="status" hidden></p>
   <div id="cm-log" class="cm-only"></div>
+  <p id="ai-long" class="err" role="status" hidden></p>
   <p id="cm-on" class="cm-only" aria-live="polite" hidden><span></span> <button type="button" class="linkbtn">指定をやめる</button></p>
   <div id="cm-pics" class="cm-only"></div>
-  <div class="aif cm-only"><label id="cm-pic" class="iconbtn" title="画像を付ける（4 枚まで。貼り付けかドロップでも）"><input id="cm-pick" type="file" accept="image/*" multiple aria-label="画像を付ける"></label><textarea id="cm-q" rows="1" maxlength="1000" placeholder="この版へのコメント" aria-label="コメント"></textarea><button id="cm-go" type="button">付ける</button></div>
+  <div class="aif cm-only"><label id="cm-pic" class="iconbtn" title="画像を付ける（4 枚まで。貼り付けかドロップでも）"><input id="cm-pick" type="file" accept="image/*" multiple aria-label="画像を付ける"></label><textarea id="cm-q" rows="1" data-max="1000" placeholder="この版へのコメント" aria-label="コメント"></textarea><button id="cm-go" type="button">付ける</button></div>
 </dialog>
 <dialog id="addm" class="dlg" aria-labelledby="addm-h">
   <h2 id="addm-h">追加</h2>

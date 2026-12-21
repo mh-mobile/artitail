@@ -36,6 +36,7 @@ function aiPlace() {
   const at = videoAt();
   $("#ai-q").placeholder = at === null ? t("この成果物について質問") : t("{0} の場面について質問", mmss(at));
   $("#cm-q").placeholder = at === null ? t("この版へのコメント") : t("{0} へのコメント", mmss(at));
+  if ($("#cm-q").value && $("#ai").open && $("#ai").dataset.mode === "cm") cmOnShow(); // the moment it was begun at is another now
 }
 for (const ev of ["timeupdate", "seeked", "loadedmetadata", "emptied"]) $("#body").addEventListener(ev, aiPlace, true); // they don't bubble
 for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("focus", () => { player()?.pause(); aiPlace(); });
@@ -53,7 +54,14 @@ function drafted(id, q) {
   if (drafts.has(id + q)) return drafts.get(id + q);
   try { return localStorage.getItem("artitail.text." + id + q) || ""; } catch { return ""; }
 }
-for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("input", () => { draft(idOf(aiFor), q, $(q).value); if (q === "#cm-q") cmAbout(); });
+for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("input", () => { draft(idOf(aiFor), q, $(q).value); if (q === "#cm-q") cmAbout(); aiLong(); });
+// More written than the server takes: said, and not sent. Not cut as it is pasted (maxlength does, without a word)
+function aiLong() {
+  const q = $($("#ai").dataset.mode === "cm" ? "#cm-q" : "#ai-q"), max = +q.dataset.max, n = [...q.value.trim()].length;
+  $("#ai-long").hidden = !(n > max);
+  $("#ai-long").textContent = n > max ? t("{0} 文字までです（いま {1} 文字）。短くしてください", max, n) : "";
+  return n > max;
+}
 function aiReset(key) {
   aiCtl?.abort();
   // Same artifact: the fields are left alone (setting them moves the caret and ends a Japanese conversion)
@@ -62,7 +70,7 @@ function aiReset(key) {
   // Comments are the artifact's: what the panel said about them stays when only the version changes (a deleted one)
   if (!($("#ai").dataset.mode === "cm" && idOf(key) === idOf(aiFor))) $("#ai-st").textContent = "";
   aiCtl = null; aiFor = key; aiHist = [];
-  cmPicsShow();
+  cmPicsShow(); aiLong();
   $("#ai-log").replaceChildren();
   $("#ai-go").textContent = t("送る");
 }
@@ -102,6 +110,7 @@ function openPanel(mode) {
   $("#ai").dataset.mode = mode;
   $("#ai-t").textContent = t(mode === "cm" ? "コメント" : "AI に聞く");
   if (mode === "cm") { renderCm(); cmAgents(); cmReadDelivery(); }
+  aiLong();
   aiFold(false);
   if (!$("#ai").open) $("#ai").show();
   aiPlace();
@@ -117,7 +126,7 @@ $("#ai").addEventListener("close", () => aiCtl?.abort()); // closing stops the a
 async function aiAsk() {
   if (aiCtl) return aiCtl.abort(); // the button says 止める while answering
   const q = $("#ai-q").value.trim(), key = aiFor, at = videoAt();
-  if (!q || !key) return;
+  if (!q || !key || aiLong()) return;
   const [id, v] = key.split("/");
   const ans = el("p", { className: "a" });
   $("#ai-log").append(el("p", { className: "q" }, ...(at === null ? [] : [el("span", { className: "at", textContent: mmss(at) })]), q), ans);

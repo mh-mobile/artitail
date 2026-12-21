@@ -113,7 +113,7 @@ async function cmSend(method, path, body) {
   if (cur?.id === id) $("#ai-st").textContent = why;
   if (a) put(a);
   if (a || r?.ok || r?.status === 404) load();
-  return !!a;
+  return a ? true : r && !r.ok ? false : null; // null: no answer heard
 }
 // The node or line selected on the board shown, when it is in the version the comment goes on (one only in the draft
 // isn't there yet), unless its 指定をやめる was clicked (for that selection: another one, or none, ends it). ponytail: one only, and none on an older version (nothing is
@@ -126,12 +126,23 @@ function cmSelected() {
   return cmThere(bd.line != null ? { edge: bd.line } : bd.sel ? { node: bd.sel } : null);
 }
 const cmKey = on => on ? bd.art + "/" + JSON.stringify(on) : "";
-// What a comment being written is about, kept with it as it is typed: its node or line (on), its moment (at). For when
-// it is gone on with: nothing is selected then (a page opened again), nor the video where it was
+// What a comment is about, kept from when it is begun till it is sent: its version (v), its moment (at), its node or line
+// (on). A new version may come, the video go on or the page be opened again meanwhile
 const cmKept = () => { try { return JSON.parse(drafted(idOf(aiFor), "#cm-on") || "{}"); } catch { return {}; } };
+// That, for the one being written: a node selected now is meant by it; what is shown now, when nothing is kept or its
+// version is gone. A moment without one (the video wasn't read yet as it was begun): now's
+function cmTo() {
+  const v = +aiFor.split("/")[1], now = videoAt(), k = cmKept(), sel = cmSelected();
+  if (sel && cmKey(sel) !== cmOff) return { v, on: sel };
+  if (k.v && k.v !== v && cur?.versions?.some(x => x.version === k.v)) return k;
+  const on = cmOn() || !cmBoard() && k.v === v && k.on, at = k.v && k.v !== v ? now : k.at ?? now;
+  return { v, ...(at != null && { at }), ...(on && { on }) };
+}
 function cmAbout() {
-  const was = cmKept(), on = cmOn() || was.on, at = videoAt() || was.at;
-  draft(idOf(aiFor), "#cm-on", $("#cm-q").value && (on || at) ? JSON.stringify({ ...(on && { on }), ...(at && { at }) }) : "");
+  const id = idOf(aiFor), any = $("#cm-q").value || cmPics.get(id)?.length;
+  draft(id, "#cm-on", any ? JSON.stringify(cmTo()) : "");
+  if (!any) draft(id, "#cm-tried", "");
+  cmOnShow();
 }
 function cmOn() {
   const on = cmSelected();
@@ -139,15 +150,24 @@ function cmOn() {
   return on ? cmKey(on) !== cmOff ? on : null : cmBoard() && !bd.many.size ? cmThere(cmKept().on) : null;
 }
 function cmOnShow() {
-  const on = cmOn(), p = $("#cm-on");
-  p.hidden = !on;
-  if (on) $("#cm-on span").textContent = t("{0} へのコメントになります", bdSpot(on, bd.read)); // named as in the version it is about, not as the draft has it
+  const to = cmTo(), on = cmBoard() && to.v === bd.v && to.on, p = $("#cm-on"), begun = !!cmKept().v;
+  // Begun on another version, or at another moment, than what is shown now: said, and it can be made now's
+  const old = begun && !on && (to.v !== +aiFor.split("/")[1] ? "v" + to.v : ""), at = begun && to.at != null && (old || Math.floor(to.at) !== Math.floor(videoAt() ?? to.at)) ? mmss(to.at) : "";
+  p.hidden = !(on || old || at);
+  if (p.hidden) return;
+  p.dataset.now = on ? "" : "1";
+  $("#cm-on span").textContent = on ? t("{0} へのコメントになります", bdSpot(on, bd.read)) // named as in the version it is about, not as the draft has it
+    : t("書きはじめた {0} へのコメントになります", [old, at].filter(Boolean).join(" "));
+  $("#cm-on button").textContent = t(on ? "指定をやめる" : "いま見ているところにする");
 }
 $("#cm-on button").addEventListener("click", () => {
-  cmOff = cmKey(cmSelected());
-  const { at } = cmKept();
-  draft(idOf(aiFor), "#cm-on", at ? JSON.stringify({ at }) : "");
-  cmOnShow();
+  if ($("#cm-on").dataset.now) draft(idOf(aiFor), "#cm-on", "");
+  else {
+    cmOff = cmKey(cmSelected());
+    const { on, ...k } = cmKept();
+    draft(idOf(aiFor), "#cm-on", k.v ? JSON.stringify(k) : "");
+  }
+  cmAbout();
 });
 // A comment's pictures, small; one clicked is seen whole, with the others beside it
 function cmThumbs(id, c) {
@@ -185,7 +205,7 @@ function cmPicsShow() {
   const id = idOf(aiFor), list = cmPics.get(id) || [];
   if (id && !cmPics.has(id)) cmPicsLoad(id);
   $("#cm-pics").replaceChildren(...list.map((p, i) => el("span", {}, el("img", { src: p.url, alt: t("画像 {0}", i + 1) }),
-    el("button", { type: "button", textContent: "✕", ariaLabel: t("画像 {0} を外す", i + 1), onclick: () => { cmPicsSet(id, (cmPics.get(id) || []).filter(x => x !== p)); cmPicsShow(); } }))));
+    el("button", { type: "button", textContent: "✕", ariaLabel: t("画像 {0} を外す", i + 1), onclick: () => { cmPicsSet(id, (cmPics.get(id) || []).filter(x => x !== p)); cmPicsShow(); cmAbout(); } }))));
 }
 // JPEG, which every agent's model reads, and a new picture: nothing of where a photo was taken goes with it.
 // A server's limit is 1.5 MB: 1.3M characters of base64 are under 1
@@ -197,7 +217,7 @@ async function cmPicAdd(files) {
     if (list.length >= cmPicsMax) { alert(t("1 つのコメントに付けられる画像は {0} 枚までです", cmPicsMax)); break; }
     if (!url) { alert(t("この画像は付けられません")); continue; }
     cmPicsSet(id, [...list, { url }]);
-    if (idOf(aiFor) === id) cmPicsShow();
+    if (idOf(aiFor) === id) { cmPicsShow(); cmAbout(); }
   }
 }
 $("#cm-pick").addEventListener("change", () => { const i = $("#cm-pick"), files = [...i.files]; i.value = ""; cmPicAdd(files); }); // the same one can be picked again
@@ -216,19 +236,37 @@ for (const ev of ["dragenter", "dragleave", "dragover", "drop"]) $("#ai").addEve
   if (ev === "drop") cmPicAdd([...e.dataTransfer.files]);
 });
 async function cmAdd() {
-  const text = $("#cm-q").value.trim(), key = aiFor, v = +key.split("/")[1], at = videoAt() || (player() && cmKept().at) || videoAt(), on = cmOn(), pics = cmPics.get(idOf(key)) || [];
-  if (!text && !pics.length || !v || $("#cm-go").disabled) return;
+  const text = $("#cm-q").value.trim(), key = aiFor, id = idOf(key), { v, at, on } = cmTo(), pics = cmPics.get(id) || [];
+  if (!text && !pics.length || !v || $("#cm-go").disabled || aiLong()) return;
   $("#cm-go").disabled = true;
   if (pics.length) $("#ai-st").textContent = t("送っています…"); // a while, on a slow line
   try {
-    if (await cmSend("POST", "", { version: v, text, ...(at === null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) })) {
-      if (pics.length) cmPicsSet(idOf(key), (cmPics.get(idOf(key)) || []).filter(p => !pics.includes(p))); // one added meanwhile stays; none sent: another tab's are let be
+    const there = !!drafted(id, "#cm-tried") && await cmThereAlready(id, text, pics.length);
+    if (there === null) return void ($("#ai-st").textContent = t("送れませんでした"));
+    if (!there) draft(id, "#cm-tried", JSON.stringify((cur?.comments || []).map(c => c.id)));
+    const sent = there || await cmSend("POST", "", { version: v, text, ...(at == null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) });
+    if (sent !== null) draft(id, "#cm-tried", ""); // sent, or refused: nothing to look for
+    if (sent) {
+      if (there) $("#ai-st").textContent = "";
+      if (pics.length) cmPicsSet(id, (cmPics.get(id) || []).filter(p => !pics.includes(p))); // one added meanwhile stays; none sent: another tab's are let be
       cmPicsShow();
-      if (idOf(aiFor) === idOf(key) && $("#cm-q").value.trim() === text) $("#cm-q").value = "";
-      if (drafted(idOf(key), "#cm-q").trim() === text) for (const q of ["#cm-q", "#cm-on"]) draft(idOf(key), q, ""); // sent: not kept; written on meanwhile: kept
+      if (idOf(aiFor) === id && $("#cm-q").value.trim() === text) $("#cm-q").value = "";
+      if (drafted(id, "#cm-q").trim() === text) for (const q of ["#cm-q", "#cm-on"]) draft(id, q, ""); // sent: not kept; written on meanwhile: kept
       cmOnShow();
     }
   } finally { $("#cm-go").disabled = false; }
+}
+// Sent before and no answer heard (#cm-tried: the comments there were then): whether it is there already, not to be sent
+// twice. null: can't tell now
+async function cmThereAlready(id, text, pics) {
+  const before = JSON.parse(drafted(id, "#cm-tried"));
+  const r = await fetch("/api/artifacts/" + encodeURIComponent(id), { cache: "no-store" }).catch(() => null);
+  if (r?.status === 404) return false; // deleted: sending says so
+  const a = r?.ok && (await r.json().catch(() => null))?.artifact;
+  if (!a) return null;
+  if (!(a.comments || []).some(c => !before.includes(c.id) && c.text === text && (c.images || 0) === pics)) return false;
+  put(a);
+  return true;
 }
 $("#cm-go").addEventListener("click", cmAdd);
 // On a phone Enter is a new line, as in the app (there is no Shift+Enter there): 付ける sends

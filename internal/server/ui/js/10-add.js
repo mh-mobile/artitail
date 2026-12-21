@@ -3,11 +3,17 @@ $("#addm-paste").addEventListener("click", () => {
   $("#addm").close();
   $("#pa-text").value = "";
   $("#pa-kind").value = "html";
+  paste();
+});
+function paste() {
   $("#pa-err").textContent = "";
   $("#pa").showModal();
   $("#pa-text").focus();
-});
-$("#pa-no").addEventListener("click", () => $("#pa").close());
+}
+// Left with a text in it: asked first
+const paLeave = () => { if (!$("#pa-text").value.trim() || confirm(t("入力したものを捨てますか？"))) $("#pa").close(); };
+$("#pa-no").addEventListener("click", paLeave);
+onEsc($("#pa"), paLeave);
 // An empty board, a new artifact (not a version of the one open), to write on at once
 $("#addm-board").addEventListener("click", () => {
   $("#addm").close();
@@ -32,7 +38,9 @@ $("#pa-text").addEventListener("paste", e => {
   if (!fs.length || e.clipboardData.getData("text/plain").includes("\n")) return;
   e.preventDefault();
   $("#pa").close();
+  const back = $("#pa-text").value.trim() && paste; // a text there already: not lost with it
   ask(fs.map(f => ({ file: f, name: f.name || "image." + (f.type.split("/")[1] || "png") })), "", addFor);
+  upBack = back || null;
 });
 $("#pa-text").addEventListener("input", () => { $("#pa-kind").value = kindOf(unfence($("#pa-text").value)); });
 $("#pa-go").addEventListener("click", () => {
@@ -43,6 +51,7 @@ $("#pa-go").addEventListener("click", () => {
   const [name, type] = { html: ["index.html", "text/html"], svg: ["image.svg", "image/svg+xml"], md: ["note.md", "text/markdown"] }[k];
   $("#pa").close();
   ask([{ file: new File([text], name, { type }), name }], title, addFor);
+  upBack = paste;
 });
 // ファイルを選ぶ is its file input (a label), tapped directly: on the iPhone a script's click() on a hidden input
 // opened nothing. The menu closes once files come back.

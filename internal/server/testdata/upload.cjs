@@ -6,7 +6,7 @@ const node = () => { const o = function () { return node(); }; o.showModal = () 
   return new Proxy(o, { get: (t, k) => k in t ? t[k] : k === Symbol.toPrimitive ? () => '' : (t[k] = node()) }); };
 const $ = s => els[s] ||= node();
 const ctx = vm.createContext({ console, $, el: node, t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), addEventListener() {},
-  location: { hash: '' }, proj: '', facets: null, canPut: false, bdCanPut: () => ctx.canPut, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
+  FormData: class { append() {} }, location: { hash: '' }, proj: '', facets: null, canPut: false, bdCanPut: () => ctx.canPut, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
 const kind = fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const kind = .*$/m)[0];
 vm.runInContext(kind + ';var cur = null; function parseHash() { return { id: location.hash.slice(1).split("/")[0] }; }', ctx);
 const upListeners = {}, upEl = node();
@@ -77,6 +77,14 @@ assert.deepEqual(closedPut(409, true), [0, 'b'], 'refused: read again');
 ctx.canPut = true; ask(board, '#b'); els['#up-put'].checked = true; ctx.send();
 let stopped = false; xhrs.at(-1).abort = () => { stopped = true; }; upClose();
 assert.equal(stopped, true, 'closed while sending: stopped');
+// A text pasted, then the dialog left without adding it: back where it was pasted. Added: not
+let back = 0;
+for (const [status, want] of [[0, 1], [200, 0]]) {
+  back = 0; ctx.canPut = false; ask(null, ''); els['#up'].close = upClose; ctx.put = ctx.follow = ctx.load = () => {}; ctx.back = () => { back++; };
+  vm.runInContext('upBack = back', ctx);
+  if (status) { ctx.send(); Object.assign(xhrs.at(-1), { status, responseText: '{"artifact":{"id":"n","version":1}}' }); xhrs.at(-1).onload(); } else upClose();
+  assert.equal(back, want, 'status ' + status);
+}
 // A sound's script: found among its files, its lines split by who says them (as the app's, ArtiTailTests scripts())
 const { scriptFile, scriptLines } = vm.runInNewContext(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const scriptFile = [\s\S]*?^const scriptLines = [\s\S]*?^\}\);$/m)[0] + '({ scriptFile, scriptLines })');
 for (const [files, want] of [[['README.md', 'script.txt'], 'script.txt'], [['script.txt', 'text/News.md'], 'text/News.md'], [['cover.webp', 'notes.md'], 'notes.md'], [['description.md', 'script.md'], 'script.md'], [['description.md', 'ニュース台本.md'], 'ニュース台本.md'], [['a.md', 'news_script-ja.md'], 'news_script-ja.md'], [['a.md', 'b.md'], null], [[], null]])

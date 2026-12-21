@@ -33,6 +33,9 @@ async function save() {
   load();
 }
 $("#ed-go").addEventListener("click", save);
-$("#ed-no").addEventListener("click", () => $("#ed").close());
+// Left with something changed: asked first
+const edLeave = () => { if (JSON.stringify(edNow()) === JSON.stringify(edWas) || confirm(t("入力したものを捨てますか？"))) $("#ed").close(); };
+$("#ed-no").addEventListener("click", edLeave);
+onEsc($("#ed"), edLeave);
 for (const i of ["#ed-title", "#ed-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
 $("#ed").addEventListener("close", () => { edId = null; });

@@ -2,6 +2,7 @@
 // Manual upload: "+" (on iPhone: files, photos) or a drop anywhere (Mac; folders too). The server checks names and paths.
 // The target of a new version is fixed when the dialog opens (keys can't change it meanwhile).
 let upFiles = [], upTarget = null, upPut = false, xhr = null;
+let upBack = null; // where closing the dialog without adding goes back to: the text pasted, still there
 // Enter that isn't the IME confirming a conversion (Safari sends that one after compositionend, as keyCode 229)
 const enter = e => e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
 // Tags as chips: Enter (or typing , 、) adds what was typed, × or Backspace in the empty field takes one off.
@@ -95,7 +96,7 @@ function ask(list, title, forV) {
   list = unique(list.filter(visible));
   if (!list.length) bdDropAt = null; // no dialog: a later + isn't a drop on the board
   if (!list.length) return void (n && alert(t("追加できるファイルがありません（. で始まる名前は送りません）"))); // else nothing at all would happen
-  upFiles = list;
+  upFiles = list; upBack = null;
   upTarget = forV || (cur && parseHash().id === cur.id ? { id: cur.id, title: cur.title } : null);
   $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
   upTags.set([]);
@@ -136,7 +137,7 @@ function send() {
     if (x.closed) return void (x.status >= 200 && x.status < 300 && bdPutUnchanged(art, p) ? bdPutDone(art, JSON.parse(x.responseText).artifact, p) : fetchOne(art));
     if (p && x.status === 409) { fetchOne(art); return failed(t("ほかの版が先に保存されたので、置いていません。最新の版でもう一度置いてください。")); }
     if (x.status < 200 || x.status >= 300) return failed(t("追加できませんでした：") + (x.responseText.trim() || x.status));
-    xhr = null;
+    xhr = upBack = null;
     $("#up").close();
     const m = JSON.parse(x.responseText).artifact;
     if (p) return bdPutDone(art, m, p);
@@ -157,6 +158,7 @@ for (const i of ["#up-title", "#up-proj"]) $(i).addEventListener("keydown", e =>
 $("#up").addEventListener("close", () => {
   if (xhr?.sent && upPut && $("#up-put").checked) xhr.closed = true; // a put closed after it was sent: its answer still taken (maybe saved)
   else xhr?.abort(); xhr = null; upFiles = []; bdDropAt = null;
+  upBack?.(); upBack = null;
 });
 // "+": a file, or text copied from Claude or ChatGPT (an HTML page, an SVG, notes), pasted. No file app in between.
 // The viewer's 新しい版: the same menu, for the artifact open when it was tapped (on a phone "+" is in the list).
