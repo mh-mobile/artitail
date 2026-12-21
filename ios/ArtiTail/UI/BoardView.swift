@@ -301,7 +301,7 @@ struct BoardView: View {
     private func version(of f: String) -> Int? {
         guard let d = current else { return nil }
         let has = { (v: Int) in library.details[id]?.at(v)?.files.contains(f) == true }
-        if showsDraft, let r = d.restored, !has(d.base), has(r) { return r }
+        if showsDraft, let r = d.restored, !has(d.base), let v = library.details[id]?.version(with: f, restored: r) { return v }
         return d.base
     }
 

@@ -234,6 +234,9 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
     assert.equal(run('bd.saved'),2);assert.equal(kept(),null);
     // Refused after it was sent again and settled: not written back
     begin();lost=false;there.push(there[0]);{const p=run('bdSave()');run('bdStore("test",null);bd.draft=null');await p;}assert.equal(kept(),null);
+    // Nothing can be begun on the board while the one sent before is looked for
+    begin();lost=false;late=true;await run('bdSave()');{const net=ctx.fetch,seen=[];ctx.fetch=async(u,o={})=>{if(o.method!=='POST')seen.push(run('bd.busy'));return net(u,o);};await run('bdSave()');ctx.fetch=net;assert.ok(seen.length>2&&seen.every(Boolean),'busy till it is known');}
+    assert.deepEqual([run('bdFrom')([{version:1,files:['a']},{version:2,files:['a','x']},{version:3,files:['x']},{version:4}],1,'a'),run('bdFrom')([{version:1,files:['a']},{version:2,files:['x']},{version:3,files:['x']},{version:4}],1,'x'),run('bdFrom')([],1,'x')],[1,3,0]);
     // An older version looked at: left there
     begin();await run('bdSave()');run('bd.newest=bd.latest=2;bd.want=1');await run('bdOwn()');assert.ok(!run('bd.saved'));assert.ok(kept());
     // Handwriting taken off and saved, the answer lost, then back by undo: the draft goes on from that version, and its file from the one before

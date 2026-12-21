@@ -199,11 +199,7 @@ import UIKit
         do {
             let r = try await api.artifact(id)
             guard turn[id] == t else { return nil }
-            details[id] = r.artifact
-            related[id] = r.related ?? []
-            if r.unread == true, (seenHere[id] ?? 0) < r.artifact.version { unread.insert(id) } else { unread.remove(id) }
-            detailErrors[id] = nil
-            gone.remove(id)
+            took(id, r)
             return r.artifact
         } catch is CancellationError {
         } catch let e as URLError where e.code == .cancelled { // gone back before it came: no failure
@@ -219,7 +215,19 @@ import UIKit
     }
 
     /// The artifact as it is now, whatever other reads are under way (open is overtaken by a later one, and says nothing)
-    func read(_ id: String) async throws { put(try await api.artifact(id).artifact) }
+    func read(_ id: String) async throws {
+        let r = try await api.artifact(id)
+        turn[id, default: 0] += 1
+        took(id, r)
+    }
+
+    private func took(_ id: String, _ r: ArtifactResponse) {
+        details[id] = r.artifact
+        related[id] = r.related ?? []
+        if r.unread == true, (seenHere[id] ?? 0) < r.artifact.version { unread.insert(id) } else { unread.remove(id) }
+        detailErrors[id] = nil
+        gone.remove(id)
+    }
 
     /// The owner saw version `version` of `id`, the latest: read here at once, and on the server for the other devices
     func seen(_ id: String, version: Int) async {
@@ -479,8 +487,8 @@ import UIKit
         var d = d
         if let r = d.restored, let a = details[id], let files = filesURL { // what the restored version showed that the latest hasn't
             let have = Set(a.at(nil)?.files ?? [])
-            for f in a.at(r)?.files ?? [] where d.board.shows(f) && d.files[f] == nil && f != d.name && !have.contains(f) {
-                d.files[f] = try await api.data(fileURL(files, id, r, f))
+            for f in Set(a.versions.flatMap(\.files)).subtracting(have) where d.board.shows(f) && d.files[f] == nil && f != d.name {
+                if let v = a.version(with: f, restored: r) { d.files[f] = try await api.data(fileURL(files, id, v, f)) }
             }
         }
         let tmp = FileManager.default.temporaryDirectory.appending(path: "board-\(UUID().uuidString)")

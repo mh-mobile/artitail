@@ -124,6 +124,11 @@ struct Artifact: Identifiable, Hashable, Sendable, Codable {
     var done: Bool?
 
     func at(_ v: Int?) -> VersionInfo? { versions.first { $0.version == (v ?? version) } }
+    /// The version a file a board's draft shows is brought back from: the one it was restored from (r), or the newest with it
+    func version(with f: String, restored r: Int) -> Int? {
+        let have = versions.filter { $0.files.contains(f) }.map(\.version)
+        return have.contains(r) ? r : have.max()
+    }
     var openComments: Int { (comments ?? []).filter(\.isOpen).count }
 }
 

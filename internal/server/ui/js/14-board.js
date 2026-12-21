@@ -24,11 +24,13 @@ const bdPath = f => {
   const c = p.join("/");
   return c.startsWith(".") || c.includes("/.") ? "" : c;
 };
+// The version of vs a file a draft shows is brought back from: the one it was restored from (r), or the newest with it
+const bdFrom = (vs, r, f) => { const have = (vs || []).filter(x => x.files?.includes(f)).map(x => x.version); return have.includes(r) ? r : Math.max(0, ...have); };
 // The version a file the board drawn shows is read from: the one drawn, or a restored draft's (この版に戻す) for one
 // the latest left out (handwriting edited since)
 const bdVerOf = f => {
   const has = v => cur?.id === bd.art && cur.versions?.find(x => x.version === v)?.files?.includes(f), r = bdOnLatest() && bd.draft?.restored;
-  return r && !has(bd.dataV) && has(r) ? r : bd.dataV;
+  return r && !has(bd.dataV) && cur?.id === bd.art && bdFrom(cur.versions, r, f) || bd.dataV;
 };
 // A file node's other file, in the version drawn: opened in a tab, Markdown and boards as pages (as board.go links it)
 const bdFileURL = n => {
@@ -1013,8 +1015,8 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
   let m = null, conflict = false, v = 0; // v: the version of m it is saved as
   // A restored board's files the version saved over doesn't have (handwriting edited since: not kept), from it
   const vs = (cur?.id === art && cur.versions) || [], has = vs.find(v => v.version === (over || d.base))?.files || [];
-  const back = d.restored ? Object.keys(bdShown(d.board, Object.fromEntries((vs.find(v => v.version === d.restored)?.files || []).map(f => [f, 1]))))
-    .filter(f => !d.files?.[f] && !has.includes(f) && !carry.includes(f)) : [];
+  const back = d.restored ? Object.keys(bdShown(d.board, Object.fromEntries(vs.flatMap(v => v.files || []).map(f => [f, 1]))))
+    .filter(f => f !== d.name && !d.files?.[f] && !has.includes(f) && !carry.includes(f)) : [];
   // Sent before, and no answer heard: if it was saved, that is what the draft goes on from
   const mine = async () => {
     const own = d.sent && await bdMine(art, d);
@@ -1029,7 +1031,7 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
     bdSent(art, d, canon(d.board), over || undefined); // kept before it goes: the page may be closed meanwhile
     const fd = bdForm(art, d.name, over || d.base, d.board, d.files);
     for (const f of [...carry, ...back]) {
-      const r = await fetch(fileURL(art, back.includes(f) ? d.restored : d.base, f));
+      const r = await fetch(fileURL(art, back.includes(f) ? bdFrom(vs, d.restored, f) : d.base, f));
       if (!r.ok) throw new Error(t("{0} を読み込めませんでした（HTTP {1}）", f, r.status));
       fd.append("file", await r.blob(), f);
     }
@@ -1044,9 +1046,9 @@ async function bdSave(over, carry = []) { // carry: files of the draft's base to
   }
   if (m) return bdSaved(art, d, m, v);
   if (bd?.art !== art) return;
-  bd.busy = false;
   if (conflict && await mine().catch(() => false)) return; // the one before may have come only now
   if (bd?.art !== art) return;
+  bd.busy = false; // not before it is looked for: a note begun meanwhile would go with the redraw
   bdShow();
   if (!conflict) bdOwn(); // its version may have been told of while the answer was waited for
   if (conflict) { fetchOne(art); bdConflict(); } // the draft line learns of the newer version; the review reads its own

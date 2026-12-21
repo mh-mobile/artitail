@@ -1010,7 +1010,7 @@ import UIKit
 @MainActor @Test func boardSavedAnswerLost() async throws {
     enum Way { case answered, lost, never, broken, late } // late: refused here, as the one before came only now
     final class Server: Transport, @unchecked Sendable {
-        var way = Way.answered, unread = false, forms: [String] = [], other = false, posts: [String] = [], boards = [#"{"nodes":[]}"#], done: [String] = [], waiting: String?
+        var way = Way.answered, unread = false, isUnread = false, forms: [String] = [], other = false, posts: [String] = [], boards = [#"{"nodes":[]}"#], done: [String] = [], waiting: String?
         var version: Int { boards.count }
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let path = r.url?.path() ?? ""
@@ -1038,7 +1038,7 @@ import UIKit
             }
             let vs = (1...version).map { #"{"version":\#($0),"entry":"b.canvas","files":["b.canvas"\#($0 == 1 ? #","handwriting/x.ink""# : "")],"created":"2026-12-06T00:00:00Z"}"# }.joined(separator: ",")
             let c = done.isEmpty ? #","done_in":2"# : ""
-            return answer(#"{"artifact":{"id":"a","title":"a","entry":"b.canvas","version":\#(version),"versions":[\#(vs)],"comments":[{"id":"c","version":1,"text":"x","by":"me","created":"2026-12-06T00:00:00Z"\#(c)}]}}"#, 200)
+            return answer(#"{"artifact":{"id":"a","title":"a","entry":"b.canvas","version":\#(version),"versions":[\#(vs)],"comments":[{"id":"c","version":1,"text":"x","by":"me","created":"2026-12-06T00:00:00Z"\#(c)}]}\#(isUnread ? #","unread":true"# : "")}"#, 200)
         }
     }
     func board(_ text: String) throws -> Board { try Board(Data(#"{"nodes":[{"id":"n","type":"text","text":"\#(text)","x":0.1,"y":0,"width":100,"height":100}]}"#.utf8)) }
@@ -1094,6 +1094,19 @@ import UIKit
         lib.keep("a", draft: more)
         #expect(try await lib.send("a", more).version == 3)
         #expect(s.forms.last?.contains("INK1") == true)
+    }
+    do { // and one drawn since the version it was first made from: from the newest that has it
+        let vs = [(1, ["b.canvas"]), (2, ["b.canvas", "handwriting/y.ink"]), (3, ["b.canvas"])].map { VersionInfo(version: $0.0, entry: "b.canvas", files: $0.1, created: .now) }
+        let a = Artifact(id: "a", title: "a", entry: "b.canvas", version: 3, versions: vs)
+        #expect(a.version(with: "handwriting/y.ink", restored: 1) == 2 && a.version(with: "b.canvas", restored: 1) == 1 && a.version(with: "z", restored: 1) == nil)
+    }
+    do { // a version just made, read as another read of it is under way: known to be unread, to be marked read as it is shown
+        let (s, lib, _) = start()
+        s.isUnread = true
+        async let other = lib.open("a")
+        try await lib.read("a")
+        _ = await other
+        #expect(lib.unread == ["a"])
     }
     do { // whether it came can't be read: not taken for another's, nor sent
         let (s, lib, d) = start()
