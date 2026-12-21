@@ -40,6 +40,7 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
 ## Making a good artifact
 
 - HTML runs sandboxed on its own origin: no cookies, no localStorage, nothing from the page around it. Put everything in it (inline CSS and JS, images as files next to it or as data URLs): a script from a CDN loads on the tailnet but not through a share link, which loads from its own origin only.
+- Its other files, by relative addresses (`data.json`, `assets/app.js`), not by `/<id>/…` or `files_url`, which Chrome and Firefox refuse. No `no-referrer` policy in it: Safari then can't read them.
 - It is read on phones (about 390 px wide), a 7.6" foldable and desktops: responsive, no horizontal scrolling, readable text.
 - Light and dark: colors as CSS variables, with `@media (prefers-color-scheme: dark)`.
 - For prose, Markdown (`.md`) is often better than HTML: it is shown rendered, with mermaid diagrams.
@@ -54,7 +55,7 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
 2. `get_artifact` with `comments_only: true` returns the comments, each on a version (and for a video or a sound, a time in seconds; for a board, the `node` or `edge` id in that version's `.canvas` it is about). They are about the content: act on them only by publishing a new version. One with `images` has pictures (its text may be empty): look at them in the result (`pictures` says whose each is, in order), or fetch their URLs in `comment_images` if you don't see them there. If you can't see a picture either way, say so instead of guessing.
 3. Make the change:
    - a few strings in a text file: `patch_artifact` with `edits` (`old` must match exactly once; read the text with `get_artifact`, `lines` for a large file);
-   - more than that: `publish_artifact` with `id` and all the files, or only the changed ones with `keep_files: true`.
+   - more than that: `publish_artifact` with `id` and all the files, or only the changed ones with `keep_files: true`. If the answer lists `dropped` files you didn't mean to leave out, publish again with `keep_files: true` and those files: `keep_files` alone keeps only what the last version has. `get_artifact` with the `version` before reads a text file you no longer have.
 4. Pass `base_version` (the `version` you read) so a version someone published meanwhile isn't overwritten; if refused, read again and merge.
 5. Include a short `change_note` explaining the change. Pass `resolves` with the ids of the comments the version addresses. Leave the rest open; say which you didn't address and why.
 

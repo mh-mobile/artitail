@@ -1,8 +1,10 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -208,6 +210,63 @@ func TestWaitEndsWithTheAgent(t *testing.T) {
 			t.Fatal("still waiting after the agent went")
 		}
 	}
+	do(app, "POST", "/api/artifacts/"+m.ID+"/send", "{}", page...)
+	waitMax = 300 * time.Millisecond
+	if text, _ := call(t, owner, "wait_for_comments", map[string]any{}); !strings.Contains(text, m.ID) {
+		t.Errorf("the next one: %s", text)
+	}
+}
+
+// An agent interrupted whose client says so and leaves the call open (the MCP TypeScript SDK): its wait ends too, what
+// is sent after is the next one's, and another device's word ends no one's wait.
+func TestWaitCancelledByNotification(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	a.Owner = theOwner
+	a.Node = func(r *http.Request) (string, bool) { return cmp.Or(r.Header.Get("X-Node"), "mac"), false }
+	defer func(m, g time.Duration) { waitMax, waitGap = m, g }(waitMax, waitGap)
+	waitMax, waitGap = 5*time.Second, 0
+	m := publish(t, app, "", map[string]string{"a.html": "x"})
+	do(app, "POST", "/api/artifacts/"+m.ID+"/comments", `{"version":1,"text":"bigger"}`, page...)
+	owner := mcpClient(t, a)
+	post := func(body, node string) *http.Response {
+		req, _ := http.NewRequest("POST", a.AppURL+"/mcp", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("X-Node", node)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		r.Body.Close()
+		return r
+	}
+	waiting := func(want bool) bool {
+		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			if w, _, _ := a.sent.status(); w == want {
+				return true
+			}
+		}
+		return false
+	}
+	ended := make(chan struct{})
+	go func() {
+		post(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"wait_for_comments","arguments":{}}}`, "mac")
+		close(ended)
+	}()
+	if !waiting(true) {
+		t.Fatal("it doesn't wait")
+	}
+	gone := `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":%s}}`
+	post(fmt.Sprintf(gone, "7"), "other")
+	post(fmt.Sprintf(gone, "8"), "mac")
+	if waiting(false) {
+		t.Error("ended by another device's, or for another call")
+	}
+	if r := post(fmt.Sprintf(gone, "7"), "mac"); r.StatusCode != 202 || !waiting(false) {
+		t.Fatalf("cancelled (%d), and still waiting", r.StatusCode)
+	}
+	<-ended
 	do(app, "POST", "/api/artifacts/"+m.ID+"/send", "{}", page...)
 	waitMax = 300 * time.Millisecond
 	if text, _ := call(t, owner, "wait_for_comments", map[string]any{}); !strings.Contains(text, m.ID) {

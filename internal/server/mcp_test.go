@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -292,6 +293,47 @@ func TestListSaysItIsData(t *testing.T) {
 		}
 		if strings.Join(files, ",") != want || out.Artifact.Description != long || len(out.Artifact.Files) != 1 {
 			t.Errorf("get v%d: files %v", v, files)
+		}
+	}
+}
+
+// Files left out by mistake come back by doing what the answer's own words for dropped say: read them from the version
+// before, and send them with keep_files. keep_files alone doesn't bring them back (it keeps the last version's).
+func TestDroppedAdviceBringsThemBack(t *testing.T) {
+	a, app, files := newTestApp(t)
+	photo := "\x89PNG\r\n\x1a\n\x00\xff\xfe"
+	m := publish(t, app, "", map[string]string{"index.html": "1", "a.css": "p{}", "photo.png": photo})
+	cs := mcpClient(t, a)
+	pub := func(fs []map[string]any, keep bool) (out PublishOut) {
+		t.Helper()
+		text, isErr := call(t, cs, "publish_artifact", map[string]any{"id": m.ID, "project": "", "files": fs, "keep_files": keep})
+		if isErr || json.Unmarshal([]byte(text), &out) != nil {
+			t.Fatal(text)
+		}
+		return out
+	}
+	lost := pub([]map[string]any{{"path": "index.html", "content": "2"}}, false)
+	if strings.Join(lost.Dropped, ",") != "a.css,photo.png" {
+		t.Fatalf("dropped %v", lost.Dropped)
+	}
+	var got GetOut
+	text, _ := call(t, cs, "get_artifact", map[string]any{"id": m.ID, "version": lost.Version - 1, "path": "a.css"})
+	json.Unmarshal([]byte(text), &got)
+	pic := do(files, "GET", fmt.Sprintf("/%s/v%d/photo.png", m.ID, lost.Version-1), "").Body.Bytes()
+	pub([]map[string]any{{"path": "a.css", "content": got.Text}, {"path": "photo.png", "content": base64.StdEncoding.EncodeToString(pic), "base64": true}}, true)
+	for f, want := range map[string]string{"index.html": "2", "a.css": "p{}", "photo.png": photo} {
+		if rec := do(files, "GET", fmt.Sprintf("/%s/v3/%s", m.ID, f), ""); rec.Code != 200 || rec.Body.String() != want {
+			t.Errorf("%s: %d %q", f, rec.Code, rec.Body)
+		}
+	}
+	tools, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(tools)
+	for _, say := range []string{"these files sent again", "relative addresses"} {
+		if !strings.Contains(string(b), say) {
+			t.Errorf("the tools don't say %q", say)
 		}
 	}
 }

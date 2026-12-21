@@ -36,6 +36,7 @@ type App struct {
 	Ask      *asker // AI questions about an artifact; nil: off (tests)
 	Push     *Push  // the owner's iPhones told of what's published; nil: no APNs key (push.go)
 	sent     sent   // artifacts whose comments the owner sent to a waiting agent (wait_for_comments)
+	waits    waits  // the calls waiting for them, to end when their agent says it is gone
 	events   events // the owner's open pages and app, told of what is published (events.go)
 	// Owner says whether a request comes from the person who owns this ArtiTail (its tailnet node); an error:
 	// the lookup failed (not "no": an import would drop the comments). nil: no one.

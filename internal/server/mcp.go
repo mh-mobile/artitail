@@ -56,7 +56,7 @@ type PublishOut struct {
 	// The rest of resolves: unknown ids, ones addressed before, or all of them when the caller isn't the owner's
 	NotResolved []string          `json:"not_resolved,omitempty" jsonschema:"ids from resolves not marked: unknown, already addressed, or (when you are another member's agent) all; why says which"`
 	Why         map[string]string `json:"why,omitempty" jsonschema:"for each id of not_resolved, why it wasn't marked"`
-	Dropped     []string          `json:"dropped,omitempty" jsonschema:"files of the previous version this one doesn't have, because files left them out. If that was a mistake, publish again with keep_files"`
+	Dropped     []string          `json:"dropped,omitempty" jsonschema:"files of the previous version this one doesn't have, because files left them out. If that was a mistake, publish again with keep_files and these files sent again: keep_files alone keeps only what this version has. One you don't have: read it from the version before (get_artifact with version and path; one that isn't text, from files_url). One you can't get (the owner's handwriting, say): tell the owner, who can open the version before"`
 }
 
 type Edit struct {
@@ -268,7 +268,7 @@ func (a *App) MCPHandler() http.Handler {
 		Description: fmt.Sprintf(`Store an agent-made artifact (HTML page with assets, video, sound, PDF, slides, image) in ArtiTail and get a viewer URL to give the user.
 A sound (a podcast, a spoken summary): send the sound file and its script, as script.md: the words as they are said, a line per turn, "Name: words". ArtiTail plays it, with the script under the player, and the app marks the sentence being said. Make no page (index.html) around it, as that would open in the player's place: chapters and notes go in description.
 Use change_note for a short explanation of what changed in this version (also with patch_artifact and edit_board).
-Pass id to publish a new version of an existing artifact (find ids with list_artifacts); with resolves, the ids of the owner's comments (get_artifact) it addresses. Pass base_version (the version you read) so a version someone else published meanwhile isn't overwritten. A new version has only the files sent: send them all, or set keep_files to keep the previous version's others (dropped lists any left behind). With id, leave out title, description and tags to keep the current ones: the owner may have edited them (what you send replaces them).
+Pass id to publish a new version of an existing artifact (find ids with list_artifacts); with resolves, the ids of the owner's comments (get_artifact) it addresses. Pass base_version (the version you read) so a version someone else published meanwhile isn't overwritten. A new version has only the files sent: send them all, or set keep_files to keep the previous version's others (dropped lists any left behind, and says how to bring them back). With id, leave out title, description and tags to keep the current ones: the owner may have edited them (what you send replaces them).
 project groups artifacts by the repository they came from. Pass the main checkout's directory name, the same in every worktree (NOT a worktree's own directory):
   d=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && basename "$(dirname "$d")"
 Copy it exactly. In a monorepo, the repository, not the package. Empty string when not in a git repository. A new version (id given) never changes the project; move an artifact with update_artifact.
@@ -276,7 +276,7 @@ Markdown (.md) is shown rendered (GitHub-flavored; raw HTML is dropped; relative
 A board (notes, images and links on a plane, joined by arrows) is a .canvas file in JSON Canvas 1.0: {"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":260,"height":120,"text":"Markdown"}],"edges":[{"id":"e1","fromNode":"a","toNode":"b","label":"…"}]}. Node types: text (text), file (file: a file of the same version, by its path from the version's top; an image shows), link (url), group (label; drawn behind). Optional: color ("1"–"6" or "#RRGGBB"), fromSide/toSide (top, right, bottom, left), fromEnd/toEnd (none, arrow). Integers in pixels; ids unique. To change one, edit_board (by operations) is safer than sending it again; sending it again, keep the ids of what stays. A file under handwriting/ is the owner's handwriting: .ink (older ones .png); read it with get_artifact (path) to see it as a picture. Never change or send one: write your own notes as text nodes. An image under images/ is a picture they pasted (a screenshot, say): fetch it (files_url + its path) and look at it. A version that leaves out a file of the last one that the board still shows is refused: send the board with keep_files (or patch_artifact). One that can't be drawn is refused, saying why.
 A whiteboard (freehand strokes) is a .ink file, JSON: {"ink":1,"strokes":[{"id":"s1","tool":"pen","color":"ink","width":4,"points":[0,0,40,10,80,0]}]}. tool: pen or marker (35%% opacity); color: "ink" (dark on paper, light on a dark screen), "1"–"6" (the board's) or "#RRGGBB"; width 0.5–200; points x0,y0,x1,y1,… in pixels; ids unique ([A-Za-z0-9_-], 64 at most). get_artifact on one returns its picture too. To draw on the owner's, add strokes with new ids and keep theirs as they are. One that can't be read is refused, saying why.
 For a video or image, also include the files it was made from (e.g. Remotion .tsx), a script or narration (.md) or subtitles (.vtt/.srt): the owner's "Ask AI" reads a version's text files, and of a video only the frame being looked at.
-HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop).
+HTML runs in a sandboxed iframe on a separate origin: no cookies or localStorage, no access to the parent. Make it self-contained and responsive (viewed on phones, a foldable at 7.6", and desktop). A page reads its other files by relative addresses (data.json, assets/app.js), never by /<id>/… or the files_url: Chrome and Firefox refuse those. Give it no "no-referrer" policy: Safari needs the referrer to read them.
 One call carries about 3 MB of files at most, base64 included (a request over 4 MB is refused). For more (videos, sounds, big PDFs), upload with HTTP POST /api/artifacts instead:
   curl --form-string title="..." --form-string description="..." --form-string tags="a,b" --form-string project="<repository name, as for project>" -F "file=@video.mp4" -F "file=@poster.jpg" %s/api/artifacts
 (-F for files only: in a text, it takes ";", "<" and "@" for its own. The other fields, each with --form-string: id=<id> for a new version, leaving out title, description and tags to keep them; base_version=<n>; resolves=<id1>,<id2> for the comments it addresses; keep_files=true; change_note, entry and related as above. A field of another name is refused. -H "Idempotency-Key: <uuid>" is request_id. -F "file=@x.png;filename=assets/x.png" keeps directories).`, a.AppURL),
@@ -599,7 +599,8 @@ A comment with images has pictures (screenshots of what it is about, say; its te
 			http.Error(w, tooBig, http.StatusRequestEntityTooLarge)
 			return
 		}
-		if _, bot := a.device(r); bot {
+		node, bot := a.device(r)
+		if bot {
 			if !turn(botMCPSem, botBusy, w, r) {
 				return
 			}
@@ -616,7 +617,9 @@ A comment with images has pictures (screenshots of what it is about, say; its te
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(b))
-		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestCtx{}, r.Context())))
+		ctx, done := a.waits.heard(r.Context(), node, b)
+		defer done()
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestCtx{}, ctx)))
 	})
 }
 

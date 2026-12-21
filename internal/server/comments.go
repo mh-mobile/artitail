@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -243,6 +244,48 @@ func notResolvedWhy(m *store.Meta, not []string, may bool) map[string]string {
 		}
 	}
 	return why
+}
+
+// waits are the wait_for_comments calls under way, by who made them and their JSON-RPC id: a client that is interrupted
+// may leave the request open and say so in one of its own (notifications/cancelled; the MCP TypeScript SDK does), which
+// nothing else ties to the call, as there are no sessions. Two agents on one device may use the same id: both waits
+// end then, with nothing, and the one still there calls again.
+type waits struct{ m sync.Map } // *waitCall: its cancel
+
+type waitCall struct{ node, id string }
+
+// mcpWord is what a small MCP message says of itself: enough to know a wait, or the end of one.
+type mcpWord struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params struct {
+		Name      string          `json:"name"`
+		RequestID json.RawMessage `json:"requestId"`
+	} `json:"params"`
+}
+
+// heard reads body, a message from node about to be answered under ctx: a wait's ctx ends when its cancellation comes.
+// The caller calls done after it.
+func (w *waits) heard(ctx context.Context, node string, body []byte) (_ context.Context, done func()) {
+	var in mcpWord
+	if len(body) > 64<<10 || json.Unmarshal(body, &in) != nil { // neither of them is that long
+		return ctx, func() {}
+	}
+	switch {
+	case in.Method == "notifications/cancelled":
+		w.m.Range(func(k, cancel any) bool {
+			if c := k.(*waitCall); c.node == node && c.id == string(in.Params.RequestID) {
+				cancel.(context.CancelFunc)()
+			}
+			return true
+		})
+	case in.Method == "tools/call" && in.Params.Name == "wait_for_comments":
+		ctx, cancel := context.WithCancel(ctx)
+		c := &waitCall{node, string(in.ID)}
+		w.m.Store(c, cancel)
+		return ctx, func() { w.m.Delete(c); cancel() }
+	}
+	return ctx, func() {}
 }
 
 // waitMax: the longest one wait_for_comments call waits (an MCP client gives up on a call after a minute or so).
