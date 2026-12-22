@@ -361,6 +361,10 @@ func TestRefusalsInJapanese(t *testing.T) {
 	if rec := do(app, "POST", "/api/artifacts/"+m.ID+"/shares", `{"days":1}`, page...); rec.Code != 409 || !strings.Contains(rec.Body.String(), "共有がオフです") {
 		t.Errorf("sharing off: %d %s", rec.Code, rec.Body)
 	}
+	a.Share.st = ShareStatus{On: true, State: "login"}
+	if rec := do(app, "POST", "/api/artifacts/"+m.ID+"/shares", `{"days":1}`, page...); rec.Code != 409 || !strings.Contains(rec.Body.String(), "準備ができていません") {
+		t.Errorf("sharing on, the node not serving yet: %d %s", rec.Code, rec.Body)
+	}
 	if text, _ := call(t, mcpClient(t, a), "update_artifact", map[string]any{"id": m.ID, "title": " "}); text != "title can't be empty" {
 		t.Errorf("MCP: %s", text)
 	}
