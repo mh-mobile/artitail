@@ -25,6 +25,23 @@ enum UploadTarget: Hashable, Sendable {
     }
 }
 
+/// The key an upload goes with (API.upload): the same while what is sent is, so the server makes it once though its
+/// answer is lost; another for another upload, and after the server said this one's is spent
+struct UploadKey {
+    private var last: (target: UploadTarget, key: String)?
+
+    mutating func key(_ target: UploadTarget) -> String {
+        if last?.target != target { last = (target, UUID().uuidString) } // what was typed changed: another upload
+        return last!.key
+    }
+
+    /// Refused as another's (400), or what it made deleted since (410): the next goes anew. Any other answer: no
+    /// key is kept by a refusal, and one not heard (offline, 408, 5xx) may have come
+    mutating func failed(_ error: any Error) {
+        if let e = error as? APIError, e.status == 400 || e.status == 410 { last = nil }
+    }
+}
+
 /// As the page's unique() and visible() (ui/js/07-upload.js): no names starting with "." (the server refuses
 /// them), and the same name twice (photos are often all image.jpg) numbered, ignoring case like the server.
 func uploadable(_ files: [UploadFile]) -> [UploadFile] {

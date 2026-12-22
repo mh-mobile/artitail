@@ -193,7 +193,7 @@ struct DigestView: View {
     /// The card on top gone by, done or kept; done, the server's told (and it's back on top if it can't be)
     private func pass(done: Bool) {
         guard !busy, let row = deck?.top else { return }
-        let seen = Self.seen(row, reading: reading, library.details[row.id]) // before the page goes
+        let seen = Self.seen(row, library.seenHere[row.id])
         side = done ? 1 : -1 // before: the card leaves to it
         withAnimation(.snappy) {
             deck?.pass(done: done)
@@ -210,10 +210,9 @@ struct DigestView: View {
         mark(row, latest: seen, done: true) { _ = deck?.back() }
     }
 
-    /// The version done is about: the card's (a newer one read since isn't seen), or the page's while it is open
-    static func seen(_ row: Row, reading: String?, _ a: Artifact?) -> Int {
-        reading == row.id ? a?.version ?? row.version : row.version
-    }
+    /// The version done is about: the card's, or a newer one its page showed (opened, a version came since): not one
+    /// read since but not shown, nor an older one a video held
+    static func seen(_ row: Row, _ shown: Int?) -> Int { max(row.version, shown ?? 0) }
 
     /// The last card back on top; it was done: not any more. Left for later after its page was read: read again
     private func undo() {

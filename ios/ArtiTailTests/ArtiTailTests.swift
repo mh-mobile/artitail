@@ -336,12 +336,20 @@ private func formSum(_ r: URLRequest) -> [String] {
     }
 }
 
-/// Done from a card is of the card's version (a newer one read since isn't seen), or the page's while it is open
-@Test func doneIsOfTheVersionShown() {
+/// Done from a card is of the card's version, or of a newer one its page showed (opened, then back to the card): not
+/// one read since but not shown
+@MainActor @Test func doneIsOfTheVersionShown() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            (Data(#"{"artifact":{"id":"a","title":"a","entry":"i.html","version":3,"versions":[]},"unread":true}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
     let row = Row(id: "a", title: "a", entry: "i.html", version: 2, updated: .now)
-    let a = Artifact(id: "a", title: "a", entry: "i.html", version: 3, versions: [])
-    #expect(DigestView.seen(row, reading: nil, a) == 2 && DigestView.seen(row, reading: "b", a) == 2)
-    #expect(DigestView.seen(row, reading: "a", a) == 3 && DigestView.seen(row, reading: "a", nil) == 2)
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: Server()))
+    await lib.open("a") // v3 read, not shown
+    #expect(DigestView.seen(row, lib.seenHere["a"]) == 2)
+    await lib.seen("a", version: 3) // its page showed it
+    #expect(DigestView.seen(row, lib.seenHere["a"]) == 3 && DigestView.seen(row, 1) == 2)
 }
 
 /// The owner's unread one, opened at its latest: said seen once, and read at once; a list read before the server
@@ -940,6 +948,25 @@ private func formSum(_ r: URLRequest) -> [String] {
     #expect(old.about(shown: 3, versions: [3], now: 1) == CommentAbout(version: 3, at: 42.5))
     u.text = "x"
     #expect(try PropertyListDecoder().decode(Unsent.self, from: PropertyListEncoder().encode(u)).on == u.on)
+    // Sent on a node, its answer lost, then a newer version shown with the node still selected: sent again as it was
+    // (the server has it once); another node selected, it is another
+    u.on = CommentAbout(version: 1, spot: .node("n"))
+    u.cid = "0123abcd"
+    #expect(u.about(shown: 2, versions: [1, 2], now: nil, selected: .node("n")) == CommentAbout(version: 1, spot: .node("n")))
+    #expect(u.about(shown: 2, versions: [1, 2], now: nil, selected: .node("m")) == CommentAbout(version: 2, spot: .node("m")))
+}
+
+/// An upload's key: the same while it is the same upload, so one sent again (its answer lost: offline, 408, 5xx) is
+/// made once; another when what was typed changed, or the server said this one's is spent (400, 410)
+@Test func uploadKeys() {
+    var k = UploadKey()
+    let t = UploadTarget.new(title: "T", tags: [], project: ""), first = k.key(t)
+    #expect(k.key(t) == first && k.key(.new(title: "U", tags: [], project: "")) != first)
+    for (e, anew) in [(URLError(.timedOut) as any Error, false), (APIError(status: 408, message: ""), false), (APIError(status: 503, message: ""), false), (APIError(status: 400, message: ""), true), (APIError(status: 410, message: ""), true)] {
+        let before = k.key(t)
+        k.failed(e)
+        #expect((k.key(t) != before) == anew, "\(e)")
+    }
 }
 
 /// A comment the server has, its answer lost on the way (the app left, the line cut), isn't added twice: sent again

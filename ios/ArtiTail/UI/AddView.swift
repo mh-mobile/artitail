@@ -277,7 +277,7 @@ private struct UploadSheet: View {
     @State private var sending: Task<Void, Never>?
     @State private var error: String?
     @State private var leaving = false
-    @State private var key: (target: UploadTarget, id: String)? // sent, its answer not heard: the same sent again with it
+    @State private var key = UploadKey()
     private let given: (title: String, project: String) // as it opened: what is typed since is asked about before it goes
 
     init(files: [UploadFile], title: String, versionOf: VersionTarget?, project: String, onAdded: @escaping (Artifact) -> Void) {
@@ -361,8 +361,7 @@ private struct UploadSheet: View {
                    project: project.trimmingCharacters(in: .whitespaces))
         error = nil
         progress = 0
-        let k = key?.target == target ? key!.id : UUID().uuidString // what was typed changed: another upload
-        key = (target, k)
+        let k = key.key(target)
         sending = Task {
             defer { sending = nil }
             do {
@@ -373,7 +372,7 @@ private struct UploadSheet: View {
             } catch is CancellationError {
             } catch let e as URLError where e.code == .cancelled {
             } catch {
-                if (error as? APIError)?.status ?? 500 < 500 { key = nil } // refused (or what it made deleted since): sent anew next
+                key.failed(error)
                 progress = nil
                 self.error = Library.say(error)
             }
