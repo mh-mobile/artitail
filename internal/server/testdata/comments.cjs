@@ -27,7 +27,11 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  assert.equal($('#cm-log').children[0],originalRow,'polling must keep the comment row');
  assert.equal(originalRow.children[1],selectedText,'polling must keep the selected text');
  assert.equal(originalRow.children.at(-1).children[0],focusedButton,'polling must keep the focused button');
- ctx.cur.comments[0].done_in=2;evalJS('renderCm()');assert.equal($('#cm-delivery').hidden,true);assert.match(flat($('#cm-log')),/<img src=x onerror=bad\(\)>/);
+ // show() at a refresh hands a new artifact, equal to the one drawn: the rows stay, their times said anew
+ ctx.cur={...base,versions:base.versions.map(v=>({...v})),comments:base.comments.map(c=>({...c}))};ctx.ago=()=>'a while ago';evalJS('renderCm()');
+ assert.equal($('#cm-log').children[0],originalRow,'a refresh must keep the comment row');assert.match(flat(originalRow),/a while ago/);
+ ctx.cur=base;ctx.ago=s=>s;evalJS('renderCm()');assert.equal($('#cm-log').children[0],originalRow);
+ ctx.cur.comments[0].done_in=2;evalJS('renderCm()');assert.notEqual($('#cm-log').children[1],originalRow,'a changed comment is drawn anew');assert.equal($('#cm-delivery').hidden,true);assert.match(flat($('#cm-log')),/<img src=x onerror=bad\(\)>/);
  evalJS('cmReadDelivery()');const fromA=pending.shift();ctx.cur={...base,id:'b'};evalJS('renderCm()');pending.shift().resolve({ok:true,json:async()=>({delivery:null})});await flush();
  fromA.resolve({ok:true,json:async()=>({delivery:{state:'queued',comments:['c1']}})});await flush();assert.equal($('#cm-delivery').hidden,true);
  // A reply slower than several poll intervals must still reach the page, then allow another poll.

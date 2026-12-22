@@ -202,3 +202,51 @@ func TestBoardScriptMakesNoMarkup(t *testing.T) {
 		}
 	}
 }
+
+// The page says which build of the server it came with, outside the script the CSP pins: one left open across an
+// upgrade compares the list's answers with it and offers a reload (02-list.js newVersion)
+func TestUIBuild(t *testing.T) {
+	defer func(v string) { Version = v }(Version)
+	Version = `1.2.3"<` // as main sets it, after the page was put together
+	_, app, _ := newTestApp(t)
+	for _, enc := range []string{"", "gzip"} {
+		rec := do(app, "GET", "/", "", "Accept-Encoding", enc)
+		body := rec.Body.Bytes()
+		if enc != "" {
+			zr, _ := gzip.NewReader(rec.Body)
+			body, _ = io.ReadAll(zr)
+		}
+		if !bytes.Contains(body, []byte(`<html lang="ja" data-build="1.2.3&#34;&lt;">`)) {
+			t.Errorf("%q: %.120s", enc, body)
+		}
+	}
+}
+
+// en.js is one object: a text in it twice says the last one's English, whatever the first says
+func TestUIEnglishOnce(t *testing.T) {
+	key := regexp.MustCompile(`^\s*("(?:[^"\\]|\\.)*"):`)
+	seen := map[string]bool{}
+	for _, l := range strings.Split(enJS, "\n") {
+		if m := key.FindStringSubmatch(l); m != nil {
+			if seen[m[1]] {
+				t.Errorf("en.js: %s twice", m[1])
+			}
+			seen[m[1]] = true
+		}
+	}
+}
+
+// English that read wrong: a count that can be 1 ("1 lines"), a sentence after another (t("。")) in lower case, one
+// thing called two names (線を外す: an arrow, then a line taken off)
+func TestUIEnglishReads(t *testing.T) {
+	en := enTexts(t)
+	for k, want := range map[string]string{
+		"未対応のコメント {0}": "Open comments: {0}", "{0} 行": "Unchanged lines: {0}",
+		"{0} 件はもうあるので飛ばしました": "Skipped {0} already here", "{0} 件は読み込めませんでした：": "Couldn't import {0}: ",
+		"線を外す": "Remove a line", "外す線をクリック": "Click the line to remove", "外す": "Remove",
+	} {
+		if en[k] != want {
+			t.Errorf("en.js %q: %q, want %q", k, en[k], want)
+		}
+	}
+}

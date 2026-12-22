@@ -78,12 +78,13 @@ function bdRetryStorage() {
 addEventListener("beforeunload", e => {
   if ([...bdUnstored.values()].some(d => d != null)) { e.preventDefault(); e.returnValue = ""; }
 });
-// Another tab wrote the draft (or save) of the board or whiteboard shown here: this one writes it no more, which would
-// put its own over that, and says so (a reload goes on from there). By id, kept till then (inkStore writes none of it)
+// Another tab wrote the draft (or save) of the board or whiteboard shown here (or kept as its source is shown: parked): this
+// one writes it no more, which would put its own over that, and says so (a reload goes on from there). By id, kept till
+// then (inkStore writes none of it)
 const bdStale = new Set(), bdOf = key => /^artitail\.(?:board|ink)\.([^.]+)/.exec(key || "")?.[1];
 addEventListener("storage", e => {
-  const id = bdOf(e.key), ink = inkOn?.box.isConnected && inkOn.id === id;
-  if (!id || bdStale.has(id) || !(ink ? inkOn.stale : bd?.box.isConnected && bd.art === id)) return; // a whiteboard only looked at: nothing to stop
+  const id = bdOf(e.key), here = box => box.isConnected || box === parked?.box && shown.startsWith(id + "/") && shown.endsWith("/src"), ink = inkOn?.id === id && here(inkOn.box);
+  if (!id || bdStale.has(id) || !(ink ? inkOn.stale : bd?.art === id && here(bd.box))) return; // a whiteboard only looked at: nothing to stop
   bdStale.add(id);
   if (ink) inkOn.stale();
   else if (bd.writing || bd.drag || bd.rewire) { bd.later = true; bdBars(); } // drawn once it's done
@@ -598,7 +599,7 @@ function bdCard(n, u) {
   const f = bdPath(n.file), k = kind(f), ext = f.match(/\.([^./]+)$/)?.[1].toUpperCase();
   const ic = icon(KINDS[k][0]);
   ic.style.setProperty("--k", `var(--k-${KINDS[k][0]})`);
-  const src = `/api/artifacts/${encodeURIComponent(bd.art)}/cover?v=${bd.dataV}&f=${encodeURIComponent(f)}&k=1`; // k: browsers' copies, if covers change
+  const src = `/api/artifacts/${encodeURIComponent(bd.art)}/cover?v=${bdVerOf(f)}&f=${encodeURIComponent(f)}&k=1`; // k: browsers' copies, if covers change
   return el("a", { className: "card", href: u, target: "_blank", rel: "noopener noreferrer", draggable: false },
     ...bdCover(f) && !(Date.now() - bdNoCover.get(src) < 60e3) ? [el("img", { className: "cover", alt: "", loading: "lazy", draggable: false, src,
       onerror: e => { bdNoCover.set(src, Date.now()); e.target.remove(); } })] : [],

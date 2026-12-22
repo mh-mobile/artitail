@@ -59,7 +59,7 @@ async function refreshShares() {
   if (inDlg && $("#sh").open) {
     $("#sh-list").replaceChildren(...j.shares.map(o => shareRow(o)));
     $("#sh-off").hidden = st.state === "on";
-    $("#sh-make").disabled = !st.on; // off: a link would have no URL
+    $("#sh-make").disabled = st.state !== "on"; // none made till it serves (share.go): off, starting, a login or approval waited for, failed
     $("#sh-off-t").textContent = t(st.on ? "公開リンクの準備ができていません（設定で状態を確認）。" : "公開リンクがオフです。");
   }
   if ($("#set").open) {

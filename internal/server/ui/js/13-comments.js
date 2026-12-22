@@ -1,11 +1,18 @@
 // ==== Comments: what the owner wants in the next version (their agent reads the open ones over MCP) ====
+// What #cm-log was built of, and its times (said anew in place): show() calls renderCm at every refresh, and a row built
+// anew loses the text selected in it and the button focused
+let cmDrawn = "", cmTimes = [];
 function renderCm() {
   const a = cur;
   if (!a) return;
   if (cmDeliveryID !== a.id) { cmDeliveryID = a.id; cmDeliveryData = null; cmDeliveryError = false; cmReadDelivery(); }
   const live = new Set(a.versions.map(v => v.version));
   const cs = (a.comments || []).slice().sort((x, y) => (!!x.done_in - !!y.done_in) || y.created.localeCompare(x.created));
-  $("#cm-log").replaceChildren(...(cs.length ? cs.map(c => el("div", { className: "cmt" + (c.done_in ? " done" : "") },
+  const drawn = JSON.stringify([a.id, cs, a.versions.map(v => [v.version, v.change_note]), [...cmBusy], cs.map(c => c.node || c.edge ? bdSpot(c) : "")]);
+  if (drawn === cmDrawn) for (const [w, at] of cmTimes) { const s = ago(at); if (w.textContent !== s) w.textContent = s; }
+  else {
+    cmDrawn = drawn; cmTimes = [];
+    $("#cm-log").replaceChildren(...(cs.length ? cs.map(c => el("div", { className: "cmt" + (c.done_in ? " done" : "") },
     el("div", { className: "cm-h" },
       el("span", { className: "pill", textContent: `v${c.version}` + (live.has(c.version) ? "" : t("（削除した版）")) }),
       // its moment: a link to it, or plain text once its version is gone (nothing to open)
@@ -16,7 +23,7 @@ function renderCm() {
         onclick: () => { if (!bdFocus(c)) $("#ai-st").textContent = t("いまのボードにはありません"); } })] : []),
       el("span", { id: "cm-delivery-" + c.id, className: "pill", hidden: true }),
       ...(c.done_in ? [el("span", { className: "pill ok", textContent: t("v{0} で対応", c.done_in) })] : []),
-      el("span", { className: "when", textContent: ago(c.created) })),
+      cmWhen(c.created)),
     ...(c.text ? [el("p", { className: "cm-t", textContent: c.text })] : []),
     ...(c.images ? [cmThumbs(a.id, c)] : []),
     ...(a.versions.find(v => v.version === c.done_in)?.change_note ? [el("p", { className: "cm-note", textContent: t("v{0} の変更説明：{1}", c.done_in, a.versions.find(v => v.version === c.done_in).change_note) })] : []),
@@ -24,11 +31,13 @@ function renderCm() {
       el("button", { type: "button", disabled: cmBusy.has(c.id), textContent: t(c.done_in ? "未対応に戻す" : "対応済みにする"), onclick: () => cmAct(c, "PATCH", { done: !c.done_in }) }),
       el("button", { type: "button", className: "danger", disabled: cmBusy.has(c.id), textContent: t("削除"), onclick: () => cmAct(c, "DELETE") }))))
     : [el("p", { className: "cm-empty", textContent: t("まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。") })]));
+  }
   renderCmDelivery();
   cmOnShow();
   $("#cm-grok").hidden = !grokBy(a);
   $("#cm-send").hidden = !(a.comments || []).some(c => !c.done_in);
 }
+const cmWhen = at => { const w = el("span", { className: "when", textContent: ago(at) }); cmTimes.push([w, at]); return w; };
 // Polling updates only the delivery labels, preserving comment text selection and button focus.
 function renderCmDelivery() {
   const a = cur;
@@ -90,9 +99,9 @@ function cmAct(c, method, body) {
 // The version and moment a comment is about: open that version, then jump once its video is ready.
 function seekTo(id, v, at) {
   const go = () => { const vid = entryPlayer(); if (!vid) return; const s = () => { vid.currentTime = at; }; vid.readyState >= 1 ? s() : vid.addEventListener("loadedmetadata", s, { once: true }); };
-  const { id: hid, v: hv } = parseHash();
-  if (hid === id && (cur && shownV(cur)) === v) return go();
-  location.hash = `${id}/v${v}`;
+  if (cur?.id !== id) return;
+  if (viewNow(cur).on === v) return go();
+  viewGo(cur, v);
   setTimeout(go, 0); // show() runs on hashchange, before this
 }
 async function cmSend(method, path, body, id = cur?.id) { // id: the artifact's
@@ -297,11 +306,10 @@ $("#cm-stop").addEventListener("click", async () => {
   cmAgents();
 });
 
-// Done: off the owner's list (until a new version), or back on it. latest: the server refuses it if a newer version came (one is out that isn't shown yet:
-// an older one is on the screen, playing or played to its end). Opened by its address, or shown as the latest (bdHome): the latest's
-const upTo = a => { const v = !parseHash().v && onScreen(a); return v && v !== bdHome(a) ? v : a.version; };
+// Done: off the owner's list (until a new version), or back on it. latest: the server refuses it if a newer version
+// came than the one on the screen (viewUpTo)
 $("#vdone").addEventListener("click", () => cur && setDoneOf(cur));
-async function setDoneOf(a, latest = upTo(a)) {
+async function setDoneOf(a, latest = viewUpTo(a, viewNow(a))) {
   const r = await fetch(`/api/artifacts/${encodeURIComponent(a.id)}/done`, { method: "PATCH", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ done: !a.done, latest }) }).catch(() => null);
   if (r?.ok) put((await r.json()).artifact);

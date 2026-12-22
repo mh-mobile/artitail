@@ -10,17 +10,14 @@ import (
 )
 
 func TestUploadUI(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
+	node := toolOrSkip(t, "node")
 	// All of the page's script, joined as it is served: a name declared in two of its files stops the whole page
 	check := exec.Command(node, "--check", "-")
 	check.Stdin = strings.NewReader(enJS + appJS)
 	if out, err := check.CombinedOutput(); err != nil {
 		t.Errorf("the page's script: %v\n%s", err, out)
 	}
-	for _, f := range []string{"upload", "esc", "viewer"} {
+	for _, f := range []string{"upload", "esc", "viewer", "list", "add"} {
 		if out, err := exec.Command(node, "testdata/"+f+".cjs").CombinedOutput(); err != nil {
 			t.Errorf("%s: %v\n%s", f, err, out)
 		}

@@ -21,19 +21,14 @@ function emptyViewer(text) {
   $("#body").replaceChildren(el("div", { className: "empty" }, capsule("ファイル"), el("div", { textContent: text })));
 }
 
-// The version of a whose video or sound is in hand (begun, and not at its end) when it isn't the latest, else 0: it is
-// shown without being asked for, so it was the latest as it began
-function playing(a) {
-  const m = player(), [id, v] = shown.split("/");
-  return m && id === a.id && +v < a.version && a.versions.some(x => x.version === +v) && (!m.paused || m.currentTime > 1) && !m.ended ? +v : 0;
-}
-// The version of a drawn on the screen now (a board's: as read, a newer one maybe on its way), else 0
-const onScreen = a => { const [id, v] = shown.split("/"); return id !== a.id ? 0 : v === "board" ? bd?.art === a.id && bd.v || 0 : +v || 0; };
+// The viewer's versions of a (viewOf, 03-view.js) as the page is now: its address, what is on the screen, its player
+const viewNow = (a, moved) => viewOf(a, { want: parseHash().v, home: bdHome(a), drawn: viewDrawn(a, shown, bd), inHand: viewInHand(player()), moved });
 let wentTo = ""; // the address show() last ran at
-const shownV = a => parseHash().v || playing(a) || bdHome(a); // the version of a on the screen
-// The latest, when one before it plays on
-function toNewest() {
-  $("#body").replaceChildren();
+// Version p of the artifact open: by its address, or (the address it is at already) drawn anew, a held one let go of
+function viewGo(a, p) {
+  const h = viewTo(a, p, bdHome(a), location.hash);
+  if (h) return void (location.hash = h);
+  $("#body").replaceChildren(); // its player too: nothing in hand
   shown = "";
   show();
 }
@@ -45,17 +40,17 @@ function show() {
   if (cur && cur.id !== id) cur = null; // another artifact's: never acted on from this one
   const a = cur;
   if (id && !a && gone !== id) fetchOne(id);
-  // A newer version came while one plays: that one plays on, the newer said beside it. Not when the address moved (from
-  // /v1 to the latest)
-  const on = a && !want && wentTo === location.hash && playing(a);
-  wentTo = location.hash;
-  const ver = a && a.versions.find(x => x.version === (want || on || bdHome(a)));
+  // A newer version came while one plays: that one plays on, the newer said beside it. Not when the address moved
+  // (from /v1 to the latest, another artifact): not a refresh
+  const moved = wentTo !== location.hash;
+  const vs = a && viewNow(a, moved), ver = a && a.versions.find(x => x.version === vs.v);
   // The version asked for is gone (deleted elsewhere): the latest, in place of it in the history
   if (a && want && !ver) {
     // Newer than the one read: just published, so read it again once before giving up on it
     if (want > a.version && pinTried !== location.hash) { pinTried = location.hash; fetchOne(a.id); return; }
     history.replaceState(null, "", "#" + a.id); return show();
   }
+  wentTo = location.hash;
   // The latest, shown to someone for 3 s: a tab left open on a screen, not looked at, doesn't make it read, nor one
   // passed on the way (j/k, the next after ⌥E / ⌥U)
   if (a?.unread && ver?.version === a.version && document.visibilityState === "visible" && document.hasFocus()) {
@@ -63,8 +58,6 @@ function show() {
     if (seenAt.k !== k) { seenAt = { k, t: Date.now() }; setTimeout(show, 3000); }
     else if (Date.now() - seenAt.t >= 2900) markSeen(a);
   } else seenAt.k = "";
-  const moved = location.hash !== seenHash; // not a refresh: another artifact or version was picked
-  seenHash = location.hash;
   $("#more").hidden = $("#share").hidden = !ver;
   const aiKey = ver ? `${a.id}/${ver.version}` : "";
   const cm = $("#ai").dataset.mode === "cm";
@@ -100,8 +93,8 @@ function show() {
     // The diff of the one shown, as the menu's last item: a button of its own didn't fit the row beside two panes
     ...(ver && a.versions.indexOf(ver) > 0 ? [el("option", { value: "diff", textContent: t("前の版との差分…") })] : []));
   if (a) fitSelect($("#ver"));
-  $("#vnote").hidden = !ver?.change_note && !on;
-  $("#vnote").replaceChildren(...on ? [t("新しい版 v{0} が出ています", a.version), el("button", { type: "button", textContent: t("開く"), onclick: toNewest })]
+  $("#vnote").hidden = !ver?.change_note && !vs?.kept;
+  $("#vnote").replaceChildren(...vs?.kept ? [t("新しい版 v{0} が出ています", a.version), el("button", { type: "button", textContent: t("開く"), onclick: () => viewGo(a, a.version) })]
     : ver?.change_note ? [t("この版の変更：{0}", ver.change_note)] : []);
   if (!ver) {
     shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = $("#vrel").hidden = true;
@@ -131,6 +124,7 @@ function show() {
   // A board is drawn here (14-board.js), on every show: it keeps where it was looked at, and takes a new version
   if (kind(ver.entry) === "ボード" && !src) {
     $("#full").href = fileURL(a.id, ver.version, ver.entry) + "?render";
+    unpark(a);
     const fresh = shown !== a.id + "/board"; // another artifact, the source, or 更新
     shown = a.id + "/board";
     return void board(a, ver, fresh);
@@ -139,6 +133,8 @@ function show() {
   // A whiteboard's: by the latest too, as it is drawn on only as the latest
   const key = a.id + "/" + ver.version + (src ? "/src" : kind(ver.entry) === "ホワイトボード" ? "/" + a.version : "");
   if (shown === key) return;
+  if (src) park(a);
+  else if (kind(ver.entry) === "ホワイトボード" && unpark(a) && shown === key) return void ($("#full").href = fileURL(a.id, ver.version, ver.entry) + "?render");
   shown = key;
   if (src) {
     // The server's page of the escaped text: no scripts, nothing of the artifact runs
@@ -196,6 +192,24 @@ function show() {
     default: v = fileLink(url, ver.entry);
   }
   $("#body").replaceChildren(v);
+}
+
+// The board or whiteboard drawn on as its source is asked for (ソース): kept as it is (its selection, undo and view, a
+// note being written) and put back as the source is left, not built anew. Only so: anything else shown, and it goes
+let parked = null; // {box, shown: what show() called it}
+function park(a) {
+  const box = $("#body").firstElementChild;
+  if (box && (box === bd?.box && bd.art === a.id || box === inkOn?.box && inkOn.id === a.id)) parked = { box, shown };
+  else if (!shown.startsWith(a.id + "/") || !shown.endsWith("/src")) parked = null; // not its source (a newer one's): something else since
+}
+// Put back, as a's source was shown last and the board or whiteboard parked is still the one there is (true)
+function unpark(a) {
+  const p = parked;
+  parked = null;
+  if (!p || !shown.startsWith(a.id + "/") || !shown.endsWith("/src") || p.box !== bd?.box && p.box !== inkOn?.box) return false;
+  $("#body").replaceChildren(p.box);
+  shown = p.shown;
+  return true;
 }
 
 // What is said in a sound, under its player

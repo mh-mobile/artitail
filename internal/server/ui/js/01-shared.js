@@ -59,8 +59,9 @@ const ICONS = {
 };
 // Esc in dialog d asks f instead of closing it. At the key: Chrome closes a dialog at an Esc pressed again after one
 // refused, with no cancel event to refuse. The event too, for what closes one without a key (Android's back).
+// Closed, it isn't the dialog's: its field keeps focus till Chrome's next frame, and an Esc then is for 全画面 or the board
 function onEsc(d, f) {
-  d.addEventListener("keydown", e => { if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); f(); } });
+  d.addEventListener("keydown", e => { if (e.key === "Escape" && d.open && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); f(); } });
   d.addEventListener("cancel", e => { if (e.target === d) { e.preventDefault(); f(); } }); // not a file input's in it
 }
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
@@ -108,7 +109,6 @@ function group(iso) {
 let filesURL = "", items = [], shown = "", srcFor = "", pinTried = "";
 let rel = { id: "", rows: [] }; // the open artifact's related ones, as the server said (fetchOne)
 let seenAt = { k: "", t: 0 }; // the unread one being looked at (id/version), since when
-let seenHash = ""; // the hash show() last saw: a version that changes under the same one came with a refresh
 // The artifact being viewed, whole (versions, files, comments: fetchOne). The list holds only rows of them.
 let cur = null;
 // AI に聞く (see aiAsk): status from the server (null: not known yet, false: asking failed), the version the talk

@@ -36,7 +36,7 @@ function diffView(ops) {
 }
 const STATUS = { changed: "変更", added: "新規", removed: "なくなった" };
 async function openDiff() {
-  const a = cur, ver = a && a.versions.find(x => x.version === shownV(a)); // the one shown
+  const a = cur, ver = a && a.versions.find(x => x.version === viewNow(a).on); // the one on the screen
   if (!ver) return;
   $("#df-what").textContent = t("読み込み中…");
   $("#df-list").replaceChildren();
@@ -44,7 +44,7 @@ async function openDiff() {
   const r = await fetch(`/api/artifacts/${a.id}/diff?v=${ver.version}`).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null;
   if (cur?.id !== a.id) return; // another artifact; cur itself is replaced by each refresh
-  if (!j) { $("#df-what").textContent = r ? t("差分を読み込めませんでした：") + ((await r.text().catch(() => "")).trim() || r.status) : t("送れませんでした。Tailscale の接続を確認してください。"); return; }
+  if (!j) { $("#df-what").textContent = r ? t("差分を読み込めませんでした：") + ((await r.text().catch(() => "")).trim() || r.status) : t("この Mac に接続できません。Tailscale の接続を確認してください。"); return; }
   const order = ["changed", "added", "removed", "same"], files = j.files.sort((x, y) => order.indexOf(x.status) - order.indexOf(y.status) || byName(x.name, y.name));
   const same = files.filter(f => f.status === "same").length;
   $("#df-what").textContent = `v${j.from} → v${j.to}` + " · " + (files.length === same ? t("ファイルの中身は同じです") : t("変わったファイル {0}", files.length - same));

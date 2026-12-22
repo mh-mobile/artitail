@@ -62,12 +62,13 @@ $("#imp").addEventListener("change", async () => {
   const f = $("#imp").files[0];
   $("#imp").value = "";
   if (!f || importing) return;
+  if (f.size > 8 * 2 ** 30) return impSay(t("読み込めませんでした：") + impWhy(413)); // importMaxBytes: it would go whole before that was said
   importing = true;
   $("#imp").disabled = true; // the label opens nothing meanwhile
   impSay(t("読み込んでいます…"), true);
   try {
     const r = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/zip" }, body: f }).catch(() => null);
-    if (!r?.ok) return impSay(t("読み込めませんでした：") + (r ? (await r.text()).trim() : t("接続できません")));
+    if (!r?.ok) return impSay(t("読み込めませんでした：") + (r ? impWhy(r.status, (await r.text()).trim()) : t("接続できません")));
     const j = await r.json(), failed = Object.entries(j.failed || {});
     impSay([
       t("{0} 件を読み込みました", j.added.length),
@@ -80,13 +81,16 @@ $("#imp").addEventListener("change", async () => {
     load(); // what went in before a failure shows too
   }
 });
+// What backup.go says in English alone, in the page's words (the rest it says in them itself)
+const impWhy = (status, s) => status === 413 ? t("8 GB を超えています。Mac でサービスを止めて、artitail -import で読み込んでください")
+  : status === 415 ? t("zip として送れませんでした") : s === "upload cut short" ? t("途中で切れました。もう一度選んでください") : s || status;
 // What was deleted: put back as it was, or removed for good. The owner's: the row isn't there for others
 let trashSeq = 0, trashKeys = [];
 async function trashRead() {
   const seq = ++trashSeq, r = await fetch("/api/trash").catch(() => null), j = r?.ok && await r.json().catch(() => null);
   if (seq !== trashSeq) return;
   if (!j) { // what it showed stays
-    if ($("#trash").open) $("#trash-err").textContent = t("読み込めませんでした：") + (r ? r.status : t("接続できません"));
+    if ($("#trash").open) $("#trash-err").textContent = t("ゴミ箱を読み込めませんでした：") + (r ? r.status : t("接続できません"));
     return;
   }
   trashKeys = j.trash.map(o => o.key);

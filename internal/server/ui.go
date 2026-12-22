@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/base64"
+	"html"
 	"net/http"
 	"strings"
 )
@@ -40,14 +41,17 @@ var indexHTML = []byte(strings.NewReplacer(
 	`<script src="app.js"></script>`, "<script>\n"+enJS+appJS+"</script>",
 ).Replace(indexSrc))
 
-// indexGz is indexHTML gzipped once, at start.
-var indexGz = func() []byte {
+// served is the page as it goes out, gzipped too: with the server's build, which the page compares the list's
+// answers with (another is an upgrade since it was read: it offers a reload). Put in as the routes are made, as
+// main sets Version after the page was put together; outside the script, whose hash the CSP pins.
+func served() (page, gz []byte) {
+	page = bytes.Replace(indexHTML, []byte(`<html lang="ja">`), []byte(`<html lang="ja" data-build="`+html.EscapeString(Version)+`">`), 1)
 	var b bytes.Buffer
 	zw, _ := gzip.NewWriterLevel(&b, gzip.BestCompression)
-	zw.Write(indexHTML)
+	zw.Write(page)
 	zw.Close()
-	return b.Bytes()
-}()
+	return page, b.Bytes()
+}
 
 //go:embed ui/manifest.webmanifest
 var manifest []byte
@@ -75,6 +79,7 @@ var pageRoutes = []string{"GET /{$}", "GET /manifest.webmanifest", "GET /icon-18
 // uiRoutes serve the app page, its manifest and icons.
 func (a *App) uiRoutes(mux *http.ServeMux) {
 	csp := a.uiCSP()
+	page, gz := served()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", csp)
@@ -87,10 +92,10 @@ func (a *App) uiRoutes(mux *http.ServeMux) {
 		w.Header().Set("Vary", "Accept-Encoding")
 		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") { // read on every open: 136 KB, 42 KB gzipped
 			w.Header().Set("Content-Encoding", "gzip")
-			w.Write(indexGz)
+			w.Write(gz)
 			return
 		}
-		w.Write(indexHTML)
+		w.Write(page)
 	})
 	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/manifest+json")
