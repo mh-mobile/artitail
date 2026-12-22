@@ -89,10 +89,7 @@ func boardPage(d *store.Board, title, up string) []byte {
 	x0, y0 = x0-pad, y0-pad
 	W, H := x1+pad-x0, y1+pad-y0
 	pct := func(v, of float64) string { return fmt.Sprintf("%.4f%%", v/of*100) }
-	var b bytes.Buffer
-	b.WriteString(`<!doctype html><html lang="ja"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
-<title>` + html.EscapeString(title) + `</title><style>` + boardStyle + `</style></head><body>`)
+	var b bytes.Buffer // the body: its head goes before it at the end, in the language of what it shows
 	fmt.Fprintf(&b, `<main class="b" style="--u:calc(100cqw / %.2f);width:min(%.0fpx,max(100%%,%.0fpx));aspect-ratio:%.2f/%.2f">`, W, W, W*0.4, W, H)
 	node := func(n store.BoardNode) {
 		cls := "n"
@@ -151,12 +148,14 @@ func boardPage(d *store.Board, title, up string) []byte {
 		}
 	}
 	fmt.Fprintf(&b, `<svg viewBox="0 0 %.2f %.2f" aria-hidden="true">`, W, H)
+	var drawn []store.BoardEdge
 	for _, e := range d.Edges {
 		from, ok1 := at[e.FromNode]
 		to, ok2 := at[e.ToNode]
 		if !ok1 || !ok2 {
 			continue // a node it names isn't there: nothing to draw it between
 		}
+		drawn = append(drawn, e)
 		fs, ts := e.FromSide, e.ToSide
 		if fs == "" || ts == "" { // the sides that face each other
 			dx, dy := (to.X+to.Width/2)-(from.X+from.Width/2), (to.Y+to.Height/2)-(from.Y+from.Height/2)
@@ -193,8 +192,40 @@ func boardPage(d *store.Board, title, up string) []byte {
 			node(n)
 		}
 	}
+	// The drawing is hidden from screen readers: they read each edge drawn from a list instead (its ends, the way
+	// it points, its label), as the page's language says it
+	lang := pageLang(title + b.String())
+	say := func(ja, en string) string {
+		if lang == "ja" {
+			return ja
+		}
+		return en
+	}
+	name := func(n store.BoardNode) string {
+		s := strings.Join(strings.Fields(cmp.Or(strings.TrimSpace(n.Label), n.Text, putName.ReplaceAllString(n.File, ""), n.URL)), " ")
+		return clip(cmp.Or(s, n.Type), 60)
+	}
+	if len(drawn) > 0 {
+		b.WriteString(`<ul class="sr" aria-label="` + say("つながり", "Connections") + `">`)
+		for _, e := range drawn {
+			a, z, way := name(at[e.FromNode]), name(at[e.ToNode]), say("「%s」から「%s」へ", "“%s” to “%s”")
+			if to, from := e.ToEnd != "none", e.FromEnd == "arrow"; to == from {
+				way = say("「%s」と「%s」", "“%s” and “%s”")
+			} else if from {
+				a, z = z, a
+			}
+			s := fmt.Sprintf(way, a, z)
+			if e.Label != "" {
+				s += say("：", ": ") + e.Label
+			}
+			b.WriteString("<li>" + html.EscapeString(s) + "</li>")
+		}
+		b.WriteString("</ul>")
+	}
 	b.WriteString("</main></body></html>")
-	return b.Bytes()
+	return append([]byte(`<!doctype html><html lang="`+lang+`"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
+<title>`+html.EscapeString(title)+`</title><style>`+boardStyle+`</style></head><body>`), b.Bytes()...)
 }
 
 // side is the middle of a node's side, in the page's units, and the way out of it.
@@ -235,6 +266,7 @@ body { margin:0; overflow:auto; }
 .n img { display:block; width:100%; height:100%; object-fit:contain; }
 .n img.bg { position:absolute; inset:0; object-fit:cover; opacity:.5; }
 a { color:var(--link); }
+.sr { position:absolute; left:0; top:0; width:1px; height:1px; margin:0; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 `
 
 // editBoard makes ops on board b in turn and writes it again (Publish checks what it makes). Keys and values it
