@@ -435,7 +435,8 @@ function bdMount() {
   box.addEventListener("pointerup", up);
   box.addEventListener("pointercancel", up);
   // the pointer lost (no pointerup to end it): a line, a joining or a drag ends there, not left on (a paste waits for it)
-  box.addEventListener("lostpointercapture", e => { if ([bd.rewire, bd.link, bd.drag].some(g => g?.pointer === e.pointerId)) up(e); });
+  // Lost by the board itself: a finger is captured by the note it lands on, which loses it as the board takes it (a drag begins)
+  box.addEventListener("lostpointercapture", e => { if (e.target === box && [bd.rewire, bd.link, bd.drag].some(g => g?.pointer === e.pointerId)) up(e); });
   box.addEventListener("wheel", e => {
     if (e.target.closest("textarea, .board-search")) return;
     e.preventDefault();

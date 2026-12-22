@@ -366,6 +366,46 @@ func TestPageInBrowser(t *testing.T) {
 		p.waitFor(`!document.body.classList.contains("full")`)
 	})
 
+	// By touch (a finger is captured by what it lands on, till the board takes it): a note is dragged all the way, and
+	// after つなぐ ended by a tap (the board drawn again under the finger) one finger still drags, not a pinch
+	t.Run("TouchOnABoard", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "board"}, map[string]string{"board.canvas": `{"nodes":[{"id":"n1","type":"text","text":"one","x":0,"y":0,"width":200,"height":80},{"id":"n2","type":"text","text":"two","x":0,"y":200,"width":200,"height":80}],"edges":[]}`})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.do("Emulation.setTouchEmulationEnabled", map[string]any{"enabled": true})
+		p.waitFor(boardReady)
+		touch := func(typ string, at ...map[string]any) {
+			t.Helper()
+			p.do("Input.dispatchTouchEvent", map[string]any{"type": typ, "touchPoints": append([]map[string]any{}, at...)})
+		}
+		finger := func(id string, dx, dy float64) map[string]any { // on the note, moved by
+			t.Helper()
+			at := p.eval(`(() => { const r = bd.els.get(` + jsString(id) + `).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`).([]any)
+			return map[string]any{"x": at[0].(float64) + dx, "y": at[1].(float64) + dy}
+		}
+		drag := func(id string) {
+			t.Helper()
+			from := finger(id, 0, 0)
+			before := p.eval(`bd.at.get(` + jsString(id) + `).x`).(float64)
+			touch("touchStart", from)
+			for i := 1.0; i <= 6; i++ {
+				touch("touchMove", map[string]any{"x": from["x"].(float64) + 20*i, "y": from["y"]})
+			}
+			touch("touchEnd")
+			p.waitFor(`!bd.drag`)
+			if got := p.eval(`(bd.at.get(` + jsString(id) + `).x - ` + fmt.Sprint(before) + `) * bd.view.k`).(float64); got < 100 {
+				t.Errorf("%s dragged by 120 px moved %.0f", id, got)
+			}
+		}
+		drag("n1")
+		p.eval(`bdSelect("n1"); [...document.querySelectorAll(".board .tools button")].find(b => b.textContent === t("つなぐ")).click()`)
+		p.waitFor(`bd.joining`)
+		touch("touchStart", finger("n2", 0, 0))
+		touch("touchEnd")
+		p.waitFor(`bd.data.edges.length === 1`)
+		drag("n2")
+	})
+
 	// A board saved, its answer lost: the page said so; opened again, the save is known as its own (one version, no
 	// conflict asked, the draft gone)
 	t.Run("BoardSaveAnswerLost", func(t *testing.T) {

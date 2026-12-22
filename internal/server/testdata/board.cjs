@@ -418,7 +418,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   run('bd.drag=null'); await later; assert.equal(run('bd.data.nodes.length'),5);
   // The pointer lost mid-drag (no pointerup): the drag ends, and a picture waiting for it goes in
   run('bd.drag={pointer:7,ids:[],moved:false}'); const lost=run('bdPaste')({name:'r',type:'image/png'});
-  run('bd.box').listeners.lostpointercapture({type:'lostpointercapture',pointerId:7});
+  run('bd.box').listeners.lostpointercapture({type:'lostpointercapture',target:run('bd.box'),pointerId:7});
   assert.equal(run('bd.drag'),null); await lost; assert.equal(run('bd.data.nodes.length'),6);
   // A conflict's review open (a save refused meanwhile): put once it is closed, not under it
   const $=ctx.$; let review=true; ctx.$=q=>q==='dialog[open]:modal'?(review?{}:null):$(q);
