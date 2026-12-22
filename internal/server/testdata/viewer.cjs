@@ -56,6 +56,10 @@ held(); $('#ver').value = 'diff'; on['#ver change']({ target: $('#ver') }); asse
 const v1 = held(); vm.runInContext('seekTo("a", 2, 30)', px);
 assert.deepEqual([v1.currentTime, film.currentTime, built], [60, 30, ['']], 'a v2 comment\'s moment: in v2\'s video, not in v1\'s held');
 held(); vm.runInContext('seekTo("a", 1, 30)', px); assert.deepEqual([film.currentTime, built], [30, []], 'v1\'s: in place');
+// The diff not read, no answer at all: the Mac not reached (not something that couldn't be sent)
+const dx = vm.createContext({ $, t: s => s, cur: a(2), viewNow: () => ({ on: 2 }), fetch: () => Promise.reject(new Error('off')) });
+vm.runInContext(src('04-diff.js').match(/^async function openDiff[^]*?^}$/m)[0], dx);
+dx.openDiff().then(() => assert.equal($('#df-what').textContent, 'この Mac に接続できません。Tailscale の接続を確認してください。'));
 
 // A folded phone's stage: 466 × 600, 58 of it under 保存 and the zoom, the tools from 530. The buttons are 220 × 46
 const R = { W: 466, over: 58, under: 530 }, w = 220, h = 46;

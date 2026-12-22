@@ -2,7 +2,7 @@
 // Esc lets the tags picked go, when it has nothing else to close or let go: not a dialog, a menu, 全画面 or the AI
 // panel (defaultPrevented), a word being converted, nor a board's node (line)
 addEventListener("keydown", e => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229 && picked.size && !$("#q").value && !$("dialog[open]:modal, :popover-open") && !(bd?.box.isConnected && (bd.rewire || bd.sel || bd.many.size || bd.lasso || bd.joining || bd.line != null || bd.cutting) && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName))) clearTags(); });
-$("#q").addEventListener("input", typed);
+for (const k of ["input", "compositionend"]) $("#q").addEventListener(k, typed);
 // Enter takes the top suggestion (a tag, or with "@" a device).
 $("#q").addEventListener("keydown", e => { if (enter(e) && sugs.length) { e.preventDefault(); pickSug(sugs[0]); } });
 $("#back").addEventListener("click", () => { location.hash = ""; });
@@ -32,7 +32,17 @@ function listen() { // the owner's (aiStatus() calls it once it knows)
   if (document.visibilityState !== "visible" || !aiSt?.owner) { events?.close(); events = null; return; }
   if (events && events.readyState !== EventSource.CLOSED) return; // refused (503), EventSource gives up: open another
   events = new EventSource("/api/events");
-  events.onmessage = () => { clearTimeout(eventsWait); eventsWait = setTimeout(load, 300); };
+  // Opened, it says so at once (what came while none listened), and it is opened anew every 5 min (events.go): then
+  // the list is read again only if its first row or counts aren't those shown
+  let opened = false;
+  events.onopen = () => { opened = true; };
+  events.onmessage = () => { clearTimeout(eventsWait); eventsWait = setTimeout(opened ? (opened = false, listChanged) : load, 300); };
+}
+async function listChanged() {
+  const r = await fetch(listURL("", 1)).catch(() => null), j = r?.ok && await r.json().catch(() => null);
+  const at = (rows, n, f) => JSON.stringify([rows[0]?.id, rows[0]?.version, rows[0]?.updated, n, f]);
+  if (j) newVersion(j.version);
+  if (!j || !loaded || at(j.artifacts, j.total, j.facets) !== at(all, total, facets)) load();
 }
 listen();
 document.addEventListener("visibilitychange", listen);

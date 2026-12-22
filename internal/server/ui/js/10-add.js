@@ -3,6 +3,7 @@ $("#addm-paste").addEventListener("click", () => {
   $("#addm").close();
   $("#pa-text").value = "";
   $("#pa-kind").value = "html";
+  paPicked = false;
   paste();
 });
 function paste() {
@@ -28,9 +29,12 @@ $("#addm-ink").addEventListener("click", () => {
   upTarget = null;
   $("#up-mode").hidden = true;
 });
-// A copied code block may keep its ``` fence; the page is what is inside
-const unfence = t => t.trim().match(/^```[\w-]*\n([\s\S]*?)\n```$/)?.[1] ?? t.trim();
-const kindOf = t => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t) ? "svg" : /<!doctype html|<html[\s>]|<body[\s>]|<\/(div|p|script|style)>/i.test(t) ? "html" : "md";
+// A copied code block may keep its ``` fence; the page is what is inside. Not Markdown that begins and ends with
+// blocks of its own (fences: each from its fence to the next): from the first's fence to the last's is no one block
+const fences = /^```[^]*?^```/gm;
+const unfence = t => { const m = (t = t.trim()).match(/^```[\w-]*\n([\s\S]*?)\n```$/); return m && !m[1].match(fences) ? m[1] : t; };
+// Tags in Markdown's code blocks are text shown, not the page's
+const kindOf = t => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t) ? "svg" : /<!doctype html|<html[\s>]|<body[\s>]|<\/(div|p|script|style)>/i.test(t.replace(fences, "")) ? "html" : "md";
 // An image (or another file) pasted is added as it is, not as text; text with an image of itself (Excel, Word
 // copy both) stays text: lines of it (a file's name, copied in Finder, is one)
 $("#pa-text").addEventListener("paste", e => {
@@ -43,7 +47,10 @@ $("#pa-text").addEventListener("paste", e => {
   if (back && !$("#up").open) back(); // nothing in it can be added
   else upBack = back || null;
 });
-$("#pa-text").addEventListener("input", () => { $("#pa-kind").value = kindOf(unfence($("#pa-text").value)); });
+// The kind is told by the text, till one is picked by hand
+let paPicked = false;
+$("#pa-kind").addEventListener("change", () => { paPicked = true; });
+$("#pa-text").addEventListener("input", () => { if (!paPicked) $("#pa-kind").value = kindOf(unfence($("#pa-text").value)); });
 $("#pa-go").addEventListener("click", () => {
   const text = unfence($("#pa-text").value), k = $("#pa-kind").value;
   if (!text) return void ($("#pa-err").textContent = t("何も貼り付けられていません"));

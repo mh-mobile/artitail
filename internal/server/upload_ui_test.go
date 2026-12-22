@@ -17,7 +17,7 @@ func TestUploadUI(t *testing.T) {
 	if out, err := check.CombinedOutput(); err != nil {
 		t.Errorf("the page's script: %v\n%s", err, out)
 	}
-	for _, f := range []string{"upload", "esc", "viewer"} {
+	for _, f := range []string{"upload", "esc", "viewer", "list", "add"} {
 		if out, err := exec.Command(node, "testdata/"+f+".cjs").CombinedOutput(); err != nil {
 			t.Errorf("%s: %v\n%s", f, err, out)
 		}

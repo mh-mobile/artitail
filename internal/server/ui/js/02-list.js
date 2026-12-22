@@ -4,6 +4,7 @@
 // pickers offer, counted over every artifact of the status shown.
 const PAGE = 50;
 let loadSeq = 0, all = [], sugs = [], next = "", total = 0, facets = null;
+let listCtl = new AbortController(); // the reads of the list (load) and its pages (more) under way: a newer read stops them
 const picked = new Set();
 // Project filter: "" all, NONE no project (a name can't hold a newline), else that project. Device filter: "" all, else
 // the device that first published it (a row's device). Both remembered on this device. done: the done ones, not the rest.
@@ -69,8 +70,9 @@ function pickSug([t, , by]) { if (by === "@") { $("#q").value = ""; setDev(t); }
 let spell = new Map();
 const spelled = p => spell.get(p.toLowerCase()) ?? p;
 // The search typed: the suggestions at once, the rows once typing pauses
+// (not while a word is still being converted: once it is, compositionend)
 let typeTimer = 0;
-function typed() { apply(); clearTimeout(typeTimer); typeTimer = setTimeout(() => load(true), 300); }
+function typed(e) { apply(); clearTimeout(typeTimer); if (!e?.isComposing) typeTimer = setTimeout(() => load(true), 300); }
 // Shows what's read: the pickers, the suggestions and the rows (nothing is asked of the server here)
 function apply() {
   const raw = folded($("#q").value);
@@ -127,14 +129,18 @@ function hitLine(h, q) {
   const parts = h.text.split(new RegExp("(" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "i"));
   return el("div", { className: "hit", title: h.file }, ...parts.map((s, i) => i % 2 ? el("mark", { textContent: s }) : s));
 }
-// Reads the list again: from its start, as far as it was read (fresh: the filters changed, its first page)
+// Reads the list again: from its start, as far as it was read (fresh: the filters changed, its first page. true: not
+// the event of a click that calls this)
 async function load(fresh) {
   const seq = ++loadSeq, q = $("#q").value.trim();
+  listCtl.abort();
+  const { signal } = listCtl = new AbortController();
   try {
-    const r = await fetch(listURL("", fresh ? PAGE : Math.min(200, Math.max(PAGE, all.length))));
+    const r = await fetch(listURL("", fresh === true ? PAGE : Math.min(200, Math.max(PAGE, all.length))), { signal });
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
+    listed = seq;
     filesURL = j.files_url; all = j.artifacts.map(readHere); next = j.next || ""; total = j.total; facets = j.facets;
     hits = new Map(Object.entries(j.hits || {})); hitQ = folded(q);
     loaded = true; $("#ver-app").textContent = j.version || ""; newVersion(j.version);
@@ -154,16 +160,18 @@ async function load(fresh) {
   }
   apply();
 }
-// The next page, once the list's end comes in sight
-let reading = false;
+// The next page, once the list's end comes in sight (listed: the read whose rows are shown. One under way: its rows
+// first, then their next page)
+let reading = false, listed = 0;
 async function more() {
-  if (!next || reading) return;
+  if (!next || reading || listed !== loadSeq) return;
   reading = true;
   const seq = loadSeq;
-  const r = await fetch(listURL(next, PAGE)).catch(() => null);
+  const r = await fetch(listURL(next, PAGE), { signal: listCtl.signal }).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null;
   reading = false;
-  if (!j || seq !== loadSeq) return; // failed (scrolling to the end again tries again), or the list was read anew
+  if (seq !== loadSeq) return; // read anew meanwhile (this stopped): its own end asks for its next page
+  if (!j) return void setTimeout(reobserve, 5000); // failed: asked again while the end is in sight (its observer says nothing more)
   const have = new Set(all.map(a => a.id));
   all = all.concat(j.artifacts.filter(a => !have.has(a.id)).map(readHere));
   next = j.next || "";
@@ -171,6 +179,7 @@ async function more() {
   apply();
 }
 const ends = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(); }, { rootMargin: "400px" });
+const reobserve = () => { ends.disconnect(); if (next) ends.observe($("#items").lastElementChild); }; // the row 読み込み中…
 // While the banner shows, the list is read again every 5 s and when the device says it is online, until that works:
 // the 30 s refresh runs only with an artifact open, and coming back to the app reads it only once
 let retry = 0;
@@ -232,11 +241,14 @@ const fileURL =(id, version, f) => `${filesURL}/${id}/v${version}/${f.split("/")
 // Leading visual: an image file in the artifact (e.g. a poster), else the video's first frame, else the page as
 // drawn on the Mac (thumb.go), else a kind capsule.
 // Reuse leading visuals across refreshes: recreating a <video> thumbnail makes iOS reload it and sometimes paint nothing.
+// The newest asked for last: past what the list holds (500 at least), the oldest are let go
 const leads = new Map(), failedLeads = new Set(), leadTries = new Map();
 function lead(a) {
-  const key = a.id + "/" + a.version;
-  if (!leads.has(key)) leads.set(key, makeLead(a));
-  return leads.get(key);
+  const key = a.id + "/" + a.version, l = leads.get(key) ?? makeLead(a);
+  leads.delete(key);
+  leads.set(key, l);
+  for (const k of leads.keys()) { if (leads.size <= Math.max(500, items.length)) break; leads.delete(k); leadTries.delete(k); }
+  return l;
 }
 function makeLead(a) {
   const img = a.image;
@@ -346,12 +358,11 @@ function render() {
   }
   if (!items.length && !sugs.length && loaded) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
     el("div", { textContent: t($("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません"
-      : proj && dev ? "このプロジェクトにこの端末の成果物はありません" : proj ? "このプロジェクトの成果物はありません"
+      : proj && dev ? "このプロジェクトにこの端末の成果物はありません" : proj ? "このプロジェクトの成果物はありません" : dev ? "この端末の成果物はありません"
       : done ? "完了にした成果物はありません" : facets?.done ? "ほかはすべて完了です" : "エージェントに publish_artifact を頼むと、ここに並びます") })));
   if (next) rows.push(el("li", { className: "end", textContent: t("読み込み中…") })); // in sight: the next page
-  ends.disconnect();
   $("#items").replaceChildren(...rows);
-  if (next) ends.observe(rows.at(-1));
+  reobserve();
   fitTags();
 }
 

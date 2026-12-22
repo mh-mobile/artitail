@@ -599,7 +599,7 @@ function bdCard(n, u) {
   const f = bdPath(n.file), k = kind(f), ext = f.match(/\.([^./]+)$/)?.[1].toUpperCase();
   const ic = icon(KINDS[k][0]);
   ic.style.setProperty("--k", `var(--k-${KINDS[k][0]})`);
-  const src = `/api/artifacts/${encodeURIComponent(bd.art)}/cover?v=${bd.dataV}&f=${encodeURIComponent(f)}&k=1`; // k: browsers' copies, if covers change
+  const src = `/api/artifacts/${encodeURIComponent(bd.art)}/cover?v=${bdVerOf(f)}&f=${encodeURIComponent(f)}&k=1`; // k: browsers' copies, if covers change
   return el("a", { className: "card", href: u, target: "_blank", rel: "noopener noreferrer", draggable: false },
     ...bdCover(f) && !(Date.now() - bdNoCover.get(src) < 60e3) ? [el("img", { className: "cover", alt: "", loading: "lazy", draggable: false, src,
       onerror: e => { bdNoCover.set(src, Date.now()); e.target.remove(); } })] : [],

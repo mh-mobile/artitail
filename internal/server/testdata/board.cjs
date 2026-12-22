@@ -676,6 +676,12 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   ctx.cur.versions=[{version:10,entry:'b.canvas',files:['b.canvas','files/0123456789abcdef/data.zip']}];run('bdShow()');
   assert.deepEqual(run('bd.els.get("zip")').querySelectorAll('small').map(x=>x.textContent),['ZIP'],'a file of no kind: its extension');
   assert.equal(run('bd.els.get("zip")').querySelectorAll('img').length,0,'no cover');
+  // A restored draft's file the version drawn hasn't: its cover from the version it is brought back from, as its link
+  ctx.keepBd=run('({want:bd.want,latest:bd.latest,dataV:bd.dataV,draft:bd.draft})');const keepCur=ctx.cur;
+  ctx.cur={id:'test',version:10,versions:[{version:4,entry:'b.canvas',files:['b.canvas','files/x/a.pdf']},{version:10,entry:'b.canvas',files:['b.canvas']}]};
+  run('Object.assign(bd,{want:10,latest:10,dataV:10,draft:{restored:4}})');
+  assert.equal(run('bdCard')({type:'file',file:'files/x/a.pdf'},'u').querySelectorAll('img')[0].src,'/api/artifacts/test/cover?v=4&f=files%2Fx%2Fa.pdf&k=1');
+  ctx.cur=keepCur;run('Object.assign(bd,keepBd)');
   run('bd.read.nodes.pop()');
   // A file's name (名前): on its card, found by search; written empty, its file's again
   ctx.cur.versions=[{version:10,entry:'b.canvas',files:['b.canvas','images/p.webp',...put1.map(n=>n.file)]}];
