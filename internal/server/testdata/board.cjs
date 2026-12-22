@@ -200,56 +200,97 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.equal(run('bd.draft'),null); assert.equal(run('bdLoad("test")'),null);
   assert.ok(run('bd.top').querySelector('.draft-warning'));
   failRemove=false; run('bdRetryStorage()'); assert.equal(run('bdUnstored.size'),0);
-  // A save whose answer is lost (the server has it): not taken for another's. Pressed again it is that version; edited
-  // since, the edits go on from it; a version of someone else's, before or after it, is told apart
+  // A save whose answer is lost (the server has it): sent again with its Idempotency-Key, the server answers with the
+  // version it made (a key is replayed before base_version is checked), so it is one's own, not another's
   {
-    const kinds=ctx.kind,urls=ctx.fileURL,said=[];ctx.kind=()=>'ボード';ctx.alert=m=>said.push(m);ctx.confirm=()=>true;ctx.fileURL=(id,v)=>'/f/'+v;ctx.fetchOne=()=>{};ctx.show=()=>{};
-    let there=[],posts=[],lost=false,opened=[],late=null,bad=false;
+    const kinds=ctx.kind,urls=ctx.fileURL,said=[];ctx.kind=()=>'ボード';ctx.alert=m=>said.push(m);ctx.confirm=()=>true;ctx.fileURL=(id,v)=>'/f/'+v;ctx.fetchOne=()=>{};ctx.show=()=>{};ctx.aiSt={owner:true};
+    let there=[],posts=[],made=new Map(),patched=[],lost=false,late=null,bad=false,gone=false;
     const m=()=>({id:'test',version:there.length,versions:there.map((x,i)=>({version:i+1,entry:'b.canvas',files:['b.canvas']})),comments:[{id:'c',done_in:2}]});
     ctx.fetch=async(u,o={})=>{
-      if(o.method==='PATCH'){opened.push(u);return {ok:true,json:async()=>({artifact:m()})};}
-      if(o.method==='POST'){const base=+o.body.get('base_version'),b=await o.body.get('file').text();posts.push(base);if(late===true){late=b;throw Error('offline');}if(late){there.push(late);late=null;}if(base!==there.length)return {ok:false,status:409};there.push(b);if(bad){bad=false;return {ok:false,status:502,text:async()=>'bad gateway'};}if(lost){lost=false;throw Error('offline');}return {ok:true,status:200,json:async()=>({artifact:m()})};}
+      if(o.method==='PATCH'){patched.push(u);return {ok:true,json:async()=>({artifact:m()})};}
+      if(o.method==='POST'){
+        const key=o.headers['Idempotency-Key'],base=+o.body.get('base_version'),b=await o.body.get('file').text(),over=o.body.get('over'),sum=JSON.stringify([base,b,over,o.body.getAll('file').map(f=>f.name)]);
+        posts.push({key,base,over,busy:run('bd.busy')});
+        if(late===true){late={key,b,sum};throw Error('offline');} // not there yet: it comes as it is sent again
+        if(late){there.push(late.b);made.set(late.key,{sum:late.sum,v:there.length});late=null;}
+        const was=made.get(key);
+        if(was&&was.sum!==sum)return {ok:false,status:400,text:async()=>'reused'};
+        if(was&&gone)return {ok:false,status:410,text:async()=>'deleted since'};
+        if(was)return {ok:true,status:200,json:async()=>({artifact:m(),version:was.v})};
+        if(base!==there.length)return {ok:false,status:409,text:async()=>'behind'};
+        there.push(b);made.set(key,{sum,v:there.length});
+        if(bad){bad=false;return {ok:false,status:502,text:async()=>'bad gateway'};}
+        if(lost){lost=false;throw Error('offline');}
+        return {ok:true,status:200,json:async()=>({artifact:m(),version:there.length})};
+      }
       return u.startsWith('/f/')?{ok:true,text:async()=>there[+u.slice(3)-1]}:{ok:true,json:async()=>({artifact:m()})};
     };
-    const begin=()=>{setup();saved.clear();there=[JSON.stringify(original)];posts=[];said.length=0;ctx.conflicts=0;run('bdConflict=()=>{conflicts++}');run('bdEdit(b => b.nodes[0].text="mine")');lost=true;}, kept=()=>JSON.parse(saved.get('artitail.board.test')||'null');
+    const begin=()=>{setup();saved.clear();there=[JSON.stringify(original)];posts=[];made.clear();said.length=0;ctx.conflicts=0;run('bdConflict=()=>{conflicts++}');run('bdEdit(b => b.nodes[0].text="mine")');lost=true;},
+      kept=()=>JSON.parse(saved.get('artitail.board.test')||'null'), rec=()=>JSON.parse(saved.get('artitail.board.test.save')||'null'), one=()=>new Set(posts.map(p=>p.key)).size===1;
     const real=run('bdConflict');
-    begin();await run('bdSave()');assert.equal(said.length,1,'said that it failed');assert.equal(kept().board.nodes[0].text,'mine');
-    await run('bdSave()');assert.deepEqual(posts,[1],'not sent twice');assert.equal(there.length,2);assert.equal(run('bd.draft'),null);assert.equal(run('bd.saved'),2);assert.equal(kept(),null);assert.equal(ctx.conflicts,0);
+    begin();await run('bdSave()');assert.equal(said.length,1,'said that it failed');assert.equal(kept().board.nodes[0].text,'mine');assert.ok(rec().key);
+    await run('bdSave()');assert.deepEqual(posts.map(p=>p.base),[1,1]);assert.ok(one(),'the same key');assert.equal(there.length,2,'one version');assert.equal(run('bd.draft'),null);assert.equal(run('bd.saved'),2);assert.equal(kept(),null);assert.equal(rec(),null);assert.equal(ctx.conflicts,0);
     begin();await run('bdSave()');run('bd.draft=bdLoad("test");bdEdit(b => b.nodes[1].text="more")');await run('bdSave()'); // the page opened again meanwhile
-    assert.deepEqual(posts,[1,2],'the edits, on the one saved');assert.equal(there.length,3);assert.equal(JSON.parse(there[2]).nodes[1].text,'more');assert.equal(ctx.conflicts,0);assert.equal(run('bd.draft'),null);
-    begin();await run('bdSave()');run('bd.newest=bd.latest=bd.want=2');await run('bdOwn()');assert.equal(run('bd.draft'),null,'seen as it comes');assert.equal(run('bd.saved'),2);assert.deepEqual(posts,[1]);
-    begin();await run('bdSave()');there[1]=there[1].replace('mine','theirs');await run('bdSave()');assert.equal(ctx.conflicts,1,'another\'s: asked, as before');assert.equal(there.length,2);assert.equal(kept().board.nodes[0].text,'mine');assert.ok(kept().sent.includes('mine'),'the one sent before is still looked for');
+    assert.deepEqual(posts.map(p=>p.base),[1,1,2],'the edits, on the one saved');assert.equal(there.length,3);assert.equal(JSON.parse(there[2]).nodes[1].text,'more');assert.equal(ctx.conflicts,0);assert.equal(run('bd.draft'),null);
+    begin();await run('bdSave()');run('bd.newest=bd.latest=bd.want=2');await run('bdAgain()');assert.equal(run('bd.draft'),null,'seen as it comes');assert.equal(run('bd.saved'),2);assert.equal(posts.length,2);assert.ok(one());
+    run('bd.newest=bd.latest=bd.want=3');await run('bdAgain()');assert.equal(posts.length,2,'settled: nothing sent as one comes');
+    begin();lost=false;late=true;await run('bdSave()');there.push(there[0].replace('"a"','"theirs"'));late=null;await run('bdSave()');assert.equal(ctx.conflicts,1,'never made, and another\'s came: asked, as before');assert.equal(there.length,2);assert.equal(kept().board.nodes[0].text,'mine');assert.equal(rec(),null,'it never was: nothing to send again');
     begin();await run('bdSave()');run('bdEdit(b => b.nodes[1].text="more")');there.push(there[1].replace('"c"','"agent"'));await run('bdSave()');
     assert.equal(ctx.conflicts,1,'and one of theirs after mine: asked');assert.equal(there.length,3);assert.equal(kept().base,2,'on mine');assert.equal(kept().board.nodes[1].text,'more');
-    there=[JSON.stringify(original),JSON.stringify(original)];setup();run('bdEdit(b => b.nodes[0].text="over")');lost=true;opened=[];await run('bdSave(2)');assert.equal(opened.length,0);await run('bdSave(2)');
-    assert.equal(there.length,3);assert.equal(opened.length,1,'saved over v2, its comments open again though the answer was lost');
-    begin();lost=false;there.push(there[0]);await run('bdSave()');assert.equal(ctx.conflicts,1);assert.equal(kept().sent,undefined,'refused at once: nothing to look for');
-    begin();lost=false;bad=true;await run('bdSave()');await run('bdSave()');assert.deepEqual(posts,[1],'an error on the way: it may be there, and is');assert.equal(run('bd.saved'),2);
-    begin();lost=false;late=true;await run('bdSave()');assert.equal(there.length,1);await run('bdSave()');assert.equal(there.length,2);assert.equal(ctx.conflicts,0,'the one before came only as it was sent again: mine');assert.equal(posts.length,2);assert.equal(run('bd.draft'),null);assert.equal(kept(),null);
+    // Saved over others' versions: one request with over (the comments done in those open in the same write), sent again as it was
+    there=[JSON.stringify(original),JSON.stringify(original)];posts=[];setup();run('bdEdit(b => b.nodes[0].text="over")');lost=true;await run('bdSave(2)');await run('bdSave(2)');
+    assert.equal(there.length,3);assert.deepEqual(posts.map(p=>[p.base,p.over]),[[2,'1'],[2,'1']]);assert.ok(one());assert.deepEqual(patched,[],'no PATCH');assert.equal(run('bd.saved'),3);
+    ctx.aiSt={owner:false};there=[JSON.stringify(original),JSON.stringify(original)];posts=[];setup();run('bdEdit(b => b.nodes[0].text="over")');await run('bdSave(2)');assert.deepEqual(posts.map(p=>p.over),[null],'not the owner: none (the server refuses it)');ctx.aiSt={owner:true};
+    begin();lost=false;there.push(there[0]);await run('bdSave()');assert.equal(ctx.conflicts,1);assert.equal(rec(),null,'refused at once: nothing to send again');assert.equal(posts[0].over,null,'on its own base: no over');
+    begin();lost=false;bad=true;await run('bdSave()');await run('bdSave()');assert.ok(one(),'an error on the way: it may be there, and is');assert.equal(there.length,2);assert.equal(run('bd.saved'),2);
+    begin();lost=false;late=true;await run('bdSave()');assert.equal(there.length,1);await run('bdSave()');assert.equal(there.length,2);assert.equal(ctx.conflicts,0,'the one before came only as it was sent again: mine');assert.equal(posts.length,2);assert.ok(one());assert.equal(run('bd.draft'),null);assert.equal(kept(),null);
+    // The version it made deleted since (410), or the key taken for another body (400): said, the draft kept as a draft
+    begin();await run('bdSave()');gone=true;await run('bdSave()');gone=false;assert.equal(said.at(-1),'保存できませんでした：deleted since');assert.equal(kept().board.nodes[0].text,'mine');assert.equal(rec(),null);
+    begin();await run('bdSave()');{const r=rec();r.base=0;saved.set('artitail.board.test.save',JSON.stringify(r));}await run('bdSave()');assert.equal(said.at(-1),'保存できませんでした：reused');assert.equal(rec(),null);assert.ok(kept());
     // Edited on while it is sent, another board opened and this one again, then refused: what is kept is what was edited last
     begin();lost=false;there.push(there[0]);{const p=run('bdSave()');run('bd.draft=bdLoad("test");bd.busy=false;bdEdit(b => b.nodes[0].text="mine, and more")');await p;}
-    assert.equal(kept().board.nodes[0].text,'mine, and more');assert.equal(kept().sent,undefined);
+    assert.equal(kept().board.nodes[0].text,'mine, and more');assert.equal(rec(),null);
     // Told of the version before the save is known to have failed: seen then
-    begin();lost=false;{const net=ctx.fetch;ctx.fetch=async(u,o={})=>{const r=await net(u,o);if(o.method==='POST'){run('bd.newest=bd.latest=bd.want=2;bdOwn()');throw Error('offline');}return r;};await run('bdSave()');await new Promise(r=>setTimeout(r));ctx.fetch=net;}
-    assert.equal(run('bd.saved'),2);assert.equal(kept(),null);
+    begin();{const net=ctx.fetch;ctx.fetch=async(u,o={})=>{const r=net(u,o);if(o.method==='POST'){run('bd.newest=bd.latest=bd.want=2;bdAgain()');}return r;};await run('bdSave()');await new Promise(r=>setTimeout(r));ctx.fetch=net;}
+    assert.equal(run('bd.saved'),2);assert.equal(kept(),null);assert.ok(one());
     // Refused after it was sent again and settled: not written back
     begin();lost=false;there.push(there[0]);{const p=run('bdSave()');run('bdStore("test",null);bd.draft=null');await p;}assert.equal(kept(),null);
-    // Nothing can be begun on the board while the one sent before is looked for
-    begin();lost=false;late=true;await run('bdSave()');{const net=ctx.fetch,seen=[];ctx.fetch=async(u,o={})=>{if(o.method!=='POST')seen.push(run('bd.busy'));return net(u,o);};await run('bdSave()');ctx.fetch=net;assert.ok(seen.length>2&&seen.every(Boolean),'busy till it is known');}
+    // Nothing can be begun on the board while the one sent before is sent again
+    begin();await run('bdSave()');await run('bdSave()');assert.deepEqual(posts.map(p=>p.busy),[true,true],'busy till it is known');
     assert.deepEqual([run('bdFrom')([{version:1,files:['a']},{version:2,files:['a','x']},{version:3,files:['x']},{version:4}],1,'a'),run('bdFrom')([{version:1,files:['a']},{version:2,files:['x']},{version:3,files:['x']},{version:4}],1,'x'),run('bdFrom')([],1,'x')],[1,3,0]);
-    // Said to have failed, so undone: a draft that takes the version back once it is found
-    begin();await run('bdSave()');run('bdUndo()');assert.ok(kept(),'not gone');run('bd.newest=bd.latest=bd.want=2');await run('bdOwn()');assert.deepEqual([kept().base,kept().board.nodes[0].text],[2,'a']);
-    // Sent twice (the board shown again meanwhile), the second taken first, the first refused before that is heard: the second's stays its own
+    // Said to have failed, so undone: a draft that takes the version back once it is known
+    begin();await run('bdSave()');run('bdUndo()');assert.ok(kept(),'not gone');run('bd.newest=bd.latest=bd.want=2');await run('bdAgain()');assert.deepEqual([kept().base,kept().board.nodes[0].text],[2,'a']);
+    // Sent twice (the board shown again meanwhile), the same request: the one answered first settles it, the other is let be
     begin();lost=false;{const net=ctx.fetch,held=[];ctx.fetch=(u,o={})=>o.method==='POST'?new Promise(r=>held.push(()=>net(u,o).then(r))):net(u,o);
-      const first=run('bdSave()');run('bd={...bd,busy:false,draft:bdLoad("test")}');const second=run('bdSave()');await new Promise(r=>setTimeout(r));
-      there.push('{}');await held[0]();await first;assert.equal(run('bd.busy'),true,'the second still on its way');assert.ok(kept().sent,'and looked for');
-      there.pop();await held[1]();await second;ctx.fetch=net;}
-    assert.equal(ctx.conflicts,0);assert.equal(run('bd.saved'),2);assert.equal(kept(),null);
+      const first=run('bdSave()');await new Promise(r=>setTimeout(r));run('bd={...bd,busy:false,draft:bdLoad("test")}');const second=run('bdSave()');await new Promise(r=>setTimeout(r));
+      await held[0]();await first;assert.equal(rec(),null);await held[1]();await second;ctx.fetch=net;}
+    assert.ok(one());assert.equal(there.length,2);assert.equal(ctx.conflicts,0);assert.equal(run('bd.saved'),2);assert.equal(kept(),null);
     // An older version looked at: left there
-    begin();await run('bdSave()');run('bd.newest=bd.latest=2;bd.want=1');await run('bdOwn()');assert.ok(!run('bd.saved'));assert.ok(kept());
+    begin();await run('bdSave()');run('bd.newest=bd.latest=2;bd.want=1');await run('bdAgain()');assert.ok(!run('bd.saved'));assert.ok(kept());assert.ok(rec());
     // Handwriting taken off and saved, the answer lost, then back by undo: the draft goes on from that version, and its file from the one before
-    begin();await run('bdSave()');run('bdEdit(b => b.nodes[1].text="back")');run('bd.newest=bd.latest=bd.want=2');await run('bdOwn()');assert.equal(kept().base,2);assert.equal(kept().restored,1);
+    begin();await run('bdSave()');run('bdEdit(b => b.nodes[1].text="back")');run('bd.newest=bd.latest=bd.want=2');await run('bdAgain()');assert.equal(kept().base,2);assert.equal(kept().restored,1);
+    // A picture pasted, saved with the answer lost, then taken off: sent again as it was, with the picture (kept for it)
+    begin();run('bdEdit(b => b.nodes.push({id:"p",type:"file",file:"images/p.jpg",x:0,y:0,width:9,height:9}), false, {"images/p.jpg":"data:image/jpeg;base64,AAAA"})');lost=true;await run('bdSave()');
+    run('bdEdit(b => { b.nodes = b.nodes.filter(n => n.id !== "p"); })');assert.ok(kept().files['images/p.jpg'],'kept while the save may be sent again');
+    await run('bdSave()');assert.equal(said.length,1,'no other body for its key');assert.equal(there.length,3);assert.equal(posts[1].key,posts[0].key);assert.equal(JSON.parse(there[2]).nodes.some(n=>n.id==='p'),false);assert.equal(kept(),null);
+    // ponytail: a draft v0.106 sent (sent, no key): found as it was, by its board
+    begin();lost=false;there.push(JSON.stringify(run('JSON.parse(canon(bd.draft.board))')));saved.set('artitail.board.test',JSON.stringify({...kept(),sent:run('canon(bd.draft.board)')}));run('bd.draft=bdLoad("test")');posts=[];
+    await run('bdSave()');assert.equal(posts.length,0,'found: not sent');assert.equal(run('bd.saved'),2);assert.equal(kept(),null);
+    begin();lost=false;saved.set('artitail.board.test',JSON.stringify({...kept(),sent:'{}'}));run('bd.draft=bdLoad("test")');posts=[];
+    await run('bdSave()');assert.equal(posts.length,1,'not there: saved as any');assert.equal(there.length,2);assert.equal(kept(),null);
     ctx.realConflict=real;run('bdConflict=realConflict');Object.assign(ctx,{kind:kinds,fileURL:urls});saved.clear();
+  }
+  // Another tab wrote this board's draft (or its save): this one edits it no more, says so with 再読み込み, and writes none of it
+  {
+    setup(); saved.clear(); run('bdEdit(b => b.nodes[0].text = "here")'); saved.set('artitail.board.test', '{"theirs":1}');
+    keys.storage({key:'artitail.board.other'}); assert.equal(run('bdStale.size'), 0, 'another board\'s: none of this one\'s');
+    keys.storage({key:'artitail.board.test.save'});
+    const note = run('bd.top').querySelectorAll('.draft-warning').find(d => d.children[0].textContent.includes('別のタブ'));
+    assert.equal(note?.children[1].textContent, '再読み込み', 'said, with a reload');
+    run('bdEdit(b => b.nodes[0].text = "more")'); assert.equal(run('bd.data.nodes[0].text'), 'here', 'not edited');
+    let sent = 0; ctx.fetch = async () => { sent++; throw Error('offline'); }; await run('bdSave()'); run('bdDiscard()');
+    assert.equal(sent, 0, 'not saved'); assert.equal(saved.get('artitail.board.test'), '{"theirs":1}', 'theirs not written over'); assert.equal(saved.has('artitail.board.test.save'), false);
+    run('bdStale.clear()'); saved.clear();
   }
   // While another board is shown, settlement rebases later edits instead of deleting them.
   setup(); failSet=true; run('bdEdit(b => b.nodes[0].text="sending")');
@@ -257,7 +298,8 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   ctx.fetch=()=>new Promise(resolve=>complete=resolve);
   const saving=run('bdSave()');
   run('bdStore("test", {...bd.draft,board:{...bd.data,nodes:bd.data.nodes.map(n=>({...n,text:"later"}))}}); bd.art="another"');
-  complete({ok:true,status:200,json:async()=>({artifact:{id:'test',version:3}})});
+  await new Promise(r=>setTimeout(r)); // its body built
+  complete({ok:true,status:200,json:async()=>({artifact:{id:'test',version:3},version:3})});
   await saving;
   assert.equal(run('bdLoad("test").base'),3); assert.equal(run('bdLoad("test").board.nodes[0].text'),'later');
   assert.equal(run('bd.art'),'another');
@@ -486,10 +528,10 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   await run('bdPaste')({name:'w',type:'image/png'});
   assert.equal(run('bd.data.nodes.length'),n,'nothing pasted on a board no longer shown');assert.equal(run('bd.draft'),null);
   restoreOverPage();
-  let picPosts=[],picSent=[],patched=[];
+  let picPosts=[],picSent=[],patched=[],overs=[];
   ctx.fetch=async(url,options={})=>{
-    if(options.method==='POST'){picPosts.push(options.body.get('base_version'));picSent=options.body.getAll('file').map(f=>f.name);
-      return jsonReply({artifact:{id:'test',version:4,versions:[...vs,{version:4,entry:'b.canvas',files:['b.canvas','images/p.png']}],comments:[{id:'c0',done_in:1},{id:'c2',done_in:2},{id:'c3',done_in:3}]}});}
+    if(options.method==='POST'){picPosts.push(options.body.get('base_version'));overs.push(options.body.get('over'));picSent=options.body.getAll('file').map(f=>f.name);
+      return jsonReply({artifact:{id:'test',version:4,versions:[...vs,{version:4,entry:'b.canvas',files:['b.canvas','images/p.png']}],comments:[{id:'c0',done_in:1},{id:'c2',done_in:2},{id:'c3',done_in:3}]},version:4});}
     if(options.method==='PATCH'){patched.push(url);return jsonReply({artifact:{id:'test',version:4,versions:vs}});}
     if(url==='/api/artifacts/test')return jsonReply({artifact:{id:'test',version:3,versions:vs}});
     if(url==='/files/test/1/b.canvas')return fileReply(restoredPic);
@@ -503,7 +545,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   button(modal(),'上書きして保存').onclick();await flush();await flush();await flush();
   assert.deepEqual(picPosts,['3'],'saved over the page');
   assert.deepEqual(picSent,['b.canvas','images/p.png'],'with the pictures of the version restored, over the page\'s of the same name');
-  assert.deepEqual(patched,[],'the comments done up to the page stay done');
+  assert.deepEqual(patched,[],'the comments done up to the page stay done');assert.deepEqual(overs,[null],'none saved over but the page');
   assert.equal(run('bd.draft'),null);
   // The newest board restored over the page: nothing newer to compare, said so (not a base gone), saved over it
   run('Object.assign(bd,{v:2,want:2,latest:3,newest:3,read:structuredClone(restoredPic),draft:null,past:[],next:[]});bdRestore()');
@@ -529,10 +571,10 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   button(modal(),'キャンセル').onclick();
   // A board put over the page since: its pictures of the same name win (as over any board), and a comment done in it
   // is opened again (those done up to the page stay done)
-  const v4=[...vs,{version:4,entry:'b.canvas',files:['b.canvas','images/p.png']}];picPosts=[];picSent=[];patched=[];
+  const v4=[...vs,{version:4,entry:'b.canvas',files:['b.canvas','images/p.png']}];picPosts=[];picSent=[];patched=[];overs=[];
   ctx.fetch=async(url,options={})=>{
-    if(options.method==='POST'){picPosts.push(options.body.get('base_version'));picSent=options.body.getAll('file').map(f=>f.name);
-      return jsonReply({artifact:{id:'test',version:5,versions:[...v4,{version:5,entry:'b.canvas',files:['b.canvas','images/p.png']}],comments:[{id:'c2',done_in:2},{id:'c3',done_in:3},{id:'c4',done_in:4}]}});}
+    if(options.method==='POST'){picPosts.push(options.body.get('base_version'));overs.push(options.body.get('over'));picSent=options.body.getAll('file').map(f=>f.name);
+      return jsonReply({artifact:{id:'test',version:5,versions:[...v4,{version:5,entry:'b.canvas',files:['b.canvas','images/p.png']}],comments:[{id:'c2',done_in:2},{id:'c3',done_in:3},{id:'c4',done_in:4}]},version:5});}
     if(options.method==='PATCH'){patched.push(url);return jsonReply({artifact:{id:'test',version:5,versions:v4}});}
     if(url==='/api/artifacts/test')return jsonReply({artifact:{id:'test',version:4,versions:v4}});
     if(url==='/files/test/1/b.canvas')return fileReply(restoredPic);
@@ -543,7 +585,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.match(flatten(modal()),/保存する間に新しい版が出ました/,'a board came over the page');
   button(modal(),'上書きして保存').onclick();await flush();await flush();await flush();
   assert.deepEqual(picPosts,['4']);assert.deepEqual(picSent,['b.canvas'],'the newer board\'s picture kept, the board once');
-  assert.equal(patched.length,1,'only the comment done after the page');assert.match(patched[0],/c4/);
+  assert.deepEqual(overs,['3'],'over the page: those done after it open again (c4), in the same write');assert.deepEqual(patched,[],'no PATCH');
   console.log('Board restored over a page: its pictures, compared with the board under it, kept when undone, thrown away to the page passed.');
 
   // A file node's other file opens in a tab (Markdown and boards as pages); one not in the version, or outside it, doesn't
@@ -614,7 +656,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.deepEqual(JSON.parse(await p1.fd.get('file').text()).nodes.map(n=>n.id),['n1','p',...put1.map(n=>n.id)],'the draft with the nodes');
   ctx.put=()=>{}; ctx.location={hash:'#test/v9'}; ctx.parseHash=()=>({id:'test',v:9});
   run('bd.name="old.canvas"');
-  run('bdPutDone')('test',{id:'test',version:10,versions:[]},p1);
+  run('bdPutDone')('test',{artifact:{id:'test',version:10,versions:[]},version:10},p1);
   assert.equal(run('bd.name'),'b.canvas','the name it was saved under (its draft\'s)');
   assert.equal(ctx.location.hash,'test','put from #id/v9: the address is the one saved');
   assert.equal(run('bd.draft'),null); assert.equal(saved.has('artitail.board.test'),false,'the draft went with it');
@@ -859,16 +901,17 @@ async function inkTests() {
   ctx.base = [S('a'), S('b')]; ctx.mine = [S('a'), S('b'), S('n')]; ctx.theirs = [S('a'), S('t')];
   let bodies = [];
   ctx.fetch = async (url, o = {}) => {
-    if (o.method === 'POST') { bodies.push([o.body.get('base_version'), await o.body.get('file').text()]); return bodies.length === 1 ? {ok:false, status:409} : {ok:true, status:200, json:async () => ({artifact:{id:'w', version:4}})}; }
+    if (o.method === 'POST') { bodies.push([o.body.get('base_version'), await o.body.get('file').text(), o.body.get('over')]); return bodies.length === 1 ? {ok:false, status:409} : {ok:true, status:200, json:async () => ({artifact:{id:'w', version:4}, version:4})}; }
     if (url === '/api/artifacts/w') return {ok:true, json:async () => ({artifact:{id:'w', version:3, versions:[{version:3, entry:'wb.ink'}]}})};
     return {ok:true, text:async () => run('inkText')(url === '/files/w/1/wb.ink' ? ctx.base : ctx.theirs)};
   };
   ctx.confirm = () => { throw Error('asked'); };
   const merged = await run('inkSave("w", "wb.ink", {base:1, strokes:null}, mine)');
-  assert.equal(merged.artifact.version, 4, 'the artifact saved');
+  assert.equal(merged.artifact.version, 4, 'the artifact saved'); assert.equal(merged.version, 4);
   same(merged.strokes.map(s => s.id), ['a', 't', 'n'], 'and its strokes');
   assert.equal(bodies[1][0], '3');
   same(run('inkRead')(bodies[1][1]).map(s => s.id), ['a', 't', 'n'], 'their delete of b and add of t, my add of n');
+  assert.equal(bodies[1][2], null, 'merged: nothing saved over (their comments done stay done)'); assert.ok(!saved.has('artitail.ink.w.save'), 'answered: nothing to send again');
   // A whiteboard drawn on where it is shown: 保存 only with something to save (a draft), 変更を捨てる throws it away; an
   // older version only looked at, この版から書く its strokes as the latest's draft
   const two = run('inkText')([S('a')]), page = new Element();
@@ -926,22 +969,49 @@ async function inkTests() {
   const painted = []; ctx.requestAnimationFrame = f => painted.push(f); page.replaceChildren();
   for (let i = 0; i < 2; i++) { ctx.shown = 'w/2/2'; await run('whiteboard')(W, {version:2, entry:'wb.ink'}); }
   assert.equal(painted.length, 2); ctx.requestAnimationFrame = () => {};
-  // The same stroke added on both sides is what I saved, the answer lost: no conflict, no version made twice
-  ctx.sentBefore = [S('a'), S('n')]; ctx.more = [S('a'), S('n'), S('o')];
-  same(run('inkMerge([sentBefore[0]], more, sentBefore)').map(s => s.id), ['a', 'n', 'o'], 'and what was drawn after it');
-  let posts = 0;
-  ctx.fetch = async (u, o = {}) => o.method === 'POST' ? (posts++, {ok:false, status:409}) : u === '/api/artifacts/w' ? {ok:true, json:async () => ({artifact:{id:'w', version:3, versions:[{version:3, entry:'wb.ink'}]}})}
-    : {ok:true, text:async () => run('inkText')(ctx.sentBefore)};
-  ctx.confirm = () => { throw Error('asked'); };
-  assert.equal((await run('inkSave("w", "wb.ink", {base:2, strokes:[sentBefore[0]]}, sentBefore)')).artifact.version, 3);
-  assert.equal(posts, 1, 'not sent again'); ctx.fetch = net; ctx.confirm = () => true;
+  // Saved with the answer lost: sent again with its key, it is the version it made, not another's (asked about, or
+  // merged into a second); drawn on since, that goes on from it. Overwritten only when said: then over, the comments
+  // done in the versions written over open again in the same write
+  {
+    let there, made = new Map(), posts = [], lost = false, asked = 0;
+    const A = () => ({id:'w', version:there.length, versions:there.map((_, i) => ({version:i + 1, entry:'wb.ink'}))});
+    ctx.fetch = async (u, o = {}) => {
+      if (o.method === 'POST') {
+        const key = o.headers['Idempotency-Key'], base = +o.body.get('base_version'), b = await o.body.get('file').text(), over = o.body.get('over'), sum = JSON.stringify([base, b, over]), was = made.get(key);
+        posts.push({key, base, over});
+        if (was) return was.sum === sum ? {ok:true, status:200, json:async () => ({artifact:A(), version:was.v})} : {ok:false, status:400, text:async () => 'reused'};
+        if (base !== there.length) return {ok:false, status:409, text:async () => 'behind'};
+        there.push(b); made.set(key, {sum, v:there.length});
+        if (lost) { lost = false; throw Error('offline'); }
+        return {ok:true, status:200, json:async () => ({artifact:A(), version:there.length})};
+      }
+      if (u === '/api/artifacts/w') return {ok:true, json:async () => ({artifact:A()})};
+      return {ok:true, text:async () => there[+u.split('/')[3] - 1]};
+    };
+    ctx.confirm = () => (asked++, true);
+    const T = ss => run('inkText')(ss), ids = ss => ss.map(s => s.id), save = (base, mine) => { ctx.mine = mine; return run(`inkSave("w", "wb.ink", {base:${base}, strokes:null}, mine)`); };
+    const begin = () => { there = [T([S('a')]), T([S('a')])]; made.clear(); posts = []; asked = 0; saved.delete('artitail.ink.w.save'); };
+    begin(); lost = true; await assert.rejects(save(2, [S('a'), S('n')]), /offline/); assert.ok(saved.has('artitail.ink.w.save'), 'kept to send again');
+    const got = await save(2, [S('a'), S('n')]);
+    assert.equal(got.version, 3); assert.equal(there.length, 3, 'one version'); assert.equal(new Set(posts.map(p => p.key)).size, 1, 'the same key'); assert.equal(asked, 0); assert.ok(!saved.has('artitail.ink.w.save'));
+    begin(); lost = true; await assert.rejects(save(2, [S('a'), S('n')])); const more = await save(2, [S('a'), S('n'), S('o')]);
+    same(ids(run('inkRead')(there[3])), ['a', 'n', 'o'], 'and what was drawn after it, on it'); assert.deepEqual(posts.map(p => p.base), [2, 2, 3]); assert.equal(more.version, 4); assert.equal(asked, 0);
+    // Merged with another's, the answer lost, drawn on since: what was sent is the version it made, and the strokes drawn since go on it
+    begin(); there.push(T([S('a'), S('t')])); lost = true; await assert.rejects(save(2, [S('a'), S('n')])); same(ids(run('inkRead')(there[3])), ['a', 't', 'n'], 'merged');
+    await save(2, [S('a'), S('n'), S('o')]); same(ids(run('inkRead')(there[4])), ['a', 't', 'n', 'o']); assert.equal(there.length, 5); assert.equal(asked, 0); assert.equal(posts.filter(p => p.over).length, 0, 'merged: nothing saved over');
+    // Touched on both sides: asked, and saved over theirs (over: the version the draft was made from), sent again as it was
+    begin(); there.push(T([S('a', 5)])); lost = true; await assert.rejects(save(2, [S('a', 9)])); await save(2, [S('a', 9)]);
+    assert.equal(asked, 1); assert.deepEqual(posts.map(p => [p.base, p.over]), [[2, null], [3, '2'], [3, '2']]); assert.equal(there.length, 4);
+    ctx.aiSt = {owner:false}; begin(); there.push(T([S('a', 5)])); await save(2, [S('a', 9)]); assert.equal(posts.at(-1).over, null, 'not the owner: none'); ctx.aiSt = {owner:true};
+  }
+  ctx.fetch = net; ctx.confirm = () => true;
   // Saved: the draft dropped only if it is the one sent (not one drawn on a whiteboard shown again meanwhile); shown
   // once, by put, and not pulled back to from another artifact looked at now
   const draw = n => { const pl = page.querySelector('.inkplane'); pl.listeners.pointerdown({button:0, pointerId:1, clientX:n, clientY:n, preventDefault(){}, target:pl});
     pl.listeners.pointermove({pointerId:1, clientX:n + 30, clientY:n, preventDefault(){}}); pl.listeners.pointerup({pointerId:1, clientX:n + 30, clientY:n, preventDefault(){}}); };
   let release, puts = [];
   const V3 = {artifact:{id:'w', version:3, versions:[...W.versions, {version:3, entry:'wb.ink'}]}};
-  Object.assign(ctx, {put: x => puts.push(x), inkSave: (id, name, from, mine) => new Promise(r => { release = x => r(x && {...x, strokes: x.strokes || mine}); })});
+  Object.assign(ctx, {put: x => puts.push(x), inkSave: (id, name, from, mine) => new Promise(r => { release = x => r(x && {...x, version: x.artifact.version, strokes: x.strokes || mine}); })});
   // Saved: drawn on still, the tools, view and undo as they were; the version's own refresh, come first, builds nothing
   saved.delete('artitail.ink.w'); ctx.shown = 'w/2/2'; ctx.location = {hash:'#w'}; page.replaceChildren();
   await run('whiteboard')(W, {version:2, entry:'wb.ink'});
@@ -1009,5 +1079,11 @@ async function inkTests() {
   for (let i = 0; i < 3; i++) await run('whiteboard')(W, {version:2, entry:'wb.ink'});
   assert.equal(live.size, 1, 'shown three times: the last one\'s keys alone');
   Object.assign(ctx, {addEventListener: ad, removeEventListener: rm});
+  // Another tab wrote this whiteboard's draft: looked at only here, said with 再読み込み, nothing written over it
+  await run('whiteboard')(W, {version:2, entry:'wb.ink'}); draw(10); const elsewhere = JSON.stringify({base:2, entry:'wb.ink', text:two}); saved.set('artitail.ink.w', elsewhere);
+  keys.storage({key:'artitail.ink.w'});
+  assert.ok(page.querySelector('.inkbar')?.children.some(b => b.textContent === '再読み込み'), 'said, with a reload'); assert.ok(bar()['保存'].disabled, 'not saved from here');
+  draw(30); assert.equal(saved.get('artitail.ink.w'), elsewhere, 'theirs not written over');
+  run('bdStale.clear()');
   console.log('Ink: read as the server reads it, bounded and drawn alike, merged by stroke, cut into pieces, handwriting edited into a new file, a whiteboard drawn on in place passed.');
 }

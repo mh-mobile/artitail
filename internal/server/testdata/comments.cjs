@@ -4,7 +4,8 @@ process.exitCode=1; // till the end is reached: an await never answered ends nod
 const elements=new Map(), pending=[];
 let poll;
 const $=k=>{if(!elements.has(k))elements.set(k,new Element());return elements.get(k)};
-const ctx=vm.createContext({$,el:(...a)=>{const e=new Element(...a);if(e.id)elements.set('#'+e.id,e);return e},t:(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),ago:s=>s,mmss:s=>s,cur:null,aiSt:{owner:true},document:{visibilityState:'visible'},setInterval:f=>{poll=f},AbortController,matchMedia:()=>({matches:false}),videoAt:()=>null,player:()=>null,navigator:{},fetch:(url,opts)=>new Promise(resolve=>pending.push({url,opts,resolve})),Set,console,aiFor:'',bd:null,idOf:s=>s.split('/')[0],bdNode:(b,id)=>b.nodes.find(n=>n.id===id),bdLine:(b,id)=>b.edges.find(e=>e.id===id),bdSpot:c=>c.node?'メモ「'+c.node+'」':'線',bdOnLatest:()=>ctx.bd.want===ctx.bd.latest});
+const ctx=vm.createContext({$,el:(...a)=>{const e=new Element(...a);if(e.id)elements.set('#'+e.id,e);return e},t:(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),ago:s=>s,mmss:s=>s,cur:null,aiSt:{owner:true},document:{visibilityState:'visible'},setInterval:f=>{poll=f},AbortController,matchMedia:()=>({matches:false}),videoAt:()=>null,player:()=>null,navigator:{},fetch:(url,opts)=>new Promise(resolve=>pending.push({url,opts,resolve})),Set,console,aiFor:'',bd:null,idOf:s=>s.split('/')[0],bdNode:(b,id)=>b.nodes.find(n=>n.id===id),bdLine:(b,id)=>b.edges.find(e=>e.id===id),bdSpot:c=>c.node?'メモ「'+c.node+'」':'線',bdOnLatest:()=>ctx.bd.want===ctx.bd.latest,bdNewID:()=>(++ids).toString(16).padStart(8,'0').padEnd(16,'0')});
+let ids=0;
 // What is typed and not sent, kept by the browser: 12-ask.js's part of it
 const store=new Map(), idb=new Map();
 ctx.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
@@ -71,7 +72,7 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  ctx.aiFor='b/2';evalJS('cmPicsShow()');assert.equal(strip(),'','not on another artifact');
  $('#cm-q').value=' ';pending.length=0;await evalJS('cmAdd()');assert.equal(pending.length,0,'nothing to send');
  ctx.aiFor='a/2';evalJS('cmPicsShow()');assert.equal(strip(),'p2,p3,p4,p5','kept for its own');
- let adding=evalJS('cmAdd()');let req=pending.pop();assert.deepEqual(JSON.parse(req.opts.body),{version:2,text:'',images:['p2','p3','p4','p5']});
+ let adding=evalJS('cmAdd()');let req=pending.pop();assert.deepEqual(JSON.parse(req.opts.body),{id:'00000001',version:2,text:'',images:['p2','p3','p4','p5']},'an id of 8');
  req.resolve({ok:false,status:500,text:async()=>'no'});await adding;assert.equal(strip(),'p2,p3,p4,p5','not sent: kept');
  $('#cm-pics').children[3].children[1].onclick();adding=evalJS('cmAdd()');req=pending.pop();
  ctx.files=[file('late')];await evalJS('cmPicAdd(files)');$('#cm-q').value='next';
@@ -118,14 +119,22 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  pending.length=0;adding=evalJS('cmAdd()');assert.deepEqual([JSON.parse(pending.at(-1).opts.body).version,JSON.parse(pending.at(-1).opts.body).at],[3,5]);await ok();await adding;
  ctx.cur=vs(2);ctx.aiFor='k/2';now=0;type('#cm-q','頭');now=30;pending.length=0;adding=evalJS('cmAdd()');assert.equal(JSON.parse(pending.at(-1).opts.body).at,0,'begun at the very start');await ok();await adding;
  ctx.aiFor='k/2';type('#cm-q','消えた版');ctx.cur={...vs(3),versions:[{version:3}]};ctx.aiFor='k/3';now=7;pending.length=0;adding=evalJS('cmAdd()');assert.deepEqual([JSON.parse(pending.at(-1).opts.body).version,JSON.parse(pending.at(-1).opts.body).at],[3,7],'its version deleted: what is shown');await ok();await adding;
- // Its answer lost: sent again only if it isn't there
- Object.assign(ctx,{videoAt:()=>null,player:()=>null,cur:{...vs(2),comments:[{id:'old',version:1,text:'直して',created:'2026-12-12'}]},aiFor:'k/2'});
- const lose=async()=>{pending.length=0;adding=evalJS('cmAdd()');await flush();pending.at(-1).resolve(Promise.reject(Error('offline')));await adding;}, retry=async cs=>{pending.length=0;adding=evalJS('cmAdd()');const q=pending.pop();assert.equal(q.opts.method,undefined,'asked first');q.resolve({ok:true,json:async()=>({artifact:{...ctx.cur,comments:cs}})});await settle();const posted=pending.filter(p=>p.opts.method==='POST');for(const p of posted)p.resolve({ok:true,json:async()=>({artifact:ctx.cur})});await adding;return posted.length};
- type('#cm-q','直して');await lose();assert.equal($('#cm-q').value,'直して');again();
- assert.equal(await retry([...ctx.cur.comments,{id:'new',version:2,text:'直して',created:'2026-12-13'}]),0,'there already');assert.equal($('#cm-q').value,'');assert.equal(evalJS('drafted("k","#cm-q")'),'');
- type('#cm-q','直して');await lose();assert.equal(await retry(ctx.cur.comments),1,'not there (the old one of the same words is another)');
- type('#cm-q','直して');await lose();type('#cm-q','');type('#cm-q','別');pending.length=0;adding=evalJS('cmAdd()');assert.equal(pending[0].opts.method,'POST','begun again: nothing to look for');await ok();await adding;
- type('#cm-q','直して');await lose();pending.length=0;adding=evalJS('cmAdd()');{const was=ctx.cur,q=pending.pop();ctx.cur={...vs(1),id:'other'};q.resolve({ok:true,json:async()=>({artifact:was})});await adding;assert.equal(pending.filter(p=>p.opts.method==='POST').length,0,'another opened meanwhile: not posted there');ctx.cur=was;}assert.equal(evalJS('drafted("k","#cm-q")'),'直して');assert.equal(await retry(ctx.cur.comments),1);
+ // Its answer lost: sent again with its id (the server makes it once); changed since and made already (409): sent as another
+ Object.assign(ctx,{videoAt:()=>null,player:()=>null,cur:{...vs(2),comments:[]},aiFor:'k/2'});
+ const send=async(answer)=>{pending.length=0;adding=evalJS('cmAdd()');await flush();const q=pending.at(-1),b=JSON.parse(q.opts.body);q.resolve(answer);await adding;return b;}, lost=Promise.reject(Error('offline')), made={ok:true,json:async()=>({artifact:ctx.cur})}, taken={ok:false,status:409,text:async()=>'used for another'};
+ lost.catch(()=>{});
+ type('#cm-q','直して');const first=await send(lost);assert.equal($('#cm-q').value,'直して');again();
+ assert.equal((await send(made)).id,first.id,'sent again: the same id');assert.equal($('#cm-q').value,'');assert.equal(evalJS('drafted("k","#cm-id")'),'','answered: let go');
+ type('#cm-q','直して');const two=await send(lost);type('#cm-q','');type('#cm-q','直して');assert.notEqual((await send(made)).id,two.id,'emptied, begun again: another comment');
+ type('#cm-q','直して');await send({ok:false,status:502,text:async()=>'bad gateway'});const kept=JSON.parse(evalJS('drafted("k","#cm-id")')).id;assert.equal((await send(made)).id,kept,'an error on the way: kept');
+ // Sent at 0:15, the answer lost, the video gone on: sent again about what it was then
+ now=15;Object.assign(ctx,{videoAt:()=>now,player:()=>({})});type('#cm-q','ここ');const at=await send(lost);now=40;ctx.bd=null;evalJS('draft("k","#cm-on","")');
+ {const b=await send(made);assert.deepEqual([b.id,b.at],[at.id,15]);}Object.assign(ctx,{videoAt:()=>null,player:()=>null});
+ // Changed after it was sent: refused for that id (it was made as it was), then sent once more as a new one
+ type('#cm-q','直して');const was=await send(lost);type('#cm-q','直してください');
+ pending.length=0;adding=evalJS('cmAdd()');await flush();{const q=pending.pop();assert.equal(JSON.parse(q.opts.body).id,was.id);q.resolve(taken);}await flush();await flush();
+ {const q=pending.pop(),b=JSON.parse(q.opts.body);assert.notEqual(b.id,was.id,'a new id');assert.equal(b.text,'直してください');q.resolve(made);}await adding;
+ assert.equal($('#cm-q').value,'');assert.equal(evalJS('drafted("k","#cm-id")'),'');assert.equal(pending.length,0,'once');
  // Longer than the server takes: kept whole, said, and not sent
  $('#ai').dataset.mode='cm';$('#cm-q').dataset={max:'1000'};type('#cm-q','😀'.repeat(1000));assert.equal($('#ai-long').hidden,true,'counted as the server does');
  type('#cm-q','あ'.repeat(1203));assert.equal($('#ai-long').hidden,false);assert.match($('#ai-long').textContent,/1203/);pending.length=0;await evalJS('cmAdd()');assert.equal(pending.length,0);assert.equal(evalJS('drafted("k","#cm-q")').length,1203);

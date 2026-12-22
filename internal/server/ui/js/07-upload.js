@@ -1,7 +1,9 @@
 // ==== Upload: new artifacts and versions (ask() here is the upload dialog, not AI に聞く) ====
 // Manual upload: "+" (on iPhone: files, photos) or a drop anywhere (Mac; folders too). The server checks names and paths.
 // The target of a new version is fixed when the dialog opens (keys can't change it meanwhile).
-let upFiles = [], upTarget = null, upPut = false, xhr = null;
+// upSent: one sent with no answer heard (or the server's error), sent again as it was (its Idempotency-Key, its body)
+// when nothing chosen is changed: the server makes it once
+let upFiles = [], upTarget = null, upPut = false, xhr = null, upSent = null;
 let upBack = null; // where closing the dialog without adding goes back to: the text pasted, still there
 // Enter that isn't the IME confirming a conversion (Safari sends that one after compositionend, as keyCode 229)
 const enter = e => e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
@@ -96,7 +98,7 @@ function ask(list, title, forV) {
   list = unique(list.filter(visible));
   if (!list.length) bdDropAt = null; // no dialog: a later + isn't a drop on the board
   if (!list.length) return void (n && alert(t("追加できるファイルがありません（. で始まる名前は送りません）"))); // else nothing at all would happen
-  upFiles = list; upBack = null;
+  upFiles = list; upBack = null; upSent = null;
   upTarget = forV || (cur && parseHash().id === cur.id ? { id: cur.id, title: cur.title } : null);
   $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
   upTags.set([]);
@@ -119,40 +121,48 @@ function ask(list, title, forV) {
 for (const r of ["#up-new", "#up-old", "#up-put"]) $(r).addEventListener("change", () => { $("#up-meta").hidden = !$("#up-new").checked; });
 function send() {
   if (xhr || !upFiles.length) return;
-  const putting = upPut && $("#up-put").checked, art = upTarget?.id;
-  if (putting && !bdCanPut(upFiles, art)) return void ($("#up-err").textContent = t("このボードにはもう置けません（新しい版が出たか、編集できない状態です）"));
-  const p = putting && bdPutForm(upFiles), fd = p ? p.fd : new FormData(); // put: the board, its draft and the files
-  if (!p) {
-    if (upTarget && $("#up-old").checked) fd.append("id", upTarget.id);
+  const putting = upPut && $("#up-put").checked, art = upTarget?.id, old = upTarget && $("#up-old").checked;
+  const sig = JSON.stringify([putting, old, $("#up-title").value.trim(), upTags.get(), $("#up-proj").value.trim()]), again = upSent?.sig === sig && upSent;
+  if (putting && !again && !bdCanPut(upFiles, art)) return void ($("#up-err").textContent = t("このボードにはもう置けません（新しい版が出たか、編集できない状態です）"));
+  const key = again ? again.key : bdNewID(), p = again ? again.p : putting && bdPutForm(upFiles), fd = again ? again.fd : p ? p.fd : new FormData(); // put: the board, its draft and the files
+  upSent = null;
+  if (!again && !p) {
+    if (old) fd.append("id", upTarget.id);
     else { fd.append("title", $("#up-title").value.trim()); fd.append("tags", upTags.get().join(",")); fd.append("project", $("#up-proj").value.trim()); }
     for (const { file, name } of upFiles) fd.append("file", file, name);
   }
   // XHR, not fetch: only it reports upload progress (iPhone videos are large)
   const x = xhr = new XMLHttpRequest();
   x.open("POST", "/api/artifacts");
+  x.setRequestHeader("Idempotency-Key", key);
   x.upload.onload = () => { x.sent = true; }; // all sent: the server may have saved it, closed or not
   x.upload.onprogress = e => { if (e.lengthComputable) { $("#up-bar").hidden = false; $("#up-bar").value = e.loaded / e.total; } };
-  const failed = why => { xhr = null; $("#up-err").textContent = why; $("#up-go").disabled = false; $("#up-bar").hidden = true; };
+  const failed = (why, unknown) => { xhr = null; if (unknown) upSent = { sig, key, fd, p }; $("#up-err").textContent = why; $("#up-go").disabled = false; $("#up-bar").hidden = true; };
   x.onload = () => {
-    if (x.closed) return void (x.status >= 200 && x.status < 300 && bdPutUnchanged(art, p) ? bdPutDone(art, JSON.parse(x.responseText).artifact, p) : fetchOne(art));
-    if (p && x.status === 409) { fetchOne(art); return failed(t("ほかの版が先に保存されたので、置いていません。最新の版でもう一度置いてください。")); }
-    if (x.status < 200 || x.status >= 300) return failed(t("追加できませんでした：") + (x.responseText.trim() || x.status));
+    const ok = x.status >= 200 && x.status < 300, why = !ok && (p && x.status === 409 ? t("ほかの版が先に保存されたので、置いていません。最新の版でもう一度置いてください。") : t("追加できませんでした：") + (x.responseText.trim() || x.status));
+    if (x.closed) return void (ok && bdPutUnchanged(art, p) ? bdPutDone(art, JSON.parse(x.responseText), p) : (fetchOne(art), why && alert(why))); // refused once closed: said
+    if (p && x.status === 409) fetchOne(art);
+    if (!ok) return failed(why, x.status >= 500);
     xhr = null; if (!upBack?.keep) upBack = null; // keep: a text not added with it
     $("#up").close();
-    const m = JSON.parse(x.responseText).artifact;
-    if (p) return bdPutDone(art, m, p);
+    const j = JSON.parse(x.responseText), m = j.artifact;
+    if (p) return bdPutDone(art, j, p);
     location.hash = m.id;
     put(m);
     follow(m);
     load();
   };
-  x.onerror = () => x.closed ? fetchOne(art) : failed(t("送れませんでした。Tailscale の接続を確認してください。"));
+  x.onerror = () => x.closed ? fetchOne(art) : failed(t("送れませんでした。Tailscale の接続を確認してください。"), true);
   $("#up-go").disabled = true;
   $("#up-err").textContent = "";
   x.send(fd);
 }
 $("#up-go").addEventListener("click", send);
-$("#up-no").addEventListener("click", () => $("#up").close());
+// One under way stops only if the owner says so (the server may have most of it): やめる, Esc, or the page closed
+const upLeave = () => { if (!xhr || confirm(t("送っている途中です。やめますか？"))) $("#up").close(); };
+$("#up-no").addEventListener("click", upLeave);
+onEsc($("#up"), upLeave);
+addEventListener("beforeunload", e => { if (xhr) { e.preventDefault(); e.returnValue = ""; } });
 for (const i of ["#up-title", "#up-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); send(); } });
 // Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
 $("#up").addEventListener("close", () => {

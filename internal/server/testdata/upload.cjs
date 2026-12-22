@@ -5,7 +5,9 @@ const els = {};
 const node = () => { const o = function () { return node(); }; o.showModal = () => { o.shown = true; };
   return new Proxy(o, { get: (t, k) => k in t ? t[k] : k === Symbol.toPrimitive ? () => '' : (t[k] = node()) }); };
 const $ = s => els[s] ||= node();
-const ctx = vm.createContext({ console, $, el: node, t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), addEventListener() {},
+const win = {}; let ids = 0;
+const ctx = vm.createContext({ console, $, el: node, t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), addEventListener: (k, f) => { win[k] = f; },
+  onEsc: (d, f) => { win.esc = f; }, bdNewID: () => 'key' + ++ids, confirm: () => true,
   FormData: class { append() {} }, location: { hash: '' }, proj: '', facets: null, canPut: false, bdCanPut: () => ctx.canPut, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
 const kind = fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const kind = .*$/m)[0];
 vm.runInContext(kind + ';var cur = null; function parseHash() { return { id: location.hash.slice(1).split("/")[0] }; }', ctx);
@@ -39,13 +41,13 @@ assert.equal(els['#up-put-l'].hidden, true, 'the board says no: not offered');
 // Put refused (409): nothing changes but what is said; the newer version is fetched
 ctx.canPut = true;
 ask(board, '#b');
-let fetched = '', sent = null, closed = false;
+let fetched = '', sent = null, closed = false, said = '';
 els['#up-put'].checked = true;
 els['#up'].close = () => { closed = true; };
 ctx.bdPutForm = () => ({ fd: 'form' });
 ctx.bdPutDone = () => { throw Error('not put'); };
 ctx.fetchOne = id => { fetched = id; };
-ctx.XMLHttpRequest = class { open() {} send(fd) { sent = fd; xhrs.push(this); } };
+ctx.XMLHttpRequest = class { open() {} setRequestHeader(k, v) { this[k] = v; } send(fd) { sent = fd; xhrs.push(this); } };
 ctx.XMLHttpRequest.prototype.upload = {};
 const xhrs = [];
 ctx.send();
@@ -62,7 +64,7 @@ assert.equal(xhrs.length, 1);
 // Closed after it was all sent: the server may have saved it, so its answer is still taken: put if the board wasn't
 // edited since, else (or refused) the artifact is read again
 const closedPut = (status, same) => {
-  ctx.canPut = true; ask(board, '#b'); els['#up-put'].checked = true; fetched = ''; let done = 0;
+  ctx.canPut = true; ask(board, '#b'); els['#up-put'].checked = true; fetched = ''; let done = 0; said = '';
   ctx.bdPutDone = () => { done++; }; ctx.bdPutUnchanged = () => same;
   ctx.send();
   const x = xhrs.at(-1); let aborted = false; x.abort = () => { aborted = true; }; x.upload.onload();
@@ -73,10 +75,32 @@ const closedPut = (status, same) => {
 };
 assert.deepEqual(closedPut(201, true), [1, ''], 'saved, the board as sent: put');
 assert.deepEqual(closedPut(201, false), [0, 'b'], 'saved, the board edited since: read again');
-assert.deepEqual(closedPut(409, true), [0, 'b'], 'refused: read again');
+ctx.alert = m => { said = m; };
+assert.deepEqual(closedPut(409, true), [0, 'b'], 'refused: read again'); assert.match(said, /置いていません/, 'and said, though closed');
+closedPut(413, true); assert.match(said, /追加できませんでした/); closedPut(201, true); assert.equal(said, '', 'saved: nothing said');
+ctx.alert = m => { throw Error('alert: ' + m); };
 ctx.canPut = true; ask(board, '#b'); els['#up-put'].checked = true; ctx.send();
 let stopped = false; xhrs.at(-1).abort = () => { stopped = true; }; upClose();
 assert.equal(stopped, true, 'closed while sending: stopped');
+// Its answer not heard (or the server's error): sent again as the same request, its Idempotency-Key and body; a new one
+// once something chosen is changed, or it was answered
+ctx.canPut = false; ask(null, ''); xhrs.length = 0;
+const go = () => { ctx.send(); return [xhrs.at(-1)['Idempotency-Key'], sent]; };
+const [k1, b1] = go(); xhrs.at(-1).onerror();
+assert.deepEqual(go(), [k1, b1], 'no answer: the same');
+Object.assign(xhrs.at(-1), { status: 502, responseText: 'bad gateway' }); xhrs.at(-1).onload();
+assert.deepEqual(go(), [k1, b1], 'the server\'s error: the same'); xhrs.at(-1).onerror();
+els['#up-title'].value = 'Another'; const [k2] = go(); assert.notEqual(k2, k1, 'retitled: another');
+Object.assign(xhrs.at(-1), { status: 413, responseText: 'too large' }); xhrs.at(-1).onload(); assert.notEqual(go()[0], k2, 'refused: another'); xhrs.at(-1).onerror();
+ctx.canPut = true; ask(board, '#b'); els['#up-put'].checked = true; xhrs.length = 0; ctx.send(); const putKey = xhrs[0]['Idempotency-Key']; xhrs[0].onerror();
+ctx.canPut = false; ctx.send(); assert.equal(xhrs.at(-1)['Idempotency-Key'], putKey, 'a put sent again as it was, though the board moved on (it may be what moved it)');
+// Under way, it is stopped only if the owner says so: やめる, Esc, the page closed
+let leaving = false; ctx.confirm = () => leaving; els['#up'].close = () => { closed = true; };
+closed = false; win.esc(); assert.equal(closed, false, 'asked, and kept on');
+let held = false; win.beforeunload({ preventDefault() { held = true; } }); assert.equal(held, true, 'the page closed: asked');
+leaving = true; win.esc(); assert.equal(closed, true, 'said to stop');
+xhrs.at(-1).onerror(); leaving = false; closed = false; win.esc(); assert.equal(closed, true, 'nothing under way: closed at once');
+held = false; win.beforeunload({ preventDefault() { held = true; } }); assert.equal(held, false); ctx.confirm = () => true;
 // A text pasted, then the dialog left without adding it: back where it was pasted. Added: not
 let back = 0;
 for (const [status, want, keep] of [[0, 1], [200, 0], [200, 1, true]]) { // keep: a file was added, not the text
