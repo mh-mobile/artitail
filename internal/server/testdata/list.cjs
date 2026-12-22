@@ -126,6 +126,9 @@ const flat = e => [e.textContent || '', ...(e.kids || []).flatMap(flat)].join(' 
   const last = run('lead')(row('r599'));
   assert.equal(run('lead')(row('r599')), last, 'one drawn lately is kept');
   assert.notEqual(run('lead')(row('r0')), first, 'one let go is made anew');
+  // A board's row written before the list brought the picture it leads with (fetchOne knew the version first): drawn with it then
+  const bare = run('lead')({ ...row('bo2', 2), entry: 'b.canvas' }), pic = run('lead')({ ...row('bo2', 2), entry: 'b.canvas', image: 'a.png' });
+  assert.notEqual(pic, bare); assert.match(pic.kids[0].src, /thumb\?v=2/);
   // A board's row, written here, leads with the first picture it shows (store.LeadImage), not its first by name
   const leadOf = m => run('brief')({ versions: [{}], ...m }).image, m = { id: 'bo', version: 2, entry: 'b.canvas', files: ['b.canvas', 'a.png', 'Z.png'] };
   ctx.bd = { art: 'bo', v: 2, read: { nodes: [{ id: 't', type: 'text' }, { id: 'g', type: 'group', background: './z.png' }, { id: 'f', type: 'file', file: 'a.png' }] } };

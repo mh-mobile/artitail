@@ -250,10 +250,12 @@ const fileURL =(id, version, f) => `${filesURL}/${id}/v${version}/${f.split("/")
 // Leading visual: an image file in the artifact (e.g. a poster), else the video's first frame, else the page as
 // drawn on the Mac (thumb.go), else a kind capsule.
 // Reuse leading visuals across refreshes: recreating a <video> thumbnail makes iOS reload it and sometimes paint nothing.
-// The newest asked for last: past what the list holds (500 at least), the oldest are let go
+// The newest asked for last: past what the list holds (500 at least), the oldest are let go. By the image too: a board's
+// row written here (fetchOne) before the list brought the picture it leads with has none
 const leads = new Map(), failedLeads = new Set(), leadTries = new Map();
+const leadKey = a => a.id + "/" + a.version + (a.image ? "/" + a.image : "");
 function lead(a) {
-  const key = a.id + "/" + a.version, l = leads.get(key) ?? makeLead(a);
+  const key = leadKey(a), l = leads.get(key) ?? makeLead(a);
   leads.delete(key);
   leads.set(key, l);
   for (const k of leads.keys()) { if (leads.size <= Math.max(500, items.length)) break; leads.delete(k); leadTries.delete(k); }
@@ -264,7 +266,7 @@ function makeLead(a) {
   // Neither drew (offline, say): made again after the next list read (back online), not at every render (a keystroke);
   // twice at most, as a broken file never draws
   const forget = () => {
-    const k = a.id + "/" + a.version, n = (leadTries.get(k) || 0) + 1;
+    const k = leadKey(a), n = (leadTries.get(k) || 0) + 1;
     leadTries.set(k, n);
     if (n <= 2) failedLeads.add(k);
   };
@@ -291,7 +293,7 @@ function makeLead(a) {
   }
   if (kind(a.entry) === "HTML") {
     const box = el("div", { className: "lead" }), img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=4`, alt: "", loading: "lazy" });
-    img.onerror = () => { const c = capsule("HTML"); leads.set(a.id + "/" + a.version, c); box.replaceWith(c); }; // none (no qlmanage on the server, a page it couldn't draw): the icon, also when the list is drawn again
+    img.onerror = () => { const c = capsule("HTML"); leads.set(leadKey(a), c); box.replaceWith(c); }; // none (no qlmanage on the server, a page it couldn't draw): the icon, also when the list is drawn again
     box.append(img);
     return box;
   }
