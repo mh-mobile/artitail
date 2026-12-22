@@ -1216,12 +1216,12 @@ function bdBars() {
   if (k2 !== bd.k2) { bd.k2 = k2; bd.tools.replaceChildren(...tools); }
 }
 
-// Keys while a board is shown (not while writing anywhere, nor over a dialog): + − 0 zoom (⇧1 all, ⇧2 the nodes
-// selected), Delete deletes the node (nodes) selected, ↩ writes it, Esc lets it go, the arrows move it (⇧: 10),
-// ⌘Z undoes (⌘⇧Z, ⌘Y: again), ⌘S saves, ⌘D duplicates, ⌘G groups, ⌘A selects all, Tab adds the next note (as
-// it does while one is written)
+// Keys while a board is shown (not while writing anywhere, nor over a dialog, nor one taken already: the Esc that
+// closed a dialog, onEsc): + − 0 zoom (⇧1 all, ⇧2 the nodes selected), Delete deletes the node (nodes) selected, ↩
+// writes it, Esc lets it go, the arrows move it (⇧: 10), ⌘Z undoes (⌘⇧Z, ⌘Y: again), ⌘S saves, ⌘D duplicates, ⌘G
+// groups, ⌘A selects all, Tab adds the next note (as it does while one is written)
 addEventListener("keydown", e => {
-  if (!bd?.box.isConnected || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
+  if (!bd?.box.isConnected || e.defaultPrevented || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
   if (bd.rewire) { e.preventDefault(); if (e.key === "Escape") bdCancelReconnect(); return; }
   const mid = [bd.box.clientWidth / 2, bd.box.clientHeight / 2], mod = e.metaKey || e.ctrlKey;
   const at = document.activeElement, here = at === document.body || bd.box.contains(at); // not a button elsewhere (AI に聞く)

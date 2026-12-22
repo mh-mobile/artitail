@@ -52,3 +52,17 @@ for (const opens of [false, true]) {
 
 ctx.bd = { box: { isConnected: true }, many: new Set(), rewire: {} };
 assert.equal(esc(), 0, 'a line being joined again on a board: kept');
+
+// An Esc that closes a dialog (onEsc) is the dialog's: 全画面 and a board's selection stay (the window hears it after)
+const brd = line('14-board.js', /^addEventListener\("keydown", e => \{\n  if \(!bd\?\.box\.isConnected[^]*?^\}\);$/m);
+vm.runInContext(js('01-shared.js').match(/^function onEsc[^]*?^}$/m)[0] + brd, ctx);
+const dl = { on: [], addEventListener(k, f) { if (k === 'keydown') this.on.push(f); } };
+let unsel = 0;
+ctx.onEsc(dl, () => { top = ''; });
+Object.assign(ctx, { bdEditable: () => true, bdSelect: () => { unsel++; }, bdFit() {} });
+ctx.bd = { box: { isConnected: true, contains: () => false }, search: { panel: { contains: () => false } }, many: new Set(), sel: 'n', past: [], next: [], at: new Map() };
+cls.add('full'); top = 'dialog[open]:modal';
+esc({}, dl.on);
+assert.deepEqual([top, cls.has('full'), unsel], ['', true, 0], 'the dialog closed, nothing else');
+esc(); assert.deepEqual([cls.has('full'), unsel], [false, 0], 'the next one ends 全画面');
+esc(); assert.equal(unsel, 1, 'and the next lets the node go');

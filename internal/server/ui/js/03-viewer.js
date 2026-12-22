@@ -236,7 +236,7 @@ $("#full").addEventListener("click", e => {
   full(true);
 });
 $("#unfull").addEventListener("click", () => full(false));
-addEventListener("keydown", e => { if (e.key === "Escape" && document.body.classList.contains("full") && !$("dialog[open]:modal")) { e.preventDefault(); full(false); } });
+addEventListener("keydown", e => { if (e.key === "Escape" && !e.defaultPrevented && document.body.classList.contains("full") && !$("dialog[open]:modal")) { e.preventDefault(); full(false); } });
 addEventListener("hashchange", () => full(false));
 // A select as wide as its choice, not its longest item (前の版との差分… took the row's room)
 let measure;
