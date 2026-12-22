@@ -1,5 +1,6 @@
 #!/bin/bash
-# scripts/release.sh 1.2.3 : gate, then tag v1.2.3, update the Homebrew tap, upgrade and restart the service, check it's live.
+# scripts/release.sh 1.2.3 : gate, back up the data, then tag v1.2.3, update the Homebrew tap, upgrade and restart the
+# service, check it's live. ARTITAIL_BACKUPS is where the backups go (by default ~/Library/Application Support/artitail-backups).
 # The gate runs on a clean export of HEAD (what the tag's tarball holds), so an untracked file can't make it pass.
 # ARTITAIL_URL (e.g. https://artitail.<tailnet>.ts.net) is the live app; by default it is found with `tailscale status`.
 set -eo pipefail
@@ -18,6 +19,7 @@ git archive HEAD | tar -x -C "$SRC"
   [ -z "$(gofmt -l .)" ] || { echo "gofmt"; exit 1; }
   go vet ./...
   command -v ffmpeg >/dev/null || { echo "ffmpeg is missing: its tests would be skipped"; exit 1; }
+  command -v node >/dev/null || { echo "node is missing: the page's tests would be skipped"; exit 1; }
   go test -race -count=1 ./... > "$LOG/test.log" 2>&1 || { echo "tests failed: $LOG/test.log"; exit 1; }
   GOVULN=$(command -v govulncheck || echo "$(go env GOPATH)/bin/govulncheck")
   "$GOVULN" ./... > "$LOG/vuln.log" 2>&1 || { echo "govulncheck: $LOG/vuln.log"; exit 1; }
@@ -25,6 +27,17 @@ git archive HEAD | tar -x -C "$SRC"
 rm -rf "$SRC"
 echo "gate: ok"
 [ -z "$GATE_ONLY" ] || exit 0 # GATE_ONLY=1: check without releasing
+
+# A backup of every artifact, by the version installed (it reads the data the service holds, beside it), before
+# anything is published or restarted: without one, no release. The newest 5 are kept
+BACKUPS=${ARTITAIL_BACKUPS:-$HOME/Library/Application Support/artitail-backups}
+BIN=$(brew --prefix)/opt/artitail/bin/artitail
+[ -x "$BIN" ] || { echo "no artitail installed at $BIN"; exit 1; }
+mkdir -p "$BACKUPS"
+ZIP="$BACKUPS/artitail-$("$BIN" -version | cut -d' ' -f2)-$(date +%Y%m%d-%H%M%S).zip"
+"$BIN" -export "$ZIP" > "$LOG/export.log" 2>&1 && ! grep -q '^0 artifacts' "$LOG/export.log" || { rm -f "$ZIP"; echo "no backup (none, or of nothing): $LOG/export.log"; exit 1; }
+ls -t "$BACKUPS"/artitail-*.zip | tail -n +6 | while IFS= read -r f; do rm -f -- "$f"; done
+echo "backup: $ZIP"
 
 if [ -z "$ARTITAIL_URL" ]; then
   SUFFIX=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["MagicDNSSuffix"])')
