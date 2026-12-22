@@ -282,6 +282,8 @@ func (p *tab) key(key string, code int) {
 	}
 }
 
+func jsString(s string) string { b, _ := json.Marshal(s); return string(b) }
+
 func (p *tab) typeText(s string) { p.t.Helper(); p.do("Input.insertText", map[string]any{"text": s}) }
 
 func (p *tab) said() []string {
@@ -429,6 +431,44 @@ func TestPageInBrowser(t *testing.T) {
 		p.waitFor(`!$("#cm-q").value && document.querySelectorAll("#cm-log .cmt").length === 1`)
 		if got, _ := s.Store.Get(m.ID); len(got.Comments) != 1 {
 			t.Errorf("%d comments", len(got.Comments))
+		}
+	})
+
+	// ソース and back: the board as it was (undo, selection, where it was looked at); the whiteboard's too. Another tab
+	// wrote the draft meanwhile: told as it comes back
+	t.Run("SourceKeepsTheEditor", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "board"}, map[string]string{"board.canvas": board})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(boardReady)
+		addNote(p, "two")
+		p.eval(`bdSelect("n1"); bdZoom(10, 10, 1.25); window.was = [bd.box, bd.past.length, bd.view.k]`)
+		p.eval(`$("#src").click()`)
+		p.waitFor(`$("#body iframe")?.src.includes("?source")`)
+		p.eval(`$("#src").click()`)
+		p.waitFor(`bd.box.isConnected`)
+		if !p.is(`bd.box === was[0] && bd.past.length === was[1] && bd.past.length > 0 && bd.view.k === was[2] && bd.sel === "n1" && $("#full").href.includes("?render")`) {
+			t.Errorf("built anew: %v", p.eval(`JSON.stringify([bd.box === was[0], bd.past.length, was[1], bd.view.k, was[2], bd.sel])`))
+		}
+		q := b.open(t, s.url+"/#"+m.ID)
+		q.waitFor(boardReady)
+		q.eval(`$("#src").click()`)
+		q.waitFor(`$("#body iframe")`)
+		p.eval(`bdSelect(null)`)
+		addNote(p, "three")
+		q.eval(`$("#src").click()`)
+		q.waitFor(`bd.box.isConnected && document.querySelector(".board .bar").textContent.includes(t("別のタブでこの下書きが変わりました。このタブでは編集できません。"))`)
+
+		w := pub(t, s.curl, map[string]string{"title": "ink"}, map[string]string{"whiteboard.ink": `{"ink":1,"strokes":[]}`})
+		p.eval(`location.hash = ` + jsString(w.ID))
+		p.waitFor(`inkOn?.id === ` + jsString(w.ID) + ` && inkOn.box.isConnected && inkOn.save`)
+		p.eval(`inkOn.p.P.tool = "eraser"; window.was = [inkOn.box, inkOn.p.P]`)
+		p.eval(`$("#src").click()`)
+		p.waitFor(`$("#body iframe")?.src.includes("?source")`)
+		p.eval(`$("#src").click()`)
+		p.waitFor(`inkOn.box.isConnected`)
+		if !p.is(`inkOn.box === was[0] && inkOn.p.P === was[1] && inkOn.p.P.tool === "eraser"`) {
+			t.Error("the whiteboard was built anew")
 		}
 	})
 

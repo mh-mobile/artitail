@@ -2,9 +2,8 @@
 $("#ver").addEventListener("change", e => {
   const a = cur;
   if (!a) return;
-  if (e.target.value === "diff") { e.target.value = String(shownV(a)); openDiff(); return; } // still the one shown
-  if (+e.target.value === a.version && upTo(a) !== a.version) return toNewest(); // the address is that of the latest already
-  location.hash = a.id + (+e.target.value === bdHome(a) ? "" : "/v" + e.target.value); // bdHome: the latest, unless a board's draft waits
+  if (e.target.value === "diff") { e.target.value = String(viewNow(a).on); openDiff(); return; } // still the one shown
+  viewGo(a, +e.target.value);
 });
 // With several versions, deleting the one shown is the default; all of them is the other choice.
 // What to delete is fixed when the dialog opens.
@@ -12,8 +11,8 @@ let rmTarget = null;
 $("#del").addEventListener("click", () => {
   const a = cur;
   if (!a) return;
-  const v = a.versions.length > 1 ? +$("#ver").value || a.version : 0;
-  rmTarget = { id: a.id, v, latest: upTo(a) }; // the server refuses deleting it all if a newer version came (than the one shown)
+  const vs = viewNow(a), v = a.versions.length > 1 ? vs.on : 0;
+  rmTarget = { id: a.id, v, latest: viewUpTo(a, vs) }; // the server refuses deleting it all if a newer version came (than the one shown)
   $("#rm-what").textContent = t("「{0}」", a.title);
   $("#rm-mode").hidden = !v;
   $("#rm-one-t").textContent = t("この版（v{0}）だけ", v);

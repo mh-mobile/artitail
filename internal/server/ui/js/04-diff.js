@@ -36,7 +36,7 @@ function diffView(ops) {
 }
 const STATUS = { changed: "変更", added: "新規", removed: "なくなった" };
 async function openDiff() {
-  const a = cur, ver = a && a.versions.find(x => x.version === shownV(a)); // the one shown
+  const a = cur, ver = a && a.versions.find(x => x.version === viewNow(a).on); // the one on the screen
   if (!ver) return;
   $("#df-what").textContent = t("読み込み中…");
   $("#df-list").replaceChildren();

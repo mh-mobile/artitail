@@ -78,12 +78,13 @@ function bdRetryStorage() {
 addEventListener("beforeunload", e => {
   if ([...bdUnstored.values()].some(d => d != null)) { e.preventDefault(); e.returnValue = ""; }
 });
-// Another tab wrote the draft (or save) of the board or whiteboard shown here: this one writes it no more, which would
-// put its own over that, and says so (a reload goes on from there). By id, kept till then (inkStore writes none of it)
+// Another tab wrote the draft (or save) of the board or whiteboard shown here (or kept as its source is: parked): this
+// one writes it no more, which would put its own over that, and says so (a reload goes on from there). By id, kept till
+// then (inkStore writes none of it)
 const bdStale = new Set(), bdOf = key => /^artitail\.(?:board|ink)\.([^.]+)/.exec(key || "")?.[1];
 addEventListener("storage", e => {
-  const id = bdOf(e.key), ink = inkOn?.box.isConnected && inkOn.id === id;
-  if (!id || bdStale.has(id) || !(ink ? inkOn.stale : bd?.box.isConnected && bd.art === id)) return; // a whiteboard only looked at: nothing to stop
+  const id = bdOf(e.key), here = box => box.isConnected || box === parked?.box, ink = inkOn?.id === id && here(inkOn.box);
+  if (!id || bdStale.has(id) || !(ink ? inkOn.stale : bd?.art === id && here(bd.box))) return; // a whiteboard only looked at: nothing to stop
   bdStale.add(id);
   if (ink) inkOn.stale();
   else if (bd.writing || bd.drag || bd.rewire) { bd.later = true; bdBars(); } // drawn once it's done
