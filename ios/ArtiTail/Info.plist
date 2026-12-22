@@ -43,6 +43,12 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>ページが写真やビデオを撮るときに使います。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>ページが音を録るときに使います。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>ページの画像を写真に保存するときに使います。</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

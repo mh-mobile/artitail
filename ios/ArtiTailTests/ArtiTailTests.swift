@@ -2544,6 +2544,18 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(box.inset.trailing >= 80 && box.size.width == w.bounds.width - box.inset.trailing, "fitted beside it")
 }
 
+/// What a page may ask for (a photo taken, sound recorded, an image saved) is said, in both languages: without it iOS
+/// stops the app
+@Test func pagesMayAskForTheCameraMicrophoneAndPhotos() throws {
+    let en = try #require(Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)))
+    for k in ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSPhotoLibraryAddUsageDescription"] {
+        let ja = Bundle.main.object(forInfoDictionaryKey: k) as? String
+        #expect(ja?.isEmpty == false, "\(k)")
+        let said = en.localizedString(forKey: k, value: nil, table: "InfoPlist")
+        #expect(said != k && said != ja, "\(k) in English")
+    }
+}
+
 /// Text another app shares, however it made the item: as an object, as an archived one (Safari's selection), as bytes
 @Test @MainActor func sharedTextIsRead() async throws {
     let id = UTType.plainText.identifier
