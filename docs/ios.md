@@ -77,7 +77,7 @@ The home screen widget **Recent artifacts** (small, medium, large) shows the new
 
 While the app is open on the owner's iPhone, a version published (on the Mac, by an agent, on another phone) appears at once: the list and the artifact open are read again. The owner's iPhone is told of each new artifact and new version (not of what it published itself), through Apple's push service.
 
-- Apple is given only the artifact's id, the version and "New artifact" or "New version". The phone reads the title and the thumbnail over the tailnet before the notification shows (with Tailscale off it shows without them), and tapping it opens the artifact.
+- Apple is given only the artifact's id, the version and "New artifact" or "New version". The phone reads the title and the thumbnail over the tailnet before the notification shows (with Tailscale off it shows without them), and tapping it opens the artifact. It goes from the Notification Center once that version is read (on another device: as the app is next opened), or the artifact is marked done or deleted from the app.
 - To turn them on, make an APNs key on the Apple developer site (Keys → Apple Push Notifications service), put the `AuthKey_<key id>.p8` it gives you in the state folder (`-state`: `~/Library/Application Support/artitail` on a Mac, `~/.config/artitail` on Linux; `chmod 600`) and restart the service. The app asks once whether to allow notifications. A key that can’t be read turns only notifications off (the log says why). The app’s Settings shows オン (On) only when this Mac does tell the phone.
 - With no key nothing is sent (the dev server never sends).
 - The server must be ArtiTail 0.81.0 or later: the app sends its bundle id when it registers, and an older server refuses that registration.

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import UserNotifications
 
 /// Everything the screens read about one server: the list, the artifacts opened, the owner's colors.
 @MainActor @Observable final class Library {
@@ -162,6 +163,7 @@ import UIKit
             }
         }
         refreshes += 1
+        await unnotify(Dictionary(rows.filter { $0.unread != true }.map { ($0.id, $0.version) }) { max($0, $1) }) // read elsewhere too
         if pushOn == nil, let t = pushToken { await registerPush(t) } // not reached the last time
         if let a = try? await api.askStatus() { ask = a }
     }
@@ -251,6 +253,7 @@ import UIKit
         do { try await api.seen(id, version: version) } catch { seenHere[id] = nil; return } // tried again when shown again
         unread.remove(id)
         if let i = rows.firstIndex(where: { $0.id == id }) { rows[i] = readHere(rows[i]) }
+        await unnotify([id: version])
     }
 
     /// A row read or unread, as the owner asks from the list. Unread, the artifact shown beside it stays so (it's
@@ -259,6 +262,22 @@ import UIKit
         try await api.seen(row.id, version: row.version, unread: !read)
         if read { seenHere[row.id] = row.version; unread.remove(row.id) } else { seenHere[row.id] = nil }
         if let i = rows.firstIndex(where: { $0.id == row.id }) { rows[i].unread = read ? nil : true }
+        if read { await unnotify([row.id: row.version]) }
+    }
+
+    /// The notifications of what is read, done or deleted now (by artifact, the version up to which), off the
+    /// Notification Center. The owner's: no one else is told
+    private func unnotify(_ seen: [String: Int]) async {
+        guard isOwner, !seen.isEmpty else { return }
+        let c = UNUserNotificationCenter.current()
+        let ids = await c.deliveredNotifications().filter { Self.told($0.request.content.userInfo, of: seen) }.map(\.request.identifier)
+        if !ids.isEmpty { c.removeDeliveredNotifications(withIdentifiers: ids) }
+    }
+
+    /// Whether a notification (the Mac's: the artifact's id and the version) told of one of seen
+    nonisolated static func told(_ info: [AnyHashable: Any], of seen: [String: Int]) -> Bool {
+        guard let id = info["id"] as? String, let up = seen[id] else { return false }
+        return info["v"] as? Int ?? 0 <= up
     }
 
     private func readHere(_ r: Row) -> Row {
@@ -282,6 +301,7 @@ import UIKit
     /// refresh false: the list read again later, by the caller (the cards, when closed)
     func markDone(_ id: String, latest: Int, done: Bool, refresh: Bool = true) async throws {
         try await change(id) { try await api.markDone(id, latest: latest, done: done) }
+        if done { await unnotify([id: latest]) }
         if refresh { await self.refresh() }
     }
 
@@ -649,6 +669,7 @@ import UIKit
         turn[id, default: 0] += 1
         details[id] = nil
         rows.removeAll { $0.id == id }
+        await unnotify([id: .max])
         await refresh()
     }
 

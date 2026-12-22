@@ -610,6 +610,15 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     #expect(Set(again.drafts.keys) == ["d", "e"] && Set(again.unsent.keys) == ["d", "e"])
 }
 
+/// A notification goes once what it told of is read, done or deleted (up to the version said): not one of a newer
+/// version, nor another artifact's
+@Test func notificationsOfWhatIsSeen() {
+    let seen = ["a": 2, "d": Int.max]
+    let cases: [([AnyHashable: Any], Bool)] = [(["id": "a", "v": 1], true), (["id": "a", "v": NSNumber(value: 2)], true), (["id": "a", "v": 3], false),
+                                                (["id": "b", "v": 1], false), (["id": "d", "v": 9], true), (["id": "a"], true), ([:], false)]
+    for (info, gone) in cases { #expect(Library.told(info, of: seen) == gone, "\(info)") }
+}
+
 /// Settings' commands name this ArtiTail's /mcp, from its address (a path or a slash typed with it dropped)
 @Test func agentCommandsNameTheServer() {
     for u in ["https://artitail.example.ts.net", "https://artitail.example.ts.net/", "https://artitail.example.ts.net/#x", "http://h:8080/a"] {
