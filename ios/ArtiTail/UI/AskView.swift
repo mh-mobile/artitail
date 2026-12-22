@@ -5,24 +5,16 @@ import SwiftUI
 @MainActor @Observable final class Playhead {
     @ObservationIgnored weak var player: AVPlayer?
     @ObservationIgnored var aside = false // the player is another video's than the version's entry, which a moment is of
-    var version = 0 // whose player it is; 0: let go
     var asked = false // a comment or a question about it is being written: it stays, whatever it does
 
-    /// The version playing, or paused part way, when the latest is another: it plays on, the newer said beside it
-    func held(in a: Artifact) -> Int? {
-        guard version > 0, version < a.version, a.versions.contains(where: { $0.version == version }), let p = player else { return nil }
-        if asked { return version }
-        if p.currentItem?.status == .failed, !offline(p.currentItem?.error) { return nil } // it can't be played: the newer one may
+    /// It plays, or is paused part way, or is being commented on: the version drawn stays as a newer one comes, which is
+    /// said beside it (ViewState.shown)
+    var holding: Bool {
+        guard let p = player else { return false }
+        if asked { return true }
+        if p.currentItem?.status == .failed, !offline(p.currentItem?.error) { return false } // it can't be played: the newer one may
         let at = p.currentTime().seconds, end = p.currentItem?.duration.seconds ?? .nan
-        return p.timeControlStatus != .paused || at > 1 && !(at >= end - 0.5) ? version : nil
-    }
-
-    /// A version picked (a link, the menu; nil: the latest, which follows new ones), shown from now on: the player's,
-    /// also when it is shown already, which no change of the version shown says (a newer one would stop it). The
-    /// version to pin (nil: the latest)
-    func pick(_ v: Int?, home: Int) -> Int? {
-        version = v ?? home
-        return v == home ? nil : v
+        return p.timeControlStatus != .paused || at > 1 && !(at >= end - 0.5)
     }
 
     var seconds: Double? {

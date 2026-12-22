@@ -8,8 +8,10 @@ struct ArtifactView: View {
     @Environment(\.openURL) private var openURL
     let id: String
     @Binding var place: Place? // where a link led (here, once it's this one's): its version, and its file over it
+    var covered = false // the digest's cards over it (the list's, beside it unfolded): not looked at
     let select: (String?) -> Void // another artifact (a related one), or none (this one deleted)
-    @State private var version: Int? // nil: the latest, which follows new versions
+    var upTo: (Int) -> Void = { _ in } // what 完了 here is up to, as it changes (the digest's card, under its page)
+    @State private var view = ViewState() // the version shown, and why
     @State private var showComments = false
     @State private var deleting: Deleting? // what the dialog asks about, as it was when it opened
     @State private var editing = false
@@ -26,27 +28,28 @@ struct ArtifactView: View {
 
     var body: some View {
         Group {
-            if let a = library.details[id], let files = library.filesURL, let ver = a.at(version ?? playhead.held(in: a) ?? home(a)) {
+            if let a = library.details[id], let files = library.filesURL, case let s = shown(a), let ver = a.at(s.version) {
                 // The description over the page, as a bar the page scrolls under
-                Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick, open: lead) { version = nil }
+                Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick, open: lead) { newest(a) }
                     .environment(\.openURL, OpenURLAction { u in // a board's link to another artifact: as a page's
                         guard let other = Row.led(u, from: a.id, files: files, app: library.api.base) else { return .systemAction }
                         lead(other)
                         return .handled
                     })
-                    .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, newest: behind(a, ver) ? { playhead.version = 0 } : nil, select: select) } }
-                    .onChange(of: ver.version, initial: true) { _, v in playhead.version = v }
+                    .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, newest: s.why == .playing ? { newest(a) } : nil, select: select) } }
+                    .onChange(of: ver.version, initial: true) { _, v in view.drew(v) }
+                    .onChange(of: view.upTo(s, latest: a.version), initial: true) { _, v in upTo(v) }
                     .onChange(of: place, initial: true) { _, p in if let p, p.id == id { place = nil; go(p) } }
                     .sheet(item: $opened) { OpenedFileSheet(file: $0) }
                     .onChange(of: showComments || asking) { _, on in playhead.asked = on }
                     .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
-                    // the latest, shown: read. Not while the app isn't looked at (a video playing, locked): the
-                    // 30 s refresh brings a new version in
-                    .task(id: "\(a.id)/\(ver.version)/\(library.unread.contains(a.id))/\(phase == .active)") {
-                        if phase == .active && ver.version == a.version { await library.seen(a.id, version: ver.version) }
+                    // the latest, shown: read. Not while it isn't looked at (a video playing, locked, the digest over
+                    // it): the 30 s refresh brings a new version in
+                    .task(id: "\(a.id)/\(ver.version)/\(library.unread.contains(a.id))/\(looked)") {
+                        if let v = ViewState.read(ver.version, latest: a.version, looked: looked) { await library.seen(a.id, version: v) }
                     }
                 .navigationSubtitle(subtitle(a, ver)) // under the title, as Mail's: the page gets the rest
-                .toolbar { toolbar(a, ver) }
+                .toolbar { toolbar(a, ver, s) }
                 .toolbar(full ? .hidden : .automatic, for: .navigationBar)
                 .statusBarHidden(full)
                 .persistentSystemOverlays(full ? .hidden : .automatic)
@@ -79,11 +82,11 @@ struct ArtifactView: View {
                 .sheet(isPresented: $editing) { EditSheet(artifact: a) }
                 .sheet(isPresented: $diffing) { DiffView(id: a.id, version: ver.version) }
                 .adding($add, versionOf: VersionTarget(id: a.id, title: a.title), project: a.project) { added in
-                    if added.id == a.id { version = playhead.pick(added.version, home: home(added)) } else { select(added.id) } // its new version (pinned: a page over a draft's board), or a new one
+                    if added.id == a.id { view.pick(added.version, by: .menu, home: home(added), latest: added.version) } else { select(added.id) } // its new version (pinned: a page over a draft's board), or a new one
                 }
                 .confirmationDialog("「\(deleting?.title ?? a.title)」を削除しますか？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { d in
                     if d.versions > 1 {
-                        Button("この版（v\(d.version)）だけ削除", role: .destructive) { run { try await library.deleteVersion(d.id, d.version); version = nil } }
+                        Button("この版（v\(d.version)）だけ削除", role: .destructive) { run { try await library.deleteVersion(d.id, d.version) } } // gone, the latest is shown
                     }
                     Button(d.versions > 1 ? "すべての版を削除" : "削除", role: .destructive) { run { try await library.delete(d.id, latest: d.latest); select(nil) } }
                 } message: { d in
@@ -130,10 +133,18 @@ struct ArtifactView: View {
             talk.stop() // another artifact, or back to the list: no one reads the answer
             if place?.id == id { place = nil } // a link's version never shown (it couldn't be read): not the next time it is opened
         }
-        .onChange(of: library.details[id]?.versions) { _, now in
-            if let v = version, !(now ?? []).contains(where: { $0.version == v }) { version = nil } // deleted elsewhere
-        }
     }
+
+    /// Looked at: the app in use, the digest's cards not over it
+    private var looked: Bool { phase == .active && !covered }
+
+    private func shown(_ a: Artifact) -> (version: Int, why: ViewState.Why) {
+        let plays = a.at(view.drawn).map { Kind(of: $0.entry).plays } ?? false // another's player (a video before a page) isn't its
+        return view.shown(home: home(a), versions: a.versions.map(\.version), holding: plays && playhead.holding)
+    }
+
+    /// The latest, from one held or picked (a board's older one restored, as its draft, too)
+    private func newest(_ a: Artifact) { view.pick(nil, by: .menu, home: home(a), latest: a.version) }
 
     /// The version shown when none is picked: the latest, or while the latest isn't a board (a page an agent put over
     /// it) the board a draft was made from, so the draft can still be saved (over the page: its review says so) or
@@ -145,11 +156,11 @@ struct ArtifactView: View {
     }
 
     @ToolbarContentBuilder
-    private func toolbar(_ a: Artifact, _ ver: VersionInfo) -> some ToolbarContent {
+    private func toolbar(_ a: Artifact, _ ver: VersionInfo, _ s: (version: Int, why: ViewState.Why)) -> some ToolbarContent {
         if a.versions.count > 1 {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Picker("版", selection: Binding(get: { ver.version }, set: { version = playhead.pick($0, home: home(a)) })) {
+                    Picker("版", selection: Binding(get: { ver.version }, set: { view.pick($0, by: .menu, home: home(a), latest: a.version) })) {
                         ForEach(a.versions.reversed()) { v in
                             Text(v.version == a.version ? "v\(v.version)（最新）" : "v\(v.version)")
                                 .tag(v.version)
@@ -213,19 +224,16 @@ struct ArtifactView: View {
                 }
                 if library.isOwner { // off the list until a new version (the list's 完了 shows it), or back
                     let on = a.done == true
-                    Button { run { try await library.markDone(a.id, latest: behind(a, ver) ? ver.version : a.version, done: !on) } } label: {
+                    Button { run { try await library.markDone(a.id, latest: view.upTo(s, latest: a.version), done: !on) } } label: {
                         Label(on ? "完了を外す" : "完了にする", systemImage: on ? "arrow.uturn.backward.circle" : "checkmark.circle")
                     }
                 }
-                Button(role: .destructive) { deleting = Deleting(id: a.id, title: a.title, version: ver.version, latest: a.version, versions: a.versions.count) } label: { Label("削除", systemImage: "trash") }
+                Button(role: .destructive) { deleting = Deleting(id: a.id, title: a.title, version: ver.version, latest: view.upTo(s, latest: a.version), versions: a.versions.count) } label: { Label("削除", systemImage: "trash") }
             } label: {
                 Label("その他", systemImage: "ellipsis")
             }
         }
     }
-
-    /// An older version is shown as it plays on, the latest not seen yet (Playhead.held)
-    private func behind(_ a: Artifact, _ ver: VersionInfo) -> Bool { version == nil && ver.version < home(a) }
 
     /// A link pressed in it
     private func lead(_ p: Place) {
@@ -243,7 +251,7 @@ struct ArtifactView: View {
             return
         }
         let ver = p.version.flatMap { a.at($0) }
-        version = playhead.pick(ver?.version, home: home(a))
+        view.pick(ver?.version, by: .link, home: home(a), latest: a.version)
         if p.version != nil, ver == nil { error = String(localized: "この版はもうありません") }
         else if let f = p.file, let files = library.filesURL, let ver = ver ?? a.at(home(a)), f != ver.entry, ver.files.contains(f) {
             let u = fileURL(files, id, ver.version, f)
@@ -288,7 +296,7 @@ private struct Header: View {
     @Environment(Library.self) private var library
     let artifact: Artifact
     let ver: VersionInfo
-    let newest: (() -> Void)? // opens the latest, when one before it plays on (Playhead.held)
+    let newest: (() -> Void)? // opens the latest, when one before it plays on (ViewState.shown)
     let select: (String?) -> Void
     @State private var expanded = false
 

@@ -12,6 +12,7 @@ struct DigestView: View {
     @State private var reading: String?
     @State private var place: Place?
     @State private var opened: Set<String> = [] // cards whose page was read here: read on the server since
+    @State private var pages: [String: Int] = [:] // what each card's page was up to (ViewState.upTo), as it was last open
     @State private var drag = CGSize.zero
     @GestureState private var dragging = false
     @State private var busy = false
@@ -64,7 +65,7 @@ struct DigestView: View {
                     } else {
                         reading = nil
                     }
-                })
+                }, upTo: { pages[id] = $0 })
                 .id(id)
                 .onAppear { opened.insert(id) }
                 .navigationTransition(.zoom(sourceID: id, in: zoom))
@@ -193,7 +194,7 @@ struct DigestView: View {
     /// The card on top gone by, done or kept; done, the server's told (and it's back on top if it can't be)
     private func pass(done: Bool) {
         guard !busy, let row = deck?.top else { return }
-        let seen = Self.seen(row, library.seenHere[row.id])
+        let seen = ViewState.card(row.version, page: pages[row.id])
         side = done ? 1 : -1 // before: the card leaves to it
         withAnimation(.snappy) {
             deck?.pass(done: done)
@@ -209,10 +210,6 @@ struct DigestView: View {
         guard done else { return }
         mark(row, latest: seen, done: true) { _ = deck?.back() }
     }
-
-    /// The version done is about: the card's, or a newer one its page showed (opened, a version came since): not one
-    /// read since but not shown, nor an older one a video held
-    static func seen(_ row: Row, _ shown: Int?) -> Int { max(row.version, shown ?? 0) }
 
     /// The last card back on top; it was done: not any more. Left for later after its page was read: read again
     private func undo() {

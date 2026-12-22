@@ -370,20 +370,37 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     }
 }
 
-/// Done from a card is of the card's version, or of a newer one its page showed (opened, then back to the card): not
-/// one read since but not shown
-@MainActor @Test func doneIsOfTheVersionShown() async throws {
-    final class Server: Transport, @unchecked Sendable {
-        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            (Data(#"{"artifact":{"id":"a","title":"a","entry":"i.html","version":3,"versions":[]},"unread":true}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-        }
+/// The version a page shows and why, as links, the menu, new versions and players come and go; what is read, and what
+/// 完了 and deleting all of it are up to (the server refuses a newer one than that)
+@Test func viewStates() {
+    struct Case { let what: String; var act: (inout ViewState) -> Void = { _ in }; let home: Int; var latest: Int? = nil; var versions = [1, 2, 3, 4]; var holding = false; let shown: Int; let why: ViewState.Why; let upTo: Int }
+    let rows = [
+        Case(what: "opened", home: 3, shown: 3, why: .latest, upTo: 3),
+        Case(what: "a newer one comes, the one drawn not playing", act: { $0.drew(3) }, home: 4, shown: 4, why: .latest, upTo: 4),
+        Case(what: "a newer one comes, the one drawn playing: it plays on", act: { $0.drew(3) }, home: 4, holding: true, shown: 3, why: .playing, upTo: 3),
+        Case(what: "playing, its version deleted meanwhile", act: { $0.drew(3) }, home: 4, versions: [1, 2, 4], holding: true, shown: 4, why: .latest, upTo: 4),
+        Case(what: "a link to the version drawn, playing (#184)", act: { $0.drew(3); $0.pick(3, by: .link, home: 3, latest: 3) }, home: 4, holding: true, shown: 3, why: .playing, upTo: 3),
+        Case(what: "the menu's, the same", act: { $0.drew(3); $0.pick(3, by: .menu, home: 3, latest: 3) }, home: 4, holding: true, shown: 3, why: .playing, upTo: 3),
+        Case(what: "a link to an older one", act: { $0.pick(2, by: .link, home: 3, latest: 3) }, home: 3, shown: 2, why: .link, upTo: 3),
+        Case(what: "a link's, a newer one come since: unseen, not done with it", act: { $0.pick(2, by: .link, home: 3, latest: 3) }, home: 4, holding: true, shown: 2, why: .link, upTo: 3),
+        Case(what: "the menu's older one", act: { $0.pick(2, by: .menu, home: 3, latest: 3) }, home: 3, shown: 2, why: .menu, upTo: 3),
+        Case(what: "the one picked, deleted", act: { $0.pick(2, by: .menu, home: 3, latest: 3) }, home: 3, versions: [1, 3], shown: 3, why: .latest, upTo: 3),
+        Case(what: "the latest picked, from one held", act: { $0.drew(3); $0.pick(4, by: .menu, home: 4, latest: 4) }, home: 4, holding: true, shown: 4, why: .latest, upTo: 4),
+        Case(what: "the latest opened, from one held (開く)", act: { $0.drew(3); $0.pick(nil, by: .menu, home: 4, latest: 4) }, home: 4, holding: true, shown: 4, why: .latest, upTo: 4),
+        Case(what: "a draft's board under a page: as the latest", act: { $0.drew(2) }, home: 2, latest: 3, shown: 2, why: .latest, upTo: 3),
+    ]
+    for r in rows {
+        var v = ViewState()
+        r.act(&v)
+        let s = v.shown(home: r.home, versions: r.versions, holding: r.holding)
+        #expect(s.version == r.shown && s.why == r.why && v.upTo(s, latest: r.latest ?? r.home) == r.upTo, "\(r.what)")
     }
-    let row = Row(id: "a", title: "a", entry: "i.html", version: 2, updated: .now)
-    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: Server()))
-    await lib.open("a") // v3 read, not shown
-    #expect(DigestView.seen(row, lib.seenHere["a"]) == 2)
-    await lib.seen("a", version: 3) // its page showed it
-    #expect(DigestView.seen(row, lib.seenHere["a"]) == 3 && DigestView.seen(row, 1) == 2)
+    #expect(ViewState.read(3, latest: 3, looked: true) == 3)
+    #expect(ViewState.read(3, latest: 3, looked: false) == nil, "the digest's cards over it (#217), or the app away")
+    #expect(ViewState.read(2, latest: 3, looked: true) == nil, "an older one")
+    #expect(ViewState.card(2, page: nil) == 2, "its page not opened: the card's")
+    #expect(ViewState.card(2, page: 3) == 3, "its page showed a newer one (read elsewhere already, so not said seen here)")
+    #expect(ViewState.card(2, page: 2) == 2, "its page held v2 as v3 came")
 }
 
 /// The owner's unread one, opened at its latest: said seen once, and read at once; a list read before the server
@@ -2521,42 +2538,25 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(!offline(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))) // an answer: it isn't there
 }
 
-/// A version picked by a link or the menu is the player's, also when it is the one shown already: a newer one doesn't
-/// stop it
-@Test @MainActor func aVersionPickedIsThePlayers() {
-    let head = Playhead()
-    head.version = 3
-    #expect(head.pick(3, home: 4) == 3 && head.version == 3, "the one playing, shown already")
-    #expect(head.pick(nil, home: 4) == nil && head.version == 4, "the latest")
-    #expect(head.pick(4, home: 4) == nil && head.version == 4, "the latest by its number: it follows new ones")
-}
-
-/// A version played, or paused part way, stays when a newer one comes; one not begun, ended or let go doesn't
+/// A player played, or paused part way, holds its version as a newer one comes (ViewState); one not begun, ended or
+/// that can't be played doesn't
 @Test @MainActor func aVersionPlayingStays() async throws {
     let u = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).wav")
     defer { try? FileManager.default.removeItem(at: u) }
     let f = AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1)!, b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: 80_000)!
     b.frameLength = 80_000
     do { try AVAudioFile(forWriting: u, settings: f.settings).write(from: b) }
-    func versions(_ n: Int) throws -> Artifact {
-        let v = (1...n).map { #"{"version":\#($0),"entry":"a.wav","files":["a.wav"],"created":"2026-12-07T00:00:00Z"}"# }.joined(separator: ",")
-        return try API.decoder.decode(ArtifactResponse.self, from: Data(#"{"artifact":{"id":"a1","title":"T","entry":"a.wav","version":\#(n),"files":["a.wav"],"versions":[\#(v)]}}"#.utf8)).artifact
-    }
     let head = Playhead(), player = AVPlayer(url: u)
+    #expect(!head.holding, "none")
     head.player = player
-    head.version = 1
     for _ in 0..<100 where player.currentItem?.status != .readyToPlay { try await Task.sleep(for: .milliseconds(50)) }
-    #expect(head.held(in: try versions(2)) == nil, "not begun")
+    #expect(!head.holding, "not begun")
     await player.seek(to: CMTime(seconds: 4, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-    #expect(head.held(in: try versions(2)) == 1)
-    #expect(head.held(in: try versions(1)) == nil, "the latest itself")
-    head.version = 0
-    #expect(head.held(in: try versions(2)) == nil, "let go")
-    head.version = 1
+    #expect(head.holding)
     await player.seek(to: CMTime(seconds: 10, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-    #expect(head.held(in: try versions(2)) == nil, "ended")
+    #expect(!head.holding, "ended")
     head.asked = true
-    #expect(head.held(in: try versions(2)) == 1, "a comment about it is being written")
+    #expect(head.holding, "a comment about it is being written")
     head.asked = false
     let bad = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).wav")
     defer { try? FileManager.default.removeItem(at: bad) }
@@ -2565,5 +2565,5 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     head.player = broken
     broken.play()
     for _ in 0..<100 where broken.currentItem?.status != .failed { try await Task.sleep(for: .milliseconds(50)) }
-    #expect(head.held(in: try versions(2)) == nil, "can't be played")
+    #expect(!head.holding, "can't be played")
 }

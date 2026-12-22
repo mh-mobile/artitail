@@ -57,7 +57,7 @@ import UIKit
     /// The artifacts opened whose latest version the owner hasn't seen (the server says it to the owner only)
     private(set) var unread: Set<String> = []
     /// The version seen here, by artifact: read in a list read before the server heard of it
-    @ObservationIgnored private(set) var seenHere: [String: Int] = [:]
+    @ObservationIgnored private var seenHere: [String: Int] = [:]
     @ObservationIgnored private var reading = false
 
     /// Videos kept on this phone to watch away from the Mac
