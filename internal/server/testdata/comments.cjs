@@ -131,6 +131,14 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  assert.equal((await send(made)).id,first.id,'sent again: the same id');assert.equal($('#cm-q').value,'');assert.equal(evalJS('drafted("k","#cm-id")'),'','answered: let go');
  type('#cm-q','直して');const two=await send(lost);type('#cm-q','');type('#cm-q','直して');assert.notEqual((await send(made)).id,two.id,'emptied, begun again: another comment');
  type('#cm-q','直して');await send({ok:false,status:502,text:async()=>'bad gateway'});const kept=evalJS('drafted("k","#cm-id")');assert.equal((await send(made)).id,kept,'an error on the way: kept');
+ // ponytail: v0.106's, sent with no id and not heard (#cm-tried: the comments there were then): found made, not sent again;
+ // not there, sent; not known now, neither
+ {const tried=JSON.stringify(['c1']),k='artitail.text.k#cm-tried',read=async a=>{pending.length=0;type('#cm-q','前の');store.set(k,tried);adding=evalJS('cmAdd()');await flush();const q=pending.pop();assert.match(q.url,/\/api\/artifacts\/k$/);q.resolve(a);await flush();await flush();};
+  await read({ok:true,json:async()=>({artifact:{...ctx.cur,comments:[{id:'c1',text:'前の'},{id:'c2',text:'前の'}]}})});await adding;
+  assert.equal(pending.length,0,'made: not sent twice');assert.equal($('#cm-q').value,'');assert.equal(store.has(k),false);
+  await read({ok:true,json:async()=>({artifact:{...ctx.cur,comments:[{id:'c1',text:'前の'}]}})});{const q=pending.pop();assert.equal(JSON.parse(q.opts.body).text,'前の','not there: sent');q.resolve(made);}await adding;assert.equal(store.has(k),false);
+  await read({ok:false,status:503});await adding;assert.equal(pending.length,0);assert.equal($('#ai-st').textContent,'送れませんでした');assert.equal(store.get(k),tried,'kept');
+  type('#cm-q','');assert.equal(store.has(k),false,'emptied: another comment');}
  // Sent at 0:15 (the video not read yet as it was typed), the answer lost, the video gone on: sent again about 0:15;
  // made now's (いま見ているところにする): about that, the same comment still
  now=null;Object.assign(ctx,{videoAt:()=>now,player:()=>({})});type('#cm-q','ここ');now=15;const at=await send(lost);now=40;

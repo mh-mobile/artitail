@@ -149,7 +149,7 @@ function cmTo() {
 function cmAbout() {
   const id = idOf(aiFor), any = $("#cm-q").value || cmPics.get(id)?.length;
   draft(id, "#cm-on", any ? JSON.stringify(cmTo()) : "");
-  if (!any) draft(id, "#cm-id", ""); // begun again: another comment
+  if (!any) for (const q of ["#cm-id", "#cm-tried"]) draft(id, q, ""); // begun again: another comment
   cmOnShow();
 }
 function cmOn() {
@@ -256,10 +256,16 @@ async function cmAdd() {
       draft(id, "#cm-id", cid);
       return cmSend("POST", "", { id: cid, version: v, text, ...(at == null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) }, id);
     };
-    let sent = await send(drafted(id, "#cm-id") || bdNewID().slice(0, 8));
+    let there = false;
+    if (!drafted(id, "#cm-id") && drafted(id, "#cm-tried")) { // ponytail: v0.106's, sent with no id and not heard. Delete it, cmThereAlready and #cm-tried in cmAbout in the next release
+      if ((there = await cmThereAlready(id, text, pics.length)) === null) return void ($("#ai-st").textContent = t("送れませんでした"));
+      draft(id, "#cm-tried", "");
+    }
+    let sent = there || await send(drafted(id, "#cm-id") || bdNewID().slice(0, 8));
     if (sent === 409) sent = await send(bdNewID().slice(0, 8)); // that one was made, and this was changed since: sent as another
     if (sent !== null && !(sent >= 500)) draft(id, "#cm-id", ""); // made, or refused: nothing to send again
     if (sent === true) {
+      if (there && cur?.id === id) $("#ai-st").textContent = "";
       if (pics.length) cmPicsSet(id, (cmPics.get(id) || []).filter(p => !pics.includes(p))); // one added meanwhile stays; none sent: another tab's are let be
       cmPicsShow();
       if (idOf(aiFor) === id && $("#cm-q").value.trim() === text) $("#cm-q").value = "";
@@ -267,6 +273,18 @@ async function cmAdd() {
       cmOnShow();
     }
   } finally { $("#cm-go").disabled = false; }
+}
+// Sent before and no answer heard (#cm-tried: the comments there were then): whether it is there already, not to be sent
+// twice. null: can't tell now
+async function cmThereAlready(id, text, pics) {
+  const before = JSON.parse(drafted(id, "#cm-tried"));
+  const r = await fetch("/api/artifacts/" + encodeURIComponent(id), { cache: "no-store" }).catch(() => null);
+  if (r?.status === 404) return false; // deleted: sending says so
+  const a = r?.ok && (await r.json().catch(() => null))?.artifact;
+  if (!a) return null;
+  if (!(a.comments || []).some(c => !before.includes(c.id) && c.text === text && (c.images || 0) === pics)) return false;
+  put(a);
+  return true;
 }
 $("#cm-go").addEventListener("click", cmAdd);
 // On a phone Enter is a new line, as in the app (there is no Shift+Enter there): 付ける sends
