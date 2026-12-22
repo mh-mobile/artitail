@@ -580,6 +580,29 @@ func TestLogLimited(t *testing.T) {
 	}
 }
 
+// A member refused a route of the owner's, again and again, is logged a few times a minute (refused), as a bot
+// is; a bot on a path that is no route has the path logged, quoted and cut short (there is no route to name).
+func TestRefusalsLimitedAndNamed(t *testing.T) {
+	buf := captureLog(t)
+	a, app, _ := newShareApp(t)
+	a.Who = func(*http.Request) string { return "member" }
+	for range 3 * refusalsPerMinute {
+		do(app, "GET", "/api/shares", "", "X-Owner", "no")
+	}
+	if n := strings.Count(buf.String(), `audit: "member" refused GET /api/shares (owner only)`); n < refusalsPerMinute || n > 2*refusalsPerMinute ||
+		!strings.Contains(buf.String(), `"member": more refusals this minute left out`) {
+		t.Errorf("%d lines:\n%s", n, buf)
+	}
+	b, bots := botApp(t)
+	b.Who = func(*http.Request) string { return "bot" }
+	buf = captureLog(t)
+	do(bots, "GET", "/nope%0A2026/01/01%2000:00:00%20audit:%20forged"+strings.Repeat("x", 300), "", bot1...)
+	const forged = "/nope\n2026/01/01 00:00:00 audit: forged" // 39 characters
+	if l := buf.String(); strings.Count(l, "\n") != 1 || !strings.Contains(l, `audit: "bot" refused GET "`+strings.ReplaceAll(forged, "\n", `\n`)+strings.Repeat("x", 200-39)+`…" (bot)`) {
+		t.Errorf("logged %q", l)
+	}
+}
+
 // A bot's MCP tool name is the client's: logged quoted, it can't write a line of its own into the audit log.
 func TestBotCantForgeALogLine(t *testing.T) {
 	a, _ := botApp(t)
