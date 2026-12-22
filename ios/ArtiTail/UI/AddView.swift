@@ -457,18 +457,25 @@ struct EditSheet: View {
         title != artifact.title || description != artifact.description ?? "" || project != artifact.project ?? "" || tags != (artifact.tags ?? []).joined(separator: ", ")
     }
 
+    /// The tags to send, typed in the field: none when it is as it opened (split again, a tag with a comma in it would be
+    /// two), or says the same tags
+    nonisolated static func tags(_ text: String, was: [String]?) -> [String]? {
+        guard text != (was ?? []).joined(separator: ", ") else { return nil }
+        let t = text.split { $0 == "," || $0 == "、" }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return t == was ?? [] ? nil : t
+    }
+
     private func save() {
         let a = artifact
         let t = title.trimmingCharacters(in: .whitespaces), p = project.trimmingCharacters(in: .whitespaces)
-        let tg = tags.split { $0 == "," || $0 == "、" }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        let d = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tg = Self.tags(tags, was: a.tags), d = description.trimmingCharacters(in: .whitespacesAndNewlines)
         saving = true
         error = nil
         Task {
             defer { saving = false }
             do {
                 try await library.edit(a.id, title: t == a.title ? nil : t, description: d == (a.description ?? "") ? nil : d,
-                                       tags: tg == (a.tags ?? []) ? nil : tg, project: p == (a.project ?? "") ? nil : p)
+                                       tags: tg, project: p == (a.project ?? "") ? nil : p)
                 dismiss()
             } catch {
                 self.error = Library.say(error)

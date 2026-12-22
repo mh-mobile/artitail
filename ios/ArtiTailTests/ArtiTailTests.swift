@@ -145,6 +145,13 @@ private func formSum(_ r: URLRequest) -> [String] {
     #expect(Set(each + [tailscale]).count == 5 && say(URLError(.secureConnectionFailed)) == each[1])
 }
 
+/// The edit sheet sends tags only when they were changed: a title changed alone doesn't split a tag with a comma in it
+@Test func tagsSentOnlyChanged() {
+    #expect(EditSheet.tags("a,b, c、d", was: ["a,b", "c、d"]) == nil, "as it opened")
+    #expect(EditSheet.tags("x, y", was: ["x", "y"]) == nil && EditSheet.tags("x,y", was: ["x", "y"]) == nil, "the same tags")
+    #expect(EditSheet.tags("a,b, e", was: ["a,b"]) == ["a", "b", "e"] && EditSheet.tags("", was: ["a"]) == [])
+}
+
 /// As the page: dot names left out, the same name numbered (any case), the extension kept
 @Test func uploadNames() {
     let u = URL(filePath: "/x")
