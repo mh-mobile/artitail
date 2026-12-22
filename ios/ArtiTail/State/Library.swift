@@ -563,6 +563,7 @@ import UserNotifications
             }
         }
         let s = SentBoard(draft: d, over: latest, key: UUID().uuidString) // with what was read for it: sent again, the same
+        keepDrafts() // the draft on the phone as new as it: read again after a crash, an older one would be taken for edits made since
         hear(id, s) // before it goes: iOS may close the app meanwhile
         return try await post(id, s)
     }

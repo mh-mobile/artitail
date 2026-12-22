@@ -1473,6 +1473,22 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
         #expect(s.posts.count == 3 && s.keys[1] == s.keys[0] && s.keys[2] != s.keys[0] && s.version == 3 && s.boards.last == s.posts.last && again.drafts["a"] == nil)
         #expect(!FileManager.default.fileExists(atPath: file.appendingPathExtension("sent").path(percentEncoded: false)))
     }
+    do { // the app ended (a crash) within a second of the last change, as it was sent: the draft read again is the
+        // one sent, not the one before it, taken for a change made since
+        let (s, lib, d) = start()
+        lib.keepDrafts()
+        var more = d
+        more.board = try board("two")
+        lib.keep("a", draft: more) // not on the phone yet
+        s.way = .lost
+        await #expect(throws: URLError.self) { try await lib.send("a", more) }
+        lib.close() // nothing written after
+        s.way = .answered
+        let again = Library(api: lib.api, drafts: file)
+        #expect(again.drafts["a"] == more)
+        #expect(try await again.resend("a")?.version == 2)
+        #expect(again.drafts["a"] == nil && s.version == 2)
+    }
     do { // what was read for it (the handwriting a restored board shows) is kept with it: after the app opened again, the same is sent
         let (s, lib, _) = start()
         s.boards.append(#"{"nodes":[]}"#) // v2, without v1's handwriting
