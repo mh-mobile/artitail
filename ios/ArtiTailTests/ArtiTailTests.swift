@@ -535,14 +535,14 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
 /// being written on it stays till it is removed for good
 @MainActor @Test func backFromTheTrash() async throws {
     final class Server: Transport, @unchecked Sendable {
-        var deleted = true, asked: [String] = []
+        var deleted = true, purged = false, asked: [String] = []
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let path = r.url!.path(), row = #"{"id":"a","title":"題","entry":"i.html","version":2,"updated":"2026-12-01T00:00:00Z"}"#
             var (body, code) = (#"{"files_url":"https://f.example","artifacts":[\#(deleted ? "" : row)]}"#, 200)
             if path.hasPrefix("/api/trash") {
                 asked.append("\(r.httpMethod!) \(path) \(r.value(forHTTPHeaderField: "Content-Type") ?? "")")
-                body = #"{"trash":[{"key":"a-1","id":"a","title":"題","version":2,"deleted":"2026-12-01T09:00:00+09:00","until":"2026-12-31T09:00:00+09:00","size":2048}]}"#
-                if r.httpMethod == "POST" { (deleted, code, body) = (false, 204, "") } else if r.httpMethod == "DELETE" { (code, body) = (404, "") } // removed on another device
+                body = purged ? #"{"trash":[]}"# : #"{"trash":[{"key":"a-1","id":"a","title":"題","version":2,"deleted":"2026-12-01T09:00:00+09:00","until":"2026-12-31T09:00:00+09:00","size":2048}]}"#
+                if r.httpMethod == "POST" { (deleted, code, body) = (false, 204, "") } else if r.httpMethod == "DELETE" { (purged, code, body) = (true, 404, "") } // removed on another device
             } else if path == "/api/artifacts/a" {
                 if deleted { code = 404 }
                 body = #"{"artifact":{"id":"a","title":"題","entry":"i.html","version":2,"versions":[]}}"#
@@ -567,8 +567,47 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     (server.deleted, server.asked) = (true, server.asked.dropLast())
     try await lib.purge(t)
     #expect(lib.unsent["a"] == nil)
-    #expect(server.asked == ["GET /api/trash ", "POST /api/trash/a-1/restore application/json", "DELETE /api/trash/a-1 application/json"]) // JSON: the server takes no other
+    #expect(server.asked == ["GET /api/trash ", "POST /api/trash/a-1/restore application/json", "DELETE /api/trash/a-1 application/json", "GET /api/trash "]) // JSON: the server takes no other
     #expect(try await lib.expiring().map(\.name) == ["artitail"])
+}
+
+/// What is kept on the phone for an artifact (its board's draft, a comment written) goes once it is removed for good
+/// (not found, nor in the trash), as it is opened or by the sweep; never while it may come back
+@MainActor @Test func keptForTheGoneLetGo() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var trash: String? = #"{"trash":[{"key":"c-1","id":"c","title":"題","version":1,"deleted":"2026-12-01T09:00:00+09:00","until":"2026-12-31T09:00:00+09:00","size":1}]}"#
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            var (body, code) = (#"{"files_url":"https://f.example","artifacts":[]}"#, 200)
+            switch r.url!.path() {
+            case "/api/trash": if let trash { body = trash } else { code = 403 } // not the owner
+            case "/api/artifacts/b", "/api/artifacts/c": code = 404 // b removed for good, c in the trash
+            case "/api/artifacts/d": body = #"{"artifact":{"id":"d","title":"題","entry":"i.html","version":1,"versions":[]}}"#
+            case "/api/artifacts/e": code = 500
+            default: break
+            }
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let file = FileManager.default.temporaryDirectory.appending(path: "gone-\(UUID().uuidString)/a.json")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let server = Server(), lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server), drafts: file)
+    let d = BoardDraft(base: 1, name: "b.canvas", board: try Board(Data(#"{"nodes":[]}"#.utf8)))
+    for id in ["b", "c", "d", "e"] {
+        lib.keep(id, draft: d)
+        lib.write(id) { $0.text = "書きかけ" }
+    }
+    await lib.open("b")
+    #expect(lib.drafts["b"] == nil && lib.unsent["b"] == nil)
+    await lib.open("c") // it may be put back
+    #expect(lib.drafts["c"] == d && lib.unsent["c"] != nil)
+    server.trash = nil
+    await lib.sweep()
+    #expect(Set(lib.drafts.keys) == ["c", "d", "e"] && Set(lib.unsent.keys) == ["c", "d", "e"])
+    server.trash = #"{"trash":[]}"# // purged on the Mac
+    await lib.sweep()
+    #expect(Set(lib.drafts.keys) == ["d", "e"] && Set(lib.unsent.keys) == ["d", "e"])
+    let again = Library(api: API(base: URL(string: "https://a.example")!, transport: server), drafts: file) // and so on the phone
+    #expect(Set(again.drafts.keys) == ["d", "e"] && Set(again.unsent.keys) == ["d", "e"])
 }
 
 /// Settings' commands name this ArtiTail's /mcp, from its address (a path or a slash typed with it dropped)

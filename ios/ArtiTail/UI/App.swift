@@ -101,6 +101,7 @@ struct RootView: View {
                 await delegate.ask()
                 if let t = delegate.token { await library.registerPush(t) } // another server: the token is the same, so it won't change
             }
+            Task { await library.sweep() } // the list read: what is kept for artifacts removed for good elsewhere
         }
         .onChange(of: delegate.token, initial: true) { _, t in if let t { Task { await library.registerPush(t) } } }
         .onChange(of: delegate.opened, initial: true) { _, id in

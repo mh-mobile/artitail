@@ -222,6 +222,7 @@ import UIKit
             details[id] = nil
             gone.insert(id)
             detailErrors[id] = String(localized: "見つかりません")
+            await letGo(id)
         } catch {
             if turn[id] == t, details[id] == nil { detailErrors[id] = Library.say(error) }
         }
@@ -661,14 +662,33 @@ import UIKit
         await refresh()
     }
 
-    /// For good, and the comment being written on it with it
+    /// For good, and what is kept on the phone for it with it
     func purge(_ t: Trashed) async throws {
         do { try await api.purge(t.key) } catch let e as APIError where e.status == 404 {} // gone already: as asked
-        guard unsent[t.id] != nil else { return }
-        do { _ = try await api.artifact(t.id) } catch let e as APIError where e.status == 404 { // not here too (read in from a backup)
-            unsent[t.id] = nil
-            keepUnsent()
-        } catch {}
+        await letGo(t.id)
+    }
+
+    /// What is kept on the phone for artifacts removed for good elsewhere (the Mac, the page, an agent), let go: once
+    /// a launch, the list read (the owner's: no one else can read the trash)
+    func sweep() async {
+        for id in Set(drafts.keys).union(unheard.keys).union(unsent.keys) where details[id] == nil && !rows.contains(where: { $0.id == id }) {
+            await letGo(id)
+        }
+    }
+
+    /// What is kept on the phone for id (its board's draft, one sent and not heard, a comment written), let go once it
+    /// can't come back: not found, nor in the trash, and still not found (put back meanwhile). Not while it may: a
+    /// trash that can't be read (not the owner's) or a failure says nothing, and a comment on its way is let be
+    private func letGo(_ id: String) async {
+        func missing() async -> Bool {
+            do { _ = try await api.artifact(id) } catch let e as APIError where e.status == 404 { return true } catch {}
+            return false
+        }
+        guard drafts[id] != nil || unheard[id] != nil || unsent[id] != nil, await missing(),
+              let t = try? await api.trash(), !t.contains(where: { $0.id == id }), await missing(), !sending.contains(id) else { return }
+        keep(id, draft: nil)
+        unsent[id] = nil
+        keepUnsent()
     }
 
     /// A change to artifact id, its answer the artifact after it, put; changes that overlapped: none of their
