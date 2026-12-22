@@ -324,10 +324,10 @@ func (s *Store) DeleteComment(id, cid string) (*Meta, error) {
 	return m, err
 }
 
-// Resolved splits ids into those m's latest version addressed and the rest (unknown, done before, or not the owner's call).
-func Resolved(m *Meta, ids []string) (done, not []string) {
+// Resolved splits ids into those m's version v addressed and the rest (unknown, done before, or not the owner's call).
+func Resolved(m *Meta, ids []string, v int) (done, not []string) {
 	for _, id := range ids {
-		if slices.ContainsFunc(m.Comments, func(c Comment) bool { return c.ID == id && c.DoneIn == m.Version }) {
+		if slices.ContainsFunc(m.Comments, func(c Comment) bool { return c.ID == id && c.DoneIn == v }) {
 			done = append(done, id)
 		} else {
 			not = append(not, id)

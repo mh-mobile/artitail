@@ -67,9 +67,15 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	in := store.Meta{CreatedBy: a.whoami(r)} // multipart fields can't override these
 	in.Creator, in.Bot = a.device(r)
 	in.RequestID, in.IDLater = r.Header.Get("Idempotency-Key"), true
-	owner, asked := a.isOwner(r), []string(nil)
+	owner, err := a.owner(r)
+	ui := r.Header.Get("Sec-Fetch-Site") == "same-origin" || r.Header.Get(appHeader) != ""
+	if err != nil && ui && in.RequestID != "" { // a retry taken for an agent's would publish one deleted since again
+		whoIsDown(w, r)
+		return
+	}
+	asked := []string(nil)
 	// The owner publishing from the page or the app has seen it; from a terminal (curl, an agent), not
-	in.Seen = owner && (r.Header.Get("Sec-Fetch-Site") == "same-origin" || r.Header.Get(appHeader) != "")
+	in.Seen = owner && ui
 	sum := sha256.New() // of the files and fields (aside's left out)
 	m, err := a.Store.Publish(&in, func(put func(string, io.Reader) error) error {
 		for {
@@ -149,12 +155,18 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		a.httpErr(w, r, err)
 		return
 	}
-	out := a.describe(r, m)
-	if d := dropped(m); d != nil {
+	// The artifact as it is now; version: the one this request made (a retry's: the first one's, which a newer may
+	// have followed), and what it answers is of that one
+	out, v := a.describe(r, m), m.Made
+	out["version"] = v
+	if x, ok := m.At(v); ok {
+		out["entry_url"] = a.VersionFileURL(m.ID, v, x.Entry)
+	}
+	if d := dropped(m, v); d != nil {
 		out["dropped"] = d
 	}
 	if asked != nil { // someone else's ids all come back not resolved
-		done, not := store.Resolved(m, asked)
+		done, not := store.Resolved(m, asked, v)
 		out["resolved"], out["not_resolved"], out["why"] = done, not, notResolvedWhy(m, not, owner || in.Bot)
 	}
 	writeJSON(w, out)

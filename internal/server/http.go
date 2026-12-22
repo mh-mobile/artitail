@@ -529,6 +529,10 @@ func (a *App) httpErr(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
+	if errors.Is(err, store.ErrGone) {
+		http.Error(w, pageText(r, err), http.StatusGone)
+		return
+	}
 	if errors.Is(err, store.ErrBotFull) {
 		http.Error(w, words(store.ErrBotFull).in(r), http.StatusInsufficientStorage)
 		return

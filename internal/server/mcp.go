@@ -738,18 +738,18 @@ func toolErr(err error) *mcp.CallToolResult {
 	return r
 }
 
-// dropped: the files of the version before m's latest (the latest when it was published) that m's latest
-// hasn't, by name as the disk tells them apart (Deck.html replaces deck.html).
-func dropped(m *store.Meta) (out []string) {
-	n := len(m.Versions)
-	if n < 2 {
+// dropped: the files of the version before m's version v (the latest when v was published) that v hasn't, by
+// name as the disk tells them apart (Deck.html replaces deck.html).
+func dropped(m *store.Meta, v int) (out []string) {
+	i := slices.IndexFunc(m.Versions, func(x store.VersionInfo) bool { return x.Version == v })
+	if i < 1 {
 		return nil
 	}
-	has := make(map[string]bool, len(m.Files))
-	for _, f := range m.Files {
+	has := make(map[string]bool, len(m.Versions[i].Files))
+	for _, f := range m.Versions[i].Files {
 		has[store.FoldName(f)] = true
 	}
-	for _, f := range m.Versions[n-2].Files {
+	for _, f := range m.Versions[i-1].Files {
 		if !has[store.FoldName(f)] {
 			out = append(out, f)
 		}
@@ -796,12 +796,13 @@ func (a *App) mcpPublish(req *mcp.CallToolRequest, in PublishIn, size int64, add
 	if err != nil {
 		return PublishOut{}, noArtifact(in.ID, err)
 	}
-	out := PublishOut{ID: m.ID, Version: m.Version, ViewURL: a.ViewURL(m), EntryURL: a.FileURL(m, m.Entry)}
+	v, _ := m.At(m.Made) // a retry's answer is the first one's: of the version it made, whatever came since
+	out := PublishOut{ID: m.ID, Version: v.Version, ViewURL: a.ViewURL(m), EntryURL: a.VersionFileURL(m.ID, v.Version, v.Entry)}
 	if in.ID != "" {
-		out.Resolved, out.NotResolved = store.Resolved(m, in.Resolves)
+		out.Resolved, out.NotResolved = store.Resolved(m, in.Resolves, v.Version)
 		out.Why = notResolvedWhy(m, out.NotResolved, mayResolve)
 	}
-	out.Dropped = dropped(m)
+	out.Dropped = dropped(m, v.Version)
 	return out, nil
 }
 
