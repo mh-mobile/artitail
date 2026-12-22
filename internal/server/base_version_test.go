@@ -140,7 +140,7 @@ func TestRequestIDOverMCPAndHTTP(t *testing.T) {
 
 // A retry after a newer version gets the first answer's version, entry, dropped and resolved, over MCP and HTTP;
 // over HTTP version says which it made, and its artifact is as that version left it for an agent (as v0.106
-// answered), the one there is now for the page and the app (their latest never goes back).
+// answered), the one there is now for the page and the app, anyone's (their latest never goes back).
 func TestRetryAnswersWhatItMade(t *testing.T) {
 	a, app, _ := newTestApp(t)
 	a.Owner = theOwner
@@ -191,6 +191,12 @@ func TestRetryAnswersWhatItMade(t *testing.T) {
 	if string(one["version"]) != "4" || then.Version != 4 || now.Version != 5 || !strings.Contains(string(one["entry_url"]), "/v4/") {
 		t.Errorf("made %s, artifact v%d (the page's v%d), %s", one["version"], then.Version, now.Version, one["entry_url"])
 	}
+	a.Owner = func(*http.Request) (bool, error) { return false, nil }
+	other := httpPub("Sec-Fetch-Site", "same-origin")
+	if json.Unmarshal(other["artifact"], &now); string(other["version"]) != "4" || now.Version != 5 {
+		t.Errorf("the page of someone not the owner: made %s, artifact v%d", other["version"], now.Version)
+	}
+	a.Owner = theOwner
 	// The keys stay in meta.json: not in what the API and MCP send
 	said := do(app, "GET", "/api/artifacts/"+m.ID, "").Body.String() + do(app, "GET", "/api/artifacts", "").Body.String()
 	for tool, args := range map[string]map[string]any{"get_artifact": {"id": m.ID}, "list_artifacts": {}} {
