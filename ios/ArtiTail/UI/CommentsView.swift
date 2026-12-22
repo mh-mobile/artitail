@@ -27,6 +27,7 @@ struct CommentsView: View {
     @State private var viewed: Viewed?
     private var sending: Bool { library.sending.contains(id) }
     @State private var error: String?
+    @State private var deleting: Comment? // asked first: a full swipe deleted it at once
     @State private var sent: LocalizedStringKey?
     @State private var feel: Feel?
     @FocusState private var typing: Bool
@@ -83,6 +84,9 @@ struct CommentsView: View {
             .navigationTitle("コメント")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { dismiss() } } }
+            .confirmationDialog("このコメントを削除しますか？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { c in
+                Button("削除", role: .destructive) { run { try await library.deleteComment(id, comment: c.id) } }
+            } message: { _ in Text("元に戻せません。") }
             .alert("送りました", isPresented: Binding(get: { sent != nil }, set: { if !$0 { sent = nil } })) {} message: { Text(sent ?? "") }
             .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
             .feels(feel, error: error)
@@ -176,10 +180,10 @@ struct CommentsView: View {
             Button { toggle(c) } label: {
                 c.isOpen ? Label("対応済みにする", systemImage: "checkmark") : Label("未対応に戻す", systemImage: "arrow.uturn.backward")
             }
-            Button(role: .destructive) { run { try await library.deleteComment(id, comment: c.id) } } label: { Label("削除", systemImage: "trash") }
+            Button(role: .destructive) { deleting = c } label: { Label("削除", systemImage: "trash") }
         }
-        .swipeActions(edge: .trailing) {
-            Button(role: .destructive) { run { try await library.deleteComment(id, comment: c.id) } } label: { Label("削除", systemImage: "trash") }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { // not destructive: the row would go before the answer
+            Button { deleting = c } label: { Label("削除", systemImage: "trash") }.tint(.red)
         }
         .swipeActions(edge: .leading) {
             Button { toggle(c) } label: {

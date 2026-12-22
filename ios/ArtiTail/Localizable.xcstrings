@@ -3542,6 +3542,16 @@
         }
       }
     },
+    "このコメントを削除しますか？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this comment?"
+          }
+        }
+      }
+    },
     "元に戻せません。": {
       "localizations": {
         "en": {
