@@ -5,7 +5,7 @@ import WidgetKit
 struct RecentWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "recent", provider: Provider()) { RecentView(entry: $0) }
-            .configurationDisplayName("最近のアーティファクト")
+            .configurationDisplayName("最近の成果物")
             .description("新しいものから並べます。タップで開きます。")
             .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }

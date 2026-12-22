@@ -150,7 +150,7 @@ struct API: Sendable {
     func data(_ url: URL) async throws -> Data { try await send(URLRequest(url: url)) }
 
     func thumbURL(_ id: String, version: Int) -> URL {
-        url("api/artifacts/\(id)/thumb", query: ["v": String(version), "k": "3"])
+        url("api/artifacts/\(id)/thumb", query: ["v": String(version), "k": "4"]) // k: as the page's (a board's: the first picture it shows)
     }
 
     /// A PDF's first page or a video's first frame, for its node on a board (file: its path in the version)

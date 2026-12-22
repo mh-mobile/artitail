@@ -1890,16 +1890,6 @@
         }
       }
     },
-    "最近のアーティファクト": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recent artifacts"
-          }
-        }
-      }
-    },
     "新しいものから並べます。タップで開きます。": {
       "localizations": {
         "en": {
@@ -2016,16 +2006,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connected"
-          }
-        }
-      }
-    },
-    "新しいアーティファクトと新しい版を知らせます。この iPhone から公開したものは知らせません。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tells you of new artifacts and new versions, except those published from this iPhone."
           }
         }
       }
@@ -3678,6 +3658,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn’t connect securely (certificate). Check that the address is ArtiTail’s https one."
+          }
+        }
+      }
+    },
+    "最近の成果物": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent artifacts"
+          }
+        }
+      }
+    },
+    "新しい成果物と新しい版を知らせます。この iPhone から公開したものは知らせません。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tells you of new artifacts and new versions, except those published from this iPhone."
           }
         }
       }

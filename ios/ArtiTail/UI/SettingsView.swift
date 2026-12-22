@@ -92,7 +92,7 @@ struct SettingsView: View {
                     }
                     .tint(.primary)
                 } footer: {
-                    Text("新しいアーティファクトと新しい版を知らせます。この iPhone から公開したものは知らせません。")
+                    Text("新しい成果物と新しい版を知らせます。この iPhone から公開したものは知らせません。")
                 }
                 Section {
                     LabeledContent {
