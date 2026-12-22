@@ -216,6 +216,6 @@ private struct AgentsView: View {
 /// apple-app-site-association gives this app) came back to the app
 @MainActor func openOnTheWeb(_ u: URL) {
     var top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.rootViewController
-    while let p = top?.presentedViewController { top = p }
+    while let p = top?.presentedViewController, !p.isBeingDismissed { top = p } // not the ⋯ menu, going
     top?.present(SFSafariViewController(url: u.absoluteURL), animated: true)
 }
