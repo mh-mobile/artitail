@@ -29,8 +29,8 @@ npx skills add mh-mobile/artitail
   - `keep_files`（HTTP では `--form-string keep_files=true`）: 新しい版に入るのは、送ったファイルだけです。`keep_files` を付けると、前の版のファイルのうち送らなかったものも残ります。
   - `base_version`（エージェントが読んだ版。HTTP では `--form-string base_version=<n>`）を付けると、その間に最新の版が変わっていた（版が公開された、または削除された）場合は公開しません（HTTP では 409）。1 つの成果物を 2 つのエージェントが同時に直しても、片方の変更が知らないうちに消えることはありません。
   - `resolves`（`id` と一緒に。HTTP では `--form-string resolves=<id>,<id>`）: この版で対応した、未対応のコメントの id です。それらは同じ書き込みの中で、その版で対応済みになります。コメントを対応済みにできるのは、持ち主のエージェントと、自分の成果物についてのボットだけです。ほかの呼び出し元の id は、すべて `not_resolved` に入ります。
-  - `request_id`（HTTP では `-H "Idempotency-Key: <id>"`）に公開ごとに新しい文字列を付けると、送り直しても二重になりません。同じ端末から 1 日以内に同じものを送ると、新しい版を作らず、最初の公開の結果を返します。送り直すときは、まったく同じ内容を送ります。中身（ファイル、項目、その順番）が違うと、公開せずにエラーを返し、最初の公開がどの版になったかを知らせます。違ってよいのは `base_version`、`change_note`、`resolves` だけです。覚えておくのはメモリの中だけなので、再起動すると忘れます。
-  - 結果は `id`、`version`、`view_url`、`entry_url` です。`resolves` を付けたときは、`resolved`（対応済みになった id）と `not_resolved`（それ以外）も返し、それぞれの理由を `why` に入れます。`dropped` は、前の版にあって新しい版にないファイルの一覧です。戻すときは、`keep_files` を付けて、そのファイルももう一度送ります。`keep_files` だけだと、残るのは直前の版にあるファイルだけです。
+  - `request_id`（HTTP では `-H "Idempotency-Key: <id>"`）に公開ごとに新しい文字列を付けると、送り直しても二重になりません。同じ端末から同じものを送ると、新しい版を作らず、最初の公開の結果を返します。ArtiTail を再起動したあとも同じです（id はハッシュにして成果物と一緒に、成果物があるあいだ残します）。送り直すときは、まったく同じ内容を送ります。中身（ファイル、項目、項目の順番）が違うと、公開せずにエラーを返し、最初の公開がどの版になったかを知らせます。HTTP では、ファイルの順番は違ってもかまいません。違ってよいのは `base_version`、`change_note`、`resolves` だけです。その版がそのあと削除されていたら、もう一度公開します。
+  - 結果は `id`、`version`（この公開で作った版。送り直しなら最初の公開の版で、そのあとにもっと新しい版が出ていることもあります）、`view_url`、`entry_url`（その版のエントリ）です。`resolves` を付けたときは、`resolved`（対応済みになった id）と `not_resolved`（それ以外）も返し、それぞれの理由を `why` に入れます。`dropped` は、前の版にあって新しい版にないファイルの一覧です。戻すときは、`keep_files` を付けて、そのファイルももう一度送ります。`keep_files` だけだと、残るのは直前の版にあるファイルだけです。`entry` を省くと、こうして送り直した前の版のエントリが、またエントリになります（`data.json` だけを送って `index.html` が抜けたときなど）。
 - `patch_artifact`: 1 つのテキストファイル（エントリ、または `path`）の一部の文字列だけを変えて、新しい版にします。`edits` は `{old, new}` の並びで、1〜50 個です。前から順に置き換えます。`old` はファイルの中にちょうど 1 回だけ現れる文字列にします。1 つでも当てはまらないと、何も公開しません。ほかのファイルはそのまま残ります。対象は 8 MB までの UTF-8 のテキストです。`base_version`（省くと、呼んだときの最新の版）、`resolves`、`request_id` は `publish_artifact` と同じです。
 - `edit_board`: ボード（`.canvas`。`path`、省くとエントリがボードならそれ、でなければ版にただ 1 つのボード）を `ops`（1〜200 個）で変えて、新しい版にします。前から順に行い、1 つでもできないと何も公開しません。`add_node`（`node`: `type`、`x`、`y` が要ります。`width` と `height` は省くと 260 と 120。`id` を書けばその id、省くと作ります）、`update_node`（`id` と、変えるキーの `set`。`id` は変えられません。`null` はそのキーを消しますが、`x`、`y`、`width`、`height`、`type` は消せません）、`delete_node`（`id`。つながる線も消えます）、`add_edge`（`edge`: `fromNode` と `toNode` は、ボードにあるノード）、`update_edge`（`id` と、`update_node` と同じ `set`。`label`、`color`、`fromEnd`、`toEnd`、`fromSide`、`toSide`、`fromNode`、`toNode`。`fromNode` と `toNode` はボードにあるノードでなければならないので、`null` では消せません。id はそのまま）、`delete_edge`（`id`）。名前を出さなかったもの（ほかのアプリが入れたキーも）と、ほかのファイルはそのまま残ります。位置と大きさは整数のピクセルに丸めます。結果は `publish_artifact` が受け取るボードでなければなりません。`base_version`、`resolves`、`request_id` は `patch_artifact` と同じです。
 - `update_artifact`: タイトル、説明、タグ、プロジェクト、関連する成果物を変えます。新しい版は作りません。省いた項目はそのまま残ります。`tags` と `related` は一覧全体を置き換えます。
@@ -76,11 +76,11 @@ curl --form-string title="Demo" --form-string tags="video" --form-string project
 # --form-string id=<id> で新しい版を公開（タイトル、説明、タグを省くと今のまま）。-F "file=@x.png;filename=assets/x.png" でフォルダを保つ
 ```
 
-`POST /api/artifacts` は `publish_artifact` の項目をフォームの項目として受け取ります。`id`、`title`、`description`、`tags` と `related`（カンマ区切り）、`project`（新しい成果物のときだけ）、`entry`、`change_note`、`keep_files=true`、`base_version`、`resolves`（カンマ区切り）です。`Idempotency-Key` ヘッダーが `request_id` にあたります。ファイルの部分は、それぞれの `filename` の名前で（フォルダも含めて）保存します。1 つの項目は 64 KB までです。ほかの名前の項目と、ファイルのない `file`（`@` の付け忘れ）は 400 になり、何も公開しません。
+`POST /api/artifacts` は `publish_artifact` の項目をフォームの項目として受け取ります。`id`、`title`、`description`、`tags` と `related`（カンマ区切り）、`project`（新しい成果物のときだけ）、`entry`、`change_note`、`keep_files=true`、`base_version`、`resolves`（カンマ区切り）です。`Idempotency-Key` ヘッダーが `request_id` にあたります（持ち主のページとアプリは `over` も送ります。[下記](#持ち主だけ)）。ファイルの部分は、それぞれの `filename` の名前で（フォルダも含めて）保存します。1 つの項目は 64 KB までです。ほかの名前の項目と、ファイルのない `file`（`@` の付け忘れ）は 400 になり、何も公開しません。
 
 curl では、文字は `-F` ではなく `--form-string` で送ります。`-F` は値を `;` で切り、`<` や `@` で始まる値は、その名前のファイルから読みます。
 
-結果は `GET /api/artifacts/{id}` と同じ `{"artifact": {…}, "view_url", "entry_url", "related"}` です。MCP の結果と違い、`id` と `version` は `artifact` の中にあります。新しい版に入らなかったファイルがあれば `dropped` を、`resolves` を送ったときは `resolved`、`not_resolved`、`why` を足します。`unread`（下記）が付くこともあります。
+結果は `GET /api/artifacts/{id}` と同じ `{"artifact": {…}, "view_url", "entry_url", "related"}` に、`version`（このリクエストで作った版。`entry_url` はそのエントリ）を足したものです。`artifact` はいまの成果物です。同じ `Idempotency-Key` で送り直したときは、最新の版（`artifact.version`）が `version` より新しいこともあります。送った内容から続けて公開するときは、`version` を `base_version` にします。MCP の結果と違い、`id` は `artifact` の中にあります。作った版に入らなかったファイルがあれば `dropped` を、`resolves` を送ったときは `resolved`、`not_resolved`、`why` を足します。`unread`（下記）が付くこともあります。
 
 - アップロードは最大 8 GB、ファイルは 10,000 個までで、ディスクに 2 GB の空きが残る必要があります。空きは始める前と、書き込み中の 64 MB ごとに確かめ（ほかのアップロードやほかのアプリも同時に書いているかもしれません）、残らなくなったところで止めます。読み込みも同じように見張ります。バックアップ（送る前にこの Mac で作ります）は、ディスクの空きが 256 MB を切るところで止めます。同時に書き込めるのは 2 つまでです。それ以上は最大 10 秒待ち、そのあと 503 になります（もう一度送ってください）。2 分間にわたって 1 KB/s 未満でしか送らないものは切断します。
 
@@ -105,12 +105,14 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 
 ここにあるものを呼べるのは持ち主だけです。ほかの呼び出し元には 403 を返します。持ち主かどうかを tailnet が答えられないときは 503 です。「ページかアプリから」と書いたものは、さらに ArtiTail のページか iPhone アプリからの、`Content-Type: application/json` のリクエストが要ります。ふつうの curl には 403 を返します。ここにも[公開リンク](#公開リンク)にもない持ち主だけのルート（コメントを書く、「AI に聞く」の質問、設定など）は、ページかアプリからだけです。
 
+- ページかアプリからの `POST /api/artifacts`: 公開した版がそのあと削除されていると、その送り直し（同じ `Idempotency-Key`）は 410 になり、何も公開しません（エージェントからなら、もう一度公開します）。`Idempotency-Key` を付けたものは、持ち主かどうかを tailnet が答えられないあいだ 503 です。
+  - `over=<n>`（ページかアプリから。`base_version` と一緒に）: 送ったボードは版 `n` から作ったもので、そのあとの版（`base_version`、つまり最新まで）の上に保存する、という意味です。それらの版が対応済みにしたコメントを、新しい版と同じ書き込みで未対応に戻します。`n` は `base_version` より小さくします（でなければ 400）。持ち主のページかアプリ以外からは 403 です。
 - `PATCH /api/artifacts/{id}/done`（ページかアプリから）: `{"done": true, "latest": <見た版>}` を送ると、完了にします。完了にすると、新しい版が出るまで持ち主の一覧から外れます（`false` で戻します）。`latest` より新しい版が出ていたら 409 です。
 - `POST /api/artifacts/{id}/seen`（ページかアプリから）: `{"version": <表示している版>}` を送ると、それが最新の版なら既読にします。アプリは最新の版を表示したとき、ページは前面のウィンドウで最新の版を 3 秒表示したときに送ります。`"unread": true` を付けると、最新の版を未読に戻します（アプリの一覧から）。結果は 204 です。
 - `POST /api/artifacts/{id}/send`（ページかアプリから）: 未対応のコメントを、`wait_for_comments` で待っているか、上の「コメントを MCP のイベントで受け取る」で購読しているエージェントに渡します。いなければ、次に待ちはじめたエージェントに渡ります。結果の `waiting` は、受け取るエージェントが待っているかを表します。未対応のコメントがなければ 409 です。
 - `GET /api/agents/waiting`: `waiting`（いまエージェントが待っている）、`recent`（30 分以内に待っていた。コメントに対応してから、また待つかもしれません）、`stopped`（持ち主が待つのをやめさせた指示が効いている）を返します。
 - `POST /api/agents/stop`（ページかアプリから）: 待っているエージェントと、あとで `start` を付けずにまた呼んだエージェントに、待つのをやめさせます。アプリの設定とページのコメントから送ります。結果は 204 です。
-- `POST /api/artifacts/{id}/comments`（ページかアプリから）: `{"version": 3, "text": "…", "images": ["<base64 の JPEG>"]}` を送ると、コメントを追加します。`images` は省けます。4 枚まで、1 枚 1.5 MB、一辺 4096 ピクセルまでです。画像があれば `text` は空でもかまいません。
+- `POST /api/artifacts/{id}/comments`（ページかアプリから）: `{"version": 3, "text": "…", "images": ["<base64 の JPEG>"]}` を送ると、コメントを追加します。`images` は省けます。4 枚まで、1 枚 1.5 MB、一辺 4096 ピクセルまでです。画像があれば `text` は空でもかまいません。`id` も省けます。クライアントが決めるコメントの id で、`0-9a-f` の 8 文字です。同じコメント（`version`、`text`、`at`、`node` か `edge`、`images`）でもう一度送ると、同じ結果を返し、何も足しません。中身が違えば 409 です。`0-9a-f` の 8 文字でなければ 400 です。
 - `GET /api/events`: サーバー送信イベントの流れです。開いたときと、だれかが版を公開するたびに、`data:` の行を 1 つ送ります。何が変わったかは書かないので、いつもどおり読み直します。15 秒ごとにコメント行を送り、5 分で終わります（また開きます）。同時に開けるのは 32 本までで、それを超えると 503 です。ページは表示されている間、アプリは開いている間これを読みます。
 - `GET /api/artifacts/{id}/delivery`: 直近の送信の状況です（下記）。
 - `GET /api/trash`: `trash` に、削除した成果物を新しく削除した順に返します。それぞれ `key`、`id`、`title`、`version`、`deleted`、`until`（完全に消える日時）、`size`（バイト）です。
