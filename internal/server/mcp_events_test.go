@@ -175,3 +175,24 @@ func TestMCPEvents(t *testing.T) {
 		t.Error("a subscription, not said waiting")
 	}
 }
+
+// An open subscription's polls (one every few seconds) are counted in the log once an hour, not a line a minute;
+// what a poll has to tell is logged at once.
+func TestPollLogHourly(t *testing.T) {
+	buf := captureLog(t)
+	var p pollLog
+	t0 := time.Now()
+	for i := range 119 { // every 30 s, for just under an hour
+		p.add(t0.Add(time.Duration(i)*30*time.Second), "")
+	}
+	if buf.String() != "" {
+		t.Errorf("logged within the hour:\n%s", buf)
+	}
+	if p.add(t0.Add(time.Hour), ""); !strings.Contains(buf.String(), "mcp events: 120 polls in 1h0m0s\n") {
+		t.Errorf("the hour's count:\n%s", buf)
+	}
+	buf.Reset()
+	if p.add(t0.Add(time.Hour+time.Second), "mcp events: a poll took %d send(s)", 1); !strings.Contains(buf.String(), "a poll took 1 send(s)") {
+		t.Errorf("a send given:\n%s", buf)
+	}
+}
