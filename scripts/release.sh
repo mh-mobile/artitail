@@ -21,6 +21,10 @@ git archive HEAD | tar -x -C "$SRC"
   go vet ./...
   command -v ffmpeg >/dev/null || { echo "ffmpeg is missing: its tests would be skipped"; exit 1; }
   command -v node >/dev/null || { echo "node is missing: the page's tests would be skipped"; exit 1; }
+  P=${PLAYWRIGHT_BROWSERS_PATH:-$HOME/Library/Caches/ms-playwright} # where browser_ui_test.go looks
+  compgen -G "$P/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell" >/dev/null ||
+    compgen -G "$P/chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium" >/dev/null ||
+    { echo "Chromium is missing (npx playwright install chromium): the page's browser tests would fail"; exit 1; }
   # ARTITAIL_STRICT: a test that needs a program not installed (ffmpeg, node, qlmanage) fails here, not skipped
   ARTITAIL_STRICT=1 go test -race -count=1 ./... > "$LOG/test.log" 2>&1 || { echo "tests failed: $LOG/test.log"; exit 1; }
   GOVULN=$(command -v govulncheck || echo "$(go env GOPATH)/bin/govulncheck")
@@ -31,8 +35,10 @@ echo "gate: ok"
 [ -z "$GATE_ONLY" ] || exit 0 # GATE_ONLY=1: check without releasing
 
 # The data folder as the version installed left it, whole (trash, shares, settings, what the owner has seen, request
-# ids), before anything is published or restarted: an APFS clone, made at once, sharing the files' blocks. Without
-# one, no release. The newest 5 of these copies are kept, by the time in their names; nothing else there is touched
+# ids), before anything is published or restarted: an APFS clone, made at once, sharing the files' blocks (elsewhere,
+# a copy). Without one, no release. The newest 5 of these copies are kept, by the time in their names; nothing else
+# there is touched. Uploads under way come and go meanwhile: .tmp (and a *.tmp beside it) is left out, and a copy that
+# met an artifact's (its meta.json.tmp, renamed as it was read) is made again, once
 DATA=${ARTITAIL_DATA:-$HOME/Library/Application Support/artitail/data}
 DATA=${DATA%/}
 BACKUPS=${ARTITAIL_BACKUPS:-$HOME/Library/Application Support/artitail-backups}
@@ -40,8 +46,16 @@ BIN=$(brew --prefix)/opt/artitail/bin/artitail
 [ -x "$BIN" ] || { echo "no artitail installed at $BIN"; exit 1; }
 mkdir -p "$BACKUPS"
 COPY="$BACKUPS/data-$("$BIN" -version | cut -d' ' -f2)-$(date +%Y%m%d-%H%M%S)"
-/bin/cp -cR "$DATA" "$COPY" && [ -n "$(find "$COPY" -mindepth 2 -maxdepth 2 -name meta.json -print -quit)" ] ||
-  { rm -rf "$COPY"; echo "no backup: $DATA not cloned to $COPY (not on APFS?), or no artifact in it"; exit 1; }
+clone() {
+  rm -rf "$COPY" && mkdir -m 700 "$COPY" || return 1
+  for f in "$DATA"/* "$DATA"/.[!.]*; do
+    case ${f##*/} in .tmp | *.tmp) continue ;; esac
+    [ -e "$f" ] || continue # a pattern nothing matched, or gone meanwhile
+    /bin/cp -cR "$f" "$COPY/" || return 1
+  done
+}
+{ clone 2>/dev/null || clone; } && [ -n "$(find "$COPY" -mindepth 2 -maxdepth 2 -name meta.json -print -quit)" ] ||
+  { rm -rf "$COPY"; echo "no backup: $DATA not copied to $COPY (its errors above), or no artifact in it"; exit 1; }
 ls "$BACKUPS" | { grep -E '^data-.+-[0-9]{8}-[0-9]{6}$' || true; } | sed -E 's/^(.*-([0-9]{8}-[0-9]{6}))$/\2 \1/' | sort -r | tail -n +6 | cut -d' ' -f2- |
   while IFS= read -r d; do if [ -d "$BACKUPS/$d" ]; then rm -rf -- "${BACKUPS:?}/$d"; fi; done
 echo "backup: $COPY"
