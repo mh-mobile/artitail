@@ -78,7 +78,7 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	asked := []string(nil)
 	// The owner publishing from the page or the app has seen it; from a terminal (curl, an agent), not
-	in.Seen = owner && ui
+	in.Seen, in.UI = owner && ui, ui
 	// Of the fields in their order (one sent twice: the last counts), aside's left out, then of the files in any
 	// order (the app's come from a dictionary)
 	sum, files := sha256.New(), []string{}

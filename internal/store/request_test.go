@@ -24,7 +24,7 @@ func TestRequestIDReplays(t *testing.T) {
 	s := newTestStore(t)
 	sent := 0
 	pub := func(id, req, node string, seen bool) (*Meta, error) {
-		return s.Publish(&Meta{ID: id, RequestID: req, Creator: node, CreatedBy: "x", Seen: seen}, func(put func(string, io.Reader) error) error {
+		return s.Publish(&Meta{ID: id, RequestID: req, Creator: node, CreatedBy: "x", Seen: seen, UI: seen}, func(put func(string, io.Reader) error) error {
 			sent++
 			return put("index.html", strings.NewReader("x"))
 		})
@@ -52,6 +52,12 @@ func TestRequestIDReplays(t *testing.T) {
 	}
 	if b, err := pub(a.ID, "r2", "n1", true); err != nil || b.Made != 2 || b.Version != 3 || len(b.Versions) != 3 {
 		t.Errorf("v2 again from the page: %v made v%d, v%d of %d", err, b.Made, b.Version, len(b.Versions))
+	}
+	// from the page of someone not the owner (UI, not Seen): as it is now too, not an agent's answer
+	if b, err := s.Publish(&Meta{ID: a.ID, RequestID: "r2", Creator: "n1", CreatedBy: "x", UI: true}, func(put func(string, io.Reader) error) error {
+		return put("index.html", strings.NewReader("x"))
+	}); err != nil || b.Made != 2 || b.Version != 3 || len(b.Versions) != 3 {
+		t.Errorf("v2 again from another's page: %v made v%d, v%d of %d", err, b.Made, b.Version, len(b.Versions))
 	}
 	if _, err := pub("", "r2", "n1", false); !errors.Is(err, ErrRequestReused) {
 		t.Errorf("r2 for a new artifact: %v", err)
@@ -325,7 +331,7 @@ func TestRequestIDRepublishedElsewhere(t *testing.T) {
 func TestReplayReadError(t *testing.T) {
 	s := newTestStore(t)
 	pub := func(seen bool) (*Meta, error) {
-		return s.Publish(&Meta{RequestID: "r1", Creator: "n1", CreatedBy: "x", Seen: seen}, func(put func(string, io.Reader) error) error {
+		return s.Publish(&Meta{RequestID: "r1", Creator: "n1", CreatedBy: "x", Seen: seen, UI: seen}, func(put func(string, io.Reader) error) error {
 			return put("index.html", strings.NewReader("x"))
 		})
 	}
@@ -359,7 +365,7 @@ func TestRequestIDsExpire(t *testing.T) {
 	defer func(d time.Duration, n int) { reqKeep, metaMax = d, n }(reqKeep, metaMax)
 	s := newTestStore(t)
 	pub := func(id, req string, seen bool) (*Meta, error) {
-		return s.Publish(&Meta{ID: id, RequestID: req, Creator: "n1", CreatedBy: "x", Seen: seen}, func(put func(string, io.Reader) error) error {
+		return s.Publish(&Meta{ID: id, RequestID: req, Creator: "n1", CreatedBy: "x", Seen: seen, UI: seen}, func(put func(string, io.Reader) error) error {
 			return put("index.html", strings.NewReader(req))
 		})
 	}
@@ -502,7 +508,7 @@ func TestCommentPicturesLateCleanup(t *testing.T) {
 func TestRequestIDsOfOneDeleted(t *testing.T) {
 	s := newTestStore(t)
 	pub := func(id, req string, seen bool) (*Meta, error) {
-		return s.Publish(&Meta{ID: id, RequestID: req, Creator: "n1", CreatedBy: "x", Seen: seen}, func(put func(string, io.Reader) error) error {
+		return s.Publish(&Meta{ID: id, RequestID: req, Creator: "n1", CreatedBy: "x", Seen: seen, UI: seen}, func(put func(string, io.Reader) error) error {
 			return put("index.html", strings.NewReader(req))
 		})
 	}

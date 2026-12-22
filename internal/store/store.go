@@ -98,6 +98,8 @@ type Meta struct {
 	// Seen: a publish the owner made from the page or the app: not unread for them, and a retry of one whose
 	// version was deleted since isn't published again (ErrGone). Never stored
 	Seen bool `json:"-"`
+	// UI: a publish from the page or the app, the owner's or not (replayed). Never stored
+	UI bool `json:"-"`
 }
 
 // request is a publish that named a request id, as meta.json keeps it.
@@ -383,10 +385,10 @@ func (s *Store) replayed(in *Meta, early bool) (m *Meta, ok bool, err error) {
 		return nil, true, fmt.Errorf("%w. Nothing was published now: that one made %s v%d with other contents", ErrRequestReused, d.id, d.V)
 	}
 	// What the publish answers (dropped, resolved) is read from the version it made, and the one before. The page and
-	// the app get the artifact as it is now (their latest never goes back); an agent as that version left it, as
-	// v0.106 answered: artifact.version is the one it made, which it may publish from (base_version)
+	// the app (anyone's) get the artifact as it is now (their latest never goes back); an agent as that version left
+	// it, as v0.106 answered: artifact.version is the one it made, which it may publish from (base_version)
 	m.Made = d.V
-	if !in.Seen {
+	if !in.UI {
 		v := m.Versions[i]
 		m.Versions, m.Version, m.Entry, m.Files, m.CreatedBy, m.Updated = m.Versions[:i+1], v.Version, v.Entry, v.Files, v.CreatedBy, v.Created
 	}
