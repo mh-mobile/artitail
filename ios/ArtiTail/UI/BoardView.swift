@@ -81,6 +81,7 @@ struct BoardView: View {
     @State private var overBottom: CGFloat = 0 // and its bottom (the tools)
     @State private var busy = false
     @State private var conflict: BoardConflictRequest?
+    @State private var discarding = false // 下書きを捨てる, asked first
     @State private var saved: Int?
     @State private var comments = false
     @State private var feel: Feel?
@@ -839,9 +840,12 @@ struct BoardView: View {
                     Button { redo() } label: { Label("やり直す", systemImage: "arrow.uturn.forward") }.labelStyle(.iconOnly)
                 }
                 Menu {
-                    Button("下書きを捨てる", systemImage: "trash", role: .destructive) { discard() }
+                    Button("下書きを捨てる", systemImage: "trash", role: .destructive) { discarding = true }
                 } label: { Label("その他", systemImage: "ellipsis") }
                     .labelStyle(.iconOnly).disabled(busy) // being sent: the version comes anyway
+                    .confirmationDialog("下書きを捨てますか？", isPresented: $discarding, titleVisibility: .visible) {
+                        Button("下書きを捨てる", role: .destructive, action: discard)
+                    }
                 Button { save() } label: { if busy { ProgressView() } else { Text("保存") } }
                     .buttonStyle(.glassProminent).disabled(busy)
             }
