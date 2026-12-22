@@ -47,6 +47,7 @@ extension View {
 }
 
 private struct AddFlow: ViewModifier {
+    @Environment(Library.self) private var library
     @Binding var source: AddSource?
     let versionOf: VersionTarget?
     let project: String?
@@ -55,8 +56,8 @@ private struct AddFlow: ViewModifier {
     @State private var photos: [PhotosPickerItem] = []
     @State private var adding: Adding?
     @State private var error: String?
-    @State private var pasted = "" // the paste sheet's text, till it is added or thrown away
-    @State private var backToPaste = false // what came of it (次へ, an image pasted over it) done with: back to its text
+    @State private var added: Artifact? // told once its sheet is gone: this page may go then
+    @State private var backToPaste = false // what came of the paste sheet (次へ, an image pasted over it) done with: back to its text (library.pasted)
 
     func body(content: Content) -> some View {
         content
@@ -70,7 +71,7 @@ private struct AddFlow: ViewModifier {
                 Task { await take { try Picked.files(result.get()) } }
             }
             .sheet(isPresented: shown(.paste)) {
-                PasteSheet(text: $pasted) { p in
+                PasteSheet(text: Bindable(library).pasted) { p in
                     backToPaste = true // not added after all: written still
                     Task { await take(title: p.title, ofText: true) { [try Picked.text(p.text, name: p.name)] } }
                 } images: { providers in
@@ -88,11 +89,16 @@ private struct AddFlow: ViewModifier {
                     Task { await take(title: String(localized: "新しいホワイトボード")) { [try Picked.text(String(decoding: Ink.empty, as: UTF8.self), name: "whiteboard.ink")] } }
                 }
             }
-            .sheet(item: $adding, onDismiss: back) { a in
-                UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "") { added in
-                    if a.ofText { pasted = "" }
-                    onAdded(added)
+            .sheet(item: $adding, onDismiss: dismissed) { a in
+                UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "") { made in
+                    if a.ofText { library.pasted = "" }
+                    added = made
                 }
+            }
+            .task { // handed over by the page that added this one (dismissed)
+                guard library.pasteAgain else { return }
+                try? await Task.sleep(for: .milliseconds(400)) // its sheet goes first: one sheet at a time
+                if !Task.isCancelled, adding == nil, library.takePasteAgain() { source = .paste }
             }
             .alert("追加できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil; Task { try? await Task.sleep(for: .milliseconds(400)); back() } } })) {} message: { Text(error ?? "") } // after it is gone
             .feels(nil, error: error)
@@ -106,7 +112,16 @@ private struct AddFlow: ViewModifier {
     private func back() {
         guard backToPaste else { return }
         backToPaste = false
-        if !pasted.isEmpty { source = .paste }
+        if !library.pasted.isEmpty { source = .paste }
+    }
+
+    /// The upload sheet gone: what it added told, then back to the paste sheet; a page that added another artifact
+    /// opens that one and goes (its state with it), so the paste sheet comes back there
+    private func dismissed() {
+        guard let a = added else { return back() }
+        added = nil
+        onAdded(a)
+        if versionOf.map({ $0.id == a.id }) ?? true { back() } else if backToPaste { backToPaste = false; library.pasteAgain = true }
     }
 
     /// The files, named for the server, then the sheet; a lone file's name is its title

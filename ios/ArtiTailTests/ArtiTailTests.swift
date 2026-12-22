@@ -705,6 +705,18 @@ private func formSum(_ r: URLRequest) -> [String] {
     #expect(try String(contentsOf: #require(f.first).url, encoding: .utf8) == UTType.gif.identifier)
 }
 
+/// The paste sheet's text outlives the page it was typed on (an image pasted over it, added as a new artifact,
+/// opens that one's page): the library keeps it, and its sheet opens again once, if anything is written
+@MainActor @Test func pastedTextOutlivesItsPage() {
+    let lib = Library(api: API(base: URL(string: "https://a.example")!))
+    lib.pasted = "# notes"
+    lib.pasteAgain = true
+    #expect(lib.takePasteAgain() && !lib.takePasteAgain() && lib.pasted == "# notes")
+    lib.pasted = ""
+    lib.pasteAgain = true
+    #expect(!lib.takePasteAgain() && !lib.pasteAgain)
+}
+
 /// The cards: passed in turn, taken back last first with what became of each, none past the end
 @Test func deckPassesAndTakesBack() {
     let rows = ["a", "b", "c"].map { Row(id: $0, title: $0, entry: "index.html", version: 1, updated: .now) }
