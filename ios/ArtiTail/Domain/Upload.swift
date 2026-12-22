@@ -123,22 +123,26 @@ func defaultTitle(_ files: [UploadFile], pasted: String = "") -> String {
 /// and the rest of its metadata as they were (the orientation turns it upright); false: it says nowhere, or it isn't
 /// an image, and goes as it is. One whose place can't be taken out isn't sent. ponytail: videos keep theirs
 func withoutPlace(_ f: UploadFile, to: URL) throws -> Bool {
-    guard UTType(filenameExtension: (f.name as NSString).pathExtension)?.conforms(to: .image) == true,
-          let src = CGImageSourceCreateWithURL(f.url as CFURL, nil), let type = CGImageSourceGetType(src) else { return false }
-    let n = CGImageSourceGetCount(src)
-    let placed = (0..<n).contains { i in
-        (CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any])?[kCGImagePropertyGPSDictionary] != nil
-            || CGImageSourceCopyMetadataAtIndex(src, i, nil).flatMap { CGImageMetadataCopyTags($0) as? [CGImageMetadataTag] }?
-                .contains { CGImageMetadataTagCopyName($0).map { ($0 as String).hasPrefix("GPS") } == true } == true
+    func placed(_ s: CGImageSource) -> Bool {
+        (0..<CGImageSourceGetCount(s)).contains { i in
+            (CGImageSourceCopyPropertiesAtIndex(s, i, nil) as? [CFString: Any])?[kCGImagePropertyGPSDictionary] != nil
+                || CGImageSourceCopyMetadataAtIndex(s, i, nil).flatMap { CGImageMetadataCopyTags($0) as? [CGImageMetadataTag] }?
+                    .contains { CGImageMetadataTagCopyName($0).map { ($0 as String).hasPrefix("GPS") } == true } == true
+        }
     }
-    guard placed else { return false }
+    func done() -> Bool { CGImageSourceCreateWithURL(to as CFURL, nil).map { !placed($0) } ?? false }
+    guard UTType(filenameExtension: (f.name as NSString).pathExtension)?.conforms(to: .image) == true,
+          let src = CGImageSourceCreateWithURL(f.url as CFURL, nil), let type = CGImageSourceGetType(src), placed(src) else { return false }
+    let n = CGImageSourceGetCount(src)
+    // Copied as it is but its place (JPEG, HEIC); where that leaves it (PNG), encoded again without it
     var keep: [CFString: Any] = [kCGImageMetadataShouldExcludeGPS: true] // and with no metadata given, none is kept
     keep[kCGImageDestinationMetadata] = CGImageSourceCopyMetadataAtIndex(src, 0, nil)
-    guard let dst = CGImageDestinationCreateWithURL(to as CFURL, type, n, nil),
-          CGImageDestinationCopyImageSource(dst, src, keep as CFDictionary, nil) else {
-        throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: String(localized: "\(f.name) から撮影場所を消せませんでした")])
+    if let d = CGImageDestinationCreateWithURL(to as CFURL, type, n, nil), CGImageDestinationCopyImageSource(d, src, keep as CFDictionary, nil), done() { return true }
+    if let d = CGImageDestinationCreateWithURL(to as CFURL, type, n, nil) {
+        for i in 0..<n { CGImageDestinationAddImageFromSource(d, src, i, [kCGImagePropertyGPSDictionary: kCFNull] as CFDictionary) }
+        if CGImageDestinationFinalize(d), done() { return true }
     }
-    return true
+    throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: String(localized: "\(f.name) から撮影場所を消せませんでした")])
 }
 
 /// The request's body as a file (a long video never sits in memory): the fields, then each file part.
