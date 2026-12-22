@@ -20,10 +20,7 @@ import (
 )
 
 func TestVideoThumb(t *testing.T) {
-	ffmpeg, err := exec.LookPath("ffmpeg")
-	if err != nil {
-		t.Skip("ffmpeg not installed")
-	}
+	ffmpeg := toolOrSkip(t, "ffmpeg")
 	clip := filepath.Join(t.TempDir(), "x.mp4")
 	if b, err := exec.Command(ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:s=64x36:d=1", "-pix_fmt", "yuv420p", clip).CombinedOutput(); err != nil {
 		t.Fatalf("fixture: %v %s", err, b)
@@ -61,9 +58,7 @@ func TestVideoThumb(t *testing.T) {
 }
 
 func TestThumbFailureRemembered(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("ffmpeg not installed")
-	}
+	toolOrSkip(t, "ffmpeg")
 	a, app, _ := newTestApp(t)
 	body, ct := multipartBody(t, nil, map[string]string{"broken.mp4": "not a video"})
 	var out struct{ Artifact store.Meta }
