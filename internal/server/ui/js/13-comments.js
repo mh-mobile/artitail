@@ -138,12 +138,13 @@ const cmKey = on => on ? bd.art + "/" + JSON.stringify(on) : "";
 // (on). A new version may come, the video go on or the page be opened again meanwhile
 const cmKept = () => { try { return JSON.parse(drafted(idOf(aiFor), "#cm-on") || "{}"); } catch { return {}; } };
 // That, for the one being written: a node selected now is meant by it; what is shown now, when nothing is kept or its
-// version is gone (sent and not heard, #cm-id: as it was sent, the same comment; never made, the server's 404 lets its
-// id go). A moment without one (the video wasn't read yet as it was begun): now's
+// version is gone. Sent and not heard (again: #cm-id), as it was sent, the same comment: on its version, gone or not
+// (never made, the server's 404 lets its id go), about its node, still selected. A moment without one (the video
+// wasn't read yet as it was begun): now's
 function cmTo() {
-  const v = +aiFor.split("/")[1], now = videoAt(), k = cmKept(), sel = cmSelected();
-  if (sel && cmKey(sel) !== cmOff) return { v, on: sel };
-  if (k.v && k.v !== v && (drafted(idOf(aiFor), "#cm-id") || cur?.versions?.some(x => x.version === k.v))) return k;
+  const v = +aiFor.split("/")[1], now = videoAt(), k = cmKept(), sel = cmSelected(), again = k.v && k.v !== v && !!drafted(idOf(aiFor), "#cm-id");
+  if (sel && cmKey(sel) !== cmOff && !(again && cmKey(sel) === cmKey(k.on))) return { v, on: sel };
+  if (again || k.v && k.v !== v && cur?.versions?.some(x => x.version === k.v)) return k;
   const on = cmOn() || !cmBoard() && k.v === v && k.on, at = k.v && k.v !== v || k.at === undefined ? now : k.at; // null: sent without one
   return { v, ...(at != null && { at }), ...(on && { on }) };
 }

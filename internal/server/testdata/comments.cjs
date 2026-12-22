@@ -146,6 +146,14 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
   on2();type('#cm-q','消える版');const was=await send(lost);on3();{const b=await send(made);assert.deepEqual([b.id,b.version],[was.id,2],'the same comment');}
   on2();type('#cm-q','消える版');const never=await send(lost);on3();{const b=await send(gone);assert.deepEqual([b.id,b.version],[never.id,2]);}
   assert.equal(evalJS('drafted("k","#cm-id")'),'');{const b=await send(made);assert.notEqual(b.id,never.id);assert.equal(b.version,3,'then on the one shown');}}
+ // About a node still selected as a new version came: sent again as it was sent, about that node of v2; another node
+ // selected since, about that one
+ {const brd=n=>({box:{isConnected:true},read:{nodes:[{id:'n1'},{id:'n2'}],edges:[]},data:null,art:'k',v:n,want:n,latest:n,many:new Set(),sel:'n1',line:null});
+  ctx.bd=brd(2);ctx.cur=vs(2);ctx.aiFor='k/2';type('#cm-q','ここを');const was=await send(lost);assert.deepEqual([was.version,was.node],[2,'n1']);
+  ctx.bd=brd(3);ctx.cur=vs(3);ctx.aiFor='k/3';{const b=await send(made);assert.deepEqual([b.id,b.version,b.node],[was.id,2,'n1'],'the same comment');}
+  ctx.bd=brd(2);ctx.cur=vs(2);ctx.aiFor='k/2';type('#cm-q','ここを');await send(lost);ctx.bd={...brd(3),sel:'n2'};ctx.cur=vs(3);ctx.aiFor='k/3';
+  {const b=await send(made);assert.deepEqual([b.version,b.node],[3,'n2'],'another chosen since');}
+  ctx.bd=null;}
  // Sent at 0:15 (the video not read yet as it was typed), the answer lost, the video gone on: sent again about 0:15;
  // made now's (いま見ているところにする): about that, the same comment still
  now=null;Object.assign(ctx,{videoAt:()=>now,player:()=>({})});type('#cm-q','ここ');now=15;const at=await send(lost);now=40;
