@@ -74,6 +74,15 @@ extension BoardDraft: Codable {
     }
 }
 
+extension BoardDraft {
+    /// The draft a change to board b makes: on from (the draft; for a redo with none left, all undone, the draft it
+    /// undid: on the version that was made from, not on a newer one come since, whose save would put the old board
+    /// over it unasked), else on the version shown, from the board before
+    init(_ b: Board, name: String, files: [String: Data], on from: BoardDraft?, shown: Int, before: Board?) {
+        self.init(base: from?.base ?? shown, name: name, board: b, files: files, was: from == nil ? before : from?.was, top: from?.top, restored: from?.restored)
+    }
+}
+
 /// A draft sent as a new version, no answer heard yet: it may be one by now
 struct SentBoard: Sendable, Equatable, Codable {
     let draft: BoardDraft

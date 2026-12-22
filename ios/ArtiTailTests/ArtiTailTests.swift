@@ -1145,6 +1145,21 @@ import UIKit
         _ = await other.value
         #expect(lib.unread == ["a"])
     }
+    do { // all of it undone, then an agent's version came: a redo goes on the draft's own version, so its save is
+        // refused (and reviewed), not put over the new one. A change made on the new one goes on it
+        let (s, lib, d) = start(), empty = try Board(Data(#"{"nodes":[]}"#.utf8))
+        lib.edited("a", BoardDraft(empty, name: d.name, files: [:], on: d, shown: 1, before: nil), stored: empty, underPage: false)
+        #expect(lib.drafts["a"] == nil)
+        s.boards.append(String(decoding: try board("agent's").data(), as: UTF8.self))
+        let theirs = try board("agent's"), redone = BoardDraft(d.board, name: d.name, files: [:], on: d, shown: 2, before: theirs)
+        #expect(redone.base == 1 && redone.was == d.was)
+        lib.edited("a", redone, stored: theirs, underPage: false)
+        await #expect { try await lib.send("a", try #require(lib.drafts["a"])) } throws: { ($0 as? APIError)?.status == 409 }
+        #expect(s.version == 2 && lib.drafts["a"] == redone)
+        let fresh = BoardDraft(d.board, name: d.name, files: [:], on: nil, shown: 2, before: theirs)
+        #expect(fresh.base == 2 && fresh.was == theirs)
+        #expect(BoardDraft(theirs, name: d.name, files: [:], on: redone, shown: 2, before: d.board).base == 1, "a change on a draft: on its version")
+    }
     do { // said to have failed, so all of it undone: that takes the version back once it is found
         let (s, lib, d) = start(), base = try Board(Data(#"{"nodes":[]}"#.utf8))
         var undone = d

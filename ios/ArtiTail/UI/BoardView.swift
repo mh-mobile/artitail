@@ -49,7 +49,7 @@ struct BoardView: View {
     @State private var past: [Board] = []
     /// Files made here (handwriting) till saved: an undo back to the version (no draft) and a redo bring them back
     @State private var pics: [String: Data] = [:]
-    @State private var next: [Board] = [] // undone: done again (やり直す) till another change
+    @State private var next: [BoardDraft] = [] // undone: done again (やり直す) till another change, on the draft undone
     @State private var linking: (from: String, side: String, at: CGPoint)? // a line being drawn from a dot, to where the finger is
     @GestureState private var drawing = false
     @State private var selected: String?
@@ -711,19 +711,18 @@ struct BoardView: View {
 
     /// The draft as it is now (before: the board before this change, when there is none); none when its board is
     /// the one it was made from again, or the version shown (one come meanwhile, too: nothing to save; images it no
-    /// longer shows go too). It builds on the draft's version, or the one shown: a move begun before a save ended
-    /// goes on from the version saved
-    private func put(_ d: BoardDraft, was before: Board? = nil) {
-        let was = draft == nil ? before : draft?.was
+    /// longer shows go too). It builds on the draft's version (a redo with none left: the one undone's), or the one
+    /// shown: a move begun before a save ended goes on from the version saved
+    private func put(_ d: BoardDraft, was before: Board? = nil, undone: BoardDraft? = nil) {
         let files = d.files.merging(pics.filter { d.board.shows($0.key) }) { a, _ in a }
-        let next = BoardDraft(base: draft?.base ?? stored?.base ?? d.base, name: d.name, board: d.board, files: files, was: was, top: draft?.top, restored: draft?.restored)
+        let next = BoardDraft(d.board, name: d.name, files: files, on: draft ?? undone, shown: stored?.base ?? d.base, before: before)
         library.edited(id, next, stored: stored?.board, underPage: (library.details[id]?.version ?? latest) > latest)
         saved = nil
     }
 
     private func undo() {
         guard var d = current, let b = past.popLast() else { return }
-        next.append(d.board)
+        next.append(d)
         d.board = b
         put(d)
         selected = nil
@@ -734,8 +733,8 @@ struct BoardView: View {
         guard var d = current, let b = next.popLast() else { return }
         past.append(d.board)
         let before = d.board
-        d.board = b
-        put(d, was: before)
+        d.board = b.board
+        put(d, was: before, undone: b)
         selected = nil
         many = []
     }
