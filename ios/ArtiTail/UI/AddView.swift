@@ -278,6 +278,7 @@ private struct UploadSheet: View {
     @State private var error: String?
     @State private var leaving = false
     @State private var key = UploadKey()
+    @State private var refused: Set<UploadFile> = [] // whose place can't be taken out: the rest go
     private let given: (title: String, project: String) // as it opened: what is typed since is asked about before it goes
 
     init(files: [UploadFile], title: String, versionOf: VersionTarget?, project: String, onAdded: @escaping (Artifact) -> Void) {
@@ -296,7 +297,7 @@ private struct UploadSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    ForEach(files.prefix(5), id: \.self) { Text($0.name).lineLimit(1) }
+                    ForEach(files.prefix(5), id: \.self) { Text($0.name).lineLimit(1).strikethrough(refused.contains($0)) }
                     if files.count > 5 { Text("ほか \(files.count - 5) 個").foregroundStyle(.secondary) }
                 }
                 if let v = versionOf {
@@ -341,7 +342,7 @@ private struct UploadSheet: View {
                             Button("変更を捨てる", role: .destructive) { sending?.cancel(); dismiss() }
                         }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("追加", action: send).disabled(sending != nil) }
+                ToolbarItem(placement: .confirmationAction) { Button("追加", action: send).disabled(sending != nil || refused.count == files.count) }
             }
             .interactiveDismissDisabled() // a swipe down lost the files picked, and what was typed
         }
@@ -365,12 +366,16 @@ private struct UploadSheet: View {
         sending = Task {
             defer { sending = nil }
             do {
-                let a = try await library.upload(files, as: target, key: k) { p in Task { @MainActor in progress = p } }
+                let a = try await library.upload(files.filter { !refused.contains($0) }, as: target, key: k) { p in Task { @MainActor in progress = p } }
                 UINotificationFeedbackGenerator().notificationOccurred(.success) // the sheet goes: felt now
                 dismiss()
                 onAdded(a)
             } catch is CancellationError {
             } catch let e as URLError where e.code == .cancelled {
+            } catch let e as PlaceStays { // nothing sent: the next 追加 sends the rest
+                refused.insert(e.file)
+                progress = nil
+                self.error = e.localizedDescription
             } catch {
                 key.failed(error)
                 progress = nil

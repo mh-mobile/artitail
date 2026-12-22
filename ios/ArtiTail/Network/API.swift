@@ -242,7 +242,8 @@ struct API: Sendable {
     func upload(_ files: [UploadFile], as target: UploadTarget, key: String, progress: @escaping @Sendable (Double) -> Void) async throws -> (artifact: Artifact, version: Int) {
         let body = FileManager.default.temporaryDirectory.appending(path: "upload-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: body) }
-        let boundary = try writeMultipart(fields: target.fields, files: files, to: body)
+        let board = if case .board = target { true } else { false }
+        let boundary = try writeMultipart(fields: target.fields, files: files, to: body, renaming: !board) // a board names its files
         var r = request("POST", url("api/artifacts"))
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         r.setValue(key, forHTTPHeaderField: "Idempotency-Key")

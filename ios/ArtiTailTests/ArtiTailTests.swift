@@ -169,7 +169,7 @@ private func formSum(_ r: URLRequest) -> [String] {
 }
 
 /// A photo goes without where it was taken (a share link would hand it on), upright still and as it was otherwise; one
-/// that says nowhere goes as it is
+/// that says nowhere goes as it is; one of a type ImageIO doesn't write (WebP) as a JPEG, but a board's as it is
 @Test func photosGoWithoutTheirPlace() throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -183,9 +183,12 @@ private func formSum(_ r: URLRequest) -> [String] {
         #expect(CGImageDestinationFinalize(dst))
     }
     try #require(UIImage(cgImage: image).pngData()).write(to: png)
-    let files = [UploadFile(url: jpg, name: "IMG_1.JPG"), UploadFile(url: png, name: "b.png"), UploadFile(url: placed, name: "c.png")]
-    func part(_ name: String, of out: URL = out) throws -> Data {
-        let b = try writeMultipart(fields: [], files: files, to: out), body = try Data(contentsOf: out)
+    // 1×1, turned (6), where it was taken in its EXIF chunk
+    let webp = dir.appending(path: "d")
+    try #require(Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAAAAAAAAVlA4TA4AAAAvAAAAEAcQERGIiP4HAEVYSUa4AAAATU0AKgAAAAgAAwESAAMAAAABAAYAAIdpAAQAAAABAAAAMoglAAQAAAABAAAAUAAAAAAAAqACAAQAAAABAAAABKADAAQAAAABAAAAAwAAAAAABAABAAIAAAACTgAAAAACAAUAAAADAAAAhgADAAIAAAACRQAAAAAEAAUAAAADAAAAngAAAAAAAAAjAAAAAQAAACgAAAABAAASwAAAAGQAAACLAAAAAQAAAC0AAAABAAAOEAAAAGT/7Q==")).write(to: webp)
+    let files = [UploadFile(url: jpg, name: "IMG_1.JPG"), UploadFile(url: png, name: "b.png"), UploadFile(url: placed, name: "c.png"), UploadFile(url: webp, name: "IMG_1.webp")]
+    func part(_ name: String, of out: URL = out, _ only: [UploadFile]? = nil, renaming: Bool = true) throws -> Data {
+        let b = try writeMultipart(fields: [], files: only ?? files, to: out, renaming: renaming), body = try Data(contentsOf: out)
         let start = try #require(body.range(of: Data("filename=\"\(name)\"\r\nContent-Type: application/octet-stream\r\n\r\n".utf8))).upperBound
         return body[start..<(try #require(body.range(of: Data("\r\n--\(b)".utf8), in: start..<body.endIndex)).lowerBound)]
     }
@@ -198,6 +201,12 @@ private func formSum(_ r: URLRequest) -> [String] {
         #expect(try part(name) == part(name, of: dir.appending(path: "again")), "the same each time: sent again (its answer lost), it is the same upload")
     }
     #expect(try part("b.png") == Data(contentsOf: png))
+    // A JPEG, named apart from IMG_1.JPG
+    let src = try #require(CGImageSourceCreateWithData(try part("IMG_1-2.jpg") as CFData, nil))
+    let props = try #require(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
+    #expect(CGImageSourceGetType(src) as String? == UTType.jpeg.identifier && props[kCGImagePropertyGPSDictionary] == nil && props[kCGImagePropertyOrientation] as? Int == 6 && props[kCGImagePropertyPixelWidth] as? Int == 1)
+    #expect(try part("IMG_1-2.jpg") == part("IMG_1-2.jpg", of: dir.appending(path: "again")))
+    #expect(try part("IMG_1.webp", [files[3]], renaming: false) == Data(contentsOf: webp))
     #expect(!FileManager.default.fileExists(atPath: out.appendingPathExtension("photo").path(percentEncoded: false)))
 }
 

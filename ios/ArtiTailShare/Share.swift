@@ -73,6 +73,9 @@ import WidgetKit
                 finish(true)
             } catch is CancellationError {
             } catch let e as URLError where e.code == .cancelled {
+            } catch let e as PlaceStays { // nothing sent: 登録 again sends the rest
+                files.removeAll { $0 == e.file }
+                phase = .failed(e.localizedDescription)
             } catch {
                 key.failed(error)
                 phase = .failed(say(error))

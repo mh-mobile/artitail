@@ -3542,12 +3542,12 @@
         }
       }
     },
-    "%@ から撮影場所を消せませんでした": {
+    "%@ は撮影場所を消せないので、外しました": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't take out where %@ was taken"
+            "value": "%@ is left out: where it was taken couldn't be removed"
           }
         }
       }
