@@ -2240,6 +2240,16 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(!offline(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))) // an answer: it isn't there
 }
 
+/// A version picked by a link or the menu is the player's, also when it is the one shown already: a newer one doesn't
+/// stop it
+@Test @MainActor func aVersionPickedIsThePlayers() {
+    let head = Playhead()
+    head.version = 3
+    #expect(head.pick(3, home: 4) == 3 && head.version == 3, "the one playing, shown already")
+    #expect(head.pick(nil, home: 4) == nil && head.version == 4, "the latest")
+    #expect(head.pick(4, home: 4) == nil && head.version == 4, "the latest by its number: it follows new ones")
+}
+
 /// A version played, or paused part way, stays when a newer one comes; one not begun, ended or let go doesn't
 @Test @MainActor func aVersionPlayingStays() async throws {
     let u = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).wav")

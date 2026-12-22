@@ -79,7 +79,7 @@ struct ArtifactView: View {
                 .sheet(isPresented: $editing) { EditSheet(artifact: a) }
                 .sheet(isPresented: $diffing) { DiffView(id: a.id, version: ver.version) }
                 .adding($add, versionOf: VersionTarget(id: a.id, title: a.title), project: a.project) { added in
-                    if added.id == a.id { playhead.version = 0; version = home(added) == added.version ? nil : added.version } else { select(added.id) } // its new version (pinned: a page over a draft's board), or a new one
+                    if added.id == a.id { version = playhead.pick(added.version, home: home(added)) } else { select(added.id) } // its new version (pinned: a page over a draft's board), or a new one
                 }
                 .confirmationDialog("「\(a.title)」を削除しますか？", isPresented: $askDelete, titleVisibility: .visible) {
                     if a.versions.count > 1 {
@@ -149,7 +149,7 @@ struct ArtifactView: View {
         if a.versions.count > 1 {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Picker("版", selection: Binding(get: { ver.version }, set: { version = $0 == home(a) ? nil : $0; playhead.version = 0 })) {
+                    Picker("版", selection: Binding(get: { ver.version }, set: { version = playhead.pick($0, home: home(a)) })) {
                         ForEach(a.versions.reversed()) { v in
                             Text(v.version == a.version ? "v\(v.version)（最新）" : "v\(v.version)")
                                 .tag(v.version)
@@ -243,8 +243,7 @@ struct ArtifactView: View {
             return
         }
         let ver = p.version.flatMap { a.at($0) }
-        version = ver?.version == home(a) ? nil : ver?.version
-        playhead.version = 0
+        version = playhead.pick(ver?.version, home: home(a))
         if p.version != nil, ver == nil { error = String(localized: "この版はもうありません") }
         else if let f = p.file, let files = library.filesURL, let ver = ver ?? a.at(home(a)), f != ver.entry, ver.files.contains(f) {
             let u = fileURL(files, id, ver.version, f)

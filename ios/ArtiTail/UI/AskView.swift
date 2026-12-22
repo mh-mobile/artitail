@@ -17,6 +17,14 @@ import SwiftUI
         return p.timeControlStatus != .paused || at > 1 && !(at >= end - 0.5) ? version : nil
     }
 
+    /// A version picked (a link, the menu; nil: the latest, which follows new ones), shown from now on: the player's,
+    /// also when it is shown already, which no change of the version shown says (a newer one would stop it). The
+    /// version to pin (nil: the latest)
+    func pick(_ v: Int?, home: Int) -> Int? {
+        version = v ?? home
+        return v == home ? nil : v
+    }
+
     var seconds: Double? {
         guard !aside, let t = player?.currentTime().seconds, t.isFinite, t >= 0 else { return nil }
         return t
