@@ -284,6 +284,35 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
     await run('bdSave()');assert.equal(posts.length,1,'not there: saved as any');assert.equal(there.length,2);assert.equal(kept(),null);
     ctx.realConflict=real;run('bdConflict=realConflict');Object.assign(ctx,{kind:kinds,fileURL:urls});saved.clear();
   }
+  // A restored board's save, its handwriting from v1, the answer lost; then v1 deleted (delete_version, or on the phone):
+  // sent again with that file from the version the save made (the same request). None has it: let go, said, the draft kept
+  {
+    const kinds=ctx.kind,urls=ctx.fileURL,said=[];Object.assign(ctx,{kind:()=>'ボード',alert:m=>said.push(m),confirm:()=>true,fetchOne:()=>{},show:()=>{},aiSt:{owner:true},location:{hash:''},fileURL:(id,v,f)=>'/f/'+v+'/'+f});
+    const v1={nodes:[{id:'h',type:'file',file:'handwriting/h.ink',x:0,y:0,width:100,height:100}],edges:[]};
+    let versions,posts,lost,down=false;
+    const art=()=>({id:'test',version:Math.max(...versions.map(v=>v.version)),versions});
+    ctx.fetch=async(u,o={})=>{
+      if(o.method==='POST'){
+        posts.push([o.headers['Idempotency-Key'],o.body.getAll('file').map(f=>f.name)]);
+        if(lost){const was=lost;lost=false;if(was==='made')versions.push({version:3,entry:'b.canvas',files:['b.canvas','handwriting/h.ink']});throw Error('offline');}
+        return {ok:true,status:200,json:async()=>({artifact:art(),version:3})};
+      }
+      const f=u.match(/^\/f\/(\d+)\/(.*)$/);
+      if(f)return versions.some(v=>v.version===+f[1]&&v.files.includes(f[2]))?{ok:true,status:200,blob:async()=>new Blob(['{"ink":1,"strokes":[]}'])}:{ok:false,status:404};
+      return down?{ok:false,status:503}:{ok:true,status:200,json:async()=>({artifact:art()})};
+    };
+    const rec=()=>run('bdRec("test")'), begin=async how=>{
+      saved.clear();said.length=0;posts=[];lost=how;
+      versions=[{version:1,entry:'b.canvas',files:['b.canvas','handwriting/h.ink']},{version:2,entry:'b.canvas',files:['b.canvas']}];ctx.cur=art();ctx.fixture=v1;
+      run('bd={art:"test",v:1,want:1,latest:2,newest:2,dataV:1,name:"b.canvas",read:fixture,data:fixture,view:{x:0,y:0,k:1},past:[],next:[]};bdMount();bdShow();bdRestore();bd.want=2;bdShow()');
+      await run('bdSave()');versions=versions.filter(v=>v.version!==1);ctx.cur=art();
+    };
+    await begin('made');assert.deepEqual(posts[0][1],['b.canvas','handwriting/h.ink'],'its handwriting, from v1');assert.equal(said.length,1);
+    await run('bdSave()');assert.equal(posts.length,2);assert.deepEqual(posts[1],posts[0],'the same request');assert.equal(said.length,1,'nothing more said');assert.equal(run('bd.saved'),3);assert.equal(rec(),null);
+    await begin('never');down=true;await run('bdSave()');down=false;assert.equal(posts.length,1);assert.ok(rec(),'what the artifact has not known now: kept');
+    await run('bdSave()');assert.equal(posts.length,1,'none has it: not sent');assert.equal(rec(),null,'let go');assert.match(said.at(-1),/handwriting\/h\.ink の入った版が削除された/);assert.ok(run('bd.draft'),'the draft kept');
+    Object.assign(ctx,{kind:kinds,fileURL:urls});saved.clear();
+  }
   // Another tab wrote this board's draft (or its save): this one edits it no more, says so with 再読み込み, and writes none of it
   {
     setup(); saved.clear(); run('bdEdit(b => b.nodes[0].text = "here")'); saved.set('artitail.board.test', '{"theirs":1}');

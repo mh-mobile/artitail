@@ -1024,12 +1024,25 @@ function bdForm(art, name, base, board, files) {
 // request, which the server answers with the version it made, or makes once
 const bdRecKey = art => bdKey(art) + ".save";
 const bdRec = art => inkKept(bdRecKey(art));
-// rec as it is sent: the board, its pictures (the draft's: kept there till it is answered) and the files it carries
-async function bdBody(art, rec) {
+// rec as it is sent: the board, its pictures (the draft's: kept there till it is answered) and the files it carries.
+// Sent again (again), a file whose version was deleted since is read from another that has it, as the artifact is now
+// (the save before may have made one: the same bytes, the same request); none has it: the save is let go (said), the
+// draft kept
+async function bdBody(art, rec, again) {
   const now = bd?.art === art ? bd : null, fd = bdForm(art, rec.name, rec.base, JSON.parse(rec.text), { ...now?.pics, ...(now ? now.draft : bdLoad(art))?.files });
   if (rec.over) fd.append("over", String(rec.over));
   for (const [f, v] of rec.extra || []) {
-    const r = await fetch(fileURL(art, v, f));
+    let r = await fetch(fileURL(art, v, f));
+    if (again && r.status === 404) {
+      const a = await fetch("/api/artifacts/" + encodeURIComponent(art), { cache: "no-store" });
+      if (!a.ok) throw new Error(t("エラー {0}", a.status));
+      const o = bdFrom((await a.json()).artifact.versions?.filter(x => x.version !== v), v, f);
+      if (o) r = await fetch(fileURL(art, o, f));
+      if (r.status === 404) {
+        if (bdRec(art)?.key === rec.key) inkStore(bdRecKey(art), null);
+        throw new Error(t("{0} の入った版が削除されたので、この保存は送り直せません。下書きは残っています", f));
+      }
+    }
     if (!r.ok) throw new Error(t("{0} を読み込めませんでした（HTTP {1}）", f, r.status));
     fd.append("file", await r.blob(), f);
   }
@@ -1039,7 +1052,7 @@ async function bdBody(art, rec) {
 // was made; null, another send of it was answered first. Refused otherwise (410: what it made was deleted since), what to
 // say is thrown. Answered (below 500), it is kept no more; no answer, or the server's error (5xx): kept, to send again
 async function bdSend(art, rec, fd) {
-  const r = await fetch("/api/artifacts", { method: "POST", headers: { "Idempotency-Key": rec.key }, body: fd || await bdBody(art, rec) });
+  const r = await fetch("/api/artifacts", { method: "POST", headers: { "Idempotency-Key": rec.key }, body: fd || await bdBody(art, rec, true) });
   const j = r.ok ? await r.json() : null;
   if (bdRec(art)?.key !== rec.key) return j && put(j.artifact), null;
   if (r.status < 500) inkStore(bdRecKey(art), null);
