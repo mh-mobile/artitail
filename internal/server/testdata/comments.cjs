@@ -132,7 +132,9 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  now=null;Object.assign(ctx,{videoAt:()=>now,player:()=>({})});type('#cm-q','ここ');now=15;const at=await send(lost);now=40;
  {const b=await send(made);assert.deepEqual([b.id,b.at],[at.id,15],'what it was sent about');}
  now=null;type('#cm-q','そこ');now=15;const at2=await send(lost);now=40;evalJS('cmOnShow()');assert.equal($('#cm-on').hidden,false,'said it is about 0:15');$('#cm-on button').listeners.click();
- {const b=await send(made);assert.deepEqual([b.id,b.at],[at2.id,40],'made now\'s');}Object.assign(ctx,{videoAt:()=>null,player:()=>null});
+ {const b=await send(made);assert.deepEqual([b.id,b.at],[at2.id,40],'made now\'s');}
+ now=null;type('#cm-q','どこ');const none=await send(lost);assert.equal(none.at,undefined);now=12;{const b=await send(made);assert.deepEqual([b.id,b.at],[none.id,undefined],'sent without a moment: again without one');}
+ Object.assign(ctx,{videoAt:()=>null,player:()=>null});
  // Changed after it was sent: refused for that id (it was made as it was), then sent once more as a new one
  type('#cm-q','直して');const was=await send(lost);type('#cm-q','直してください');
  pending.length=0;adding=evalJS('cmAdd()');await flush();{const q=pending.pop();assert.equal(JSON.parse(q.opts.body).id,was.id);q.resolve(taken);}await flush();await flush();

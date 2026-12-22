@@ -82,10 +82,10 @@ addEventListener("beforeunload", e => {
 // put its own over that, and says so (a reload goes on from there). By id, kept till then (inkStore writes none of it)
 const bdStale = new Set(), bdOf = key => /^artitail\.(?:board|ink)\.([^.]+)/.exec(key || "")?.[1];
 addEventListener("storage", e => {
-  const id = bdOf(e.key);
-  if (!id || bdStale.has(id) || !(bd?.box.isConnected && bd.art === id || inkOn?.box.isConnected && inkOn.id === id)) return;
+  const id = bdOf(e.key), ink = inkOn?.box.isConnected && inkOn.id === id;
+  if (!id || bdStale.has(id) || !(ink ? inkOn.stale : bd?.box.isConnected && bd.art === id)) return; // a whiteboard only looked at: nothing to stop
   bdStale.add(id);
-  if (bd?.art !== id) inkOn.stale?.(); // one only looked at: nothing to stop
+  if (ink) inkOn.stale();
   else if (bd.writing || bd.drag || bd.rewire) { bd.later = true; bdBars(); } // drawn once it's done
   else bdShow();
 });
@@ -1072,8 +1072,8 @@ async function bdSave(over, carry = [], auto) { // carry: files of the draft's b
       const vs = (cur?.id === art && cur.versions) || [], has = vs.find(v => v.version === (over || d.base))?.files || [];
       const back = d.restored ? Object.keys(bdShown(d.board, Object.fromEntries(vs.flatMap(v => v.files || []).map(f => [f, 1]))))
         .filter(f => f !== d.name && !d.files?.[f] && !has.includes(f) && !carry.includes(f)) : [];
-      const n = Math.max(d.base, d.top ?? 0), base = over || d.base; // over: only the owner's (else 403); none when nothing is saved over
-      const rec = { key: bdNewID(), name: d.name, text: canon(d.board), base, ...n < base && aiSt?.owner ? { over: n } : {},
+      const n = Math.max(d.base, d.top ?? 0), base = over || d.base; // over: only the owner's (else 403: said); none when nothing is saved over
+      const rec = { key: bdNewID(), name: d.name, text: canon(d.board), base, ...n < base && (!aiSt || aiSt.owner) ? { over: n } : {},
         extra: [...carry.map(f => [f, d.base]), ...back.map(f => [f, bdFrom(vs, d.restored, f)])] };
       const fd = await bdBody(art, rec);
       inkStore(bdRecKey(art), rec); // kept before it goes: the page may be closed meanwhile

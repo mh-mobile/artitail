@@ -500,7 +500,7 @@ async function whiteboard(a, ver) {
   }
   if (kept && kept.entry !== ver.entry) return only( // drawn on now, it would be written over
     el("span", { textContent: t("{0} の下書きが残っています", kept.entry) }),
-    el("button", { type: "button", className: "go", textContent: t("下書きを開く"), onclick: () => { inkStore(inkRecKey(a.id), null); inkStore(key, { base: kept.base, entry: ver.entry, text: kept.text }); again(); } }),
+    el("button", { type: "button", className: "go", textContent: t("下書きを開く"), onclick: () => { const k = inkDraft(a.id); inkStore(inkRecKey(a.id), null); if (k) inkStore(key, { base: k.base, entry: ver.entry, text: k.text }); again(); } }), // as it is now (another tab's too)
     el("button", { type: "button", textContent: t("下書きを捨てる"), onclick: () => { if (confirm(t("書いたものを捨てますか？"))) { inkStore(inkRecKey(a.id), null); inkStore(key, null); again(); } } }));
   // from: the version the strokes were made from (base, as read: a draft's is read again on a conflict)
   const from = kept ? { base: kept.base, strokes: kept.base === ver.version ? strokes : null } : { base: ver.version, strokes };
@@ -591,13 +591,14 @@ async function inkSave(id, name, from, mine) {
   if (made && inkText(mine) === (rec.mine || rec.text)) return made; // not drawn on since
   if (!rec && (made = await post(from.base, mine))) return made;
   // Another's came (409); or mine was made, and drawn on since: the latest has it, merged with from the draft it was sent from
+  if (made) inkStore(rk, rec); // till what goes on from it is sent: the latest not read, it is sent again
   const m = (await fetch("/api/artifacts/" + encodeURIComponent(id)).then(x => x.json()))?.artifact, v = m?.version, top = m?.versions?.find(x => x.version === v);
   const theirs = top?.entry === name ? inkRead(await fetch(fileURL(id, v, name)).then(x => x.ok ? x.text() : "")) : null;
   const base = theirs && (made ? inkRead(rec.mine || rec.text) : from.strokes || inkRead(await fetch(fileURL(id, from.base, name)).then(x => x.ok ? x.text() : "").catch(() => "")));
   let ss = base && inkMerge(base, mine, theirs), over = 0;
   if (!ss) {
     if (!confirm(t("ほかで新しい版 v{0} が保存されています。この下書きで上書きしますか？", v))) return null;
-    ss = mine; over = from.base < v && aiSt?.owner ? from.base : 0; // the comments done in those saved over: open again
+    ss = mine; over = from.base < v && (!aiSt || aiSt.owner) ? from.base : 0; // the comments done in those saved over: open again
   }
   if (!(made = await post(v, ss, over))) throw new Error(t("保存する間に新しい版が出ました"));
   return made;

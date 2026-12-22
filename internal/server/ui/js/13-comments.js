@@ -134,7 +134,7 @@ function cmTo() {
   const v = +aiFor.split("/")[1], now = videoAt(), k = cmKept(), sel = cmSelected();
   if (sel && cmKey(sel) !== cmOff) return { v, on: sel };
   if (k.v && k.v !== v && cur?.versions?.some(x => x.version === k.v)) return k;
-  const on = cmOn() || !cmBoard() && k.v === v && k.on, at = k.v && k.v !== v ? now : k.at ?? now;
+  const on = cmOn() || !cmBoard() && k.v === v && k.on, at = k.v && k.v !== v || k.at === undefined ? now : k.at; // null: sent without one
   return { v, ...(at != null && { at }), ...(on && { on }) };
 }
 function cmAbout() {
@@ -242,7 +242,7 @@ async function cmAdd() {
   $("#cm-go").disabled = true;
   if (pics.length) $("#ai-st").textContent = t("送っています…"); // a while, on a slow line
   try {
-    draft(id, "#cm-on", JSON.stringify({ v, at, on }));
+    draft(id, "#cm-on", JSON.stringify({ v, at: at ?? null, on }));
     const send = cid => {
       draft(id, "#cm-id", cid);
       return cmSend("POST", "", { id: cid, version: v, text, ...(at == null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) }, id);

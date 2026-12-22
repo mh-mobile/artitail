@@ -240,7 +240,8 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
     // Saved over others' versions: one request with over (the comments done in those open in the same write), sent again as it was
     there=[JSON.stringify(original),JSON.stringify(original)];posts=[];setup();run('bdEdit(b => b.nodes[0].text="over")');lost=true;await run('bdSave(2)');await run('bdSave(2)');
     assert.equal(there.length,3);assert.deepEqual(posts.map(p=>[p.base,p.over]),[[2,'1'],[2,'1']]);assert.ok(one());assert.deepEqual(patched,[],'no PATCH');assert.equal(run('bd.saved'),3);
-    ctx.aiSt={owner:false};there=[JSON.stringify(original),JSON.stringify(original)];posts=[];setup();run('bdEdit(b => b.nodes[0].text="over")');await run('bdSave(2)');assert.deepEqual(posts.map(p=>p.over),[null],'not the owner: none (the server refuses it)');ctx.aiSt={owner:true};
+    ctx.aiSt={owner:false};there=[JSON.stringify(original),JSON.stringify(original)];posts=[];setup();run('bdEdit(b => b.nodes[0].text="over")');await run('bdSave(2)');assert.deepEqual(posts.map(p=>p.over),[null],'not the owner: none (the server refuses it)');
+    ctx.aiSt=null;there=[JSON.stringify(original),JSON.stringify(original)];posts=[];setup();run('bdEdit(b => b.nodes[0].text="over")');await run('bdSave(2)');assert.deepEqual(posts.map(p=>p.over),['1'],'who it is not known yet: sent (a refusal is said)');ctx.aiSt={owner:true};
     begin();lost=false;there.push(there[0]);await run('bdSave()');assert.equal(ctx.conflicts,1);assert.equal(rec(),null,'refused at once: nothing to send again');assert.equal(posts[0].over,null,'on its own base: no over');
     begin();lost=false;bad=true;await run('bdSave()');await run('bdSave()');assert.ok(one(),'an error on the way: it may be there, and is');assert.equal(there.length,2);assert.equal(run('bd.saved'),2);
     begin();lost=false;late=true;await run('bdSave()');assert.equal(there.length,1);await run('bdSave()');assert.equal(there.length,2);assert.equal(ctx.conflicts,0,'the one before came only as it was sent again: mine');assert.equal(posts.length,2);assert.ok(one());assert.equal(run('bd.draft'),null);assert.equal(kept(),null);
@@ -1005,7 +1006,8 @@ async function inkTests() {
     // Touched on both sides: asked, and saved over theirs (over: the version the draft was made from), sent again as it was
     begin(); there.push(T([S('a', 5)])); lost = true; await assert.rejects(save(2, [S('a', 9)])); await save(2, [S('a', 9)]);
     assert.equal(asked, 1); assert.deepEqual(posts.map(p => [p.base, p.over]), [[2, null], [3, '2'], [3, '2']]); assert.equal(there.length, 4);
-    ctx.aiSt = {owner:false}; begin(); there.push(T([S('a', 5)])); await save(2, [S('a', 9)]); assert.equal(posts.at(-1).over, null, 'not the owner: none'); ctx.aiSt = {owner:true};
+    ctx.aiSt = {owner:false}; begin(); there.push(T([S('a', 5)])); await save(2, [S('a', 9)]); assert.equal(posts.at(-1).over, null, 'not the owner: none');
+    ctx.aiSt = null; begin(); there.push(T([S('a', 5)])); await save(2, [S('a', 9)]); assert.equal(posts.at(-1).over, '2', 'not known yet: sent'); ctx.aiSt = {owner:true};
     // Its answer cut off as it was read: kept, and sent again
     begin(); {const net = ctx.fetch; ctx.fetch = async (u, o) => { const r = await net(u, o); if (o?.method === 'POST') { ctx.fetch = net; return {...r, json:async () => { throw Error('cut off'); }}; } return r; };
       await assert.rejects(save(2, [S('a'), S('n')]), /cut off/);} assert.ok(saved.has('artitail.ink.w.save'), 'kept to send again');
@@ -1102,6 +1104,10 @@ async function inkTests() {
   ctx.shown = 'w/3/3'; await run('whiteboard')({...W, version:3, versions:[...W.versions, {version:3, entry:'wb.ink'}]}, {version:3, entry:'wb.ink'});
   assert.ok(page.querySelector('.inkbar')?.children.some(b => b.textContent === '再読み込み'), 'built again (a version came): still said'); assert.ok(bar()['保存'].disabled);
   draw(50); assert.equal(saved.get('artitail.ink.w'), elsewhere); assert.equal(staleSaid, 0);
-  run('bdStale.clear()'); ctx.alert = () => {};
+  run('bdStale.clear()');
+  // One only looked at (an older version): nothing to stop, and この版から書く still writes the draft
+  ctx.shown = 'w/1/2'; await run('whiteboard')(W, {version:1, entry:'wb.ink'}); keys.storage({key:'artitail.ink.w'}); assert.equal(run('bdStale.size'), 0, 'only looked at: not stopped');
+  page.querySelector('.inkbar').children.find(b => b.textContent === 'この版から書く').onclick(); assert.equal(JSON.parse(saved.get('artitail.ink.w')).base, 2); assert.equal(staleSaid, 0, 'nothing said');
+  ctx.alert = () => {}; ctx.location = {hash:'#w'};
   console.log('Ink: read as the server reads it, bounded and drawn alike, merged by stroke, cut into pieces, handwriting edited into a new file, a whiteboard drawn on in place passed.');
 }
