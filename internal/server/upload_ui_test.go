@@ -10,7 +10,7 @@ import (
 )
 
 func TestUploadUI(t *testing.T) {
-	node := nodeBin(t)
+	node := toolOrSkip(t, "node")
 	// All of the page's script, joined as it is served: a name declared in two of its files stops the whole page
 	check := exec.Command(node, "--check", "-")
 	check.Stdin = strings.NewReader(enJS + appJS)

@@ -32,10 +32,11 @@ const ctx = vm.createContext({ console, $, el: (tag, props, ...kids) => node(pro
     o?.signal?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')));
   }),
   paintKinds() {}, fetchOne() {}, aiStatus() {}, show() {}, parseHash: () => ({}), group: () => 'g', ago: () => '', capsule: () => node(), icon: () => node(),
-  kind: () => 'HTML', gone: '', aiSt: { owner: true }, filesURL: '', kindColors: {}, rtfNarrow: null, cur: null });
+  kind: f => /\.canvas$/.test(f) ? 'ボード' : /\.png$/i.test(f) ? '画像' : 'HTML', bd: null, gone: '', aiSt: { owner: true }, filesURL: '', kindColors: {}, rtfNarrow: null, cur: null });
 const run = s => vm.runInContext(s, ctx), flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
 run('var items = [];');
 run(fs.readFileSync('ui/js/02-list.js', 'utf8'));
+run(fs.readFileSync('ui/js/14-board.js', 'utf8').match(/^const bdPath = [^]*?^};$/m)[0]);
 const keys = fs.readFileSync('ui/js/05-keys.js', 'utf8');
 run(keys.match(/^.*\$\("#q"\)\.addEventListener.*typed.*$/m)[0]);
 run(keys.match(/^let events = null[^]*?^async function listChanged[^]*?^}$/m)[0]);
@@ -118,12 +119,22 @@ const flat = e => [e.textContent || '', ...(e.kids || []).flatMap(flat)].join(' 
   // Thumbnails kept as rows are drawn, the oldest let go past what the list holds (500 at least)
   run('items = []; leads.clear(); leadTries.set("r0/1", 1)');
   const first = run('lead')(row('r0'));
+  assert.match(run('lead')({ ...row('k'), image: 'p.png' }).kids[0].src, /&k=4$/, 'not a still a browser kept before boards led with the picture they show');
   for (let i = 1; i < 600; i++) run('lead')(row('r' + i));
   assert.equal(run('leads.size'), 500);
   assert.equal(run('leadTries.has("r0/1")'), false, 'its tries go with it');
   const last = run('lead')(row('r599'));
   assert.equal(run('lead')(row('r599')), last, 'one drawn lately is kept');
   assert.notEqual(run('lead')(row('r0')), first, 'one let go is made anew');
+  // A board's row, written here, leads with the first picture it shows (store.LeadImage), not its first by name
+  const leadOf = m => run('brief')({ versions: [{}], ...m }).image, m = { id: 'bo', version: 2, entry: 'b.canvas', files: ['b.canvas', 'a.png', 'Z.png'] };
+  ctx.bd = { art: 'bo', v: 2, read: { nodes: [{ id: 't', type: 'text' }, { id: 'g', type: 'group', background: './z.png' }, { id: 'f', type: 'file', file: 'a.png' }] } };
+  assert.equal(leadOf(m), 'Z.png', 'the board just saved: its first picture shown');
+  ctx.bd.read.nodes = [{ id: 't', type: 'text' }];
+  assert.equal(leadOf(m), undefined, 'none shown: none');
+  ctx.bd = null; run('all = [{ id: "bo", version: 2, image: "a.png" }]');
+  assert.equal(leadOf(m), 'a.png', 'as the row read of this version says');
+  assert.equal(leadOf({ id: 'p', version: 1, entry: 'index.html', files: ['index.html', 'b.png'] }), 'b.png', 'a page: its first image');
   process.exitCode = 0;
   console.log('List: reads stopped and asked again, pages after a failure or a read anew, search once converted, the stream on opening, a device\'s empty list and the thumbnails kept passed.');
 })().catch(e => { console.error(e); process.exit(1); });

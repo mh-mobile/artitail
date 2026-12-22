@@ -23,25 +23,6 @@ import (
 // to the window, a <dialog>'s own Esc, two tabs' storage, an answer lost on the wire. Playwright's cached headless
 // Chromium, driven over the DevTools protocol, against the app on httptest's ports.
 
-// lacking skips a test for what this machine hasn't, or fails it with ARTITAIL_STRICT=1: a release's run, where a
-// skip would pass for a pass
-func lacking(t *testing.T, what string) {
-	t.Helper()
-	if os.Getenv("ARTITAIL_STRICT") == "1" {
-		t.Fatalf("%s (ARTITAIL_STRICT=1: nothing is skipped)", what)
-	}
-	t.Skip(what)
-}
-
-func nodeBin(t *testing.T) string {
-	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
-		lacking(t, "node is not installed")
-	}
-	return node
-}
-
 // chromium is Playwright's headless Chromium where `npx playwright install chromium` keeps it; "" when there's none
 func chromium() string {
 	dir := os.Getenv("PLAYWRIGHT_BROWSERS_PATH")
@@ -78,8 +59,10 @@ type browser struct {
 
 func launch(t *testing.T) *browser {
 	bin := chromium()
-	if bin == "" {
-		lacking(t, "no Chromium: npx playwright install chromium")
+	if bin == "" && os.Getenv("ARTITAIL_STRICT") != "" { // as toolOrSkip
+		t.Fatal("no Chromium: npx playwright install chromium (ARTITAIL_STRICT is set)")
+	} else if bin == "" {
+		t.Skip("no Chromium: npx playwright install chromium")
 	}
 	dir := t.TempDir()
 	cmd := exec.Command(bin, "--headless", "--remote-debugging-port=0", "--remote-allow-origins=*", "--user-data-dir="+dir,
@@ -400,7 +383,9 @@ func TestPageInBrowser(t *testing.T) {
 		if got, _ := s.Store.Get(m.ID); got.Version != 2 {
 			t.Fatalf("v%d after the save", got.Version)
 		}
+		p.eval(`window.before = true`) // the page before: not taken for the one loaded again
 		p.do("Page.reload", nil)
+		p.waitFor(`!window.before && typeof loaded !== "undefined" && loaded`)
 		key := `"artitail.board.` + m.ID + `"`
 		p.waitFor(boardReady + ` && bd.saved === 2 && !localStorage.getItem(` + key + `) && !localStorage.getItem(` + key + ` + ".save")`)
 		if p.is(`document.querySelector("dialog[open]")`) || len(p.said()) != 1 {

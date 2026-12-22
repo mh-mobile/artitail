@@ -12,10 +12,11 @@ const $ = s => els[s] ||= node();
 const fetches = [];
 const ctx = vm.createContext({ console, $, el: (tag, props) => node(props), t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), onEsc() {}, addEventListener() {},
   location: { host: 'h', origin: 'http://h' }, navigator: {}, document: { querySelectorAll: () => [] }, load() {},
-  fetch: (url, o) => new Promise(res => fetches.push({ url, o, res })) });
+  fetch: (url, o) => new Promise(res => fetches.push({ url, o, res })), setTimeout: () => 0, clearTimeout() {}, aiSt: { owner: true } });
 const run = s => vm.runInContext(s, ctx), flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
 run(fs.readFileSync('ui/js/10-add.js', 'utf8'));
 run(fs.readFileSync('ui/js/08-settings.js', 'utf8'));
+run(fs.readFileSync('ui/js/09-share.js', 'utf8').match(/^let shareSeq[^]*?^async function refreshShares[^]*?^}$/m)[0] + ';var shareTimer = 0, shareFor = { id: "a" }, shareRow = () => node();');
 
 (async () => {
   // A code block copied keeps its fence: the page is what is inside. Markdown that begins and ends with blocks of
@@ -59,6 +60,14 @@ run(fs.readFileSync('ui/js/08-settings.js', 'utf8'));
   fetches.shift().res({ ok: false, status: 500 });
   await p;
   assert.equal($('#trash-err').textContent, 'ゴミ箱を読み込めませんでした：500');
+  // A link is made only while the share node serves: till then the button is off
+  $('#sh').open = true; $('#set').open = false;
+  for (const [state, off] of [['starting', true], ['login', true], ['approve', true], ['error', true], ['on', false]]) {
+    const p = run('refreshShares()'); await flush();
+    fetches.shift().res({ ok: true, json: async () => ({ status: { on: true, state }, shares: [] }) });
+    await p;
+    assert.equal($('#sh-make').disabled, off, state);
+  }
   process.exitCode = 0;
   console.log('Add: a pasted code block, a kind picked by hand, a backup too big or refused, the trash unread passed.');
 })().catch(e => { console.error(e); process.exit(1); });

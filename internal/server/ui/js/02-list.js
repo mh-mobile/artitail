@@ -199,8 +199,17 @@ addEventListener("online", () => { if (!$("#offline").hidden) load(); });
 // A whole artifact as a list row (what listRowOf in api.go makes of it: the image it leads with is leadImage's)
 const brief = m => ({ id: m.id, title: m.title, description: m.description || undefined, tags: m.tags, project: m.project || undefined,
   device: m.versions[0].created_by || undefined, bot: m.versions[0].bot || undefined, entry: m.entry,
-  version: m.version, updated: m.updated, image: kind(m.entry) === "画像" ? m.entry : m.files.find(f => kind(f) === "画像"), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined, done: m.done || undefined,
+  version: m.version, updated: m.updated, image: leadOf(m), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined, done: m.done || undefined,
   unread: m.unread || undefined });
+// The image a row leads with, as store.LeadImage picks it. A board's: the first picture it shows (its nodes in order: a
+// file's, a group's background), as the row read of this version says, or the board just saved here
+function leadOf(m) {
+  if (kind(m.entry) !== "ボード") return kind(m.entry) === "画像" ? m.entry : m.files.find(f => kind(f) === "画像");
+  const row = all.find(x => x.id === m.id && x.version === m.version), fold = f => f.normalize("NFC").toLowerCase();
+  if (row) return row.image;
+  const shows = bd?.art === m.id && bd.v === m.version && bd.read?.nodes?.flatMap(n => [bdPath(n.file), bdPath(n.background)]) || [];
+  for (const f of shows) { const g = f && m.files.find(g => fold(g) === fold(f)); if (g && kind(g) === "画像") return g; }
+}
 // Unread: the owner hasn't seen the latest version. Seen here (markSeen), it stays read even in a list read before
 // the server heard (seenV: id → the version seen)
 const seenV = new Map();
@@ -261,26 +270,27 @@ function makeLead(a) {
   };
   if (img) {
     // The server's small still of it (thumb.go), not a photo of several MB; a kind it can't read (WebP, HEIC…) 404s: the file itself
-    // k=3: not the URL a browser kept an old still under (of the video before photos had them; of image-2 before 0.35)
-    const i = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=3`, alt: "", loading: "lazy" });
+    // k=4: not the URL a browser kept an old still under (of the video before photos had them; of image-2 before 0.35;
+    // of a board's first image by name, before its first picture shown)
+    const i = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=4`, alt: "", loading: "lazy" });
     i.onerror = () => { i.onerror = () => { i.remove(); forget(); }; i.src = fileURL(a.id, a.version, img); };
     return el("div", { className: "lead" }, i);
   }
   if (kind(a.entry) === "ホワイトボード") { // the server's still of it (thumb.go), else its drawing
-    const i = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=3`, alt: "", loading: "lazy" });
+    const i = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=4`, alt: "", loading: "lazy" });
     i.onerror = () => { i.onerror = () => { i.remove(); forget(); }; i.src = fileURL(a.id, a.version, a.entry) + "?render"; };
     return el("div", { className: "lead" }, i);
   }
   if (kind(a.entry) === "動画") {
     // Server-rendered still (cached forever per version). Without ffmpeg on the server it 404s; fall back to the video's first frame.
     const box = el("div", { className: "lead" });
-    const img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=3`, alt: "", loading: "lazy" });
+    const img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=4`, alt: "", loading: "lazy" });
     img.onerror = () => img.replaceWith(el("video", { src: fileURL(a.id, a.version, a.entry) + "#t=0.1", muted: true, playsInline: true, preload: "metadata", onerror: forget }));
     box.append(img);
     return box;
   }
   if (kind(a.entry) === "HTML") {
-    const box = el("div", { className: "lead" }), img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=3`, alt: "", loading: "lazy" });
+    const box = el("div", { className: "lead" }), img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=4`, alt: "", loading: "lazy" });
     img.onerror = () => { const c = capsule("HTML"); leads.set(a.id + "/" + a.version, c); box.replaceWith(c); }; // none (no qlmanage on the server, a page it couldn't draw): the icon, also when the list is drawn again
     box.append(img);
     return box;
