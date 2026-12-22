@@ -163,9 +163,9 @@ import UserNotifications
             }
         }
         refreshes += 1
-        await unnotify(Dictionary(rows.filter { $0.unread != true }.map { ($0.id, $0.version) }) { max($0, $1) }) // read elsewhere too
         if pushOn == nil, let t = pushToken { await registerPush(t) } // not reached the last time
         if let a = try? await api.askStatus() { ask = a }
+        await unnotify(Dictionary(rows.filter { $0.unread != true }.map { ($0.id, $0.version) }) { max($0, $1) }) // read elsewhere too: the owner known
     }
 
     private func read() async {
@@ -269,8 +269,12 @@ import UserNotifications
     /// Notification Center. The owner's: no one else is told
     private func unnotify(_ seen: [String: Int]) async {
         guard isOwner, !seen.isEmpty else { return }
+        await takeOff(seen)
+    }
+    /// What takes them off (a test's: what it is given)
+    @ObservationIgnored var takeOff: @MainActor ([String: Int]) async -> Void = { seen in
         let c = UNUserNotificationCenter.current()
-        let ids = await c.deliveredNotifications().filter { Self.told($0.request.content.userInfo, of: seen) }.map(\.request.identifier)
+        let ids = await c.deliveredNotifications().filter { Library.told($0.request.content.userInfo, of: seen) }.map(\.request.identifier)
         if !ids.isEmpty { c.removeDeliveredNotifications(withIdentifiers: ids) }
     }
 

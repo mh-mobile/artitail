@@ -619,6 +619,41 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     for (info, gone) in cases { #expect(Library.told(info, of: seen) == gone, "\(info)") }
 }
 
+/// What is read (here, or elsewhere as the list says from the first read on), done or deleted takes its notifications
+/// off, up to the version it is of; what is made unread or not done again, none
+@MainActor @Test func notificationsTakenOff() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            var (body, code) = (#"{"files_url":"https://f.example","artifacts":[{"id":"a","title":"a","entry":"i.html","version":2,"updated":"2026-12-07T00:00:00Z"},{"id":"b","title":"b","entry":"i.html","version":3,"updated":"2026-12-07T00:00:00Z","unread":true}]}"#, 200)
+            switch (r.httpMethod ?? "", r.url!.path()) {
+            case ("GET", "/api/ask"): body = #"{"on":false,"available":false,"owner":true}"#
+            case ("GET", "/api/artifacts/b"): body = #"{"artifact":{"id":"b","title":"b","entry":"i.html","version":3,"versions":[]},"unread":true}"#
+            case ("PATCH", let p): body = #"{"artifact":{"id":"\#(p.split(separator: "/")[2])","title":"a","entry":"i.html","version":2,"versions":[]}}"#
+            case ("POST", _), ("DELETE", _): (body, code) = ("", 204)
+            default: break
+            }
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: Server()))
+    var off: [[String: Int]] = []
+    lib.takeOff = { off.append($0) }
+    await lib.refresh() // the app opened
+    #expect(off == [["a": 2]], "read elsewhere; b not")
+    off = []
+    await lib.open("b")
+    await lib.seen("b", version: 3)
+    let b = try #require(lib.rows.first { $0.id == "b" })
+    try await lib.setRead(b, read: false)
+    try await lib.setRead(b, read: true)
+    try await lib.markDone("c", latest: 4, done: false, refresh: false)
+    try await lib.markDone("c", latest: 4, done: true, refresh: false)
+    #expect(off == [["b": 3], ["b": 3], ["c": 4]])
+    off = []
+    try await lib.delete("d", latest: 5)
+    #expect(off.first == ["d": .max])
+}
+
 /// Settings' commands name this ArtiTail's /mcp, from its address (a path or a slash typed with it dropped)
 @Test func agentCommandsNameTheServer() {
     for u in ["https://artitail.example.ts.net", "https://artitail.example.ts.net/", "https://artitail.example.ts.net/#x", "http://h:8080/a"] {
