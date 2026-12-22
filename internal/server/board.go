@@ -201,9 +201,14 @@ func boardPage(d *store.Board, title, up string) []byte {
 		}
 		return en
 	}
+	names := map[string]string{} // each node's made once: a long text can be the end of thousands of edges
 	name := func(n store.BoardNode) string {
+		if s, ok := names[n.ID]; ok {
+			return s
+		}
 		s := strings.Join(strings.Fields(cmp.Or(strings.TrimSpace(n.Label), n.Text, putName.ReplaceAllString(n.File, ""), n.URL)), " ")
-		return clip(cmp.Or(s, n.Type), 60)
+		names[n.ID] = clip(cmp.Or(s, n.Type), 60)
+		return names[n.ID]
 	}
 	if len(drawn) > 0 {
 		b.WriteString(`<ul class="sr" aria-label="` + say("つながり", "Connections") + `">`)
