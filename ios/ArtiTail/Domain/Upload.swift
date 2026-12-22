@@ -181,8 +181,10 @@ func withoutPlace(_ f: UploadFile, to: URL, renaming: Bool = true) throws -> Upl
     guard renaming else { return nil }
     // A type ImageIO doesn't write (WebP, camera RAW): a JPEG, as the share extension makes of HEIC, its colours and
     // orientation kept. ponytail: an animation's first picture only
-    if let d = CGImageDestinationCreateWithURL(to as CFURL, UTType.jpeg.identifier as CFString, 1, nil) {
-        CGImageDestinationAddImageFromSource(d, src, 0, [kCGImagePropertyGPSDictionary: kCFNull, kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+    // At most 4096 pixels a side, turned upright: a whole RAW decoded would outgrow the share extension's memory
+    let most: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 4096, kCGImageSourceCreateThumbnailWithTransform: true]
+    if let img = CGImageSourceCreateThumbnailAtIndex(src, 0, most as CFDictionary), let d = CGImageDestinationCreateWithURL(to as CFURL, UTType.jpeg.identifier as CFString, 1, nil) {
+        CGImageDestinationAddImage(d, img, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
         if CGImageDestinationFinalize(d), done() { return UploadFile(url: to, name: (f.name as NSString).deletingPathExtension + ".jpg") }
     }
     throw PlaceStays(file: f)

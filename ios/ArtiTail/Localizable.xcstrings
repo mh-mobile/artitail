@@ -3687,7 +3687,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn’t read #%@ of them, so left it out"
+            "value": "Couldn’t read no. %@ of those picked, so it was left out"
           }
         }
       }

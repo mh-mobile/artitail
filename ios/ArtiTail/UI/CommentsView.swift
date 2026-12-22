@@ -383,6 +383,7 @@ struct Unsent: Codable {
     /// What it is about if sent now, on version shown (now: its video's moment): what is selected there, or what it was
     /// begun on, if that version is still there
     func about(shown: Int, versions: [Int], now: Double?, selected: CommentSpot? = nil) -> CommentAbout {
+        if cid != nil, let on, on.version > 0, versions.contains(on.version), selected == nil || selected == on.spot { return on } // sent again: as it was sent, its moment (or none) too
         if let selected, cid == nil || on?.spot != selected { return CommentAbout(version: shown, spot: selected) } // sent again on it: as it was
         if let on, on.version > 0, on.version != shown { return versions.contains(on.version) ? on : CommentAbout(version: shown, at: now) }
         return CommentAbout(version: shown, at: on?.at ?? now, spot: on?.spot)

@@ -246,7 +246,7 @@ private func formSum(_ r: URLRequest) -> [String] {
     // A JPEG, named apart from IMG_1.JPG
     let src = try #require(CGImageSourceCreateWithData(try part("IMG_1-2.jpg") as CFData, nil))
     let props = try #require(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
-    #expect(CGImageSourceGetType(src) as String? == UTType.jpeg.identifier && props[kCGImagePropertyGPSDictionary] == nil && props[kCGImagePropertyOrientation] as? Int == 6 && props[kCGImagePropertyPixelWidth] as? Int == 1)
+    #expect(CGImageSourceGetType(src) as String? == UTType.jpeg.identifier && props[kCGImagePropertyGPSDictionary] == nil && (props[kCGImagePropertyOrientation] as? Int ?? 1) == 1) // turned upright
     #expect(try part("IMG_1-2.jpg") == part("IMG_1-2.jpg", of: dir.appending(path: "again")))
     #expect(try part("IMG_1.webp", [files[3]], renaming: false) == Data(contentsOf: webp))
     #expect(!FileManager.default.fileExists(atPath: out.appendingPathExtension("photo").path(percentEncoded: false)))
@@ -1167,6 +1167,9 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     u.cid = "0123abcd"
     #expect(u.about(shown: 2, versions: [1, 2], now: nil, selected: .node("n")) == CommentAbout(version: 1, spot: .node("n")))
     #expect(u.about(shown: 2, versions: [1, 2], now: nil, selected: .node("m")) == CommentAbout(version: 2, spot: .node("m")))
+    // Sent with no moment (its video not read yet), its answer lost: sent again with none, not the moment now
+    var t = Unsent(); t.on = CommentAbout(version: 2); t.cid = "0123abcd"
+    #expect(t.about(shown: 2, versions: [1, 2], now: 12) == CommentAbout(version: 2))
 }
 
 /// An upload's key: the same while it is the same upload, so one sent again (its answer lost: offline, 408, 5xx) is
