@@ -59,8 +59,9 @@ const ICONS = {
 };
 // Esc in dialog d asks f instead of closing it. At the key: Chrome closes a dialog at an Esc pressed again after one
 // refused, with no cancel event to refuse. The event too, for what closes one without a key (Android's back).
+// Closed, it isn't the dialog's: its field keeps focus till Chrome's next frame, and an Esc then is for 全画面 or the board
 function onEsc(d, f) {
-  d.addEventListener("keydown", e => { if (e.key === "Escape" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); f(); } });
+  d.addEventListener("keydown", e => { if (e.key === "Escape" && d.open && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); f(); } });
   d.addEventListener("cancel", e => { if (e.target === d) { e.preventDefault(); f(); } }); // not a file input's in it
 }
 const icon = name => { const s = el("span", { className: "ic" }); s.innerHTML = ICONS[name]; return s; };
