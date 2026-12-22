@@ -3641,6 +3641,46 @@
           }
         }
       }
+    },
+    "iPhone に保存できませんでした。空き容量を確かめてください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t store it on the iPhone. Check its free storage."
+          }
+        }
+      }
+    },
+    "時間内に答えがありませんでした。Tailscale がオンか、Mac が起きているか確かめてください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No answer in time. Check that Tailscale is on and the Mac is awake."
+          }
+        }
+      }
+    },
+    "http のアドレスにはつなげません。https のアドレスにしてください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can’t connect to an http address. Use the https one."
+          }
+        }
+      }
+    },
+    "安全につなげませんでした（証明書）。アドレスが ArtiTail の https のものか確かめてください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t connect securely (certificate). Check that the address is ArtiTail’s https one."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

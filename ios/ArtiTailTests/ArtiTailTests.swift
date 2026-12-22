@@ -134,6 +134,17 @@ private func formSum(_ r: URLRequest) -> [String] {
     }
 }
 
+/// What a failure says to check: Tailscale for a connection not made, else what it is (no answer in time, a
+/// certificate, an address in http, the phone full)
+@Test func errorsSayWhatToCheck() {
+    let tailscale = say(URLError(.notConnectedToInternet))
+    #expect(tailscale.contains("Tailscale") && say(URLError(.cannotFindHost)) == tailscale && say(URLError(.cannotConnectToHost)) == tailscale)
+    let full = say(CocoaError(.fileWriteOutOfSpace))
+    #expect(say(URLError(.cannotWriteToFile)) == full && say(NSError(domain: NSURLErrorDomain, code: NSURLErrorUnknown, userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))])) == full)
+    let each = [say(URLError(.timedOut)), say(URLError(.serverCertificateUntrusted)), say(URLError(.appTransportSecurityRequiresSecureConnection)), full]
+    #expect(Set(each + [tailscale]).count == 5 && say(URLError(.secureConnectionFailed)) == each[1])
+}
+
 /// As the page: dot names left out, the same name numbered (any case), the extension kept
 @Test func uploadNames() {
     let u = URL(filePath: "/x")
@@ -1601,20 +1612,20 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     try Data("video".utf8).write(to: tmp)
     let note = Downloads.Note(item: Saved.Item(artifact: "a1", version: 3, title: "T", entry: "c.mp4", bytes: 0), dir: "host")
     let back = try #require(Downloads.Note(String(decoding: JSONEncoder().encode(note), as: UTF8.self))) // as the task's description
-    #expect(!Downloads.keep(tmp, status: 404, back, root: root, current: { "host" }))
-    #expect(!Downloads.keep(tmp, status: 200, back, root: root, current: { nil })) // its server forgotten meanwhile
-    #expect(!Downloads.keep(tmp, status: 200, back, root: root, current: { "other" }))
+    #expect(try !Downloads.keep(tmp, status: 404, back, root: root, current: { "host" }))
+    #expect(try !Downloads.keep(tmp, status: 200, back, root: root, current: { nil })) // its server forgotten meanwhile
+    #expect(try !Downloads.keep(tmp, status: 200, back, root: root, current: { "other" }))
     #expect(!FileManager.default.fileExists(atPath: root.appending(path: "host").path(percentEncoded: false)))
-    #expect(Downloads.keep(tmp, status: 200, back, root: root, current: { "host" }))
+    #expect(try Downloads.keep(tmp, status: 200, back, root: root, current: { "host" }))
     let s = Saved(dir: root.appending(path: "host"))
     #expect(s.items.map(\.id) == ["a1/v3"] && s.items.first?.bytes == 5)
     #expect(try String(contentsOf: try #require(s.local("a1", 3)), encoding: .utf8) == "video")
     #expect(!FileManager.default.fileExists(atPath: tmp.path(percentEncoded: false)))
-    // Its list can't be written (a full disk): not kept, its file not left unlisted
+    // Its list can't be written (a full disk): not kept, its file not left unlisted, and why said
     try FileManager.default.createDirectory(at: root.appending(path: "full/saved.json"), withIntermediateDirectories: true)
     try Data("video".utf8).write(to: tmp)
     let full = Downloads.Note(item: note.item, dir: "full")
-    #expect(!Downloads.keep(tmp, status: 200, full, root: root, current: { "full" }))
+    #expect(throws: (any Error).self) { try Downloads.keep(tmp, status: 200, full, root: root, current: { "full" }) }
     #expect(!FileManager.default.fileExists(atPath: root.appending(path: "full/\(note.item.file)").path(percentEncoded: false)))
 }
 
@@ -1628,7 +1639,7 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     final class Box: @unchecked Sendable { var dir: String? = "host"; var kept = true }
     let box = Box(), done = DispatchSemaphore(value: 0)
     Saved.locked { // the forget: its address gone, then its folder removed under the lock
-        DispatchQueue.global().async { box.kept = Downloads.keep(tmp, status: 200, note, root: root) { box.dir }; done.signal() }
+        DispatchQueue.global().async { box.kept = (try? Downloads.keep(tmp, status: 200, note, root: root) { box.dir }) ?? true; done.signal() }
         Thread.sleep(forTimeInterval: 0.2) // the save ending, waiting
         box.dir = nil
     }

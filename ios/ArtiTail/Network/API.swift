@@ -399,8 +399,26 @@ private extension ISO8601DateFormatter {
 /// An error as a person reads it: the server's words, or what to check
 func say(_ error: any Error) -> String {
     if let e = error as? APIError { return e.message.isEmpty ? "HTTP \(e.status)" : e.message }
-    if error is URLError { return String(localized: "つながりません。Tailscale がオンか確かめてください。") }
-    return error.localizedDescription
+    if full(error) { return String(localized: "iPhone に保存できませんでした。空き容量を確かめてください。") }
+    guard let e = error as? URLError else { return error.localizedDescription }
+    switch e.code {
+    case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff:
+        return String(localized: "つながりません。Tailscale がオンか確かめてください。")
+    case .timedOut: return String(localized: "時間内に答えがありませんでした。Tailscale がオンか、Mac が起きているか確かめてください。")
+    case .appTransportSecurityRequiresSecureConnection: return String(localized: "http のアドレスにはつなげません。https のアドレスにしてください。")
+    case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+         .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired:
+        return String(localized: "安全につなげませんでした（証明書）。アドレスが ArtiTail の https のものか確かめてください。")
+    default: return e.localizedDescription
+    }
+}
+
+/// The phone's storage is full (a file a download writes, too), however deep in the error that is said
+private func full(_ error: any Error) -> Bool {
+    let e = error as NSError
+    return e.domain == NSCocoaErrorDomain && e.code == NSFileWriteOutOfSpaceError || e.domain == NSPOSIXErrorDomain && e.code == Int(ENOSPC)
+        || e.domain == NSURLErrorDomain && [NSURLErrorCannotWriteToFile, NSURLErrorCannotCreateFile].contains(e.code)
+        || (e.userInfo[NSUnderlyingErrorKey] as? any Error).map(full) == true
 }
 
 extension URLCache {

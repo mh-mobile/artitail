@@ -179,13 +179,13 @@ final class Downloads: NSObject, URLSessionDownloadDelegate, @unchecked Sendable
     }
 
     /// The file of a save that ended, moved into its folder (in root) and put in its list; false if it isn't the
-    /// file (an answer but 200: its body), its server isn't the one kept now (current: its folder; forgotten
-    /// meanwhile), or it couldn't be kept, listed too. All in one step against a forget taking the folder away
-    /// (current: read in it, as the forget's removal comes after the address goes)
-    static func keep(_ tmp: URL, status: Int?, _ note: Note, root: URL, current: () -> String?) -> Bool {
+    /// file (an answer but 200: its body) or its server isn't the one kept now (current: its folder; forgotten
+    /// meanwhile); thrown if it couldn't be kept, listed too (a full phone). All in one step against a forget taking
+    /// the folder away (current: read in it, as the forget's removal comes after the address goes)
+    static func keep(_ tmp: URL, status: Int?, _ note: Note, root: URL, current: () -> String?) throws -> Bool {
         guard status == 200 else { return false }
         let dir = root.appending(path: note.dir), to = dir.appending(path: note.item.file)
-        return Saved.locked {
+        return try Saved.locked {
             var moved = false
             do {
                 guard current() == note.dir else { return false }
@@ -202,7 +202,7 @@ final class Downloads: NSObject, URLSessionDownloadDelegate, @unchecked Sendable
                 return true
             } catch {
                 if moved { try? FileManager.default.removeItem(at: to) } // not listed: not kept unseen
-                return false
+                throw error
             }
         }
     }
@@ -218,8 +218,10 @@ final class Downloads: NSObject, URLSessionDownloadDelegate, @unchecked Sendable
     // The file is taken away once this returns: kept before
     func urlSession(_: URLSession, downloadTask t: URLSessionDownloadTask, didFinishDownloadingTo tmp: URL) {
         guard let n = Note(t.taskDescription) else { return }
-        let ok = Downloads.keep(tmp, status: (t.response as? HTTPURLResponse)?.statusCode, n, root: Saved.root) { Server.folder() }
-        ended(n, failure: ok ? nil : String(localized: "保存できませんでした"))
+        do {
+            let ok = try Downloads.keep(tmp, status: (t.response as? HTTPURLResponse)?.statusCode, n, root: Saved.root) { Server.folder() }
+            ended(n, failure: ok ? nil : String(localized: "保存できませんでした"))
+        } catch { ended(n, failure: say(error)) } // the phone full: said so
     }
 
     func urlSession(_: URLSession, task t: URLSessionTask, didCompleteWithError error: (any Error)?) {
