@@ -759,7 +759,7 @@ func dropped(m *store.Meta, v int) (out []string) {
 
 // aside: the fields an agent may leave out or word otherwise as it makes a call again: not what is published
 // (store.Meta.RequestSum).
-var aside = []string{"request_id", "base_version", "change_note", "resolves"}
+var aside = []string{"request_id", "base_version", "change_note", "resolves", "over"}
 
 // argsSum is a hash of what a call publishes: its tool and arguments, but aside's, in whatever order their keys come.
 func argsSum(req *mcp.CallToolRequest) string {

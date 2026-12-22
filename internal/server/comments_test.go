@@ -401,3 +401,73 @@ func TestCommentClientID(t *testing.T) {
 		t.Errorf("without an id: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// The owner's board saved over others' versions (over: the version it was made from) opens again, in the same
+// write, the comments those versions addressed, not those done before it; v0.106's reopening one by one after it
+// stays harmless. over is the owner's page's or app's, and needs base_version past it.
+func TestSaveOverReopens(t *testing.T) {
+	a, app := commentApp(t)
+	board := func(s string) string {
+		return `{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":260,"height":120,"text":"` + s + `"}],"edges":[]}`
+	}
+	m := publish(t, app, "", map[string]string{"b.canvas": board("1")})
+	add := func(text string) string {
+		var out struct{ Artifact store.Meta }
+		json.Unmarshal(do(app, "POST", "/api/artifacts/"+m.ID+"/comments", `{"version":1,"text":"`+text+`"}`, page...).Body.Bytes(), &out)
+		return out.Artifact.Comments[len(out.Artifact.Comments)-1].ID
+	}
+	c0, c1, c2 := add("done in v1"), add("v2's"), add("v3's")
+	if rec := do(app, "PATCH", "/api/artifacts/"+m.ID+"/comments/"+c0, `{"done":true}`, page...); rec.Code != 200 {
+		t.Fatal(rec.Body)
+	}
+	for i, c := range []string{c1, c2} { // the owner's agent, addressing them
+		b, ct := form([]string{"id", m.ID, "resolves", c}, "b.canvas", board(fmt.Sprint(i+2)))
+		if rec := post(app, b, ct); rec.Code != 200 {
+			t.Fatal(rec.Body)
+		}
+	}
+	save := func(over, base string, hdr ...string) *httptest.ResponseRecorder {
+		b, ct := form([]string{"id", m.ID, "entry", "b.canvas", "keep_files", "true", "base_version", base, "over", over}, "b.canvas", board("mine"))
+		return post(app, b, ct, hdr...)
+	}
+	for _, c := range []struct {
+		over, base string
+		hdr        []string
+		want       int
+	}{
+		{"1", "3", nil, 403},
+		{"1", "3", []string{"Sec-Fetch-Site", "same-origin", "X-Owner", "no"}, 403},
+		{"3", "3", []string{"Sec-Fetch-Site", "same-origin"}, 400},
+		{"x", "3", []string{"Sec-Fetch-Site", "same-origin"}, 400},
+		{"1", "2", []string{"Sec-Fetch-Site", "same-origin"}, 409},
+	} {
+		if rec := save(c.over, c.base, c.hdr...); rec.Code != c.want {
+			t.Errorf("over %s base %s %v: %d %s", c.over, c.base, c.hdr, rec.Code, rec.Body)
+		}
+	}
+	b, ct := form([]string{"id", m.ID, "entry", "b.canvas", "keep_files", "true", "over", "1"}, "b.canvas", board("mine"))
+	if rec := post(app, b, ct, appHeader, "1"); rec.Code != 400 { // without base_version
+		t.Errorf("no base_version: %d %s", rec.Code, rec.Body)
+	}
+	rec := save("1", "3", appHeader, "1")
+	var out struct{ Artifact store.Meta }
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	done := map[string]int{}
+	for _, c := range out.Artifact.Comments {
+		done[c.ID] = c.DoneIn
+	}
+	if rec.Code != 200 || out.Artifact.Version != 4 || done[c0] != 1 || done[c1] != 0 || done[c2] != 0 {
+		t.Fatalf("saved over: %d %v %s", rec.Code, done, rec.Body)
+	}
+	if got := comments(t, a, m.ID); got[1].DoneIn != 0 || got[2].DoneIn != 0 {
+		t.Errorf("stored: %+v", got)
+	}
+	for _, c := range []string{c1, c2} { // what v0.106's page and app send after it
+		if rec := do(app, "PATCH", "/api/artifacts/"+m.ID+"/comments/"+c, `{"done":false}`, page...); rec.Code != 200 {
+			t.Errorf("reopened again: %d %s", rec.Code, rec.Body)
+		}
+	}
+	if got := comments(t, a, m.ID); got[0].DoneIn != 1 || got[1].DoneIn != 0 || got[2].DoneIn != 0 {
+		t.Errorf("after: %+v", got)
+	}
+}

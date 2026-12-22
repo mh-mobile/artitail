@@ -525,8 +525,8 @@ func (a *App) httpErr(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, pageText(r, err), http.StatusConflict)
 		return
 	}
-	if errors.Is(err, errBot) {
-		http.Error(w, err.Error(), http.StatusForbidden)
+	if errors.Is(err, errBot) || errors.Is(err, store.ErrOverOwner) {
+		http.Error(w, pageText(r, err), http.StatusForbidden)
 		return
 	}
 	if errors.Is(err, store.ErrGone) {

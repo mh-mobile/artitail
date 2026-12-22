@@ -72,6 +72,10 @@ type Meta struct {
 	// BaseVersion: the version a new version was made from (MCP base_version); a newer latest refuses it
 	// (ErrBehind), so two agents editing at once don't silently drop each other's change. 0: not checked
 	BaseVersion int `json:"-"`
+	// Over: the owner's board, made from this version, saved over the later ones up to BaseVersion (from the page
+	// or the app): what they addressed isn't in it, so their comments are open again, in the same write. 0: none.
+	// Never stored
+	Over int `json:"-"`
 	// RequestID: the caller's id for this publish (MCP request_id, HTTP Idempotency-Key); the same again, from
 	// the same device, gets the first one's result (a retry after a lost answer), after a restart too. Stored only
 	// hashed with the device, in requests
@@ -280,6 +284,9 @@ func (s *Store) remember(m *Meta) {
 		s.reqs[r.Key] = d
 	}
 }
+
+// ErrOverOwner: only the owner's page or app saves a board over others' versions (Over).
+var ErrOverOwner = Words{"over は、持ち主が ArtiTail のページかアプリから送るものです", "over is the owner's, from the ArtiTail page or app"}
 
 // ErrGone: a retry from the page or the app of a publish whose version was deleted since (agents publish again).
 var ErrGone = Words{"この送信で公開した版は、その後に削除されています。もう一度は公開していません。公開し直すなら、新しく送ってください", "What this request published was deleted since, so it wasn't published again. To publish it again, send it as a new request"}
@@ -667,6 +674,11 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if err := checkChangeNote(in.ChangeNote); err != nil {
 		return nil, err
 	}
+	if in.Over != 0 && !in.Seen {
+		return nil, ErrOverOwner
+	} else if in.Over != 0 && (in.Over < 1 || in.Over >= in.BaseVersion) {
+		return nil, errors.New("over: the version the board was made from, before base_version (the latest, saved over), which it needs")
+	}
 	// a board the app couldn't draw or edit is refused here, not found broken there; shows: a file a board sent
 	// shows (folded), and that board
 	shows, boards := map[string]string{}, 0
@@ -799,6 +811,11 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		m.Unseen = m.Version
 	}
 	if id != "" {
+		for i, c := range m.Comments { // Over < BaseVersion, the latest: what the versions saved over addressed
+			if in.Over != 0 && c.DoneIn > in.Over {
+				m.Comments[i].DoneIn = 0
+			}
+		}
 		resolve(m, in.Resolves) // in the same write as the version: never marked done by one that didn't land
 	}
 	asked(in, m)

@@ -138,6 +138,10 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				if in.BaseVersion, err = strconv.Atoi(s); err != nil || in.BaseVersion < 1 {
 					return fmt.Errorf("field base_version: a version number")
 				}
+			case "over": // the page's and the app's (store.Meta.Over)
+				if in.Over, err = strconv.Atoi(s); err != nil || in.Over < 1 {
+					return fmt.Errorf("field over: a version number")
+				}
 			case "resolves": // only the owner's agents say a comment is done (comments.go)
 				if asked = splitTags(s); owner || in.Bot { // and a bot on its own artifact (mcp.go mayResolve)
 					in.Resolves = asked
