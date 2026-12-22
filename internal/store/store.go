@@ -619,6 +619,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if len(files) == 0 {
 		return nil, ErrNoFiles
 	}
+	in.ChangeNote = strings.TrimSpace(in.ChangeNote) // then checked: a line break that ends it isn't one in it (MCP's aren't trimmed)
 	if err := checkChangeNote(in.ChangeNote); err != nil {
 		return nil, err
 	}
@@ -739,7 +740,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	m.Files = files
 	m.Updated = now
 	m.CreatedBy = in.CreatedBy
-	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy, Bot: in.Bot, ChangeNote: strings.TrimSpace(in.ChangeNote)})
+	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy, Bot: in.Bot, ChangeNote: in.ChangeNote})
 	m.Done = false // back on the owner's list: a new version is something to look at
 	if in.Seen {
 		m.Unseen = 0
