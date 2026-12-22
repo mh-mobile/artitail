@@ -3552,6 +3552,16 @@
         }
       }
     },
+    "入力したものを捨てますか？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard what you entered?"
+          }
+        }
+      }
+    },
     "このコメントを削除しますか？": {
       "localizations": {
         "en": {

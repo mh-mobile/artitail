@@ -13,6 +13,7 @@ private struct Adding: Identifiable {
     let id = UUID()
     let files: [UploadFile]
     let title: String
+    var ofText = false // the paste sheet's text: added, it is gone from there
 }
 
 /// Where files to add come from. A menu sets it (AddItems); the view that has .adding(…) shows the picker, then
@@ -54,6 +55,8 @@ private struct AddFlow: ViewModifier {
     @State private var photos: [PhotosPickerItem] = []
     @State private var adding: Adding?
     @State private var error: String?
+    @State private var pasted = "" // the paste sheet's text, till it is added or thrown away
+    @State private var backToPaste = false // what came of it (次へ, an image pasted over it) done with: back to its text
 
     func body(content: Content) -> some View {
         content
@@ -67,10 +70,12 @@ private struct AddFlow: ViewModifier {
                 Task { await take { try Picked.files(result.get()) } }
             }
             .sheet(isPresented: shown(.paste)) {
-                PasteSheet { p in
-                    Task { await take(title: p.title) { [try Picked.text(p.text, name: p.name)] } }
+                PasteSheet(text: $pasted) { p in
+                    backToPaste = true // not added after all: written still
+                    Task { await take(title: p.title, ofText: true) { [try Picked.text(p.text, name: p.name)] } }
                 } images: { providers in
                     nonisolated(unsafe) let ps = providers // handed over: the paste button doesn't touch them again
+                    backToPaste = true // the text there isn't in it: kept, added or not
                     Task { await take { try await Picked.images(ps) } }
                 }
             }
@@ -83,10 +88,13 @@ private struct AddFlow: ViewModifier {
                     Task { await take(title: String(localized: "新しいホワイトボード")) { [try Picked.text(String(decoding: Ink.empty, as: UTF8.self), name: "whiteboard.ink")] } }
                 }
             }
-            .sheet(item: $adding) { a in
-                UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "", onAdded: onAdded)
+            .sheet(item: $adding, onDismiss: back) { a in
+                UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "") { added in
+                    if a.ofText { pasted = "" }
+                    onAdded(added)
+                }
             }
-            .alert("追加できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+            .alert("追加できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil; back() } })) {} message: { Text(error ?? "") }
             .feels(nil, error: error)
     }
 
@@ -94,14 +102,21 @@ private struct AddFlow: ViewModifier {
         Binding(get: { source == s }, set: { if !$0, source == s { source = nil } })
     }
 
+    /// From the paste sheet, sent, cancelled or with nothing to add: back to what is written there, if anything
+    private func back() {
+        guard backToPaste else { return }
+        backToPaste = false
+        if !pasted.isEmpty { source = .paste }
+    }
+
     /// The files, named for the server, then the sheet; a lone file's name is its title
-    private func take(title: String = "", _ get: () async throws -> [UploadFile]) async {
+    private func take(title: String = "", ofText: Bool = false, _ get: () async throws -> [UploadFile]) async {
         do {
             let files = uploadable(try await get())
             guard !files.isEmpty else { error = String(localized: "追加できるファイルがありません（. で始まる名前は送りません）"); return }
             let t = defaultTitle(files, pasted: title)
             try? await Task.sleep(for: .milliseconds(400)) // the picker's sheet goes first: one sheet at a time
-            adding = Adding(files: files, title: t)
+            adding = Adding(files: files, title: t, ofText: ofText)
         } catch {
             self.error = error.localizedDescription
         }
@@ -189,9 +204,10 @@ enum Picked {
 /// Text copied from Claude or ChatGPT (a page, an SVG, notes), or an image: pasted here, no file app in between
 private struct PasteSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Binding var text: String // AddFlow's: back to it after an image pasted over it, or the upload sheet cancelled
     let done: (Pasted) -> Void
     let images: ([NSItemProvider]) -> Void
-    @State private var text = ""
+    @State private var leaving = false
 
     var body: some View {
         let p = Pasted(text)
@@ -218,7 +234,7 @@ private struct PasteSheet: View {
                                     _ = p.loadObject(ofClass: String.self) { s, _ in c.resume(returning: s) }
                                 }
                                 let pics = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
-                                if !pics.isEmpty && !(s ?? "").contains("\n") { dismiss(); images(pics) } else if let s { text = s }
+                                if !pics.isEmpty && !(s ?? "").contains("\n") { dismiss(); images(pics) } else if let s { text = text.isEmpty ? s : text + "\n" + s } // not over what is there
                             }
                         }
                         .labelStyle(.titleAndIcon)
@@ -230,12 +246,17 @@ private struct PasteSheet: View {
                 .navigationTitle("貼り付け")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("やめる") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("やめる") { if text.isEmpty { dismiss() } else { leaving = true } }
+                            .confirmationDialog("入力したものを捨てますか？", isPresented: $leaving, titleVisibility: .visible) {
+                                Button("捨てる", role: .destructive) { text = ""; dismiss() }
+                            }
+                    }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("次へ") { dismiss(); done(p) }.disabled(p.text.isEmpty)
                     }
                 }
-                .interactiveDismissDisabled(!p.text.isEmpty)
+                .interactiveDismissDisabled(!text.isEmpty)
         }
     }
 }
@@ -255,15 +276,20 @@ private struct UploadSheet: View {
     @State private var progress: Double?
     @State private var sending: Task<Void, Never>?
     @State private var error: String?
+    @State private var leaving = false
+    private let given: (title: String, project: String) // as it opened: what is typed since is asked about before it goes
 
     init(files: [UploadFile], title: String, versionOf: VersionTarget?, project: String, onAdded: @escaping (Artifact) -> Void) {
         self.files = files
         self.versionOf = versionOf
         self.onAdded = onAdded
+        given = (title, project)
         _asVersion = State(initialValue: versionOf != nil)
         _title = State(initialValue: title)
         _project = State(initialValue: project)
     }
+
+    private var changed: Bool { title != given.title || project != given.project || !tags.isEmpty }
 
     var body: some View {
         NavigationStack {
@@ -308,10 +334,15 @@ private struct UploadSheet: View {
             .navigationTitle(asVersion ? "新しい版" : "追加")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("やめる") { sending?.cancel(); dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("やめる") { if changed && sending == nil { leaving = true } else { sending?.cancel(); dismiss() } }
+                        .confirmationDialog("変更を捨てますか？", isPresented: $leaving, titleVisibility: .visible) {
+                            Button("変更を捨てる", role: .destructive) { dismiss() }
+                        }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("追加", action: send).disabled(sending != nil) }
             }
-            .interactiveDismissDisabled(sending != nil)
+            .interactiveDismissDisabled() // a swipe down lost the files picked, and what was typed
         }
         .onDisappear {
             sending?.cancel()
