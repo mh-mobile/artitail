@@ -350,7 +350,7 @@ import UserNotifications
     func write(_ id: String, _ f: (inout Unsent) -> Void) {
         var u = unsent[id] ?? Unsent()
         f(&u)
-        if u.text.isEmpty && u.pics.isEmpty { u.on = nil; u.cid = nil } // no comment: about nothing
+        if u.text.isEmpty && u.pics.isEmpty { u.on = nil; u.cid = nil; u.tried = nil } // no comment: about nothing
         unsent[id] = u.isEmpty ? nil : u
         unsentWrite?.cancel()
         unsentWrite = Task {
@@ -383,12 +383,23 @@ import UserNotifications
             sending.remove(id)
             if more != .invalid { UIApplication.shared.endBackgroundTask(more) }
         }
-        let text = u.text.trimmingCharacters(in: .whitespacesAndNewlines), sent = Set(u.pics.map(\.id)), ids = await current()
+        let text = u.text.trimmingCharacters(in: .whitespacesAndNewlines), sent = Set(u.pics.map(\.id)), ids = await current(unknown: u.cid != nil)
+        // ponytail: sent with no id (tried: by v0.106, or to a server before v0.107) and its answer lost: looked for
+        // among the comments that came since (the same words and pictures), as v0.106 did; there, it isn't sent again.
+        // Delete a release on, with v0.106's, unless servers before v0.107 are still met. One kept with its id was
+        // sent to a server that takes them: so taken while the list can't be read
+        var there = false
+        if let before = u.tried {
+            let a = try await api.artifact(id).artifact
+            there = (a.comments ?? []).contains { !before.contains($0.id) && $0.text == text && ($0.images ?? 0) == u.pics.count }
+            if there { put(a) }
+        }
         // Its own id, kept with it (and what it is about) till it is answered: sent again, its answer lost, it is added
         // once. One the server has with other words (changed since): this one is another, sent with a new id
         var cid = u.cid ?? Self.commentID()
-        for again in [false, true] {
-            write(id) { $0.cid = cid; $0.on = about }
+        let tried = u.tried ?? (details[id]?.comments ?? []).map(\.id)
+        for again in [false, true] where !there {
+            write(id) { $0.cid = ids ? cid : nil; $0.tried = ids ? nil : tried; $0.on = about }
             keepUnsent() // before it goes: iOS may close the app meanwhile
             do {
                 try await addComment(id, cid: ids ? cid : nil, version: about.version, at: about.at, on: about.spot, text: text, images: u.pics.map(\.jpeg))
@@ -399,6 +410,7 @@ import UserNotifications
         }
         write(id) {
             $0.cid = nil
+            $0.tried = nil
             if $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { $0.text = "" }
             $0.pics.removeAll { sent.contains($0.id) }
         }
@@ -408,10 +420,10 @@ import UserNotifications
     static func commentID() -> String { String(format: "%08x", UInt32.random(in: .min ... .max)) }
 
     /// The server takes a comment's own id and a board's over (v0.107 on, and a dev build); an older one refuses them.
-    /// The list read first if it wasn't (the app just opened); unknown: as an older one
-    private func current() async -> Bool {
+    /// The list read first if it wasn't (the app just opened); unknown (not read): as an older one, or as said
+    private func current(unknown: Bool = false) async -> Bool {
         if filesURL == nil { await refresh() }
-        return release.map { String($0.trimmingPrefix("v")).compare("0.107.0", options: .numeric) != .orderedAscending } ?? false
+        return release.map { String($0.trimmingPrefix("v")).compare("0.107.0", options: .numeric) != .orderedAscending } ?? unknown
     }
 
     /// The draft as it is now (a move: many times a second). Written to the phone a second after the last change

@@ -1188,10 +1188,11 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
 /// A comment the server has, its answer lost on the way (the app left, the line cut), isn't added twice: sent again
 /// with its own id, by 送る again or after the app is opened again. One that never came to it is sent; one changed
 /// since its answer was lost is another, sent with a new id; one on an artifact deleted stays, for when it is put
-/// back. A server before v0.107 is sent no id (it refuses one)
+/// back. A server before v0.107 is sent no id (it refuses one): one whose answer was lost is looked for as v0.106 did
+/// (and one v0.106 left)
 @MainActor @Test func unsentOnce() async throws {
     final class Wire: Transport, @unchecked Sendable {
-        var comments: [(id: String, text: String)] = [], posts: [[String: Any]] = [], lost = true, arrives = true, release = "v0.107.0"
+        var comments: [(id: String, text: String)] = [], posts: [[String: Any]] = [], lost = true, arrives = true, release = "v0.107.0", list = true
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let answer = { (s: String, code: Int) in (Data(s.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!) }
             if r.httpMethod == "POST" { // as the server: an id it has is answered as it is, nothing added; with other words, 409
@@ -1204,7 +1205,7 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
             }
             let cs = comments.map { #"{"id":"\#($0.id)","version":1,"text":"\#($0.text)","by":"me","created":"2026-12-19T00:00:00Z"}"# }.joined(separator: ",")
             let a = #"{"id":"a","title":"T","entry":"i.html","version":1,"files":[],"versions":[],"comments":[\#(cs)]}"#
-            if r.url?.path() == "/api/artifacts" { return answer(#"{"artifacts":[],"files_url":"https://f.example","version":"\#(release)"}"#, 200) }
+            if r.url?.path() == "/api/artifacts" { guard list else { throw URLError(.cannotConnectToHost) }; return answer(#"{"artifacts":[],"files_url":"https://f.example","version":"\#(release)"}"#, 200) }
             return answer(r.httpMethod == "DELETE" ? "{}" : #"{"artifact":\#(a)}"#, 200)
         }
     }
@@ -1239,12 +1240,51 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     again.write("a") { $0.text = "xy" }
     try await again.sendComment("a", about: CommentAbout(version: 1))
     #expect(wire.comments.suffix(2).map(\.text) == ["x", "xy"] && ids()[5] == ids()[4] && ids()[6] != ids()[4] && again.unsent["a"] == nil)
+    // Its answer lost, and the list not read as the app opens again: sent with its id still
+    wire.lost = true
+    again.write("a") { $0.text = "未知" }
+    await #expect(throws: URLError.self) { try await again.sendComment("a", about: CommentAbout(version: 1)) }
+    (wire.lost, wire.list) = (false, false)
+    try await Library(api: api, drafts: file).sendComment("a", about: CommentAbout(version: 1))
+    wire.list = true
+    #expect(ids()[7] != nil && ids()[8] == ids()[7] && wire.comments.filter { $0.text == "未知" }.count == 1)
     // An older server: no id
     wire.release = "v0.106.0"
     let old = Library(api: api)
     old.write("a") { $0.text = "古い" }
     try await old.sendComment("a", about: CommentAbout(version: 1))
     #expect(wire.posts.last?["id"] == nil && wire.comments.last?.text == "古い")
+    // Its answer lost: looked for among the comments that came since (the same words before aren't it); there, not
+    // sent again, after the server is updated too; not there, sent
+    let other = file.deletingLastPathComponent().appending(path: "b.json")
+    for (came, updated) in [(true, false), (true, true), (false, false), (false, true)] {
+        wire.release = "v0.106.0"
+        let lib = Library(api: api, drafts: other)
+        await lib.open("a")
+        lib.write("a") { $0.text = "古い" }
+        (wire.lost, wire.arrives) = (true, came)
+        await #expect(throws: URLError.self) { try await lib.sendComment("a", about: CommentAbout(version: 1)) }
+        (wire.lost, wire.arrives) = (false, true)
+        if updated { wire.release = "v0.107.0" }
+        let n = wire.posts.count, m = wire.comments.count
+        try await Library(api: api, drafts: other).sendComment("a", about: CommentAbout(version: 1))
+        #expect(wire.posts.count == n + (came ? 0 : 1) && wire.comments.count == m + (came ? 0 : 1), "\(came) \(updated)")
+        #expect(came || (wire.posts.last?["id"] != nil) == updated, "\(came) \(updated)")
+        #expect(Library(api: api, drafts: other).unsent["a"] == nil)
+    }
+    // One v0.106 left, sent and its answer not heard (the comments there were before it, no id): looked for as it did
+    wire.release = "v0.107.0"
+    for came in [true, false] {
+        let before = wire.comments.map(\.id), text = "前の\(came)"
+        if came { wire.comments.append(("v106", text)) }
+        let plist: [String: Any] = ["a": ["text": text, "tried": before]]
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0).write(to: other.appendingPathExtension("unsent"))
+        let n = wire.posts.count, left = Library(api: api, drafts: other)
+        #expect(left.unsent["a"]?.tried == before)
+        try await left.sendComment("a", about: CommentAbout(version: 1))
+        #expect(wire.posts.count == n + (came ? 0 : 1) && wire.comments.filter { $0.text == text }.count == 1 && left.unsent["a"] == nil, "\(came)")
+        #expect(came || (wire.posts.last?["id"] as? String)?.count == 8)
+    }
     again.write("a") { $0.text = "x" }
     again.keepUnsent()
     try await again.delete("a", latest: 1)
