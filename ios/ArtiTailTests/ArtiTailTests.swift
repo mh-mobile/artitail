@@ -183,9 +183,8 @@ private func formSum(_ r: URLRequest) -> [String] {
         #expect(CGImageDestinationFinalize(dst))
     }
     try #require(UIImage(cgImage: image).pngData()).write(to: png)
-    // 1×1, turned (6), where it was taken in its EXIF chunk
     let webp = dir.appending(path: "d")
-    try #require(Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAAAAAAAAVlA4TA4AAAAvAAAAEAcQERGIiP4HAEVYSUa4AAAATU0AKgAAAAgAAwESAAMAAAABAAYAAIdpAAQAAAABAAAAMoglAAQAAAABAAAAUAAAAAAAAqACAAQAAAABAAAABKADAAQAAAABAAAAAwAAAAAABAABAAIAAAACTgAAAAACAAUAAAADAAAAhgADAAIAAAACRQAAAAAEAAUAAAADAAAAngAAAAAAAAAjAAAAAQAAACgAAAABAAASwAAAAGQAAACLAAAAAQAAAC0AAAABAAAOEAAAAGT/7Q==")).write(to: webp)
+    try placedWebP.write(to: webp)
     let files = [UploadFile(url: jpg, name: "IMG_1.JPG"), UploadFile(url: png, name: "b.png"), UploadFile(url: placed, name: "c.png"), UploadFile(url: webp, name: "IMG_1.webp")]
     func part(_ name: String, of out: URL = out, _ only: [UploadFile]? = nil, renaming: Bool = true) throws -> Data {
         let b = try writeMultipart(fields: [], files: only ?? files, to: out, renaming: renaming), body = try Data(contentsOf: out)
@@ -208,6 +207,32 @@ private func formSum(_ r: URLRequest) -> [String] {
     #expect(try part("IMG_1-2.jpg") == part("IMG_1-2.jpg", of: dir.appending(path: "again")))
     #expect(try part("IMG_1.webp", [files[3]], renaming: false) == Data(contentsOf: webp))
     #expect(!FileManager.default.fileExists(atPath: out.appendingPathExtension("photo").path(percentEncoded: false)))
+}
+
+/// A WebP (which ImageIO doesn't write) 1×1, turned (6), where it was taken in its EXIF chunk
+private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAAAAAAAAVlA4TA4AAAAvAAAAEAcQERGIiP4HAEVYSUa4AAAATU0AKgAAAAgAAwESAAMAAAABAAYAAIdpAAQAAAABAAAAMoglAAQAAAABAAAAUAAAAAAAAqACAAQAAAABAAAABKADAAQAAAABAAAAAwAAAAAABAABAAIAAAACTgAAAAACAAUAAAADAAAAhgADAAIAAAACRQAAAAAEAAUAAAADAAAAngAAAAAAAAAjAAAAAQAAACgAAAABAAASwAAAAGQAAACLAAAAAQAAAC0AAAABAAAOEAAAAGT/7Q==")!
+
+/// A board names its files: one of them goes as it is, though its place can't be taken out without making it a JPEG;
+/// an upload's goes as one. One that can't be made one either is left out, by name
+@Test func boardPhotosKeepTheirNames() async throws {
+    final class Seen: Transport, @unchecked Sendable {
+        var body = Data()
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            body = r.httpBody ?? Data()
+            return (Data(#"{"artifact":{"id":"a1","title":"T","entry":"b.canvas","version":1,"files":[],"versions":[]}}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let f = UploadFile(url: dir.appending(path: "x"), name: "x.webp"), seen = Seen(), api = API(base: URL(string: "https://a.example")!, transport: seen)
+    try placedWebP.write(to: f.url)
+    _ = try await api.upload([f], as: .board(of: "a1", entry: "b.canvas", base: 1), key: "k") { _ in }
+    #expect(seen.body.range(of: Data(#"filename="x.webp""#.utf8)) != nil && seen.body.range(of: placedWebP) != nil)
+    _ = try await api.upload([f], as: .version(of: "a1"), key: "k") { _ in }
+    #expect(seen.body.range(of: Data(#"filename="x.jpg""#.utf8)) != nil && seen.body.range(of: placedWebP) == nil)
+    let e = #expect(throws: PlaceStays.self) { try withoutPlace(f, to: dir.appending(path: "none/x")) }
+    #expect(e?.file == f && e?.localizedDescription.contains("x.webp") == true)
 }
 
 /// The answer's lines: text, then done or why

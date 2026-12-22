@@ -56,7 +56,7 @@ private struct AddFlow: ViewModifier {
     @State private var photos: [PhotosPickerItem] = []
     @State private var adding: Adding?
     @State private var error: String?
-    @State private var added: Artifact? // told once its sheet is gone: this page may go then
+    @State private var added: Artifact? // another artifact, opened once its sheet is gone: this page goes then
     @State private var backToPaste = false // what came of the paste sheet (次へ, an image pasted over it) done with: back to its text (library.pasted)
 
     func body(content: Content) -> some View {
@@ -92,7 +92,7 @@ private struct AddFlow: ViewModifier {
             .sheet(item: $adding, onDismiss: dismissed) { a in
                 UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "") { made in
                     if a.ofText { library.pasted = "" }
-                    added = made
+                    if versionOf.map({ $0.id == made.id }) ?? true { onAdded(made) } else { added = made } // another's page: once this sheet is gone
                 }
             }
             .task { // handed over by the page that added this one (dismissed)
@@ -115,13 +115,13 @@ private struct AddFlow: ViewModifier {
         if !library.pasted.isEmpty { source = .paste }
     }
 
-    /// The upload sheet gone: what it added told, then back to the paste sheet; a page that added another artifact
-    /// opens that one and goes (its state with it), so the paste sheet comes back there
+    /// The upload sheet gone: back to the paste sheet; or, an artifact's page that added another, that one opened,
+    /// and this page goes (its state with it): the paste sheet comes back there
     private func dismissed() {
         guard let a = added else { return back() }
         added = nil
+        if backToPaste { backToPaste = false; library.pasteAgain = true }
         onAdded(a)
-        if versionOf.map({ $0.id == a.id }) ?? true { back() } else if backToPaste { backToPaste = false; library.pasteAgain = true }
     }
 
     /// The files, named for the server, then the sheet; a lone file's name is its title
