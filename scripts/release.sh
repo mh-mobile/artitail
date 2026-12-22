@@ -1,6 +1,7 @@
 #!/bin/bash
 # scripts/release.sh 1.2.3 : gate, back up the data, then tag v1.2.3, update the Homebrew tap, upgrade and restart the
-# service, check it's live. ARTITAIL_BACKUPS is where the backups go (by default ~/Library/Application Support/artitail-backups).
+# service, check it's live. ARTITAIL_DATA is the service's data folder (by default ~/Library/Application Support/artitail/data),
+# ARTITAIL_BACKUPS where its copies go (by default ~/Library/Application Support/artitail-backups).
 # The gate runs on a clean export of HEAD (what the tag's tarball holds), so an untracked file can't make it pass.
 # ARTITAIL_URL (e.g. https://artitail.<tailnet>.ts.net) is the live app; by default it is found with `tailscale status`.
 set -eo pipefail
@@ -28,16 +29,21 @@ rm -rf "$SRC"
 echo "gate: ok"
 [ -z "$GATE_ONLY" ] || exit 0 # GATE_ONLY=1: check without releasing
 
-# A backup of every artifact, by the version installed (it reads the data the service holds, beside it), before
-# anything is published or restarted: without one, no release. The newest 5 are kept
+# The data folder as the version installed left it, whole (trash, shares, settings, what the owner has seen, request
+# ids), before anything is published or restarted: an APFS clone, made at once, sharing the files' blocks. Without
+# one, no release. The newest 5 of these copies are kept, by the time in their names; nothing else there is touched
+DATA=${ARTITAIL_DATA:-$HOME/Library/Application Support/artitail/data}
+DATA=${DATA%/}
 BACKUPS=${ARTITAIL_BACKUPS:-$HOME/Library/Application Support/artitail-backups}
 BIN=$(brew --prefix)/opt/artitail/bin/artitail
 [ -x "$BIN" ] || { echo "no artitail installed at $BIN"; exit 1; }
 mkdir -p "$BACKUPS"
-ZIP="$BACKUPS/artitail-$("$BIN" -version | cut -d' ' -f2)-$(date +%Y%m%d-%H%M%S).zip"
-"$BIN" -export "$ZIP" > "$LOG/export.log" 2>&1 && ! grep -q '^0 artifacts' "$LOG/export.log" || { rm -f "$ZIP"; echo "no backup (none, or of nothing): $LOG/export.log"; exit 1; }
-ls -t "$BACKUPS"/artitail-*.zip | tail -n +6 | while IFS= read -r f; do rm -f -- "$f"; done
-echo "backup: $ZIP"
+COPY="$BACKUPS/data-$("$BIN" -version | cut -d' ' -f2)-$(date +%Y%m%d-%H%M%S)"
+/bin/cp -cR "$DATA" "$COPY" && [ -n "$(find "$COPY" -mindepth 2 -maxdepth 2 -name meta.json -print -quit)" ] ||
+  { rm -rf "$COPY"; echo "no backup: $DATA not cloned to $COPY (not on APFS?), or no artifact in it"; exit 1; }
+ls "$BACKUPS" | { grep -E '^data-.+-[0-9]{8}-[0-9]{6}$' || true; } | sed -E 's/^(.*-([0-9]{8}-[0-9]{6}))$/\2 \1/' | sort -r | tail -n +6 | cut -d' ' -f2- |
+  while IFS= read -r d; do if [ -d "$BACKUPS/$d" ]; then rm -rf -- "${BACKUPS:?}/$d"; fi; done
+echo "backup: $COPY"
 
 if [ -z "$ARTITAIL_URL" ]; then
   SUFFIX=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["MagicDNSSuffix"])')
