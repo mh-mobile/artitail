@@ -701,8 +701,14 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 			if len(files) > MaxFiles {
 				return nil, ErrVersionFiles
 			}
-			if i := slices.IndexFunc(files, func(f string) bool { return FoldName(f) == FoldName(m.Entry) }); in.Entry == "" && i >= 0 {
-				in.Entry = files[i] // the entry stays: kept, or sent again (Index.html for index.html)
+			entry := m.Entry // stays: kept, or sent again (Index.html for index.html)
+			// The one before's entry, which the latest dropped (data.json sent alone became it), sent back as dropped
+			// advises: the entry again, so the page comes back with its files
+			if n := len(m.Versions); n > 1 && !slices.ContainsFunc(m.Files, func(f string) bool { return FoldName(f) == FoldName(m.Versions[n-2].Entry) }) && seen[FoldName(m.Versions[n-2].Entry)] {
+				entry = m.Versions[n-2].Entry
+			}
+			if i := slices.IndexFunc(files, func(f string) bool { return FoldName(f) == FoldName(entry) }); in.Entry == "" && i >= 0 {
+				in.Entry = files[i]
 			}
 		}
 		if err := dropsShown(m.Files, files, shows); err != nil {
