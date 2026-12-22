@@ -22,7 +22,8 @@ jobs:
       - run: go test -race ./...
       - run: go test ./internal/store -run '^$' -fuzz '^FuzzCleanPath$' -fuzztime 30s
       - run: go test ./internal/store -run '^$' -fuzz '^FuzzImport$' -fuzztime 60s
-      - run: go test ./internal/server -run '^$' -fuzz '^FuzzFaults$' -fuzztime 60s -fuzzminimizetime 5s
+      # Nearly every run is new to its coverage (the server's goroutines, random ids): minimizing each would take the minute
+      - run: go test ./internal/server -run '^$' -fuzz '^FuzzFaults$' -fuzztime 60s -fuzzminimizetime 0x
   ios:
     # The app's tests on a simulator. Its project is made from ios/project.yml (XcodeGen), signed ad hoc: no team
     # here, and the keychain group the share extension reads works in the simulator so signed
