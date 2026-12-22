@@ -41,11 +41,11 @@ assert.equal(at(233, 70, 110).y, 118, 'near the top: below it, not under 変更�
 at(20, 300, 340); at(450, 300, 340); // at the edges
 at(233, -300, 2000); at(233, -300, -100); at(233, 900, 990); // larger than the stage, or out of it
 
-// A page left open across an upgrade: a version of the server other than the first it heard offers a reload, not in
-// the app's web view (02-list.js)
-const nv = { hidden: true }, cls = new Set(), lx = vm.createContext({ $: () => nv, document: { body: { classList: { contains: c => cls.has(c) } } } });
-vm.runInContext(src('02-list.js').match(/^let pageVer[^]*?^}$/m)[0], lx);
+// A page left open across an upgrade: a build of the server other than the page's own (ui.go puts it in the page)
+// offers a reload, not in the app's web view (02-list.js). The first answer too: upgraded as the page was read
+const nv = { hidden: true }, cls = new Set(), lx = vm.createContext({ $: () => nv, document: { documentElement: { dataset: { build: 'v1.0' } }, body: { classList: { contains: c => cls.has(c) } } } });
+vm.runInContext(src('02-list.js').match(/^const pageVer[^]*?^}$/m)[0], lx);
 const said = v => { lx.newVersion(v); return !nv.hidden; };
-assert.deepEqual(['', 'v1.0', 'v1.0', '', 'v1.1', 'v1.0'].map(said), [false, false, false, false, true, false], 'the first, none, another, the first again');
+assert.deepEqual(['v1.1', 'v1.0', '', 'v1.1', 'v1.0'].map(said), [true, false, false, true, false], 'another first, its own, none, another, its own again');
 cls.add('embed'); assert.equal(said('v1.1'), false, 'the app reloads its own');
 console.log('Viewer: a version playing kept, a selection\'s buttons in sight, a new version said passed.');

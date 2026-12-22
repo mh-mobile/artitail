@@ -174,11 +174,10 @@ const ends = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)
 // While the banner shows, the list is read again every 5 s and when the device says it is online, until that works:
 // the 30 s refresh runs only with an artifact open, and coming back to the app reads it only once
 let retry = 0;
-// A page left open across an upgrade runs the old script: the server's version as the page first heard it, and
-// another since offers a reload (not in the app's web view, which the app loads again itself)
-let pageVer = "";
+// A page left open across an upgrade runs the old script: the server's build it came with (ui.go puts it in), and
+// another in an answer offers a reload (not in the app's web view, which the app loads again itself)
+const pageVer = document.documentElement.dataset.build;
 function newVersion(v) {
-  pageVer ||= v || "";
   $("#newver").hidden = !v || v === pageVer || document.body.classList.contains("embed");
 }
 $("#newver button").addEventListener("click", () => location.reload());
