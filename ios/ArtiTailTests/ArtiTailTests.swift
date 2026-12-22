@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import ImageIO
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 import UIKit
@@ -2519,6 +2520,28 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(WebView.scriptless(URL(string: "https://files.example/0123456789ab/v1/notes.md?render")))
     #expect(WebView.scriptless(URL(string: "https://files.example/0123456789ab/v1/Report.PDF")))
     #expect(!WebView.scriptless(URL(string: "https://files.example/0123456789ab/v1/index.html")) && !WebView.scriptless(nil))
+}
+
+/// A board is drawn under what covers its trailing side (the side column), as a page is, but the size it fits itself
+/// in (BoardView.fit, middle) is without it already: its right side isn't put under the column, and taking the column
+/// off again (#209) would fit it narrower
+@MainActor @Test func boardFitsBesideTheSideColumn() async throws {
+    final class Box { var size = CGSize.zero, inset = EdgeInsets(), drawn = CGSize.zero }
+    let box = Box()
+    let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let w = UIWindow(windowScene: scene)
+    w.frame = scene.screen.bounds
+    let host = UIHostingController(rootView: GeometryReader { g in Color.clear.onAppear { box.drawn = g.size } } // as BoardView's
+        .ignoresSafeArea(edges: [.bottom, .trailing])
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { box.inset = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { box.size = $0 })
+    host.additionalSafeAreaInsets.right = 80 // a side column
+    w.rootViewController = host
+    w.isHidden = false
+    defer { w.isHidden = true }
+    for _ in 0..<50 where box.drawn == .zero { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(box.drawn.width == w.bounds.width, "drawn under the column")
+    #expect(box.inset.trailing >= 80 && box.size.width == w.bounds.width - box.inset.trailing, "fitted beside it")
 }
 
 /// Text another app shares, however it made the item: as an object, as an archived one (Safari's selection), as bytes
