@@ -1,3 +1,4 @@
+import ImageIO
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -14,6 +15,7 @@ private struct Adding: Identifiable {
     let files: [UploadFile]
     let title: String
     var ofText = false // the paste sheet's text: added, it is gone from there
+    var left: String? // what of those picked couldn't be read, and was left out
 }
 
 /// Where files to add come from. A menu sets it (AddItems); the view that has .adding(…) shows the picker, then
@@ -65,7 +67,10 @@ private struct AddFlow: ViewModifier {
             .onChange(of: photos) { _, items in
                 guard !items.isEmpty else { return }
                 photos = []
-                Task { await take { try await Picked.photos(items) } }
+                Task {
+                    let (files, left) = await Picked.photos(items)
+                    await take(left: left) { files }
+                }
             }
             .fileImporter(isPresented: shown(.files), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                 Task { await take { try Picked.files(result.get()) } }
@@ -77,7 +82,10 @@ private struct AddFlow: ViewModifier {
                 } images: { providers in
                     nonisolated(unsafe) let ps = providers // handed over: the paste button doesn't touch them again
                     backToPaste = true // the text there isn't in it: kept, added or not
-                    Task { await take { try await Picked.images(ps) } }
+                    Task {
+                        let (files, left) = await Picked.images(ps)
+                        await take(left: left) { files }
+                    }
                 }
             }
             .onChange(of: source) { _, s in
@@ -90,7 +98,7 @@ private struct AddFlow: ViewModifier {
                 }
             }
             .sheet(item: $adding, onDismiss: dismissed) { a in
-                UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "") { made in
+                UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "", left: a.left) { made in
                     if a.ofText { library.pasted = "" }
                     if versionOf.map({ $0.id == made.id }) ?? true { onAdded(made) } else { added = made } // another's page: once this sheet is gone
                 }
@@ -125,13 +133,14 @@ private struct AddFlow: ViewModifier {
     }
 
     /// The files, named for the server, then the sheet; a lone file's name is its title
-    private func take(title: String = "", ofText: Bool = false, _ get: () async throws -> [UploadFile]) async {
+    /// left: what of those picked couldn't be read: said on the sheet (alone, nothing is left to add)
+    private func take(title: String = "", ofText: Bool = false, left: String? = nil, _ get: () async throws -> [UploadFile]) async {
         do {
             let files = uploadable(try await get())
-            guard !files.isEmpty else { error = String(localized: "追加できるファイルがありません（. で始まる名前は送りません）"); return }
+            guard !files.isEmpty else { error = left ?? String(localized: "追加できるファイルがありません（. で始まる名前は送りません）"); return }
             let t = defaultTitle(files, pasted: title)
             try? await Task.sleep(for: .milliseconds(400)) // the picker's sheet goes first: one sheet at a time
-            adding = Adding(files: files, title: t, ofText: ofText)
+            adding = Adding(files: files, title: t, ofText: ofText, left: left)
         } catch {
             self.error = error.localizedDescription
         }
@@ -157,36 +166,43 @@ enum Picked {
         }
     }
 
-    /// Photos as JPEG and videos as the system makes them compatible (the page's own choice on iPhone, so any
-    /// browser shows them)
-    static func photos(_ items: [PhotosPickerItem]) async throws -> [UploadFile] {
-        var out: [UploadFile] = []
-        for item in items {
+    /// Photos in a type browsers show, as they are (PNG, GIF, WebP, JPEG; another, HEIC, a JPEG, as the share sheet
+    /// sends it), and videos as the system makes them compatible (the page's own choice on iPhone). What can't be read
+    /// is left out, said by its place among those picked
+    static func photos(_ items: [PhotosPickerItem]) async -> (files: [UploadFile], left: String?) {
+        var out: [UploadFile] = [], failed: [Int] = []
+        for (i, item) in items.enumerated() {
             let movie = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
-            let f = movie ? try await item.loadTransferable(type: Movie.self)?.file : try await item.loadTransferable(type: Photo.self)?.file
-            if let f { out.append(f) }
+            let f = movie ? try? await item.loadTransferable(type: Movie.self)?.file : try? await item.loadTransferable(type: Photo.self)?.file
+            if let f { out.append(f) } else { failed.append(i + 1) }
         }
-        return out
+        return (out, left(failed))
     }
 
-    /// Images pasted, in a type browsers show (PNG, JPEG, GIF, WebP); another (HEIC) becomes JPEG
-    static func images(_ providers: [NSItemProvider]) async throws -> [UploadFile] {
-        let d = try dir()
-        var out: [UploadFile] = []
+    /// Those that couldn't be read (their places, from 1), as said
+    private static func left(_ failed: [Int]) -> String? {
+        failed.isEmpty ? nil : String(localized: "\(failed.map(String.init).formatted(.list(type: .and))) 番目は読み込めなかったので、外しました")
+    }
+
+    /// Images pasted, in a type browsers show (PNG, JPEG, GIF, WebP); another (HEIC) becomes JPEG. What can't be read is
+    /// left out, said
+    static func images(_ providers: [NSItemProvider]) async -> (files: [UploadFile], left: String?) {
+        let d = try? dir()
+        var out: [UploadFile] = [], failed: [Int] = []
         for (i, p) in providers.enumerated() {
             let stem = i == 0 ? "image" : "image-\(i + 1)"
             // the first the clipboard offers (its best: a GIF's still PNG comes after it)
-            if let t = p.registeredContentTypes.lazy.compactMap({ r in [UTType.png, .jpeg, .gif, .webP].first { r.conforms(to: $0) } }).first {
-                let to = d.appending(path: "\(stem).\(t.preferredFilenameExtension ?? "png")")
-                try await p.data(t).write(to: to)
+            let t = p.registeredContentTypes.lazy.compactMap { r in [UTType.png, .jpeg, .gif, .webP].first { r.conforms(to: $0) } }.first
+            var got: (data: Data, ext: String)?
+            if let t, let data = try? await p.data(t) { got = (data, t.preferredFilenameExtension ?? "png") }
+            else if let data = try? await p.data(.image), let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.9) { got = (jpeg, "jpg") }
+            if let got, let to = d?.appending(path: "\(stem).\(got.ext)"), (try? got.data.write(to: to)) != nil {
                 out.append(UploadFile(url: to, name: to.lastPathComponent))
-            } else if let data = try? await p.data(.image), let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.9) {
-                let to = d.appending(path: "\(stem).jpg")
-                try jpeg.write(to: to)
-                out.append(UploadFile(url: to, name: to.lastPathComponent))
+            } else {
+                failed.append(i + 1)
             }
         }
-        return out
+        return (out, left(failed))
     }
 
     static func text(_ text: String, name: String) throws -> UploadFile {
@@ -204,8 +220,28 @@ enum Picked {
     struct Photo: Transferable {
         let file: UploadFile
         static var transferRepresentation: some TransferRepresentation {
-            FileRepresentation(importedContentType: .jpeg) { Photo(file: try copy($0)) }
+            FileRepresentation(importedContentType: .image) { Photo(file: try image($0.file)) }
         }
+    }
+
+    /// A photo picked, as browsers show it: PNG, GIF, WebP and JPEG as they are, named for their type (withoutPlace
+    /// knows an image by its name); another (HEIC) a JPEG, as the share sheet sends it
+    static func image(_ from: URL) throws -> UploadFile {
+        guard let src = CGImageSourceCreateWithURL(from as CFURL, nil), let t = CGImageSourceGetType(src).flatMap({ UTType($0 as String) }) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let d = try dir(), stem = from.deletingPathExtension().lastPathComponent
+        if let shown = [UTType.png, .gif, .webP, .jpeg].first(where: { t.conforms(to: $0) }) {
+            let ext = UTType(filenameExtension: from.pathExtension)?.conforms(to: shown) == true ? from.pathExtension : shown.preferredFilenameExtension ?? "png"
+            let to = d.appending(path: "\(stem).\(ext)")
+            try FileManager.default.copyItem(at: from, to: to)
+            return UploadFile(url: to, name: to.lastPathComponent)
+        }
+        let to = d.appending(path: "\(stem).jpg")
+        guard let dst = CGImageDestinationCreateWithURL(to as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { throw CocoaError(.fileWriteUnknown) }
+        CGImageDestinationAddImageFromSource(dst, src, 0, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        guard CGImageDestinationFinalize(dst) else { throw CocoaError(.fileWriteUnknown) }
+        return UploadFile(url: to, name: to.lastPathComponent)
     }
 
     struct Movie: Transferable {
@@ -296,11 +332,12 @@ private struct UploadSheet: View {
     @State private var refused: Set<UploadFile> = [] // whose place can't be taken out: the rest go
     private let given: (title: String, project: String) // as it opened: what is typed since is asked about before it goes
 
-    init(files: [UploadFile], title: String, versionOf: VersionTarget?, project: String, onAdded: @escaping (Artifact) -> Void) {
+    init(files: [UploadFile], title: String, versionOf: VersionTarget?, project: String, left: String? = nil, onAdded: @escaping (Artifact) -> Void) {
         self.files = files
         self.versionOf = versionOf
         self.onAdded = onAdded
         given = (title, project)
+        _error = State(initialValue: left) // what of those picked couldn't be read
         _asVersion = State(initialValue: versionOf != nil)
         _title = State(initialValue: title)
         _project = State(initialValue: project)

@@ -152,6 +152,30 @@ private func formSum(_ r: URLRequest) -> [String] {
     #expect(EditSheet.tags("a,b, e", was: ["a,b"]) == ["a", "b", "e"] && EditSheet.tags("", was: ["a"]) == [])
 }
 
+/// A photo picked goes in its own type when browsers show it (a PNG's transparency, a GIF's motion), named for it; another
+/// (HEIC, here TIFF) as a JPEG, as the share sheet sends it. An image pasted that can't be read is left out, said
+@MainActor @Test func picturesKeepTheirType() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let image = try #require(UIGraphicsImageRenderer(size: CGSize(width: 4, height: 3)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 4, height: 3)) }.cgImage)
+    for (name, t, sent) in [("IMG_1.PNG", UTType.png, "IMG_1.PNG"), ("anim", .gif, "anim.gif"), ("IMG_2.tiff", .tiff, "IMG_2.jpg")] {
+        let u = dir.appending(path: name), dst = try #require(CGImageDestinationCreateWithURL(u as CFURL, t.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dst, image, nil)
+        #expect(CGImageDestinationFinalize(dst))
+        let f = try Picked.image(u)
+        defer { try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent()) }
+        let src = try #require(CGImageSourceCreateWithURL(f.url as CFURL, nil))
+        #expect(f.name == sent && CGImageSourceGetType(src) as String? == (t == .tiff ? UTType.jpeg : t).identifier, "\(name)")
+    }
+    let png = NSItemProvider(item: try #require(UIImage(cgImage: image).pngData()) as NSData, typeIdentifier: UTType.png.identifier)
+    let gone = NSItemProvider() // from iCloud, say, and it didn't come
+    gone.registerDataRepresentation(for: .png, visibility: .all) { done in done(nil, CocoaError(.fileReadUnknown)); return nil }
+    let (files, left) = await Picked.images([png, gone])
+    defer { for f in files { try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent()) } }
+    #expect(files.map(\.name) == ["image.png"] && left?.contains("2") == true)
+}
+
 /// As the page: dot names left out, the same name numbered (any case), the extension kept
 @Test func uploadNames() {
     let u = URL(filePath: "/x")
@@ -785,7 +809,7 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     for t in [UTType.gif, .png] {
         p.registerDataRepresentation(for: t, visibility: .all) { done in done(Data(t.identifier.utf8), nil); return nil }
     }
-    let f = try await Picked.images([p])
+    let f = await Picked.images([p]).files
     #expect(f.map(\.name) == ["image.gif"])
     #expect(try String(contentsOf: #require(f.first).url, encoding: .utf8) == UTType.gif.identifier)
 }

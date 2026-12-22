@@ -3681,6 +3681,16 @@
           }
         }
       }
+    },
+    "%@ 番目は読み込めなかったので、外しました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t read #%@ of them, so left it out"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
