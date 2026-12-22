@@ -55,12 +55,30 @@ import WidgetKit
     private func use(_ u: URL) {
         share(u)
         url = u
+        Server.move(u)
         library = Library(api: API(base: u), drafts: Server.drafts(u), saved: Server.saved(u))
     }
 
-    /// Where a server's board drafts are kept on this phone
-    private static func drafts(_ u: URL) -> URL {
-        URL.applicationSupportDirectory.appending(path: "drafts/\(u.host() ?? "server").json")
+    /// A server's own name on this phone: its host, and its port if it has one (two on one host are kept apart)
+    private nonisolated static func name(_ u: URL) -> String { (u.host() ?? "server") + (u.port.map { ":\($0)" } ?? "") }
+
+    /// Where a server's board drafts are kept on this phone (and beside them: what wasn't sent, a save not answered)
+    nonisolated static func drafts(_ u: URL) -> URL {
+        URL.applicationSupportDirectory.appending(path: "drafts/\(name(u)).json")
+    }
+
+    /// One with a port, whose drafts and saved videos an app before v0.107 kept by its host alone: moved to its own
+    /// name, once (only one server is kept at a time, and forget takes its files away: the host's are its)
+    private nonisolated static func move(_ u: URL) {
+        guard u.port != nil, let host = u.host() else { return }
+        let fm = FileManager.default, dir = drafts(u).deletingLastPathComponent(), old = host + ".json"
+        for f in (try? fm.contentsOfDirectory(atPath: dir.path(percentEncoded: false))) ?? [] where f.hasPrefix(old) {
+            let to = dir.appending(path: drafts(u).lastPathComponent + f.dropFirst(old.count))
+            if !fm.fileExists(atPath: to.path(percentEncoded: false)) { try? fm.moveItem(at: dir.appending(path: f), to: to) }
+        }
+        Saved.locked {
+            if !fm.fileExists(atPath: saved(u).path(percentEncoded: false)) { try? fm.moveItem(at: Saved.root.appending(path: host), to: saved(u)) }
+        }
     }
 
     /// The folder (in Saved.root) of the server kept now; none once it is forgotten
@@ -69,8 +87,8 @@ import WidgetKit
     }
 
     /// Where a server's videos saved for offline are kept on this phone
-    private nonisolated static func saved(_ u: URL) -> URL {
-        Saved.root.appending(path: u.host() ?? "server")
+    nonisolated static func saved(_ u: URL) -> URL {
+        Saved.root.appending(path: name(u))
     }
 
     /// "artitail.example.ts.net" or a full URL; only the scheme and host (and a port) are kept

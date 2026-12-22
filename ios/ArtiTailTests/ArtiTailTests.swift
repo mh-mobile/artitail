@@ -638,6 +638,30 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     #expect(d.string(forKey: "filter.project") == nil && d.string(forKey: "filter.device") == nil) // another server's names
 }
 
+/// Two servers on one host, on other ports, keep their drafts and saved videos apart; one with a port kept by its host
+/// alone before (an older app) finds them again under its own name
+@MainActor @Test func serversOnOneHostKeptApart() throws {
+    let host = "test-\(UUID().uuidString.prefix(8)).example", name = "test-server-\(UUID())"
+    defer { UserDefaults().removePersistentDomain(forName: name) }
+    let a = try #require(URL(string: "http://\(host):8080")), b = try #require(URL(string: "http://\(host):8081")), plain = try #require(URL(string: "https://\(host)"))
+    #expect(Server.drafts(a) != Server.drafts(b) && Server.saved(a) != Server.saved(b))
+    #expect(Server.drafts(plain).lastPathComponent == "\(host).json" && Server.saved(plain).lastPathComponent == host, "as before: nothing to move")
+    let fm = FileManager.default, dir = Server.drafts(plain).deletingLastPathComponent()
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    for f in ["", ".unsent", ".sent"] { try Data("{}".utf8).write(to: dir.appending(path: "\(host).json\(f)")) }
+    try fm.createDirectory(at: Saved.root.appending(path: host), withIntermediateDirectories: true)
+    try Data("[]".utf8).write(to: Saved.root.appending(path: "\(host)/saved.json"))
+    let d = try #require(UserDefaults(suiteName: name))
+    d.set(a.absoluteString, forKey: "server")
+    let s = Server(defaults: d) { _ in }
+    for f in ["", ".unsent", ".sent"] {
+        #expect(fm.fileExists(atPath: Server.drafts(a).path(percentEncoded: false) + f) && !fm.fileExists(atPath: dir.appending(path: "\(host).json\(f)").path(percentEncoded: false)), "\(f)")
+    }
+    #expect(fm.fileExists(atPath: Server.saved(a).appending(path: "saved.json").path(percentEncoded: false)) && Server.folder(d) == Server.saved(a).lastPathComponent)
+    s.forget()
+    #expect(!fm.fileExists(atPath: Server.drafts(a).path(percentEncoded: false)) && !fm.fileExists(atPath: Server.saved(a).path(percentEncoded: false)))
+}
+
 /// An id from a link or a notification goes into a request's path only as the server makes them
 @Test func artifactIDs() {
     #expect(Row.isID("0123456789ab") && Row.isID("ABCDEF012345"))
