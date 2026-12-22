@@ -514,17 +514,6 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 			if err := extract(ctx, zf, dst, room); err != nil {
 				return err
 			}
-			// A board or handwriting the apps couldn't draw or edit, refused as a publish refuses it (one kept, as
-			// above, was checked in the version before)
-			var bad error
-			if IsInk(p) {
-				_, bad = readInk(dst)
-			} else if IsBoard(p) {
-				_, bad = checkBoard(dst)
-			}
-			if bad != nil {
-				return fmt.Errorf("v%d: %q: %w", v.Version, f, bad)
-			}
 		}
 	}
 	for _, c := range m.Comments {
