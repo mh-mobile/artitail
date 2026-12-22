@@ -7,7 +7,9 @@ import (
 
 func TestBoardUI(t *testing.T) {
 	node := toolOrSkip(t, "node")
-	if out, err := exec.Command(node, "testdata/board.cjs").CombinedOutput(); err != nil {
-		t.Fatalf("board UI: %v\n%s", err, out)
+	for _, f := range []string{"board", "board-random"} { // board-random: I1–I3 under random steps and faults
+		if out, err := exec.Command(node, "testdata/"+f+".cjs").CombinedOutput(); err != nil {
+			t.Errorf("%s: %v\n%s", f, err, out)
+		}
 	}
 }

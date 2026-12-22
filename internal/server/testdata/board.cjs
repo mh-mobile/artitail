@@ -263,6 +263,9 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
     assert.deepEqual([run('bdFrom')([{version:1,files:['a']},{version:2,files:['a','x']},{version:3,files:['x']},{version:4}],1,'a'),run('bdFrom')([{version:1,files:['a']},{version:2,files:['x']},{version:3,files:['x']},{version:4}],1,'x'),run('bdFrom')([],1,'x')],[1,3,0]);
     // Said to have failed, so undone: a draft that takes the version back once it is known
     begin();await run('bdSave()');run('bdUndo()');assert.ok(kept(),'not gone');run('bd.newest=bd.latest=bd.want=2');await run('bdAgain()');assert.deepEqual([kept().base,kept().board.nodes[0].text],[2,'a']);
+    // …known as a newer one came, not read yet (offline): done again, what is drawn is the version saved, not the one before it
+    begin();await run('bdSave()');run('bdUndo()');there.push(there[1].replace('"mine"','"theirs"'));run('bd.newest=bd.latest=bd.want=3');await run('bdAgain()');
+    run('bdRedo()');assert.equal(kept(),null);assert.deepEqual([run('bd.data.nodes[0].text'),run('bd.dataV')],['mine',2],'its own v2, not v1');
     // Sent twice (the board shown again meanwhile), the same request: the one answered first settles it, the other is let be
     begin();lost=false;{const net=ctx.fetch,held=[];ctx.fetch=(u,o={})=>o.method==='POST'?new Promise(r=>held.push(()=>net(u,o).then(r))):net(u,o);
       const first=run('bdSave()');await new Promise(r=>setTimeout(r));run('bd={...bd,busy:false,draft:bdLoad("test")}');const second=run('bdSave()');await new Promise(r=>setTimeout(r));

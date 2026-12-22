@@ -1130,8 +1130,10 @@ function bdSaved(art, rec, m, v) {
   for (const f of there) delete bd.pics?.[f]; // in the version now: not to be sent again
   Object.assign(bd, { draft: more, undone: null, past: more ? bd.past : [], next: more ? bd.next : [], saved: v });
   // The version saved is the draft as sent: drawn at once, not read again (nor one asked for before). One that came after
-  // it: read as any newer one is (put → show → board)
+  // it: read as any newer one is (put → show → board); till then (offline: maybe never) drawn under the draft is the one
+  // saved, not the one before it
   if (v === m.version) Object.assign(bd, { v, latest: v, newest: v, want: v, name: rec.name, read: sent });
+  else if (bdOnLatest() && bd.v < v) Object.assign(bd, { v, name: rec.name, read: sent });
   put(m); // the list and the viewer
   if (parseHash().id === art && parseHash().v) location.hash = art; // saved from #id/vN: the one saved, not vN
   bdShow();

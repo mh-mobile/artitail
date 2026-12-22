@@ -174,16 +174,30 @@ func TestAskStopsOnTools(t *testing.T) {
 
 func TestAskTimeoutKillsTheGroup(t *testing.T) {
 	a, app, rec := askApp(t, "sleep 30 &\necho $! > REC/child\n"+askInit+"\nwait")
-	a.Ask.timeout = time.Second
 	m := pub(t, app, map[string]string{"title": "t"}, map[string]string{"a.md": "x"})
-	start := time.Now()
-	_, lines := ask(app, fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID), `{"question":"q"}`)
-	if _, e, _ := answer(lines); !strings.Contains(e, "時間切れ") || time.Since(start) > 5*time.Second {
-		t.Fatalf("%q after %v", e, time.Since(start))
-	}
-	pid := recFile(t, rec, "child")
-	if out, err := exec.Command("ps", "-p", pid).Output(); err == nil {
-		t.Errorf("child %s still running: %s", pid, out)
+	// On a busy Mac the fake can be stopped before it has started its child and said which (its group is gone when
+	// the answer comes, so the file never comes after it): then again, with longer
+	for limit := time.Second; ; limit *= 2 {
+		a.Ask.timeout = limit
+		start := time.Now()
+		_, lines := ask(app, fmt.Sprintf("/api/artifacts/%s/versions/1/ask", m.ID), `{"question":"q"}`)
+		if _, e, _ := answer(lines); !strings.Contains(e, "時間切れ") || time.Since(start) > limit+4*time.Second {
+			t.Fatalf("%q after %v", e, time.Since(start))
+		}
+		b, _ := os.ReadFile(filepath.Join(rec, "child"))
+		if pid := strings.TrimSpace(string(b)); pid != "" {
+			for end := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) { // killed: gone, or a zombie till it is reaped
+				out, err := exec.Command("ps", "-p", pid, "-o", "stat=").Output()
+				if err != nil || strings.HasPrefix(strings.TrimSpace(string(out)), "Z") {
+					return
+				} else if time.Now().After(end) {
+					t.Fatalf("child %s still running: %s", pid, out)
+				}
+			}
+		}
+		if limit >= 16*time.Second {
+			t.Fatal("the fake claude never started its child")
+		}
 	}
 }
 
