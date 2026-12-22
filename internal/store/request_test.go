@@ -230,3 +230,30 @@ func TestMetaRollsBack(t *testing.T) {
 		t.Errorf("read back: %v %+v", err, m)
 	}
 }
+
+// A key whose version was deleted, sent again by an agent, made another artifact: after a restart its retry gets
+// that one, whichever folder is read first (ids are random: tried a few times).
+func TestRequestIDRepublishedElsewhere(t *testing.T) {
+	for range 8 {
+		s := newTestStore(t)
+		pub := func(id string) *Meta {
+			m, err := s.Publish(&Meta{ID: id, RequestID: map[bool]string{true: "r1"}[id == ""], Creator: "n1", CreatedBy: "x"}, func(put func(string, io.Reader) error) error {
+				return put("index.html", strings.NewReader("x"))
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return m
+		}
+		a := pub("")
+		pub(a.ID)
+		if _, err := s.DeleteVersion(a.ID, 1); err != nil {
+			t.Fatal(err)
+		}
+		b := pub("") // r1 again: its v1 gone, published again
+		s, _ = NewStore(s.Dir())
+		if c := pub(""); b.ID == a.ID || c.ID != b.ID {
+			t.Fatalf("a %s, b %s, then %s", a.ID, b.ID, c.ID)
+		}
+	}
+}

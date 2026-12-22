@@ -72,9 +72,10 @@ type Meta struct {
 	// BaseVersion: the version a new version was made from (MCP base_version); a newer latest refuses it
 	// (ErrBehind), so two agents editing at once don't silently drop each other's change. 0: not checked
 	BaseVersion int `json:"-"`
-	// Over: the owner's board, made from this version, saved over the later ones up to BaseVersion (from the page
-	// or the app): what they addressed isn't in it, so their comments are open again, in the same write. 0: none.
-	// Never stored
+	// Over: the owner's board saved over the versions after this one, up to BaseVersion (from the page or the app):
+	// what they addressed isn't in it, so their comments are open again, in the same write. It is the newest
+	// version whose comments the board keeps as they are: the one it was made from, or the page it was restored
+	// over (the page's draft.top). 0: none. Never stored
 	Over int `json:"-"`
 	// RequestID: the caller's id for this publish (MCP request_id, HTTP Idempotency-Key); the same again, from
 	// the same device, gets the first one's result (a retry after a lost answer), after a restart too. Stored only
@@ -274,14 +275,17 @@ type reqDone struct {
 	v         int
 }
 
-// remember adds m's requests to the index, at the start (sweep)
+// remember adds m's requests to the index, at the start (sweep). One whose version was deleted doesn't take the
+// place of another artifact's: an agent's retry of it made that one since.
 func (s *Store) remember(m *Meta) {
 	for _, r := range m.requests {
 		d := reqDone{"", m.ID, r.Sum, r.V}
 		if r.V != 1 { // a new artifact's version is 1, and only its
 			d.asked = m.ID
 		}
-		s.reqs[r.Key] = d
+		if _, listed := m.At(r.V); listed || s.reqs[r.Key].id == "" {
+			s.reqs[r.Key] = d
+		}
 	}
 }
 
@@ -677,7 +681,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if in.Over != 0 && !in.Seen {
 		return nil, ErrOverOwner
 	} else if in.Over != 0 && (in.Over < 1 || in.Over >= in.BaseVersion) {
-		return nil, errors.New("over: the version the board was made from, before base_version (the latest, saved over), which it needs")
+		return nil, errors.New("over: a version before base_version (the latest, saved over), which it needs")
 	}
 	// a board the app couldn't draw or edit is refused here, not found broken there; shows: a file a board sent
 	// shows (folded), and that board
