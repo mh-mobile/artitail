@@ -596,6 +596,10 @@ async function inkSave(id, name, from, mine) {
   const theirs = top?.entry === name ? inkRead(await fetch(fileURL(id, v, name)).then(x => x.ok ? x.text() : "")) : null;
   const base = theirs && (made ? inkRead(rec.mine || rec.text) : from.strokes || inkRead(await fetch(fileURL(id, from.base, name)).then(x => x.ok ? x.text() : "").catch(() => "")));
   let ss = base && inkMerge(base, mine, theirs), over = 0;
+  if (ss && inkText(ss) === inkText(theirs)) { // the latest has all of mine: saved before (v0.106's save, its answer lost), nothing to save again
+    if (made) inkStore(rk, null);
+    return { artifact: m, version: v, strokes: theirs };
+  }
   if (!ss) {
     if (!confirm(t("ほかで新しい版 v{0} が保存されています。この下書きで上書きしますか？", v))) return null;
     ss = mine; over = from.base < v && (!aiSt || aiSt.owner) ? from.base : 0; // the comments done in those saved over: open again

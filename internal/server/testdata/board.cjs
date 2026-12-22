@@ -1054,6 +1054,10 @@ async function inkTests() {
     const moved = await save(2, [S('a'), S('n', 7)]); assert.equal(asked, 0, 'mine moved since: no conflict with my own'); same(moved.strokes.map(s => s.id + s.pts[0][0]), ['a0', 'n7', 't0']);
     // and found as another's (no key: v0.106's, or sent again): the stroke put the same on both sides is no conflict
     begin(); there.push(T([S('a'), S('n'), S('t')])); await save(2, [S('a'), S('n'), S('o')]); assert.equal(asked, 0); same(ids(run('inkRead')(there.at(-1))), ['a', 'n', 't', 'o']);
+    // v0.106's save (no key) made, its answer lost: the latest is it, saved again as nothing; one with all drawn since, too
+    begin(); there.push(T([S('a'), S('n')])); {const was = await save(2, [S('a'), S('n')]); assert.equal(there.length, 3, 'not saved twice'); assert.equal(was.version, 3); same(ids(was.strokes), ['a', 'n']);}
+    begin(); lost = true; await assert.rejects(save(2, [S('a'), S('n')])); there.push(T([S('a'), S('n'), S('o')]));
+    {const was = await save(2, [S('a'), S('n'), S('o')]); assert.equal(there.length, 4); assert.equal(was.version, 4); assert.equal(asked, 0); assert.ok(!saved.has('artitail.ink.w.save'), 'nothing left to send');}
   }
   ctx.fetch = net; ctx.confirm = () => true;
   // Saved: the draft dropped only if it is the one sent (not one drawn on a whiteboard shown again meanwhile); shown
