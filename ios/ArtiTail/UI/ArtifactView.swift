@@ -5,7 +5,6 @@ import SwiftUI
 struct ArtifactView: View {
     @Environment(Library.self) private var library
     @Environment(Server.self) private var server
-    @Environment(\.openURL) private var openURL
     let id: String
     @Binding var place: Place? // where a link led (here, once it's this one's): its version, and its file over it
     var covered = false // the digest's cards over it (the list's, beside it unfolded): not looked at
@@ -203,7 +202,7 @@ struct ArtifactView: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 if let u = server.url {
-                    Button { openURL(URL(string: "#\(a.id)" + (ver.version == a.version ? "" : "/v\(ver.version)"), relativeTo: u) ?? u) } label: {
+                    Button { openOnTheWeb(URL(string: "#\(a.id)" + (ver.version == a.version ? "" : "/v\(ver.version)"), relativeTo: u) ?? u) } label: {
                         Label("Web で開く", systemImage: "safari")
                     }
                 }

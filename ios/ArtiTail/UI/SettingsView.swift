@@ -1,3 +1,4 @@
+import SafariServices
 import SwiftUI
 import UserNotifications
 
@@ -45,7 +46,7 @@ struct SettingsView: View {
                     } label: {
                         Label { Text("サーバー") } icon: { Tile("server.rack", .blue) }
                     }
-                    Button { if let u = server.url { openURL(u) } } label: {
+                    Button { if let u = server.url { openOnTheWeb(u) } } label: {
                         SettingRow("Web で開く", "safari", .orange, trailing: "arrow.up.right")
                     }
                     .tint(.primary)
@@ -209,4 +210,12 @@ private struct AgentsView: View {
         .navigationTitle("エージェントにつなぐ")
         .navigationBarTitleDisplayMode(.inline)
     }
+}
+
+/// The server's page, in Safari's view over the app: opened in Safari, its address (a universal link the server's
+/// apple-app-site-association gives this app) came back to the app
+@MainActor func openOnTheWeb(_ u: URL) {
+    var top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.rootViewController
+    while let p = top?.presentedViewController { top = p }
+    top?.present(SFSafariViewController(url: u.absoluteURL), animated: true)
 }
