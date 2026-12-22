@@ -114,9 +114,13 @@ private enum Item {
     @MainActor static func read(_ p: NSItemProvider, into dir: URL) async throws -> Item? {
         let types = p.registeredContentTypes
         if types.allSatisfy({ textual.contains($0) || styled.contains($0) && types.contains { $0.conforms(to: .plainText) } }) {
-            if let s = try await sharedText(p) { return .text(Pasted(s)) }
-            if let u = try await url(p) { return .text(Pasted(u.absoluteString)) } // a link alone
-            return nil
+            switch try await sharedText(p) {
+            case .words(let s): return .text(Pasted(s))
+            case .file: break // as the file it is, below
+            case nil:
+                if let u = try await url(p) { return .text(Pasted(u.absoluteString)) } // a link alone
+                return nil
+            }
         }
         guard let type = types.first(where: { $0.conforms(to: .data) && !$0.conforms(to: .url) }) else { return nil }
         let heic = type.conforms(to: .heic) || type.conforms(to: .heif)

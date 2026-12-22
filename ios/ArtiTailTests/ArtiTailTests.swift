@@ -2574,19 +2574,28 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     }
 }
 
-/// Text another app shares, however it made the item: as an object, as an archived one (Safari's selection), as bytes
+/// Text another app shares, however it made the item: as an object, as an archived one (Safari's selection), as bytes;
+/// a file's, as the file
 @Test @MainActor func sharedTextIsRead() async throws {
     let id = UTType.plainText.identifier
-    #expect(try await sharedText(NSItemProvider(object: "選んだ文" as NSString)) == "選んだ文")
-    #expect(try await sharedText(NSItemProvider(item: "選んだ文" as NSString, typeIdentifier: id)) == "選んだ文")
-    #expect(try await sharedText(NSItemProvider(item: Data("選んだ文".utf8) as NSData, typeIdentifier: UTType.utf8PlainText.identifier)) == "選んだ文")
-    #expect(try await sharedText(NSItemProvider(item: NSAttributedString(string: "選んだ文"), typeIdentifier: id)) == "選んだ文")
+    #expect(try await sharedText(NSItemProvider(object: "選んだ文" as NSString)) == .words("選んだ文"))
+    #expect(try await sharedText(NSItemProvider(item: "選んだ文" as NSString, typeIdentifier: id)) == .words("選んだ文"))
+    #expect(try await sharedText(NSItemProvider(item: Data("選んだ文".utf8) as NSData, typeIdentifier: UTType.utf8PlainText.identifier)) == .words("選んだ文"))
+    #expect(try await sharedText(NSItemProvider(item: NSAttributedString(string: "選んだ文"), typeIdentifier: id)) == .words("選んだ文"))
     for e in [String.Encoding.utf16, .utf16LittleEndian] { // with its order said, and not
         for s in ["選んだ文", "濾過した水"] { // 濾's first byte is one an order mark begins with
-            #expect(try await sharedText(NSItemProvider(item: s.data(using: e)! as NSData, typeIdentifier: UTType.utf16PlainText.identifier)) == s)
+            #expect(try await sharedText(NSItemProvider(item: s.data(using: e)! as NSData, typeIdentifier: UTType.utf16PlainText.identifier)) == .words(s))
         }
     }
     #expect(try await sharedText(NSItemProvider(object: URL(string: "https://example.com")! as NSURL)) == nil) // a link: read as one
+    // A file's, its text type alone (a .txt from Files): sent as the file, with its name, not as words pasted
+    let txt = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)/notes.txt")
+    try FileManager.default.createDirectory(at: txt.deletingLastPathComponent(), withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: txt.deletingLastPathComponent()) }
+    try Data("選んだ文".utf8).write(to: txt)
+    let f = NSItemProvider()
+    f.registerFileRepresentation(forTypeIdentifier: id, fileOptions: [], visibility: .all) { done in done(txt, false, nil); return nil }
+    #expect(try await sharedText(f) == .file)
 }
 
 /// Only a lost connection is tried again: what can't be played would be read over and over

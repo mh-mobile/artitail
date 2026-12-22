@@ -65,16 +65,20 @@ private func unused(_ name: String, _ seen: Set<String>) -> String {
     return n
 }
 
-/// The text another app shares (its selection): handed over as a string, or as bytes or styled text, by how that app
-/// made the item (Safari's selection isn't one loadObject(ofClass: String.self) reads). nil: none to read.
-@MainActor func sharedText(_ p: NSItemProvider) async throws -> String? {
+/// What another app shares as text: its words (its selection), or that they are a file's (a .txt from Files), which
+/// goes as that file, its name kept
+enum SharedText: Equatable { case words(String), file }
+
+/// The text another app shares: handed over as a string, or as bytes or styled text, by how that app made the item
+/// (Safari's selection isn't one loadObject(ofClass: String.self) reads), or a file. nil: none to read.
+@MainActor func sharedText(_ p: NSItemProvider) async throws -> SharedText? {
     guard let type = p.registeredContentTypes.first(where: { $0.conforms(to: .plainText) }) else { return nil }
     switch try await p.loadItem(forTypeIdentifier: type.identifier) {
-    case let s as String: return s
-    case let s as NSAttributedString: return s.string
+    case let s as String: return .words(s)
+    case let s as NSAttributedString: return .words(s.string)
     case let d as Data: // UTF-16 that doesn't say its order: the phone's
-        return String(data: d, encoding: !type.conforms(to: .utf16PlainText) ? .utf8 : d.starts(with: [0xFE, 0xFF]) || d.starts(with: [0xFF, 0xFE]) ? .utf16 : .utf16LittleEndian)
-    case let u as URL where u.isFileURL: return try String(contentsOf: u, encoding: .utf8)
+        return (String(data: d, encoding: !type.conforms(to: .utf16PlainText) ? .utf8 : d.starts(with: [0xFE, 0xFF]) || d.starts(with: [0xFF, 0xFE]) ? .utf16 : .utf16LittleEndian)).map { .words($0) }
+    case let u as URL where u.isFileURL: return .file
     default: return nil
     }
 }
