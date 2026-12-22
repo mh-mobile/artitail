@@ -21,6 +21,8 @@ import WidgetKit
     @ObservationIgnored private let api: API?
     @ObservationIgnored private let finish: (Bool) -> Void
     @ObservationIgnored private var sending: Task<Void, Never>?
+    /// Sent, its answer not heard: the same sent again with it, while this share lasts
+    @ObservationIgnored private var key: (target: UploadTarget, id: String)?
 
     init(server: URL?, finish: @escaping (Bool) -> Void) {
         api = server.map { API(base: $0) }
@@ -61,9 +63,11 @@ import WidgetKit
         guard let api, canSend else { return }
         let target = UploadTarget.new(title: title.trimmingCharacters(in: .whitespaces), tags: [], project: "")
         phase = .sending(0)
+        let k = key?.target == target ? key!.id : UUID().uuidString // the title changed: another upload
+        key = (target, k)
         sending = Task {
             do {
-                _ = try await api.upload(files, as: target) { p in Task { @MainActor in if case .sending = self.phase { self.phase = .sending(p) } } }
+                _ = try await api.upload(files, as: target, key: k) { p in Task { @MainActor in if case .sending = self.phase { self.phase = .sending(p) } } }
                 phase = .done
                 cleanUp()
                 WidgetCenter.shared.reloadAllTimelines()
@@ -72,6 +76,7 @@ import WidgetKit
             } catch is CancellationError {
             } catch let e as URLError where e.code == .cancelled {
             } catch {
+                if (error as? APIError)?.status ?? 500 < 500 { key = nil } // refused (or what it made deleted since): sent anew next
                 phase = .failed(say(error))
             }
         }

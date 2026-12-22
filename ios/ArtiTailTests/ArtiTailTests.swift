@@ -76,9 +76,9 @@ import UIKit
 @Test func writesSayTheyAreTheApp() async throws {
     final class Seen: Transport, @unchecked Sendable {
         var request: URLRequest?
+        var body = #"{"artifact":{"id":"a1","title":"T","entry":"i.html","version":1,"files":[],"versions":[]}}"#
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             request = r
-            let body = #"{"artifact":{"id":"a1","title":"T","entry":"i.html","version":1,"files":[],"versions":[]}}"#
             return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
     }
@@ -90,6 +90,30 @@ import UIKit
     #expect(r.value(forHTTPHeaderField: "Artitail-App") == API.build && API.build == Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
     #expect(r.value(forHTTPHeaderField: "Content-Type") == "application/json")
     #expect(try JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: AnyHashable] == ["version": 1, "text": "hi"])
+    // An upload goes with its key, and is answered with the version it made (an older server's: the latest)
+    let api = API(base: URL(string: "https://a.example")!, transport: seen)
+    #expect(try await api.upload([], as: .version(of: "a1"), key: "k1") { _ in }.version == 1)
+    #expect(seen.request?.value(forHTTPHeaderField: "Idempotency-Key") == "k1")
+    seen.body = #"{"artifact":{"id":"a1","title":"T","entry":"i.html","version":3,"files":[],"versions":[]},"version":2}"#
+    #expect(try await api.upload([], as: .version(of: "a1"), key: "k1") { _ in }.version == 2)
+}
+
+/// A multipart request's parts as the server reads them: each field's name and value, each file's name and bytes
+private func formParts(_ r: URLRequest) -> [(name: String, file: String?, value: String)] {
+    guard let b = r.value(forHTTPHeaderField: "Content-Type")?.components(separatedBy: "boundary=").last else { return [] }
+    return String(decoding: r.httpBody ?? Data(), as: UTF8.self).components(separatedBy: "--\(b)").dropFirst().dropLast().map { p in
+        let halves = p.components(separatedBy: "\r\n\r\n"), head = halves[0]
+        func param(_ k: String) -> String? { head.components(separatedBy: " \(k)=\"").dropFirst().first?.components(separatedBy: "\"").first }
+        return (param("name") ?? "", param("filename"), String(halves.dropFirst().joined(separator: "\r\n\r\n").dropLast(2)))
+    }
+}
+
+/// What the server tells a publish by, as its RequestSum: the fields but base_version and over, in their order, then
+/// the files in any order
+private func formSum(_ r: URLRequest) -> [String] {
+    let ps = formParts(r)
+    return ps.filter { $0.file == nil && !["base_version", "over"].contains($0.name) }.map { "\($0.name)=\($0.value)" }
+        + ps.compactMap { p in p.file.map { "\($0)=\(p.value)" } }.sorted()
 }
 
 /// Not 2xx: the server's words are the error
@@ -159,9 +183,9 @@ import UIKit
         #expect(CGImageDestinationFinalize(dst))
     }
     try #require(UIImage(cgImage: image).pngData()).write(to: png)
-    let b = try writeMultipart(fields: [], files: [UploadFile(url: jpg, name: "IMG_1.JPG"), UploadFile(url: png, name: "b.png"), UploadFile(url: placed, name: "c.png")], to: out)
-    let body = try Data(contentsOf: out)
-    func part(_ name: String) throws -> Data {
+    let files = [UploadFile(url: jpg, name: "IMG_1.JPG"), UploadFile(url: png, name: "b.png"), UploadFile(url: placed, name: "c.png")]
+    func part(_ name: String, of out: URL = out) throws -> Data {
+        let b = try writeMultipart(fields: [], files: files, to: out), body = try Data(contentsOf: out)
         let start = try #require(body.range(of: Data("filename=\"\(name)\"\r\nContent-Type: application/octet-stream\r\n\r\n".utf8))).upperBound
         return body[start..<(try #require(body.range(of: Data("\r\n--\(b)".utf8), in: start..<body.endIndex)).lowerBound)]
     }
@@ -171,6 +195,7 @@ import UIKit
         #expect(props[kCGImagePropertyGPSDictionary] == nil && props[kCGImagePropertyOrientation] as? Int == 6 && props[kCGImagePropertyPixelWidth] as? Int == image.width, "\(name)")
         let tags = CGImageSourceCopyMetadataAtIndex(src, 0, nil).flatMap { CGImageMetadataCopyTags($0) as? [CGImageMetadataTag] } ?? []
         #expect(!tags.contains { (CGImageMetadataTagCopyName($0) as String?)?.hasPrefix("GPS") == true }, "\(name)")
+        #expect(try part(name) == part(name, of: dir.appending(path: "again")), "the same each time: sent again (its answer lost), it is the same upload")
     }
     #expect(try part("b.png") == Data(contentsOf: png))
     #expect(!FileManager.default.fileExists(atPath: out.appendingPathExtension("photo").path(percentEncoded: false)))
@@ -775,33 +800,47 @@ import UIKit
 }
 
 /// Saved over the version the owner was told of: that one sent as its base (another since: refused again), and
-/// the comments the versions after the draft's addressed open again (what addressed them isn't in it); not one
-/// addressed before the draft, nor one open
+/// the comments the versions after the draft's addressed open again (what addressed them isn't in it): in the same
+/// write by a server from v0.107 (over), after it by an older one, or for another than the owner (whose over the
+/// server refuses); not one addressed before the draft, nor one open
 @MainActor @Test func boardSavedOver() async throws {
     final class Server: Transport, @unchecked Sendable {
-        var bodies: [String] = []
-        var reopened: [String] = []
+        let release: String, owner: Bool
+        var bodies: [String] = [], reopened: [String] = []
+        init(_ release: String, owner: Bool) { self.release = release; self.owner = owner }
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             func c(_ id: String, _ done: Int) -> String { #"{"id":"\#(id)","version":1,"text":"x","by":"o","created":"2026-12-07T00:00:00Z","done_in":\#(done)}"# }
             var comments = [c("c0", 0), c("c1", 1), c("c2", 2), c("c3", 3)]
+            let ok = { (s: String) in (Data(s.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!) }
+            if r.url?.path() == "/api/ask" { return ok(#"{"on":false,"available":false,"owner":\#(owner)}"#) }
+            if r.url?.path() == "/api/artifacts", r.httpMethod == "GET" { return ok(#"{"files_url":"https://f.example","artifacts":[],"version":"\#(release)"}"#) }
             if r.httpMethod == "PATCH" {
                 reopened.append(r.url!.lastPathComponent)
                 comments = [c("c0", 0)]
-            } else if r.httpMethod == "POST" { // not the list read again after a save
+            } else if r.httpMethod == "POST" {
                 bodies.append(String(decoding: r.httpBody ?? Data(), as: UTF8.self))
+                if bodies.last!.contains("name=\"over\"\r\n\r\n1\r\n") { comments = [c("c0", 0)] }
             }
-            let body = #"{"artifact":{"id":"a","title":"a","entry":"b.canvas","version":4,"versions":[],"comments":[\#(comments.joined(separator: ","))]}}"#
-            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            return ok(#"{"artifact":{"id":"a","title":"a","entry":"b.canvas","version":4,"versions":[],"comments":[\#(comments.joined(separator: ","))]}}"#)
         }
     }
-    let server = Server()
-    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
-    let d = BoardDraft(base: 1, name: "b.canvas", board: try Board(Data(#"{"nodes":[]}"#.utf8)))
-    _ = try await lib.save("a", d) // not over: its own base, nothing opened again
-    #expect(server.bodies.last?.contains("name=\"base_version\"\r\n\r\n1\r\n") == true && server.reopened.isEmpty)
-    let a = try await lib.save("a", d, over: 3).artifact
-    #expect(server.bodies.last?.contains("name=\"base_version\"\r\n\r\n3\r\n") == true)
-    #expect(server.reopened == ["c2", "c3"] && a.comments?.count == 1)
+    for (release, owner, over) in [("v0.106.0", true, false), ("v0.107.0", true, true), ("dev", true, true), ("0.110.2", true, true), ("v0.107.0", false, false)] {
+        let server = Server(release, owner: owner)
+        let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
+        await lib.refresh()
+        let d = BoardDraft(base: 1, name: "b.canvas", board: try Board(Data(#"{"nodes":[]}"#.utf8)))
+        _ = try await lib.save("a", d) // not over: its own base, nothing opened again
+        #expect(server.bodies.last?.contains("name=\"base_version\"\r\n\r\n1\r\n") == true && !server.bodies.last!.contains("\"over\"") && server.reopened.isEmpty)
+        let a = try await lib.save("a", d, over: 3).artifact
+        #expect(server.bodies.last?.contains("name=\"base_version\"\r\n\r\n3\r\n") == true)
+        #expect(server.bodies.last?.contains("name=\"over\"\r\n\r\n1\r\n") == over, "\(release)")
+        #expect(server.reopened == (over ? [] : ["c2", "c3"]) && a.comments?.count == 1, "\(release)")
+        // Restored over a page, the latest: what it is saved over is the page itself, nothing after it (over left out)
+        var page = d
+        page.top = 3
+        _ = try await lib.save("a", page, over: 3)
+        #expect(!server.bodies.last!.contains("\"over\""))
+    }
 }
 
 /// Drafts outlive the app: written to the phone and read back by the next Library of the server; one saved or
@@ -903,27 +942,34 @@ import UIKit
     #expect(try PropertyListDecoder().decode(Unsent.self, from: PropertyListEncoder().encode(u)).on == u.on)
 }
 
-/// A comment the server has, its answer lost on the way (the app left, the line cut), isn't sent twice: not by 送る
-/// again, nor after the app is opened again. One that never came to it is sent; one on an artifact deleted stays, for when it is put back
+/// A comment the server has, its answer lost on the way (the app left, the line cut), isn't added twice: sent again
+/// with its own id, by 送る again or after the app is opened again. One that never came to it is sent; one changed
+/// since its answer was lost is another, sent with a new id; one on an artifact deleted stays, for when it is put
+/// back. A server before v0.107 is sent no id (it refuses one)
 @MainActor @Test func unsentOnce() async throws {
     final class Wire: Transport, @unchecked Sendable {
-        var comments: [String] = [], posts = 0, lost = true, arrives = true
+        var comments: [(id: String, text: String)] = [], posts: [[String: Any]] = [], lost = true, arrives = true, release = "v0.107.0"
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            if r.httpMethod == "POST" {
-                posts += 1
-                if arrives { comments.append(try #require((JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: Any])?["text"] as? String)) }
+            let answer = { (s: String, code: Int) in (Data(s.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!) }
+            if r.httpMethod == "POST" { // as the server: an id it has is answered as it is, nothing added; with other words, 409
+                let b = try #require(JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: Any]), text = b["text"] as? String ?? ""
+                posts.append(b)
+                if let id = b["id"] as? String, let c = comments.first(where: { $0.id == id }) {
+                    if c.text != text { return answer("other contents", 409) }
+                } else if arrives { comments.append((b["id"] as? String ?? "s\(comments.count)", text)) }
                 if lost { throw URLError(.networkConnectionLost) }
             }
-            let cs = comments.enumerated().map { #"{"id":"c\#($0)","version":1,"text":"\#($1)","by":"me","created":"2026-12-19T00:00:00Z"}"# }.joined(separator: ",")
+            let cs = comments.map { #"{"id":"\#($0.id)","version":1,"text":"\#($0.text)","by":"me","created":"2026-12-19T00:00:00Z"}"# }.joined(separator: ",")
             let a = #"{"id":"a","title":"T","entry":"i.html","version":1,"files":[],"versions":[],"comments":[\#(cs)]}"#
-            let body = r.httpMethod == "DELETE" ? "{}" : #"{"artifact":\#(a),"artifacts":[]}"#
-            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            if r.url?.path() == "/api/artifacts" { return answer(#"{"artifacts":[],"files_url":"https://f.example","version":"\#(release)"}"#, 200) }
+            return answer(r.httpMethod == "DELETE" ? "{}" : #"{"artifact":\#(a)}"#, 200)
         }
     }
     let file = FileManager.default.temporaryDirectory.appending(path: "once-\(UUID().uuidString)/a.json")
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
     let wire = Wire(), api = API(base: URL(string: "https://a.example")!, transport: wire)
-    wire.comments = ["大きく"] // the same words before: not this one
+    let ids = { wire.posts.map { $0["id"] as? String } }
+    wire.comments = [("c0", "大きく")] // the same words before: not this one
     let lib = Library(api: api, drafts: file)
     await lib.open("a")
     lib.write("a") { $0.text = "大きく "; $0.on = CommentAbout(version: 1, at: 42, spot: .node("n")) }
@@ -931,15 +977,31 @@ import UIKit
     await #expect(throws: URLError.self) { try await lib.sendComment("a", about: CommentAbout(version: 1)) }
     wire.arrives = true
     await #expect(throws: URLError.self) { try await lib.sendComment("a", about: CommentAbout(version: 1)) }
-    #expect(wire.posts == 2 && wire.comments.count == 2) // it wasn't there: sent
+    #expect(wire.posts.count == 2 && wire.comments.count == 2) // it wasn't there: sent
+    let first = try #require(ids()[0])
+    #expect(ids() == [first, first] && first.count == 8 && first.allSatisfy(\.isHexDigit))
     let again = Library(api: api, drafts: file)
-    #expect(again.unsent["a"]?.text == "大きく " && again.unsent["a"]?.on == CommentAbout(version: 1, at: 42, spot: .node("n")))
-    try await again.sendComment("a", about: CommentAbout(version: 1))
-    #expect(wire.posts == 2 && again.unsent["a"] == nil && again.details["a"]?.comments?.count == 2)
+    #expect(again.unsent["a"]?.text == "大きく " && again.unsent["a"]?.cid == first && again.unsent["a"]?.on == CommentAbout(version: 1))
     wire.lost = false
-    again.write("a") { $0.text = "大きく" } // meant again: sent
     try await again.sendComment("a", about: CommentAbout(version: 1))
-    #expect(wire.posts == 3 && again.unsent["a"] == nil)
+    #expect(ids() == [first, first, first] && wire.comments.count == 2 && again.unsent["a"] == nil && again.details["a"]?.comments?.count == 2)
+    again.write("a") { $0.text = "大きく" } // meant again: sent, as another
+    try await again.sendComment("a", about: CommentAbout(version: 1))
+    #expect(wire.posts.count == 4 && ids()[3] != first && wire.comments.count == 3 && again.unsent["a"] == nil)
+    // Changed after its answer was lost: what came is the first words; these go as another
+    wire.lost = true
+    again.write("a") { $0.text = "x" }
+    await #expect(throws: URLError.self) { try await again.sendComment("a", about: CommentAbout(version: 1)) }
+    wire.lost = false
+    again.write("a") { $0.text = "xy" }
+    try await again.sendComment("a", about: CommentAbout(version: 1))
+    #expect(wire.comments.suffix(2).map(\.text) == ["x", "xy"] && ids()[5] == ids()[4] && ids()[6] != ids()[4] && again.unsent["a"] == nil)
+    // An older server: no id
+    wire.release = "v0.106.0"
+    let old = Library(api: api)
+    old.write("a") { $0.text = "古い" }
+    try await old.sendComment("a", about: CommentAbout(version: 1))
+    #expect(wire.posts.last?["id"] == nil && wire.comments.last?.text == "古い")
     again.write("a") { $0.text = "x" }
     again.keepUnsent()
     try await again.delete("a", latest: 1)
@@ -1045,19 +1107,20 @@ import UIKit
     #expect(lib.drafts["a"]?.base == 2 && lib.drafts["a"]?.files == [gone: Data("PNG2".utf8)])
 }
 
-/// A board save whose answer was lost: the version it made is the draft's own, not another's to be asked about or
-/// saved over. What was changed since goes on from it, after the app is opened again too
+/// A board save whose answer was lost: sent again with its key, it is answered with the version it made, the
+/// draft's own, not another's to be asked about or saved over. What was changed since goes on from it, after the app
+/// is opened again too
 @MainActor @Test func boardSavedAnswerLost() async throws {
-    enum Way { case answered, lost, never, broken, late } // late: refused here, as the one before came only now
+    enum Way { case answered, lost, never, broken, late } // late: the one before comes only as it is sent again
     final class Server: Transport, @unchecked Sendable {
-        var way = Way.answered, unread = false, isUnread = false, slow = false, forms: [String] = [], other = false, inks: [Int: String] = [:], posts: [String] = [], boards = [#"{"nodes":[]}"#], done: [String] = [], waiting: String?
+        var way = Way.answered, isUnread = false, slow = false, forms: [String] = [], other = false, inks: [Int: String] = [:], posts: [String] = [], boards = [#"{"nodes":[]}"#], done: [String] = []
+        var keys: [String] = [], made: [String: (sum: [String], version: Int)] = [:], waiting: (board: String, key: String, sum: [String])?
         var version: Int { boards.count }
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let path = r.url?.path() ?? ""
             let answer = { (s: String, code: Int) in (Data(s.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!) }
             if r.url?.host() == "f.example", path.hasSuffix("x.ink") { return answer("INK1", 200) }
             if r.url?.host() == "f.example", path.hasSuffix("y.ink") { return answer(path.contains("/v2/") ? "INK2" : "none", path.contains("/v2/") ? 200 : 404) }
-            if r.url?.host() == "f.example", unread { throw URLError(.timedOut) }
             if r.url?.host() == "f.example" { return answer(boards[Int(path.split(separator: "/")[1].dropFirst())! - 1], 200) }
             if path == "/api/artifacts", r.httpMethod != "POST" { return answer(#"{"files_url":"https://f.example","artifacts":[]}"#, 200) }
             if slow { slow = false; try await Task.sleep(for: .milliseconds(200)) }
@@ -1065,28 +1128,39 @@ import UIKit
                 done.append(path)
                 if other { boards.append(#"{"nodes":[]}"#); other = false } // someone's, just then
             }
-            if path == "/api/artifacts" {
-                let form = String(decoding: r.httpBody ?? Data(), as: UTF8.self)
+            var v = version
+            if path == "/api/artifacts" { // as the server: a key it has is answered with its version, before the base is looked at
+                let form = String(decoding: r.httpBody ?? Data(), as: UTF8.self), key = r.value(forHTTPHeaderField: "Idempotency-Key") ?? "", sum = formSum(r)
                 let board = form.split(separator: "\r\n").first { $0.hasPrefix("{") }.map(String.init) ?? ""
                 posts.append(board)
                 forms.append(form)
-                if way == .never { waiting = board; throw URLError(.timedOut) }
-                if way == .late, let w = waiting { boards.append(w); waiting = nil }
-                let base = form.components(separatedBy: "name=\"base_version\"\r\n\r\n").last?.split(separator: "\r\n").first.map(String.init)
-                guard base == "\(version)" else { return answer("conflict", 409) }
-                boards.append(board)
-                if way == .lost { throw URLError(.networkConnectionLost) }
-                if way == .broken { return answer("bad gateway", 502) }
+                keys.append(key)
+                if way == .never { waiting = (board, key, sum); throw URLError(.timedOut) }
+                if way == .late, let w = waiting { boards.append(w.board); made[w.key] = (w.sum, version); waiting = nil }
+                if let m = made[key] {
+                    guard m.sum == sum else { return answer("request_id was used for another publish", 400) }
+                    guard m.version <= version else { return answer("deleted since", 410) }
+                    v = m.version
+                } else {
+                    let base = form.components(separatedBy: "name=\"base_version\"\r\n\r\n").last?.split(separator: "\r\n").first.map(String.init)
+                    guard base == "\(version)" else { return answer("conflict", 409) }
+                    boards.append(board)
+                    v = version
+                    made[key] = (sum, v)
+                    if way == .lost { throw URLError(.networkConnectionLost) } // the answer of the one that made it
+                    if way == .broken { return answer("bad gateway", 502) }
+                }
             }
             let vs = (1...version).map { #"{"version":\#($0),"entry":"b.canvas","files":["b.canvas"\#($0 == 1 ? #","handwriting/x.ink""# : "")\#(inks[$0].map { #","\#($0)""# } ?? "")],"created":"2026-12-06T00:00:00Z"}"# }.joined(separator: ",")
             let c = done.isEmpty ? #","done_in":2"# : ""
-            return answer(#"{"artifact":{"id":"a","title":"a","entry":"b.canvas","version":\#(version),"versions":[\#(vs)],"comments":[{"id":"c","version":1,"text":"x","by":"me","created":"2026-12-06T00:00:00Z"\#(c)}]}\#(isUnread ? #","unread":true"# : "")}"#, 200)
+            return answer(#"{"artifact":{"id":"a","title":"a","entry":"b.canvas","version":\#(version),"versions":[\#(vs)],"comments":[{"id":"c","version":1,"text":"x","by":"me","created":"2026-12-06T00:00:00Z"\#(c)}]},"version":\#(v)\#(isUnread ? #","unread":true"# : "")}"#, 200)
         }
     }
     func board(_ text: String) throws -> Board { try Board(Data(#"{"nodes":[{"id":"n","type":"text","text":"\#(text)","x":0.1,"y":0,"width":100,"height":100}]}"#.utf8)) }
     let file = FileManager.default.temporaryDirectory.appending(path: "sent-\(UUID().uuidString)/a.json")
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
     func start() -> (Server, Library, BoardDraft) {
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) // nothing kept from the case before
         let s = Server(), d = BoardDraft(base: 1, name: "b.canvas", board: try! board("one"))
         let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: s), drafts: file)
         lib.keep("a", draft: d)
@@ -1098,10 +1172,11 @@ import UIKit
         await #expect(throws: (any Error).self) { try await lib.send("a", d) }
         #expect(lib.drafts["a"] == d && s.version == 2)
         s.way = .answered
-        let c = try await lib.send("a", d) // saved already: nothing is sent
-        #expect(c.version == 2 && s.posts.count == 1 && lib.drafts["a"] == nil && lib.unheard.isEmpty && lib.details["a"]?.version == 2)
+        let c = try await lib.send("a", d) // saved already: answered as it was, nothing made again nor asked about
+        #expect(c.version == 2 && s.version == 2 && s.posts.count == 2 && Set(s.keys).count == 1 && !s.keys[0].isEmpty)
+        #expect(lib.drafts["a"] == nil && lib.unheard.isEmpty && lib.details["a"]?.version == 2)
     }
-    do { // changed since, the app opened again: goes on from its own version
+    do { // changed since, the app opened again: sent again with its key, and what was changed goes on from its version
         let (s, lib, d) = start()
         s.way = .lost
         await #expect(throws: URLError.self) { try await lib.send("a", d) }
@@ -1112,19 +1187,69 @@ import UIKit
         more.board = try board("two")
         again.keep("a", draft: more)
         #expect(try await again.send("a", more).version == 3)
-        #expect(s.posts.count == 2 && s.boards.last == s.posts.last && again.drafts["a"] == nil)
+        #expect(s.posts.count == 3 && s.keys[1] == s.keys[0] && s.keys[2] != s.keys[0] && s.version == 3 && s.boards.last == s.posts.last && again.drafts["a"] == nil)
         #expect(!FileManager.default.fileExists(atPath: file.appendingPathExtension("sent").path(percentEncoded: false)))
     }
-    do { // seen as the version comes: only what was changed since is left, on it
+    do { // what was read for it (the handwriting a restored board shows) is kept with it: after the app opened again, the same is sent
+        let (s, lib, _) = start()
+        s.boards.append(#"{"nodes":[]}"#) // v2, without v1's handwriting
+        await lib.refresh()
+        await lib.open("a")
+        var b = try board("one")
+        _ = b.addFile(Board.handwriting + "x.ink", size: CGSize(width: 100, height: 100), at: .zero)
+        let d = BoardDraft(base: 2, name: "b.canvas", board: b, restored: 1)
+        lib.keep("a", draft: d)
+        s.way = .lost
+        await #expect(throws: URLError.self) { try await lib.send("a", d) }
+        lib.keepDrafts()
+        s.way = .answered
+        let again = Library(api: lib.api, drafts: file) // knows no versions yet: nothing read again
+        #expect(try await again.send("a", try #require(again.drafts["a"])).version == 3)
+        #expect(s.version == 3 && s.forms.count == 2 && s.forms.allSatisfy { $0.contains("INK1") } && again.drafts["a"] == nil)
+    }
+    do { // a version came, the answer lost: sent again, it is that one; only what was changed since is left, on it
         let (s, lib, d) = start()
         s.way = .lost
         await #expect(throws: URLError.self) { try await lib.send("a", d) }
+        s.way = .answered
         var more = d
         more.board = try board("two")
         lib.keep("a", draft: more)
-        #expect(try await lib.came("a")?.version == 2)
-        #expect(lib.drafts["a"]?.base == 2 && lib.drafts["a"]?.board == more.board && lib.unheard.isEmpty)
-        #expect(try await lib.came("a") == nil)
+        #expect(try await lib.resend("a")?.version == 2)
+        #expect(lib.drafts["a"]?.base == 2 && lib.drafts["a"]?.board == more.board && lib.unheard.isEmpty && s.version == 2)
+        #expect(try await lib.resend("a") == nil)
+    }
+    do { // not heard again: kept, and sent again with the same key till it is
+        let (s, lib, d) = start()
+        s.way = .lost
+        await #expect(throws: URLError.self) { try await lib.send("a", d) }
+        s.way = .never
+        await #expect(throws: URLError.self) { try await lib.send("a", d) }
+        #expect(lib.unheard["a"] != nil && lib.drafts["a"] == d)
+        s.way = .answered
+        #expect(try await lib.send("a", d).version == 2)
+        #expect(s.version == 2 && s.keys.count == 3 && Set(s.keys).count == 1 && lib.unheard.isEmpty && lib.drafts["a"] == nil)
+    }
+    do { // saved, the answer lost, and that version deleted since (on the Mac): not made again, and said; the draft
+        // stays, to be saved anew
+        let (s, lib, d) = start()
+        s.way = .lost
+        await #expect(throws: URLError.self) { try await lib.send("a", d) }
+        s.boards.removeLast()
+        s.way = .answered
+        await #expect { try await lib.send("a", d) } throws: { ($0 as? APIError)?.status == 410 }
+        #expect(s.version == 1 && lib.drafts["a"] == d && lib.unheard.isEmpty)
+        #expect(try await lib.send("a", d).version == 2)
+        #expect(Set(s.keys).count == 2 && lib.drafts["a"] == nil)
+    }
+    do { // its key the server's for something else: said, let go, the draft kept
+        let (s, lib, d) = start()
+        s.way = .lost
+        await #expect(throws: URLError.self) { try await lib.send("a", d) }
+        s.made[s.keys[0]]?.sum = ["other"]
+        s.way = .answered
+        await #expect { try await lib.send("a", d) } throws: { ($0 as? APIError)?.status == 400 }
+        #expect(s.version == 2 && lib.drafts["a"] == d && lib.unheard.isEmpty)
     }
     do { // handwriting taken off and saved, the answer lost, then back by undo: its file goes with it, from the version that has it
         let (s, lib, d) = start()
@@ -1168,7 +1293,7 @@ import UIKit
         let review = try await lib.review(request, files: URL(string: "https://f.example")!)
         s.way = .lost
         await #expect(throws: URLError.self) { try await lib.send("a", d, review: review) }
-        #expect(try await lib.came("a")?.version == 3)
+        #expect(try await lib.resend("a")?.version == 3)
     }
     do { // and one drawn since the version it was first made from: from the newest that has it
         let vs = [(1, ["b.canvas"]), (2, ["b.canvas", "handwriting/y.ink"]), (3, ["b.canvas"])].map { VersionInfo(version: $0.0, entry: "b.canvas", files: $0.1, created: .now) }
@@ -1195,12 +1320,12 @@ import UIKit
         #expect(redone.base == 1 && redone.was == d.was)
         lib.edited("a", redone, stored: theirs, underPage: false)
         await #expect { try await lib.send("a", try #require(lib.drafts["a"])) } throws: { ($0 as? APIError)?.status == 409 }
-        #expect(s.version == 2 && lib.drafts["a"] == redone)
+        #expect(s.version == 2 && lib.drafts["a"] == redone && lib.unheard.isEmpty)
         let fresh = BoardDraft(d.board, name: d.name, files: [:], on: nil, shown: 2, before: theirs)
         #expect(fresh.base == 2 && fresh.was == theirs)
         #expect(BoardDraft(theirs, name: d.name, files: [:], on: redone, shown: 2, before: d.board).base == 1, "a change on a draft: on its version")
     }
-    do { // said to have failed, so all of it undone: that takes the version back once it is found
+    do { // said to have failed, so all of it undone: that takes the version back once it is heard
         let (s, lib, d) = start(), base = try Board(Data(#"{"nodes":[]}"#.utf8))
         var undone = d
         undone.board = base
@@ -1210,29 +1335,21 @@ import UIKit
         s.way = .lost
         await #expect(throws: URLError.self) { try await lib.send("a", d) }
         lib.edited("a", undone, stored: base, underPage: false)
-        #expect(try await lib.came("a")?.version == 2)
-        #expect(lib.drafts["a"]?.base == 2 && lib.drafts["a"]?.board == base)
-        lib.keep("a", draft: nil) // thrown away: nothing looked for any more
-        #expect(lib.unheard.isEmpty)
-    }
-    do { // whether it came can't be read: not taken for another's, nor sent
-        let (s, lib, d) = start()
-        s.way = .lost
-        await #expect(throws: URLError.self) { try await lib.send("a", d) }
         s.way = .answered
-        s.unread = true
-        await #expect(throws: URLError.self) { try await lib.send("a", d) }
-        #expect(s.posts.count == 1 && lib.drafts["a"] == d && lib.unheard["a"] != nil)
+        #expect(try await lib.resend("a")?.version == 2)
+        #expect(lib.drafts["a"]?.base == 2 && lib.drafts["a"]?.board == base)
+        lib.keep("a", draft: nil) // thrown away: nothing sent again any more
+        #expect(lib.unheard.isEmpty)
     }
     do { // it never came: sent again, and another's version is still another's
         let (s, lib, d) = start()
         s.way = .never
         await #expect(throws: URLError.self) { try await lib.send("a", d) }
-        #expect(try await lib.came("a") == nil && lib.drafts["a"] == d)
+        #expect(lib.unheard["a"] != nil && lib.drafts["a"] == d)
         s.way = .answered
         s.boards.append(#"{"nodes":[{"id":"x","type":"text","text":"theirs","x":0,"y":0,"width":100,"height":100}]}"#)
-        await #expect(throws: APIError.self) { try await lib.send("a", d) }
-        #expect(s.version == 2 && lib.drafts["a"] == d && s.posts.count == 2) // asked about, not sent once more
+        await #expect { try await lib.send("a", d) } throws: { ($0 as? APIError)?.status == 409 }
+        #expect(s.version == 2 && lib.drafts["a"] == d && s.posts.count == 2 && lib.unheard.isEmpty) // asked about, not sent once more
     }
     do { // it comes only as it is sent again
         let (s, lib, d) = start()
@@ -1242,12 +1359,12 @@ import UIKit
         #expect(try await lib.send("a", d).version == 2)
         #expect(s.version == 2 && lib.drafts["a"] == nil)
     }
-    do { // refused at once: nothing to look for
+    do { // refused at once: nothing to send again
         let (s, lib, d) = start()
         s.boards.append(#"{"nodes":[]}"#)
         await #expect(throws: APIError.self) { try await lib.send("a", d) }
         #expect(lib.unheard.isEmpty && lib.drafts["a"] == d)
-        // saved over it, the answer lost: what v2 addressed is open again
+        // saved over it, the answer lost: what v2 addressed is open again (by the app: the server is an older one)
         let request = try #require(lib.conflictRequest("a", draft: d))
         let review = try await lib.review(request, files: URL(string: "https://f.example")!)
         s.way = .lost
@@ -1268,6 +1385,42 @@ import UIKit
         #expect(try await lib.send("a", d, review: review).version == 3)
         #expect(s.version == 4)
     }
+    do { // ponytail: one sent by the app before keys, its answer not heard: found among the versions by its board,
+        // or never there, let go and sent anew
+        for landed in [true, false] {
+            let (s, lib, d) = start()
+            lib.keepDrafts()
+            try JSONEncoder().encode(["a": SentBoard(draft: d, over: nil, key: nil)]).write(to: file.appendingPathExtension("sent"))
+            if landed { s.boards.append(String(decoding: try d.board.data(), as: UTF8.self)) }
+            let again = Library(api: lib.api, drafts: file)
+            #expect(again.unheard["a"] != nil && again.unheard["a"]?.key == nil)
+            #expect(try await again.send("a", d).version == 2)
+            #expect(s.version == 2 && s.posts.count == (landed ? 0 : 1) && again.drafts["a"] == nil && again.unheard.isEmpty)
+        }
+    }
+}
+
+/// A board's files go in their names' order, whatever order its dictionary keeps them in (another each time the app
+/// opens): sent again, it is the same body
+@MainActor @Test func boardFilesGoInOrder() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var files: [[String]] = []
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            if r.httpMethod == "POST" { files.append(formParts(r).compactMap(\.file)) }
+            return (Data(#"{"artifact":{"id":"a","title":"a","entry":"b.canvas","version":2,"versions":[]},"version":2}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let names = (0..<40).map { Board.handwriting + "\($0).ink" }
+    var b = Board()
+    for (i, n) in names.enumerated() { _ = b.putInk(n, CGRect(x: 0, y: Double(i) * 30, width: 50, height: 20)) }
+    var one: [String: Data] = [:], two: [String: Data] = [:]
+    two.reserveCapacity(1000)
+    for n in names { one[n] = Data(n.utf8) }
+    for n in names.reversed() { two[n] = Data(n.utf8) }
+    let server = Server()
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
+    for files in [one, two] { _ = try await lib.save("a", BoardDraft(base: 1, name: "b.canvas", board: b, files: files)) }
+    #expect(server.files.count == 2 && server.files.allSatisfy { $0 == ["b.canvas"] + names.sorted() })
 }
 
 /// An older board restored (この版に戻す) and saved: the handwriting it shows that the latest no longer has goes with

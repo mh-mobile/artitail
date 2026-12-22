@@ -511,9 +511,11 @@ struct BoardView: View {
             .onChange(of: commentSpot, initial: true) { _, s in pick.spot = s }
             .onChange(of: current?.board, initial: true) { _, b in pick.board = b; refind() }
             .onChange(of: finding) { refind() }
-            // A version came: the draft's own, if its save wasn't answered. Not taken for another's
+            // A version came after the one a save not answered was made from: maybe that save's. Sent again to know
+            // (behind now, it is answered as it was or refused: nothing is published), not taken for another's
             .task(id: "\(library.details[id]?.version ?? latest)/\(ver.version)/\(busy)") {
-                if !busy, showsDraft, let c = try? await library.came(id) { came(c) }
+                guard !busy, showsDraft, let s = library.unheard[id], (library.details[id]?.version ?? 0) > s.over ?? s.draft.base else { return }
+                do { if let c = try await library.resend(id) { came(c) } } catch let e as APIError where e.status == 410 || e.status == 400 { error = Library.say(e) } catch {}
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onScreen = $0 }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in

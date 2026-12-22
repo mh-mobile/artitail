@@ -20,6 +20,8 @@ import UIKit
     /// The words a text search found in the files of rows read
     private(set) var hits: [String: Hit] = [:]
     private(set) var filesURL: URL?
+    /// The server's release, as the list says it (v0.107.0, dev)
+    @ObservationIgnored private var release: String?
     private(set) var colors: [String: String] = [:]
     private(set) var ask: AskStatus?
     var isOwner: Bool { ask?.owner == true }
@@ -35,8 +37,8 @@ import UIKit
     /// or the app closed and opened again, the draft is there
     private(set) var drafts: [String: BoardDraft] = [:]
     private var draftRevisions: [String: Int] = [:]
-    /// The drafts sent whose answer wasn't heard (the line cut, the app closed): looked for among the versions, before
-    /// one is taken for another's
+    /// The drafts sent whose answer wasn't heard (the line cut, the app closed): sent again as they were, with their
+    /// key, before anything else is, so the version one made isn't taken for another's
     @ObservationIgnored private(set) var unheard: [String: SentBoard] = [:]
     /// The in-memory edits/removals have not reached the phone. Cleared only by a successful write or removal.
     private(set) var draftsSaveFailed = false
@@ -163,6 +165,7 @@ import UIKit
             let p = try await api.list(f, limit: f == shown ? min(200, max(50, rows.count)) : 50)
             guard s == seq else { return } // an older answer, come last: none of it
             filesURL = p.filesURL
+            release = p.version
             colors = p.colors ?? [:]
             rows = p.artifacts.map(readHere)
             next = p.next?.isEmpty == false ? p.next : nil // the last page: "" (or none)
@@ -255,8 +258,8 @@ import UIKit
 
     // MARK: changing (each answers with the artifact as it is now)
 
-    func addComment(_ id: String, version: Int, at: Double?, on spot: CommentSpot? = nil, text: String, images: [Data] = []) async throws {
-        try await change(id) { try await api.addComment(id, version: version, at: at, on: spot, text: text, images: images) }
+    func addComment(_ id: String, cid: String? = nil, version: Int, at: Double?, on spot: CommentSpot? = nil, text: String, images: [Data] = []) async throws {
+        try await change(id) { try await api.addComment(id, cid: cid, version: version, at: at, on: spot, text: text, images: images) }
     }
 
     func setDone(_ id: String, comment: String, done: Bool) async throws {
@@ -279,9 +282,9 @@ import UIKit
         try await change(id) { try await api.deleteComment(id, comment: comment) }
     }
 
-    /// Sends the files; the artifact made (or given a version), read into the list
-    func upload(_ files: [UploadFile], as target: UploadTarget, progress: @escaping @Sendable (Double) -> Void) async throws -> Artifact {
-        let a = try await api.upload(files, as: target, progress: progress)
+    /// Sends the files; the artifact made (or given a version), read into the list. key: as API.upload's
+    func upload(_ files: [UploadFile], as target: UploadTarget, key: String, progress: @escaping @Sendable (Double) -> Void) async throws -> Artifact {
+        let a = try await api.upload(files, as: target, key: key, progress: progress).artifact
         turn[a.id, default: 0] += 1
         details[a.id] = a
         await refresh()
@@ -311,7 +314,7 @@ import UIKit
     func write(_ id: String, _ f: (inout Unsent) -> Void) {
         var u = unsent[id] ?? Unsent()
         f(&u)
-        if u.text.isEmpty && u.pics.isEmpty { u.on = nil; u.tried = nil } // no comment: about nothing
+        if u.text.isEmpty && u.pics.isEmpty { u.on = nil; u.cid = nil } // no comment: about nothing
         unsent[id] = u.isEmpty ? nil : u
         unsentWrite?.cancel()
         unsentWrite = Task {
@@ -344,25 +347,35 @@ import UIKit
             sending.remove(id)
             if more != .invalid { UIApplication.shared.endBackgroundTask(more) }
         }
-        let text = u.text.trimmingCharacters(in: .whitespacesAndNewlines), sent = Set(u.pics.map(\.id))
-        let before = u.tried ?? (details[id]?.comments ?? []).map(\.id)
-        // Sent before and no answer heard: it may be there already, and isn't sent twice
-        var there: Artifact?
-        if u.tried != nil {
-            let a = try await api.artifact(id).artifact
-            if (a.comments ?? []).contains(where: { !before.contains($0.id) && $0.text == text && ($0.images ?? 0) == u.pics.count }) { there = a }
-        }
-        if let there { put(there) } else {
-            write(id) { $0.tried = before }
+        let text = u.text.trimmingCharacters(in: .whitespacesAndNewlines), sent = Set(u.pics.map(\.id)), ids = await current()
+        // Its own id, kept with it (and what it is about) till it is answered: sent again, its answer lost, it is added
+        // once. One the server has with other words (changed since): this one is another, sent with a new id
+        var cid = u.cid ?? Self.commentID()
+        for again in [false, true] {
+            write(id) { $0.cid = cid; $0.on = about }
             keepUnsent() // before it goes: iOS may close the app meanwhile
-            try await addComment(id, version: about.version, at: about.at, on: about.spot, text: text, images: u.pics.map(\.jpeg))
+            do {
+                try await addComment(id, cid: ids ? cid : nil, version: about.version, at: about.at, on: about.spot, text: text, images: u.pics.map(\.jpeg))
+                break
+            } catch let e as APIError where e.status == 409 && ids && !again {
+                cid = Self.commentID()
+            }
         }
         write(id) {
-            $0.tried = nil
+            $0.cid = nil
             if $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { $0.text = "" }
             $0.pics.removeAll { sent.contains($0.id) }
         }
         keepUnsent() // at once: not there to be sent again
+    }
+
+    static func commentID() -> String { String(format: "%08x", UInt32.random(in: .min ... .max)) }
+
+    /// The server takes a comment's own id and a board's over (v0.107 on, and a dev build); an older one refuses them.
+    /// The list read first if it wasn't (the app just opened); unknown: as an older one
+    private func current() async -> Bool {
+        if filesURL == nil { await refresh() }
+        return release.map { String($0.trimmingPrefix("v")).compare("0.107.0", options: .numeric) != .orderedAscending } ?? false
     }
 
     /// The draft as it is now (a move: many times a second). Written to the phone a second after the last change
@@ -436,47 +449,49 @@ import UIKit
     }
 
     /// The draft saved (as reviewed, or on its base) and settled: the version it is, and the draft as sent. One sent
-    /// before and not answered is looked for first: if it was saved, what was changed since goes on from it
+    /// before and not answered goes first, as it was: what was changed since goes on from the version it is
     func send(_ id: String, _ draft: BoardDraft, review: BoardConflictReview? = nil) async throws -> (version: Int, sent: BoardDraft) {
-        var d = draft, review = review, again = unheard[id] != nil
-        while true {
-            if let c = try await came(id) {
+        var d = draft, review = review
+        do {
+            if let c = try await resend(id) {
                 guard let now = drafts[id] else { return c }
                 (d, review) = (now, nil)
             }
-            do {
-                let v = try await review == nil ? save(id, d).version : saveReviewed(review!).version
-                settle(id, d, saved: v) // edits made while it was sent go on the version saved
-                return (v, d)
-            } catch let e as APIError where e.status == 409 && again { // the one before may have come only now
-                again = false
-                guard let c = try await came(id) else { throw e }
-                guard let now = drafts[id] else { return c }
-                (d, review) = (now, nil)
-            }
-        }
+        } catch let e as APIError where e.status == 409 && review != nil {} // that one never came, another's did: saved over, as reviewed
+        let v = try await review == nil ? save(id, d).version : saveReviewed(review!).version
+        settle(id, d, saved: v) // edits made while it was sent go on the version saved
+        return (v, d)
     }
 
-    /// The version the draft sent before is, if it was saved: the draft settled on it. nil: none is
-    func came(_ id: String) async throws -> (version: Int, sent: BoardDraft)? {
-        guard let s = unheard[id], let d = drafts[id], d.base == s.draft.base, d.name == s.draft.name else { return nil }
+    /// The draft sent before whose answer wasn't heard, sent again as it was: the version it is (the server makes it
+    /// once), settled; nil: none waits. Refused (a version came after its base and it never did, 409; it was saved
+    /// and that version deleted since, 410), it is let go and the draft stays
+    func resend(_ id: String) async throws -> (version: Int, sent: BoardDraft)? {
+        guard let s = unheard[id] else { return nil }
+        guard let v = try await (s.key == nil ? legacy(id, s) : post(id, s).version) else { return nil }
+        if unheard[id] == s { settle(id, s.draft, saved: v) } // else settled meanwhile (the board's view sent it too)
+        return (v, s.draft)
+    }
+
+    /// ponytail: one sent by the app before keys (v0.106), its answer not heard: looked for among the versions after
+    /// its base as that app did (the same board); not there, it never came. Delete a release on
+    private func legacy(_ id: String, _ s: SentBoard) async throws -> Int? {
         if filesURL == nil { await refresh() } // the app just opened
         guard let files = filesURL else { throw URLError(.cannotConnectToHost) }
-        let a = try await api.artifact(id).artifact, board = try Board(s.draft.board.data())
+        let a = try await api.artifact(id).artifact
         for v in a.versions where v.version > s.over ?? s.draft.base && v.entry == s.draft.name {
             let data = try await api.data(fileURL(files, id, v.version, v.entry)) // not read: not known yet
-            guard let b = try? Board(data), b == board else { continue }
-            let a = await reopenDone(a, s)
-            guard unheard[id] == s else { return nil } // settled meanwhile, or sent again
-            put(a)
-            settle(id, s.draft, saved: v.version)
-            return (v.version, s.draft)
+            guard let b = try? Board(data), b == s.draft.board else { continue }
+            put(await reopenDone(a, s))
+            return v.version
         }
+        if unheard[id] == s { hear(id, nil) }
         return nil
     }
 
-    /// Saved over a version: what the versions after the draft's addressed isn't in it, so their comments are open
-    /// again. One not opened again stays as it was, and is still open in the app to undo
+    /// Saved over a version, by a server before v0.107 (or not the owner's): what the versions after the draft's
+    /// addressed isn't in it, so their comments are open again. One not opened again stays as it was, and is still
+    /// open in the app to undo
     private func reopenDone(_ a: Artifact, _ s: SentBoard) async -> Artifact {
         var a = a
         guard let over = s.over else { return a }
@@ -492,7 +507,6 @@ import UIKit
     /// after the draft's addressed are open again (what addressed them isn't in it). The draft stays till the
     /// caller settles it.
     @discardableResult func save(_ id: String, _ d: BoardDraft, over latest: Int? = nil) async throws -> (artifact: Artifact, version: Int) {
-        let sent = SentBoard(draft: d, over: latest)
         var d = d
         if let r = d.restored, let a = details[id], let files = filesURL { // what the restored version showed that the latest hasn't
             let have = Set(a.at(nil)?.files ?? [])
@@ -500,25 +514,36 @@ import UIKit
                 if let v = a.version(with: f, restored: r) { d.files[f] = try await api.data(fileURL(files, id, v, f)) }
             }
         }
+        let s = SentBoard(draft: d, over: latest, key: UUID().uuidString) // with what was read for it: sent again, the same
+        hear(id, s) // before it goes: iOS may close the app meanwhile
+        return try await post(id, s)
+    }
+
+    /// s sent (again: as it was, its files in order): the artifact as it is now, and the version s made. Refused, it
+    /// is let go (not saved; 410: its version deleted since; 400: its key another's). An answer not heard (offline,
+    /// 5xx, 408: it stalled) says nothing: it stays, to be sent again
+    private func post(_ id: String, _ s: SentBoard) async throws -> (artifact: Artifact, version: Int) {
+        let d = s.draft
         let tmp = FileManager.default.temporaryDirectory.appending(path: "board-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
         var files = [UploadFile(url: tmp.appending(path: "board"), name: d.name)]
         try d.board.data().write(to: files[0].url)
-        for (name, data) in d.files where d.board.shows(name) { // one drawn, then deleted: not sent
+        for (name, data) in d.files.sorted(by: { $0.key < $1.key }) where d.board.shows(name) { // one drawn, then deleted: not sent
             let f = tmp.appending(path: "\(files.count)")
             try data.write(to: f)
             files.append(UploadFile(url: f, name: name))
         }
-        let before = unheard[id]
-        hear(id, sent) // before it goes: iOS may close the app meanwhile
-        var a: Artifact
-        do { a = try await api.upload(files, as: .board(of: id, entry: d.name, base: latest ?? d.base)) { _ in } } catch let e as APIError where e.status < 500 {
-            if unheard[id] == sent { hear(id, before) } // refused, so not saved. An error on the way (5xx): not known
+        // Saved over: the comments the versions after the draft's addressed open again in the same write (an older
+        // server's, or another's than the owner's, after: reopenDone)
+        let n = max(d.base, d.top ?? 0), over = await current() && isOwner ? s.over.flatMap { n < $0 ? n : nil } : nil
+        var a: Artifact, v: Int
+        do { (a, v) = try await api.upload(files, as: .board(of: id, entry: d.name, base: s.over ?? d.base, over: over), key: s.key ?? "") { _ in } }
+        catch let e as APIError where e.status < 500 && e.status != 408 {
+            if unheard[id] == s { hear(id, nil) }
             throw e
         }
-        let v = a.version // before the comments: another may come meanwhile
-        a = await reopenDone(a, sent)
+        if over == nil { a = await reopenDone(a, s) }
         turn[a.id, default: 0] += 1
         details[a.id] = a
         Task { await refresh() }

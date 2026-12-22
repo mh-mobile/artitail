@@ -374,8 +374,8 @@ struct Unsent: Codable {
     var question = ""
     /// What the comment is about, from when it was begun
     var on: CommentAbout?
-    /// Sent, and no answer heard yet: the comments there were before it
-    var tried: [String]?
+    /// Sent, and no answer heard yet: its own id (8 hex), to be sent again with it (the server adds it once)
+    var cid: String?
     var isEmpty: Bool { text.isEmpty && pics.isEmpty && question.isEmpty }
 
     init() {}
@@ -401,7 +401,7 @@ struct Unsent: Codable {
             let at = try? o.decode(Double.self, forKey: .at), spot = try? o.decode(CommentSpot.self, forKey: .spot)
             if at != nil || spot != nil { on = CommentAbout(version: 0, at: at, spot: spot) }
         }
-        tried = try? c.decode([String].self, forKey: .tried)
+        cid = try? c.decode(String.self, forKey: .cid)
     }
 }
 

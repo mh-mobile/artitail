@@ -12,14 +12,15 @@ struct UploadFile: Hashable, Sendable {
 enum UploadTarget: Hashable, Sendable {
     case new(title: String, tags: [String], project: String)
     case version(of: String)
-    /// A board edited: its other files kept, it their entry, and refused if a version came after base (nil: not checked)
-    case board(of: String, entry: String, base: Int?)
+    /// A board edited: its other files kept, it their entry, and refused if a version came after base (nil: not
+    /// checked). over: saved over the versions after it, up to base (their comments open again in the same write)
+    case board(of: String, entry: String, base: Int?, over: Int? = nil)
 
     var fields: [(String, String)] {
         switch self {
         case let .new(title, tags, project): [("title", title), ("tags", tags.joined(separator: ",")), ("project", project)]
         case let .version(id): [("id", id)]
-        case let .board(id, entry, base): [("id", id), ("entry", entry), ("keep_files", "true")] + (base.map { [("base_version", String($0))] } ?? [])
+        case let .board(id, entry, base, over): [("id", id), ("entry", entry), ("keep_files", "true")] + (base.map { [("base_version", String($0))] } ?? []) + (over.map { [("over", String($0))] } ?? [])
         }
     }
 }

@@ -160,10 +160,11 @@ struct API: Sendable {
 
     // MARK: comments (the owner's)
 
-    /// images: JPEGs (commentPicture's), 4 at most
-    func addComment(_ id: String, version: Int, at: Double?, on spot: CommentSpot? = nil, text: String, images: [Data] = []) async throws -> Artifact {
-        struct In: Encodable { let version: Int; let at: Double?; var node: String?; var edge: String?; let text: String; let images: [Data]? }
-        var body = In(version: version, at: at, text: text, images: images.isEmpty ? nil : images)
+    /// images: JPEGs (commentPicture's), 4 at most. cid: its own id (8 hex), the same each time it is sent: the
+    /// server adds it once (a server before v0.107 refuses it)
+    func addComment(_ id: String, cid: String? = nil, version: Int, at: Double?, on spot: CommentSpot? = nil, text: String, images: [Data] = []) async throws -> Artifact {
+        struct In: Encodable { let id: String?; let version: Int; let at: Double?; var node: String?; var edge: String?; let text: String; let images: [Data]? }
+        var body = In(id: cid, version: version, at: at, text: text, images: images.isEmpty ? nil : images)
         switch spot {
         case .node(let n): body.node = n
         case .edge(let e): body.edge = e
@@ -235,16 +236,20 @@ struct API: Sendable {
 
     // MARK: adding and editing
 
-    /// A new artifact, or a new version of one (POST /api/artifacts, multipart); the artifact as it is now
-    func upload(_ files: [UploadFile], as target: UploadTarget, progress: @escaping @Sendable (Double) -> Void) async throws -> Artifact {
+    /// A new artifact, or a new version of one (POST /api/artifacts, multipart): the artifact as it is now, and the
+    /// version this request made. key: the same for the same upload sent again (its answer lost): the server makes it
+    /// once, and answers a retry with the version it made then (a newer one may have come since)
+    func upload(_ files: [UploadFile], as target: UploadTarget, key: String, progress: @escaping @Sendable (Double) -> Void) async throws -> (artifact: Artifact, version: Int) {
         let body = FileManager.default.temporaryDirectory.appending(path: "upload-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: body) }
         let boundary = try writeMultipart(fields: target.fields, files: files, to: body)
         var r = request("POST", url("api/artifacts"))
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        r.setValue(key, forHTTPHeaderField: "Idempotency-Key")
         r.timeoutInterval = 120 // the server drops one that stops sending for two minutes
         let (data, http) = try await transport.upload(r, fromFile: body, progress: progress)
-        return try (decode(check(data, http)) as ArtifactResponse).artifact
+        let o: ArtifactResponse = try decode(check(data, http))
+        return (o.artifact, o.version ?? o.artifact.version) // a server before v0.107 doesn't say
     }
 
     /// Title, description, tags, project: nil ones are kept as they are (PATCH /api/artifacts/{id})

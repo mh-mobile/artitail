@@ -83,10 +83,12 @@ extension BoardDraft {
     }
 }
 
-/// A draft sent as a new version, no answer heard yet: it may be one by now
+/// A draft sent as a new version, no answer heard yet: it may be one by now. Sent again as it was (its pictures, and
+/// those read for it, with it) under the same key, the server makes it once and says which version it is
 struct SentBoard: Sendable, Equatable, Codable {
     let draft: BoardDraft
     let over: Int? // the version it was saved over, as reviewed
+    let key: String? // nil: sent by the app before keys (Library.legacy)
 }
 
 /// A review belongs to one exact draft revision, even if a later draft has identical contents.

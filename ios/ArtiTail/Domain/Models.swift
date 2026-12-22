@@ -134,6 +134,8 @@ struct Artifact: Identifiable, Hashable, Sendable, Codable {
 
 struct ArtifactResponse: Sendable, Decodable {
     let artifact: Artifact
+    /// A publish's: the version it made (artifact: as it is now)
+    var version: Int?
     /// The owner hasn't seen its latest version (said to the owner only)
     var unread: Bool?
     /// What's related to it both ways, of what this phone sees (the list's page doesn't hold them all)
