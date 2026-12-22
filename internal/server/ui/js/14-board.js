@@ -1137,13 +1137,20 @@ function bdSaved(art, rec, m, v) {
   bdShow();
 }
 // ponytail: a draft v0.106 sent (sent: the board, with no key) whose answer was lost: the version after its base that is
-// that board to the letter is its save (settled: true); none, a draft as any (sent let go). Throws when that can't be told
-// now. Delete it, and sent in bdLoad, bdKeep and bdAgain, in the release after the one that keeps keys.
+// that board to the letter is its save (settled: true); none, a draft as any (sent let go). Saved over others' (over: the
+// latest it was told of), the comments done in those are opened again, as v0.106 did once it was saved. Throws when that
+// can't be told now. Delete it, and sent in bdLoad, bdKeep and bdAgain, in the release after the one that keeps keys.
 async function bdLegacy(art, d) {
   const get = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) throw new Error(t("エラー {0}", r.status)); return r; };
-  const m = (await (await get("/api/artifacts/" + encodeURIComponent(art))).json()).artifact;
-  for (const v of m.versions || []) if (v.version > (d.over || d.base) && v.entry === d.name && canon(boardRead(await (await get(fileURL(art, v.version, v.entry))).text())) === d.sent)
+  let m = (await (await get("/api/artifacts/" + encodeURIComponent(art))).json()).artifact;
+  for (const v of m.versions || []) if (v.version > (d.over || d.base) && v.entry === d.name && canon(boardRead(await (await get(fileURL(art, v.version, v.entry))).text())) === d.sent) {
+    for (const c of d.over && m.comments || []) if (c.done_in > Math.max(d.base, d.top || 0) && c.done_in <= d.over) {
+      const x = await fetch(`/api/artifacts/${encodeURIComponent(art)}/comments/${encodeURIComponent(c.id)}`,
+        { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: false }) }).catch(() => null);
+      m = (x?.ok && (await x.json().catch(() => null))?.artifact) || m;
+    }
     return bdSaved(art, { name: d.name, text: d.sent }, m, v.version), true;
+  }
   const now = bd?.art === art ? bd.draft : bdLoad(art);
   if (now?.sent) { delete now.sent; delete now.over; bdStore(art, now); }
   return false;

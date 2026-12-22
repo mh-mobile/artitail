@@ -282,6 +282,8 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
     // ponytail: a draft v0.106 sent (sent, no key): found as it was, by its board
     begin();lost=false;there.push(JSON.stringify(run('JSON.parse(canon(bd.draft.board))')));saved.set('artitail.board.test',JSON.stringify({...kept(),sent:run('canon(bd.draft.board)')}));run('bd.draft=bdLoad("test")');posts=[];
     await run('bdSave()');assert.equal(posts.length,0,'found: not sent');assert.equal(run('bd.saved'),2);assert.equal(kept(),null);
+    begin();lost=false;there.push(there[0].replace('"a"','"theirs"'),JSON.stringify(run('JSON.parse(canon(bd.draft.board))')));saved.set('artitail.board.test',JSON.stringify({...kept(),sent:run('canon(bd.draft.board)'),over:2}));run('bd.draft=bdLoad("test")');posts=[];patched=[];
+    await run('bdSave()');assert.equal(posts.length,0);assert.equal(run('bd.saved'),3);assert.deepEqual(patched,['/api/artifacts/test/comments/c'],'saved over v2: its comments done open again, as v0.106 did');
     begin();lost=false;saved.set('artitail.board.test',JSON.stringify({...kept(),sent:'{}'}));run('bd.draft=bdLoad("test")');posts=[];
     await run('bdSave()');assert.equal(posts.length,1,'not there: saved as any');assert.equal(there.length,2);assert.equal(kept(),null);
     ctx.realConflict=real;run('bdConflict=realConflict');Object.assign(ctx,{kind:kinds,fileURL:urls});saved.clear();
