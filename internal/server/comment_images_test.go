@@ -77,11 +77,11 @@ func TestCommentImagesOverMCP(t *testing.T) {
 		for j := range 4 {
 			p = append(p, jpegOf(10*(i+1)+j, 1))
 		}
-		if _, err := a.Store.AddComment(m.ID, 1, store.Spot{}, "", "me", p...); err != nil {
+		if _, err := a.Store.AddComment(m.ID, "", 1, store.Spot{}, "", "me", p...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	m, _ = a.Store.AddComment(m.ID, 1, store.Spot{}, "done", "me", jpegOf(99, 1))
+	m, _ = a.Store.AddComment(m.ID, "", 1, store.Spot{}, "done", "me", jpegOf(99, 1))
 	m, _ = a.Store.SetCommentDone(m.ID, m.Comments[3].ID, true)
 	cs := mcpClient(t, a)
 	get := func(args map[string]any) []mcp.Content {

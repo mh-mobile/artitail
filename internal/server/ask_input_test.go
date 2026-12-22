@@ -347,7 +347,7 @@ func TestAskInputSound(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, rest := askBlocks(t, b)
-	if m, err = a.Store.AddComment(m.ID, 1, store.Spot{At: &at}, "ここ", "me"); err != nil || m.Comments[0].At == nil { // a comment says when too
+	if m, err = a.Store.AddComment(m.ID, "", 1, store.Spot{At: &at}, "ここ", "me"); err != nil || m.Comments[0].At == nil { // a comment says when too
 		t.Errorf("comment: %v %+v", err, m)
 	}
 	if ver.Entry != "n.mp3" || !strings.Contains(rest, "いま 1:05（00:01:05.000） のあたりを聞いています。音声は渡せません") || !strings.Contains(data, "原稿") || strings.Index(data, "字幕") > strings.Index(data, "原稿") {

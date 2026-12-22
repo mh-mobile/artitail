@@ -714,7 +714,7 @@ func TestMCPCommentsOnly(t *testing.T) {
 	for range 29 {
 		publish(t, app, m.ID, map[string]string{"a.html": strings.Repeat("kumquat ", 100<<10)})
 	}
-	if _, err := a.Store.AddComment(m.ID, 3, store.Spot{}, "bigger", "me", jpegOf(10, 1)); err != nil {
+	if _, err := a.Store.AddComment(m.ID, "", 3, store.Spot{}, "bigger", "me", jpegOf(10, 1)); err != nil {
 		t.Fatal(err)
 	}
 	cs := mcpClient(t, a)

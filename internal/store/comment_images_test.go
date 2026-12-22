@@ -50,14 +50,14 @@ func TestCommentImages(t *testing.T) {
 		"a text too long":  {1, string(make([]byte, CommentMaxText+1)), [][]byte{a}, ErrCommentText},
 		"no such artifact": {0, "x", [][]byte{a}, ErrNotFound},
 	} {
-		if _, err := s.AddComment(id, c.v, Spot{}, c.text, "me", c.pics...); !errors.Is(err, c.want) {
+		if _, err := s.AddComment(id, "", c.v, Spot{}, c.text, "me", c.pics...); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	if f := commentFiles(s, id); f != nil {
 		t.Fatalf("left by refused comments: %v", f)
 	}
-	m, err := s.AddComment(id, 1, Spot{}, "", "me", a, b) // pictures alone say enough
+	m, err := s.AddComment(id, "", 1, Spot{}, "", "me", a, b) // pictures alone say enough
 	if err != nil || m.Comments[0].Images != 2 {
 		t.Fatalf("%v %+v", err, m)
 	}
@@ -79,7 +79,7 @@ func TestCommentImages(t *testing.T) {
 func TestSweepCommentImages(t *testing.T) {
 	s := newTestStore(t)
 	id := publish(t, s, "", map[string]string{"a.html": "x"}).ID
-	m, _ := s.AddComment(id, 1, Spot{}, "x", "me", jpegOf(1, 1))
+	m, _ := s.AddComment(id, "", 1, Spot{}, "x", "me", jpegOf(1, 1))
 	own := m.Comments[0].ID + "-1.jpg"
 	for _, n := range []string{m.Comments[0].ID + "-2.jpg", own + ".tmp", "00000000-1.jpg", "mine.txt"} {
 		os.WriteFile(filepath.Join(s.dir, id, commentDir, n), nil, 0o600)
@@ -98,7 +98,7 @@ func TestBackupCommentImages(t *testing.T) {
 	s := newTestStore(t)
 	id := publish(t, s, "", map[string]string{"a.html": "x"}).ID
 	pic := jpegOf(5, 4)
-	m, _ := s.AddComment(id, 1, Spot{}, "", "me", pic)
+	m, _ := s.AddComment(id, "", 1, Spot{}, "", "me", pic)
 	cid := m.Comments[0].ID
 	var z bytes.Buffer
 	if _, err := s.Export(&z); err != nil {
@@ -121,7 +121,7 @@ func TestBackupCommentImages(t *testing.T) {
 	}
 	// Unreadable ones: the backup says so, and can still be read in
 	os.Remove(filepath.Join(s.dir, id, commentDir, cid+"-1.jpg"))
-	s.AddComment(id, 1, Spot{}, "words", "me")
+	s.AddComment(id, "", 1, Spot{}, "words", "me")
 	z.Reset()
 	if _, err := s.Export(&z); !errors.As(err, new(ErrLeftOut)) {
 		t.Errorf("a picture gone, not said: %v", err)

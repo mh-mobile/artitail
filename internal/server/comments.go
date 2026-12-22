@@ -77,6 +77,7 @@ func (a *App) commentPictures(m *store.Meta, cs []store.Comment, urls map[string
 func (a *App) commentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/artifacts/{id}/comments", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
+			ID      string   `json:"id"` // the client's for it, optional: sent again (a retry), the same comment
 			Version int      `json:"version"`
 			At      *float64 `json:"at"`
 			Node    string   `json:"node"`
@@ -87,7 +88,7 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		if !decodeBodyOf(w, r, &in, commentBodyMax, commentWait) {
 			return
 		}
-		m, err := a.Store.AddComment(r.PathValue("id"), in.Version, store.Spot{At: in.At, Node: in.Node, Edge: in.Edge}, in.Text, a.whoami(r), in.Images...)
+		m, err := a.Store.AddComment(r.PathValue("id"), in.ID, in.Version, store.Spot{At: in.At, Node: in.Node, Edge: in.Edge}, in.Text, a.whoami(r), in.Images...)
 		if err != nil {
 			a.httpErr(w, r, err)
 			return

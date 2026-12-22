@@ -28,7 +28,7 @@ func TestBotResolvesOwnComments(t *testing.T) {
 	}
 	id := pub(map[string]string{"title": "t"}, bot1...)["artifact"].(map[string]any)["id"].(string)
 	for _, c := range []string{"one", "two", "three"} {
-		if _, err := a.Store.AddComment(id, 1, store.Spot{}, c, "local"); err != nil {
+		if _, err := a.Store.AddComment(id, "", 1, store.Spot{}, c, "local"); err != nil {
 			t.Fatal(err)
 		}
 	}

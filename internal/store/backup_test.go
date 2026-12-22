@@ -348,7 +348,7 @@ func TestRestoredCommentsNameVersionsThatExist(t *testing.T) {
 	// Export leaves out a version whose files are gone: what it addressed isn't addressed in the backup
 	m := publish(t, s, "", map[string]string{"a.html": "1"})
 	publish(t, s, m.ID, map[string]string{"a.html": "2"})
-	c, _ := s.AddComment(m.ID, 1, Spot{}, "fix", "me")
+	c, _ := s.AddComment(m.ID, "", 1, Spot{}, "fix", "me")
 	s.SetCommentDone(m.ID, c.Comments[0].ID, true)
 	os.RemoveAll(filepath.Join(s.dir, m.ID, "v2"))
 	var buf bytes.Buffer
