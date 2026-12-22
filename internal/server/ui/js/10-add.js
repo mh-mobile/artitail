@@ -29,10 +29,11 @@ $("#addm-ink").addEventListener("click", () => {
   upTarget = null;
   $("#up-mode").hidden = true;
 });
-// A copied code block may keep its ``` fence; the page is what is inside. Not Markdown that begins and ends with
-// blocks of its own (fences: each from its fence to the next): from the first's fence to the last's is no one block
+// A copied code block may keep its ``` fence; the page is what is inside (fences: each block, from its fence to the
+// next). Not Markdown that begins and ends with blocks of its own: inside, the first fence is bare (the first block's
+// end), where one in a block copied has its language
 const fences = /^```[^]*?^```/gm;
-const unfence = t => { const m = (t = t.trim()).match(/^```[\w-]*\n([\s\S]*?)\n```$/); return m && !m[1].match(fences) ? m[1] : t; };
+const unfence = t => { const m = (t = t.trim()).match(/^```[\w-]*\n([\s\S]*?)\n```$/), f = m?.[1].match(fences)?.[0]; return m && !/^\W+\n/.test(f ?? "") ? m[1] : t; };
 // Tags in Markdown's code blocks are text shown, not the page's
 const kindOf = t => /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t) ? "svg" : /<!doctype html|<html[\s>]|<body[\s>]|<\/(div|p|script|style)>/i.test(t.replace(fences, "")) ? "html" : "md";
 // An image (or another file) pasted is added as it is, not as text; text with an image of itself (Excel, Word

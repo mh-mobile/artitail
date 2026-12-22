@@ -25,6 +25,7 @@ run(fs.readFileSync('ui/js/08-settings.js', 'utf8'));
   const md = '```js\na\n```\n\n# Notes\ntext\n\n```sh\nb\n```';
   assert.equal(unfence(md), md, 'two blocks of Markdown: its fences kept');
   assert.equal(kindOf(unfence(md)), 'md');
+  assert.equal(unfence('```markdown\n# T\n```js\na\n```\nend\n```'), '# T\n```js\na\n```\nend', 'Markdown with a block, copied as one: what is inside');
   assert.equal(kindOf('# How to center\n\n```html\n<div class=x>hi</div>\n```\n'), 'md', 'tags in a code block');
   assert.equal(kindOf('<div>hi</div>'), 'html');
   // The kind told by the text, till one is picked by hand; the next paste is told by its own again

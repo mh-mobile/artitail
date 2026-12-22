@@ -458,6 +458,24 @@ func TestPageInBrowser(t *testing.T) {
 		addNote(p, "three")
 		q.eval(`$("#src").click()`)
 		q.waitFor(`bd.box.isConnected && document.querySelector(".board .bar").textContent.includes(t("別のタブでこの下書きが変わりました。このタブでは編集できません。"))`)
+		// Its source left for the list: the board parked is no more, and another tab's draft is the one opened again
+		m2 := pub(t, s.curl, map[string]string{"title": "board 2"}, map[string]string{"board.canvas": board})
+		q.eval(`location.hash = ` + jsString(m2.ID))
+		q.waitFor(boardReady + ` && bd.art === ` + jsString(m2.ID))
+		q.eval(`$("#src").click()`)
+		q.waitFor(`$("#body iframe")`)
+		q.eval(`location.hash = ""`)
+		q.waitFor(`!cur`)
+		p.eval(`location.hash = ` + jsString(m2.ID))
+		p.waitFor(boardReady + ` && bd.art === ` + jsString(m2.ID))
+		addNote(p, "four")
+		q.eval(`location.hash = ` + jsString(m2.ID))
+		q.waitFor(`$("#body iframe")`) // its source still asked for
+		q.eval(`$("#src").click()`)
+		q.waitFor(boardReady + ` && bd.art === ` + jsString(m2.ID))
+		if !q.is(`bd.data.nodes.some(n => n.text === "four") && !document.querySelector(".board .bar").textContent.includes(t("別のタブでこの下書きが変わりました。このタブでは編集できません。"))`) {
+			t.Error("a board whose source was left was taken as another tab's: read-only")
+		}
 
 		w := pub(t, s.curl, map[string]string{"title": "ink"}, map[string]string{"whiteboard.ink": `{"ink":1,"strokes":[]}`})
 		p.eval(`location.hash = ` + jsString(w.ID))
