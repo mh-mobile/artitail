@@ -72,6 +72,13 @@ func TestFilesCORS(t *testing.T) {
 			t.Errorf("%s from %q (%q): %d, allowed %q, Vary %q", c.path, c.origin, c.referer, rec.Code, got, rec.Header().Get("Vary"))
 		}
 	}
+	// A file of a version not there (deleted since a save was sent): the app's page reads the 404, others nothing
+	for origin, want := range map[string]string{a.AppURL: a.AppURL, "null": "", "http://evil.example": ""} {
+		rec := do(files, "GET", "/"+m.ID+"/v9/data.json", "", "Origin", origin)
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); rec.Code != 404 || got != want {
+			t.Errorf("v9 from %q: %d, allowed %q", origin, rec.Code, got)
+		}
+	}
 }
 
 // A page shown is sent to the address with its key, and only a page shown: what asks for it otherwise (the app to send

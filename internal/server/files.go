@@ -92,6 +92,11 @@ func (a *App) FilesHandler() http.Handler {
 		}
 		f, err := a.Store.Open(id, n, name)
 		if err != nil {
+			// The app's page reads it as gone (a version deleted since a save was sent), not as offline
+			if o := r.Header.Get("Origin"); o == a.AppURL && o != "" {
+				w.Header().Add("Vary", "Origin")
+				w.Header().Set("Access-Control-Allow-Origin", o)
+			}
 			http.NotFound(w, r)
 			return
 		}
