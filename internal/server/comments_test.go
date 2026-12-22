@@ -8,10 +8,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"artitail/internal/store"
 )
@@ -102,7 +105,7 @@ func TestComments(t *testing.T) {
 	}
 	// At most store.CommentsMax: refused, nothing dropped
 	for i := range store.CommentsMax {
-		if _, err := a.Store.AddComment(m.ID, 1, store.Spot{}, fmt.Sprint(i), "local"); err != nil {
+		if _, err := a.Store.AddComment(m.ID, "", 1, store.Spot{}, fmt.Sprint(i), "local"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -116,8 +119,8 @@ func TestComments(t *testing.T) {
 func TestCommentsResolve(t *testing.T) {
 	a, app := commentApp(t)
 	m := publish(t, app, "", map[string]string{"a.html": "x"})
-	c1, _ := a.Store.AddComment(m.ID, 1, store.Spot{}, "one", "local")
-	c2, _ := a.Store.AddComment(m.ID, 1, store.Spot{}, "two", "local")
+	c1, _ := a.Store.AddComment(m.ID, "", 1, store.Spot{}, "one", "local")
+	c2, _ := a.Store.AddComment(m.ID, "", 1, store.Spot{}, "two", "local")
 	id1, id2 := c1.Comments[0].ID, c2.Comments[1].ID
 	up := func(owner string, resolves string) map[string]any {
 		body, ct := multipartBody(t, map[string]string{"id": m.ID, "resolves": resolves}, map[string]string{"a.html": "y"})
@@ -164,7 +167,7 @@ func TestCommentsConcurrent(t *testing.T) {
 	m := publish(t, app, "", map[string]string{"a.html": "x"})
 	var wg sync.WaitGroup
 	for i := range 40 {
-		wg.Go(func() { a.Store.AddComment(m.ID, 1, store.Spot{}, fmt.Sprint(i), "local") })
+		wg.Go(func() { a.Store.AddComment(m.ID, "", 1, store.Spot{}, fmt.Sprint(i), "local") })
 		wg.Go(func() { publish(t, app, m.ID, map[string]string{"a.html": fmt.Sprint(i)}) })
 	}
 	wg.Wait()
@@ -281,8 +284,8 @@ func TestCommentsOverMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Store.AddComment(m.ID, 1, store.Spot{}, "OPEN-ONE", "local")
-	m, _ = a.Store.AddComment(m.ID, 1, store.Spot{}, "DONE-ONE", "local")
+	a.Store.AddComment(m.ID, "", 1, store.Spot{}, "OPEN-ONE", "local")
+	m, _ = a.Store.AddComment(m.ID, "", 1, store.Spot{}, "DONE-ONE", "local")
 	a.Store.SetCommentDone(m.ID, m.Comments[1].ID, true)
 	open := m.Comments[0].ID
 
@@ -338,5 +341,133 @@ func TestCommentOnBoardNode(t *testing.T) {
 	rec := do(app, "GET", "/api/artifacts/"+b.ID, "")
 	if !strings.Contains(rec.Body.String(), `"node":"n1"`) || !strings.Contains(rec.Body.String(), `"edge":"e1"`) {
 		t.Errorf("not in the artifact: %s", rec.Body)
+	}
+}
+
+// A comment sent with an id of the client's, sent again (its answer lost), is the one made: the same answer,
+// nothing added or written, also once its version is deleted; with other contents, 409 and the first one's
+// pictures stay. A bad id is refused before anything is written. Without one, as before.
+func TestCommentClientID(t *testing.T) {
+	a, app := commentApp(t)
+	m := publish(t, app, "", map[string]string{"a.mp4": "x"})
+	publish(t, app, m.ID, map[string]string{"a.mp4": "y"})
+	pic, _ := json.Marshal([][]byte{jpegOf(8, 8)})
+	add := func(body string) *httptest.ResponseRecorder {
+		return do(app, "POST", "/api/artifacts/"+m.ID+"/comments", body, page...)
+	}
+	first := fmt.Sprintf(`{"id":"0123abcd","version":2,"at":1.5,"text":" here ","images":%s}`, pic)
+	one := add(first)
+	if c := comments(t, a, m.ID); one.Code != 200 || len(c) != 1 || c[0].ID != "0123abcd" || c[0].Images != 1 || c[0].Text != "here" {
+		t.Fatalf("first: %d %s", one.Code, one.Body)
+	}
+	meta := filepath.Join(a.Store.Dir(), m.ID, "meta.json")
+	os.Chtimes(meta, time.Time{}, time.Unix(1, 0))
+	if two := add(first); two.Code != 200 || two.Body.String() != one.Body.String() || len(comments(t, a, m.ID)) != 1 {
+		t.Errorf("again: %d %s", two.Code, two.Body)
+	}
+	if st, _ := os.Stat(meta); st.ModTime().Unix() != 1 {
+		t.Error("written again")
+	}
+	other, _ := json.Marshal([][]byte{jpegOf(9, 9)})
+	for _, body := range []string{
+		fmt.Sprintf(`{"id":"0123abcd","version":2,"at":1.5,"text":"there","images":%s}`, pic),
+		fmt.Sprintf(`{"id":"0123abcd","version":2,"at":2,"text":"here","images":%s}`, pic),
+		fmt.Sprintf(`{"id":"0123abcd","version":1,"at":1.5,"text":"here","images":%s}`, pic),
+		fmt.Sprintf(`{"id":"0123abcd","version":2,"at":1.5,"text":"here","images":%s}`, other),
+		`{"id":"0123abcd","version":2,"at":1.5,"text":"here"}`,
+	} {
+		if rec := add(body); rec.Code != 409 {
+			t.Errorf("%.80s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if rec := do(app, "GET", "/api/artifacts/"+m.ID+"/comments/0123abcd/images/1", ""); rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), jpegOf(8, 8)) {
+		t.Errorf("its picture: %d", rec.Code)
+	}
+	for _, id := range []string{"../../x0", "0123ABCD", "0123abc"} {
+		if rec := add(fmt.Sprintf(`{"id":%q,"version":2,"text":"t","images":%s}`, id, pic)); rec.Code != 400 {
+			t.Errorf("id %q: %d %s", id, rec.Code, rec.Body)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(a.Store.Dir(), "x0-1.jpg")); err == nil {
+		t.Error("written outside")
+	}
+	if _, err := a.Store.DeleteVersion(m.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	if rec := add(first); rec.Code != 200 || len(comments(t, a, m.ID)) != 1 {
+		t.Errorf("its version deleted, again: %d %s", rec.Code, rec.Body)
+	}
+	if rec := add(`{"version":1,"text":"no id"}`); rec.Code != 200 || len(comments(t, a, m.ID)) != 2 {
+		t.Errorf("without an id: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// The owner's board saved over others' versions (over: the version it was made from) opens again, in the same
+// write, the comments those versions addressed, not those done before it; v0.106's reopening one by one after it
+// stays harmless. over is the owner's page's or app's, and needs base_version past it.
+func TestSaveOverReopens(t *testing.T) {
+	a, app := commentApp(t)
+	board := func(s string) string {
+		return `{"nodes":[{"id":"a","type":"text","x":0,"y":0,"width":260,"height":120,"text":"` + s + `"}],"edges":[]}`
+	}
+	m := publish(t, app, "", map[string]string{"b.canvas": board("1")})
+	add := func(text string) string {
+		var out struct{ Artifact store.Meta }
+		json.Unmarshal(do(app, "POST", "/api/artifacts/"+m.ID+"/comments", `{"version":1,"text":"`+text+`"}`, page...).Body.Bytes(), &out)
+		return out.Artifact.Comments[len(out.Artifact.Comments)-1].ID
+	}
+	c0, c1, c2 := add("done in v1"), add("v2's"), add("v3's")
+	if rec := do(app, "PATCH", "/api/artifacts/"+m.ID+"/comments/"+c0, `{"done":true}`, page...); rec.Code != 200 {
+		t.Fatal(rec.Body)
+	}
+	for i, c := range []string{c1, c2} { // the owner's agent, addressing them
+		b, ct := form([]string{"id", m.ID, "resolves", c}, "b.canvas", board(fmt.Sprint(i+2)))
+		if rec := post(app, b, ct); rec.Code != 200 {
+			t.Fatal(rec.Body)
+		}
+	}
+	save := func(over, base string, hdr ...string) *httptest.ResponseRecorder {
+		b, ct := form([]string{"id", m.ID, "entry", "b.canvas", "keep_files", "true", "base_version", base, "over", over}, "b.canvas", board("mine"))
+		return post(app, b, ct, hdr...)
+	}
+	for _, c := range []struct {
+		over, base string
+		hdr        []string
+		want       int
+	}{
+		{"1", "3", nil, 403},
+		{"1", "3", []string{"Sec-Fetch-Site", "same-origin", "X-Owner", "no"}, 403},
+		{"3", "3", []string{"Sec-Fetch-Site", "same-origin"}, 400},
+		{"x", "3", []string{"Sec-Fetch-Site", "same-origin"}, 400},
+		{"1", "2", []string{"Sec-Fetch-Site", "same-origin"}, 409},
+	} {
+		if rec := save(c.over, c.base, c.hdr...); rec.Code != c.want {
+			t.Errorf("over %s base %s %v: %d %s", c.over, c.base, c.hdr, rec.Code, rec.Body)
+		}
+	}
+	b, ct := form([]string{"id", m.ID, "entry", "b.canvas", "keep_files", "true", "over", "1"}, "b.canvas", board("mine"))
+	if rec := post(app, b, ct, appHeader, "1"); rec.Code != 400 { // without base_version
+		t.Errorf("no base_version: %d %s", rec.Code, rec.Body)
+	}
+	rec := save("1", "3", appHeader, "1")
+	var out struct{ Artifact store.Meta }
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	done := map[string]int{}
+	for _, c := range out.Artifact.Comments {
+		done[c.ID] = c.DoneIn
+	}
+	if rec.Code != 200 || out.Artifact.Version != 4 || done[c0] != 1 || done[c1] != 0 || done[c2] != 0 {
+		t.Fatalf("saved over: %d %v %s", rec.Code, done, rec.Body)
+	}
+	if got := comments(t, a, m.ID); got[1].DoneIn != 0 || got[2].DoneIn != 0 {
+		t.Errorf("stored: %+v", got)
+	}
+	for _, c := range []string{c1, c2} { // what v0.106's page and app send after it
+		if rec := do(app, "PATCH", "/api/artifacts/"+m.ID+"/comments/"+c, `{"done":false}`, page...); rec.Code != 200 {
+			t.Errorf("reopened again: %d %s", rec.Code, rec.Body)
+		}
+	}
+	if got := comments(t, a, m.ID); got[0].DoneIn != 1 || got[1].DoneIn != 0 || got[2].DoneIn != 0 {
+		t.Errorf("after: %+v", got)
 	}
 }

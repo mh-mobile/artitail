@@ -67,14 +67,24 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	in := store.Meta{CreatedBy: a.whoami(r)} // multipart fields can't override these
 	in.Creator, in.Bot = a.device(r)
 	in.RequestID, in.IDLater = r.Header.Get("Idempotency-Key"), true
-	owner, asked := a.isOwner(r), []string(nil)
+	owner, err := a.owner(r)
+	ui := r.Header.Get("Sec-Fetch-Site") == "same-origin" || r.Header.Get(appHeader) != ""
+	if err != nil && ui && in.RequestID != "" { // a retry taken for an agent's would publish one deleted since again
+		whoIsDown(w, r)
+		return
+	}
+	asked := []string(nil)
 	// The owner publishing from the page or the app has seen it; from a terminal (curl, an agent), not
-	in.Seen = owner && (r.Header.Get("Sec-Fetch-Site") == "same-origin" || r.Header.Get(appHeader) != "")
-	sum := sha256.New() // of the files and fields (aside's left out)
+	in.Seen = owner && ui
+	// Of the fields in their order (one sent twice: the last counts), aside's left out, then of the files in any
+	// order (the app's come from a dictionary)
+	sum, files := sha256.New(), []string{}
 	m, err := a.Store.Publish(&in, func(put func(string, io.Reader) error) error {
 		for {
 			p, err := mr.NextPart()
 			if err == io.EOF {
+				slices.Sort(files)
+				io.WriteString(sum, strings.Join(files, ""))
 				in.RequestSum = hex.EncodeToString(sum.Sum(nil))
 				return nil
 			} else if err != nil {
@@ -87,7 +97,7 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				if err := put(fn, io.TeeReader(p, file)); err != nil {
 					return err
 				}
-				fmt.Fprintf(sum, "file %q %x\n", fn, file.Sum(nil))
+				files = append(files, fmt.Sprintf("file %q %x\n", fn, file.Sum(nil)))
 				continue
 			}
 			v, err := io.ReadAll(io.LimitReader(p, 64<<10+1))
@@ -128,6 +138,10 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				if in.BaseVersion, err = strconv.Atoi(s); err != nil || in.BaseVersion < 1 {
 					return fmt.Errorf("field base_version: a version number")
 				}
+			case "over": // the page's and the app's (store.Meta.Over)
+				if in.Over, err = strconv.Atoi(s); err != nil || in.Over < 1 {
+					return fmt.Errorf("field over: a version number")
+				}
 			case "resolves": // only the owner's agents say a comment is done (comments.go)
 				if asked = splitTags(s); owner || in.Bot { // and a bot on its own artifact (mcp.go mayResolve)
 					in.Resolves = asked
@@ -149,12 +163,18 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		a.httpErr(w, r, err)
 		return
 	}
-	out := a.describe(r, m)
-	if d := dropped(m); d != nil {
+	// The artifact as it is now; version: the one this request made (a retry's: the first one's, which a newer may
+	// have followed), and what it answers is of that one
+	out, v := a.describe(r, m), m.Made
+	out["version"] = v
+	if x, ok := m.At(v); ok {
+		out["entry_url"] = a.VersionFileURL(m.ID, v, x.Entry)
+	}
+	if d := dropped(m, v); d != nil {
 		out["dropped"] = d
 	}
 	if asked != nil { // someone else's ids all come back not resolved
-		done, not := store.Resolved(m, asked)
+		done, not := store.Resolved(m, asked, v)
 		out["resolved"], out["not_resolved"], out["why"] = done, not, notResolvedWhy(m, not, owner || in.Bot)
 	}
 	writeJSON(w, out)

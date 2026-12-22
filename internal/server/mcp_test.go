@@ -338,6 +338,38 @@ func TestDroppedAdviceBringsThemBack(t *testing.T) {
 	}
 }
 
+// The page's data sent alone made it the entry; sending the page back as dropped advises makes the page the entry
+// again (#183), not the data with the page beside it.
+func TestDroppedAdviceBringsTheEntryBack(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	cs := mcpClient(t, a)
+	pub := func(args map[string]any) (out PublishOut) {
+		t.Helper()
+		args["project"] = ""
+		text, isErr := call(t, cs, "publish_artifact", args)
+		if isErr || json.Unmarshal([]byte(text), &out) != nil {
+			t.Fatal(text)
+		}
+		return out
+	}
+	file := func(p, c string) map[string]any { return map[string]any{"path": p, "content": c} }
+	v1 := pub(map[string]any{"title": "t", "files": []map[string]any{file("index.html", "<script src=app.js></script>"), file("app.js", "1"), file("data.json", "[1]")}})
+	if v2 := pub(map[string]any{"id": v1.ID, "files": []map[string]any{file("data.json", "[2]")}}); strings.Join(v2.Dropped, ",") != "app.js,index.html" {
+		t.Fatalf("dropped %v", v2.Dropped)
+	}
+	pub(map[string]any{"id": v1.ID, "keep_files": true, "files": []map[string]any{file("index.html", "<script src=app.js></script>"), file("app.js", "1")}})
+	if m, _ := a.Store.Get(v1.ID); m.Entry != "index.html" || strings.Join(m.Files, ",") != "app.js,data.json,index.html" {
+		t.Errorf("v3: entry %s of %v", m.Entry, m.Files)
+	}
+	// The entry the latest has stays, though the one before's is sent too
+	pub(map[string]any{"id": v1.ID, "keep_files": true, "entry": "data.json", "files": []map[string]any{file("data.json", "[3]")}})
+	if m := pub(map[string]any{"id": v1.ID, "keep_files": true, "files": []map[string]any{file("index.html", "x")}}); m.Version != 5 {
+		t.Fatal(m)
+	} else if m, _ := a.Store.Get(v1.ID); m.Entry != "data.json" {
+		t.Errorf("v5: entry %s", m.Entry)
+	}
+}
+
 // A new version sent with only the changed file says which files it dropped; with keep_files it keeps them
 // (and the entry), and a file sent replaces the one of the same name, as this Mac's disk names it.
 func TestPublishDroppedAndKeepFiles(t *testing.T) {
@@ -682,7 +714,7 @@ func TestMCPCommentsOnly(t *testing.T) {
 	for range 29 {
 		publish(t, app, m.ID, map[string]string{"a.html": strings.Repeat("kumquat ", 100<<10)})
 	}
-	if _, err := a.Store.AddComment(m.ID, 3, store.Spot{}, "bigger", "me", jpegOf(10, 1)); err != nil {
+	if _, err := a.Store.AddComment(m.ID, "", 3, store.Spot{}, "bigger", "me", jpegOf(10, 1)); err != nil {
 		t.Fatal(err)
 	}
 	cs := mcpClient(t, a)

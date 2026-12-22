@@ -41,4 +41,15 @@ func TestChangeNotePublishPaths(t *testing.T) {
 	if got, _ := a.Store.Get(m.ID); got.Version != 2 {
 		t.Fatal("invalid note created version")
 	}
+	// A line break or spaces around it, as a model's text often ends: trimmed, then checked, over MCP and HTTP alike
+	if text, bad := call(t, cs, "patch_artifact", map[string]any{"id": m.ID, "change_note": " 末尾に改行\n", "edits": []map[string]string{{"old": "after", "new": "again"}}}); bad {
+		t.Fatalf("MCP note with a trailing newline: %s", text)
+	}
+	b, ct = multipartBody(t, map[string]string{"id": m.ID, "change_note": "HTTP\r\n"}, map[string]string{"a.html": "x"})
+	if r := post(h, b, ct); r.Code != 200 {
+		t.Fatalf("HTTP note with a trailing newline: %d %s", r.Code, r.Body)
+	}
+	if got, _ := a.Store.Get(m.ID); got.Versions[2].ChangeNote != "末尾に改行" || got.Versions[3].ChangeNote != "HTTP" {
+		t.Errorf("notes: %+v", got.Versions)
+	}
 }

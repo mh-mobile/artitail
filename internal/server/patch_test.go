@@ -15,7 +15,7 @@ func TestPatchArtifact(t *testing.T) {
 	a, app, _ := newTestApp(t)
 	a.Owner = theOwner // its agents mark comments addressed
 	m := publish(t, app, "", map[string]string{"index.html": "<h1>Hi</h1><p>a</p><p>a</p>", "img.png": "\x89PNG\x00", "s.css": "b{}"})
-	c, _ := a.Store.AddComment(m.ID, 1, store.Spot{}, "say hello", "local")
+	c, _ := a.Store.AddComment(m.ID, "", 1, store.Spot{}, "say hello", "local")
 	cid := c.Comments[0].ID
 	cs := mcpClient(t, a)
 	patch := func(args map[string]any) (PublishOut, string) {

@@ -16,7 +16,7 @@ func TestTrashPutsBack(t *testing.T) {
 	s := newTestStore(t)
 	m := publish(t, s, "", map[string]string{"index.html": "one"})
 	publish(t, s, m.ID, map[string]string{"index.html": "two"})
-	if _, err := s.AddComment(m.ID, 2, Spot{}, "直して", "phone"); err != nil {
+	if _, err := s.AddComment(m.ID, "", 2, Spot{}, "直して", "phone"); err != nil {
 		t.Fatal(err)
 	}
 	was, _ := s.Get(m.ID)

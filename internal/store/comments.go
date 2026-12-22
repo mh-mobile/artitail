@@ -59,6 +59,7 @@ var (
 		fmt.Sprintf("コメントに付けられる画像は、JPEG で %d 枚までです（1 枚 1.5 MB、縦横 %d px まで）", CommentMaxImages, commentImageMaxSide),
 		fmt.Sprintf("a comment takes %d JPEG pictures at most (1.5 MB and %d px a side each)", CommentMaxImages, commentImageMaxSide)}
 	ErrCommentText = fmt.Errorf("a comment is empty or over %d characters", CommentMaxText)
+	ErrCommentID   = Words{"この id のコメントは、別の内容でもうあります。新しい id で送ってください", "A comment with this id, and other contents, is there already: send it with a new id"}
 )
 
 // checkComments: the same limits for writing them here and for a backup that brings them.
@@ -183,8 +184,13 @@ type Spot struct {
 // edge only when it is a board. ponytail: the id isn't looked for in the board (a 2 MB parse in the lock): the
 // agent reads that version's board and finds it, or not.
 // images: its pictures (JPEG). On the disk before the meta counts them; a comment refused leaves none.
-func (s *Store) AddComment(id string, v int, on Spot, text, by string, images ...[]byte) (*Meta, error) {
+// cid: the comment's id, chosen by the client ("": one is made). Sent again with the same comment (a retry after
+// a lost answer), the artifact is answered as it is, nothing written; with another, ErrCommentID.
+func (s *Store) AddComment(id, cid string, v int, on Spot, text, by string, images ...[]byte) (*Meta, error) {
 	text = strings.TrimSpace(text)
+	if cid != "" && !commentID.MatchString(cid) { // its pictures' file names are made of it
+		return nil, errors.New("a comment's id is 8 characters of 0-9 and a-f")
+	}
 	if len(images) > CommentMaxImages {
 		return nil, ErrCommentImage
 	}
@@ -193,19 +199,36 @@ func (s *Store) AddComment(id string, v int, on Spot, text, by string, images ..
 			return nil, err
 		}
 	}
-	var cid string
+	var wrote string
+	var there *Meta
 	m, err := s.change(id, func(m *Meta) error {
 		ver, ok := m.At(v)
+		if ok {
+			if VideoDemux(ver.Entry) == "" && !IsAudio(ver.Entry) {
+				on.At = nil
+			}
+			if !IsBoard(ver.Entry) {
+				on.Node, on.Edge = "", ""
+			}
+		}
+		// Before the version is looked for: it may have been deleted since the comment was made
+		if i := slices.IndexFunc(m.Comments, func(c Comment) bool { return c.ID == cid }); cid != "" && i >= 0 {
+			c := m.Comments[i]
+			same := c.Version == v && c.Text == text && (c.At == nil) == (on.At == nil) && (c.At == nil || *c.At == *on.At) && c.Node == on.Node && c.Edge == on.Edge && c.Images == len(images)
+			for n := 0; same && n < len(images); n++ {
+				b, err := s.CommentImage(m, cid, n+1)
+				same = err == nil && bytes.Equal(b, images[n])
+			}
+			if !same {
+				return ErrCommentID
+			}
+			there = m
+			return errThere
+		}
 		if v < 1 || !ok {
 			return ErrNotFound
 		}
-		if VideoDemux(ver.Entry) == "" && !IsAudio(ver.Entry) {
-			on.At = nil
-		}
-		if !IsBoard(ver.Entry) {
-			on.Node, on.Edge = "", ""
-		}
-		c := Comment{Version: v, At: on.At, Node: on.Node, Edge: on.Edge, Text: text, Images: len(images), By: by, Created: time.Now().UTC()}
+		c := Comment{ID: cid, Version: v, At: on.At, Node: on.Node, Edge: on.Edge, Text: text, Images: len(images), By: by, Created: time.Now().UTC()}
 		for c.ID == "" || slices.ContainsFunc(m.Comments, func(x Comment) bool { return x.ID == c.ID }) {
 			b := make([]byte, 4)
 			rand.Read(b)
@@ -219,23 +242,29 @@ func (s *Store) AddComment(id string, v int, on Spot, text, by string, images ..
 			return ErrDiskFull
 		}
 		// Under the lock, the artifact there: a folder made for one just deleted would be files without a meta.json
-		cid = c.ID
+		wrote = c.ID
 		dir := filepath.Join(s.dir, id, commentDir)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
 		for i, b := range images {
-			if err := WriteFileSynced(filepath.Join(dir, commentImageName(cid, i+1)), b); err != nil {
+			if err := WriteFileSynced(filepath.Join(dir, commentImageName(wrote, i+1)), b); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
-	if err != nil && cid != "" {
-		s.removeCommentImages(id, cid, len(images))
+	if errors.Is(err, errThere) {
+		return there, nil
+	}
+	if err != nil && wrote != "" {
+		s.removeCommentImages(id, wrote, len(images))
 	}
 	return m, err
 }
+
+// errThere: the comment AddComment was sent is there already (a retry)
+var errThere = errors.New("there already")
 
 // checkCommentImage: a JPEG of a sane size, as the page and the app send (they shrink it, and drop where a photo was
 // taken). One kind: every agent's model reads it.
@@ -324,10 +353,10 @@ func (s *Store) DeleteComment(id, cid string) (*Meta, error) {
 	return m, err
 }
 
-// Resolved splits ids into those m's latest version addressed and the rest (unknown, done before, or not the owner's call).
-func Resolved(m *Meta, ids []string) (done, not []string) {
+// Resolved splits ids into those m's version v addressed and the rest (unknown, done before, or not the owner's call).
+func Resolved(m *Meta, ids []string, v int) (done, not []string) {
 	for _, id := range ids {
-		if slices.ContainsFunc(m.Comments, func(c Comment) bool { return c.ID == id && c.DoneIn == m.Version }) {
+		if slices.ContainsFunc(m.Comments, func(c Comment) bool { return c.ID == id && c.DoneIn == v }) {
 			done = append(done, id)
 		} else {
 			not = append(not, id)

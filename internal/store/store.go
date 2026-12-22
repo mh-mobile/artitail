@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -71,19 +72,44 @@ type Meta struct {
 	// BaseVersion: the version a new version was made from (MCP base_version); a newer latest refuses it
 	// (ErrBehind), so two agents editing at once don't silently drop each other's change. 0: not checked
 	BaseVersion int `json:"-"`
+	// Over: the owner's board saved over the versions after this one, up to BaseVersion (from the page or the app):
+	// what they addressed isn't in it, so their comments are open again, in the same write. It is the newest
+	// version whose comments the board keeps as they are: the one it was made from, or the page it was restored
+	// over (the page's draft.top). 0: none. Never stored
+	Over int `json:"-"`
 	// RequestID: the caller's id for this publish (MCP request_id, HTTP Idempotency-Key); the same again, from
-	// the same device, gets the first one's result (a retry after a lost answer). Never stored
+	// the same device, gets the first one's result (a retry after a lost answer), after a restart too. Stored only
+	// hashed with the device, in requests
 	RequestID string `json:"-"`
 	// RequestSum: a hash of what the request sends: the same id with other contents is another publish, not a retry
 	RequestSum string `json:"-"`
+	// Made: in what Publish returns, the version it made. A retry's (RequestID) is the first one's, and the
+	// latest (Version) may be newer since. Never stored
+	Made int `json:"-"`
+	// requests: the publishes of its versions that named a request id. Kept in meta.json (metaFile) only, and after
+	// their version is deleted: a retry from the page or the app is told it's gone (ErrGone)
+	requests []request
 	// IDLater: ID comes with the files (HTTP's multipart), so a request id is matched only once they are read
 	IDLater bool `json:"-"`
 	// Unseen: the first version published that the owner hasn't seen; unread while the latest is it or newer
 	// (Unread: numbers aren't reused). Kept in meta.json (metaFile) only: what the owner has looked at is theirs, not in a response
 	// (the server adds unread for the owner) or a backup
 	Unseen int `json:"-"`
-	// Seen: a publish the owner made from the page or the app: not unread for them. Never stored
+	// Seen: a publish the owner made from the page or the app: not unread for them, and a retry of one whose
+	// version was deleted since isn't published again (ErrGone). Never stored
 	Seen bool `json:"-"`
+}
+
+// request is a publish that named a request id, as meta.json keeps it.
+type request struct {
+	Key string `json:"key"` // reqKey: the device's and its id's hash (an id is any string, which JSON may not keep as it is)
+	Sum string `json:"sum"` // its RequestSum
+	V   int    `json:"v"`   // the version it made; 1: it made the artifact
+}
+
+func reqKey(node, id string) string {
+	h := sha256.Sum256([]byte(node + "\x00" + id))
+	return hex.EncodeToString(h[:])
 }
 
 // Unread: the latest version hasn't been seen by the owner. One they looked at stays read when the newer ones
@@ -93,14 +119,17 @@ func (m *Meta) Unread() bool { return m.Unseen != 0 && m.Unseen <= m.Version }
 // metaFile is a meta as meta.json holds it: with its creator, which Meta leaves out of everything sent.
 type metaFile struct {
 	*Meta
-	Creator    string `json:"creator_node,omitempty"`
-	CreatorBot bool   `json:"creator_bot,omitempty"`
-	Unseen     int    `json:"unseen,omitempty"`
+	Creator    string    `json:"creator_node,omitempty"`
+	CreatorBot bool      `json:"creator_bot,omitempty"`
+	Unseen     int       `json:"unseen,omitempty"`
+	Requests   []request `json:"requests,omitempty"`
 }
+
+func fileOf(m *Meta) metaFile { return metaFile{m, m.Creator, m.CreatorBot, m.Unseen, m.requests} }
 
 // writeMeta writes m as the meta of artifact id (its folder's name: a copied folder's meta holds another).
 func (s *Store) writeMeta(id string, m *Meta) error {
-	return writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), metaFile{m, m.Creator, m.CreatorBot, m.Unseen})
+	return writeJSONAtomic(filepath.Join(s.dir, id, "meta.json"), fileOf(m))
 }
 
 // BotMay says whether a caller (node: its device's stable id) may touch m: anyone but a bot may, a bot only
@@ -235,8 +264,8 @@ type Store struct {
 	// Published hears of each version published (v 1: a new artifact), with the device that published it; not of
 	// a retry answered again. Called under the lock: it must not block or call the Store. nil: nothing to tell.
 	Published func(id string, v int, by string)
-	// reqs: the publishes done with a RequestID, by device and id, for reqKeep. Under mu.
-	// ponytail: in memory, forgotten on restart (a retry comes within minutes); keep them in meta.json if that bites
+	// reqs: the publishes done with a RequestID, by reqKey: the metas' requests, read at the start (sweep). Under mu.
+	// ponytail: one of an artifact purged from the trash is forgotten at the next start, and published again then
 	reqs map[string]reqDone
 }
 
@@ -244,10 +273,27 @@ type reqDone struct {
 	asked, id string // the id the publish named ("": a new artifact), and the artifact it made a version of
 	sum       string // its RequestSum
 	v         int
-	at        time.Time
 }
 
-var reqKeep = 24 * time.Hour
+// remember adds m's requests to the index, at the start (sweep). One whose version was deleted doesn't take the
+// place of another artifact's: an agent's retry of it made that one since.
+func (s *Store) remember(m *Meta) {
+	for _, r := range m.requests {
+		d := reqDone{"", m.ID, r.Sum, r.V}
+		if r.V != 1 { // a new artifact's version is 1, and only its
+			d.asked = m.ID
+		}
+		if _, listed := m.At(r.V); listed || s.reqs[r.Key].id == "" {
+			s.reqs[r.Key] = d
+		}
+	}
+}
+
+// ErrOverOwner: only the owner's page or app saves a board over others' versions (Over).
+var ErrOverOwner = Words{"over は、持ち主が ArtiTail のページかアプリから送るものです", "over is the owner's, from the ArtiTail page or app"}
+
+// ErrGone: a retry from the page or the app of a publish whose version was deleted since (agents publish again).
+var ErrGone = Words{"この送信で公開した版は、その後に削除されています。もう一度は公開していません。公開し直すなら、新しく送ってください", "What this request published was deleted since, so it wasn't published again. To publish it again, send it as a new request"}
 
 // ErrRequestReused: a request id sent again with another artifact's id (or a new one's), or other contents.
 var ErrRequestReused = errors.New("request_id was used for another publish: send a new one for each publish")
@@ -264,8 +310,8 @@ func (s *Store) replayed(in *Meta, early bool) (m *Meta, ok bool, err error) {
 	if len(in.RequestID) > 200 {
 		return nil, true, errors.New("request_id is too long (200 bytes at most)")
 	}
-	d, done := s.reqs[in.Creator+"\x00"+in.RequestID]
-	if !done || time.Since(d.at) >= reqKeep {
+	d, done := s.reqs[reqKey(in.Creator, in.RequestID)]
+	if !done {
 		return nil, false, nil
 	}
 	if early && (in.IDLater || d.asked != in.ID) {
@@ -274,40 +320,38 @@ func (s *Store) replayed(in *Meta, early bool) (m *Meta, ok bool, err error) {
 	if d.asked != in.ID {
 		return nil, true, ErrRequestReused
 	}
-	if m, err = s.get(d.id); err != nil {
-		return nil, false, nil // deleted since: published again
-	}
-	if !BotMay(m, in.Creator, in.Bot) { // a bot now (tagged since, or its artifact restored as no one's): not told of it
+	m, err = s.get(d.id)
+	if err == nil && !BotMay(m, in.Creator, in.Bot) { // a bot now (tagged since, or its artifact restored as no one's): not told of it
 		return nil, true, ErrNotYours
 	}
-	i := slices.IndexFunc(m.Versions, func(x VersionInfo) bool { return x.Version == d.v })
-	if i < 0 {
-		return nil, false, nil
+	if err != nil || !slices.ContainsFunc(m.Versions, func(x VersionInfo) bool { return x.Version == d.v }) { // deleted since
+		if in.Seen { // the owner's page or app: it was there, and they (or another of theirs) took it away
+			return nil, true, ErrGone
+		}
+		return nil, false, nil // an agent's: published again
 	}
 	if d.sum != in.RequestSum { // answered with the first one's, this one would be lost and said to be published
 		return nil, true, fmt.Errorf("%w. Nothing was published now: that one made %s v%d with other contents", ErrRequestReused, d.id, d.v)
 	}
-	// As it was then: what a publish answers (dropped, resolved) is read from its version and the one before
-	v := m.Versions[i]
-	m.Versions, m.Version, m.Entry, m.Files, m.CreatedBy, m.Updated = m.Versions[:i+1], v.Version, v.Entry, v.Files, v.CreatedBy, v.Created
+	// The artifact as it is now (a client's latest never goes back); what the publish answers (dropped, resolved) is
+	// read from the version it made, and the one before
+	m.Made = d.v
 	return m, true, nil
 }
 
-// done keeps in.RequestID's result, for a retry of it; under s.mu.
+// asked records in.RequestID's result on m, for a retry of it; written with the version, then remembered (done).
+func asked(in, m *Meta) {
+	if in.RequestID != "" {
+		k := reqKey(in.Creator, in.RequestID)
+		m.requests = append(slices.DeleteFunc(m.requests, func(r request) bool { return r.Key == k }), request{k, in.RequestSum, m.Version})
+	}
+}
+
+// done: m, with in.RequestID's version, is written: a retry gets its result; under s.mu.
 func (s *Store) done(in, m *Meta) {
-	if in.RequestID == "" {
-		return
+	if in.RequestID != "" {
+		s.reqs[reqKey(in.Creator, in.RequestID)] = reqDone{in.ID, m.ID, in.RequestSum, m.Version}
 	}
-	now := time.Now()
-	if s.reqs == nil {
-		s.reqs = map[string]reqDone{}
-	}
-	for k, d := range s.reqs {
-		if now.Sub(d.at) >= reqKeep {
-			delete(s.reqs, k)
-		}
-	}
-	s.reqs[in.Creator+"\x00"+in.RequestID] = reqDone{in.ID, m.ID, in.RequestSum, m.Version, now}
 }
 
 // Dir is the data folder.
@@ -380,7 +424,7 @@ func NewStore(dir string) (*Store, error) {
 	for _, e := range ents {
 		os.RemoveAll(filepath.Join(tmp, e.Name()))
 	}
-	s := &Store{dir: dir}
+	s := &Store{dir: dir, reqs: map[string]reqDone{}}
 	s.sweep()
 	return s, nil
 }
@@ -391,7 +435,17 @@ func NewStore(dir string) (*Store, error) {
 // alone, and so is any name the store doesn't make (v2.bak).
 // An artifact's folder without meta is removed if empty (a first publish that crashed used to leave one);
 // one that holds anything is left for a person to look at, and said so.
+// It reads the publishes' request ids (remember): the trash's first (a retry of one is told it's gone), then the
+// list's, which win.
 func (s *Store) sweep() {
+	trash, _ := os.ReadDir(filepath.Join(s.dir, ".trash"))
+	for _, e := range trash {
+		if id, _, ok := trashKey(e.Name()); ok {
+			if m, err := readMeta(filepath.Join(s.dir, ".trash", e.Name())); err == nil && m.ID == id {
+				s.remember(m)
+			}
+		}
+	}
 	ents, _ := os.ReadDir(s.dir)
 	for _, e := range ents {
 		m, err := s.get(e.Name())
@@ -404,6 +458,7 @@ func (s *Store) sweep() {
 		if err != nil || m.ID != e.Name() {
 			continue
 		}
+		s.remember(m)
 		files, _ := os.ReadDir(filepath.Join(s.dir, m.ID))
 		for _, f := range files {
 			if n, old := versionOf(f.Name()); n > 0 {
@@ -619,8 +674,14 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if len(files) == 0 {
 		return nil, ErrNoFiles
 	}
+	in.ChangeNote = strings.TrimSpace(in.ChangeNote) // then checked: a line break that ends it isn't one in it (MCP's aren't trimmed)
 	if err := checkChangeNote(in.ChangeNote); err != nil {
 		return nil, err
+	}
+	if in.Over != 0 && !in.Seen {
+		return nil, ErrOverOwner
+	} else if in.Over != 0 && (in.Over < 1 || in.Over >= in.BaseVersion) {
+		return nil, errors.New("over: a version before base_version (the latest, saved over), which it needs")
 	}
 	// a board the app couldn't draw or edit is refused here, not found broken there; shows: a file a board sent
 	// shows (folded), and that board
@@ -700,8 +761,14 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 			if len(files) > MaxFiles {
 				return nil, ErrVersionFiles
 			}
-			if i := slices.IndexFunc(files, func(f string) bool { return FoldName(f) == FoldName(m.Entry) }); in.Entry == "" && i >= 0 {
-				in.Entry = files[i] // the entry stays: kept, or sent again (Index.html for index.html)
+			entry := m.Entry // stays: kept, or sent again (Index.html for index.html)
+			// The one before's entry, which the latest dropped (data.json sent alone became it), sent back as dropped
+			// advises: the entry again, so the page comes back with its files
+			if n := len(m.Versions); n > 1 && !slices.ContainsFunc(m.Files, func(f string) bool { return FoldName(f) == FoldName(m.Versions[n-2].Entry) }) && seen[FoldName(m.Versions[n-2].Entry)] {
+				entry = m.Versions[n-2].Entry
+			}
+			if i := slices.IndexFunc(files, func(f string) bool { return FoldName(f) == FoldName(entry) }); in.Entry == "" && i >= 0 {
+				in.Entry = files[i]
 			}
 		}
 		if err := dropsShown(m.Files, files, shows); err != nil {
@@ -736,10 +803,11 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		m.Title = m.Entry
 	}
 	m.Version = max(m.Version, m.LastVersion) + 1
+	m.Made = m.Version
 	m.Files = files
 	m.Updated = now
 	m.CreatedBy = in.CreatedBy
-	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy, Bot: in.Bot, ChangeNote: strings.TrimSpace(in.ChangeNote)})
+	m.Versions = append(m.Versions, VersionInfo{Version: m.Version, Entry: m.Entry, Files: files, Created: now, CreatedBy: in.CreatedBy, Bot: in.Bot, ChangeNote: in.ChangeNote})
 	m.Done = false // back on the owner's list: a new version is something to look at
 	if in.Seen {
 		m.Unseen = 0
@@ -747,8 +815,14 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		m.Unseen = m.Version
 	}
 	if id != "" {
+		for i, c := range m.Comments { // Over < BaseVersion, the latest: what the versions saved over addressed
+			if in.Over != 0 && c.DoneIn > in.Over {
+				m.Comments[i].DoneIn = 0
+			}
+		}
 		resolve(m, in.Resolves) // in the same write as the version: never marked done by one that didn't land
 	}
+	asked(in, m)
 	if err := checkMeta(m); err != nil {
 		return nil, err
 	}
@@ -967,7 +1041,7 @@ func writeJSONAtomic(name string, v any) error {
 // writeMetaSynced writes an artifact's meta.json as WriteJSONSynced does: the one place for meta writes that must
 // know they're synced (a first publish, a version delete).
 func writeMetaSynced(name string, m *Meta) error {
-	return WriteJSONSynced(name, metaFile{m, m.Creator, m.CreatorBot, m.Unseen})
+	return WriteJSONSynced(name, fileOf(m))
 }
 
 // WriteJSONSynced is writeJSONAtomic that says ErrUnsynced when the folder's sync fails, for callers that remove
@@ -1063,7 +1137,7 @@ func readMeta(dir string) (*Meta, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, err
 	}
-	m.Creator, m.Unseen = f.Creator, f.Unseen
+	m.Creator, m.Unseen, m.requests = f.Creator, f.Unseen, f.Requests
 	m.OpenComments = 0        // counted for list_artifacts only; one in a meta.json (a backup's) isn't believed
 	if len(m.Versions) == 0 { // written before version history existed (all were v1)
 		m.Versions = []VersionInfo{{Version: m.Version, Entry: m.Entry, Files: m.Files, Created: m.Updated}}
