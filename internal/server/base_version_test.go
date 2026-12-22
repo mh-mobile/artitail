@@ -2,6 +2,8 @@ package server
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -187,6 +189,17 @@ func TestRetryAnswersWhatItMade(t *testing.T) {
 	}
 	if string(one["version"]) != "4" || now.Version != 5 || !strings.Contains(string(one["entry_url"]), "/v4/") {
 		t.Errorf("made %s, artifact v%d, %s", one["version"], now.Version, one["entry_url"])
+	}
+	// The keys stay in meta.json: not in what the API and MCP send
+	said := do(app, "GET", "/api/artifacts/"+m.ID, "").Body.String() + do(app, "GET", "/api/artifacts", "").Body.String()
+	for tool, args := range map[string]map[string]any{"get_artifact": {"id": m.ID}, "list_artifacts": {}} {
+		text, _ := call(t, cs, tool, args)
+		said += text
+	}
+	for _, k := range []string{"r", "k"} {
+		if h := sha256.Sum256([]byte("\x00" + k)); strings.Contains(said, hex.EncodeToString(h[:])) || strings.Contains(said, `"requests"`) {
+			t.Errorf("key %s sent", k)
+		}
 	}
 }
 

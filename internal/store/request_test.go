@@ -1,6 +1,8 @@
 package store
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -170,4 +172,61 @@ func stamp(t *testing.T, p string) int64 {
 		t.Fatal(err)
 	}
 	return st.ModTime().Unix()
+}
+
+// v0106File is meta.json as v0.106 read it (metaFile at 110bff6; Meta's JSON is the same since): json.Unmarshal,
+// which skips a field it doesn't know.
+type v0106File struct {
+	*Meta
+	Creator    string `json:"creator_node,omitempty"`
+	CreatorBot bool   `json:"creator_bot,omitempty"`
+	Unseen     int    `json:"unseen,omitempty"`
+}
+
+// Rolled back to v0.106, a meta.json written now reads as it was: the request ids are its only new field, and
+// only meta.json has them (not a backup, nor Meta as the API and MCP send it). Written by v0.106 again, it reads
+// here, its ids gone.
+func TestMetaRollsBack(t *testing.T) {
+	s := newTestStore(t)
+	m, err := s.Publish(&Meta{RequestID: "r1", RequestSum: "s", Creator: "n1", CreatedBy: "x"}, func(put func(string, io.Reader) error) error {
+		return put("index.html", strings.NewReader("x"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err = s.AddComment(m.ID, "", 1, Spot{}, "c", "me"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(s.Dir(), m.ID, "meta.json"))
+	var old Meta
+	f := v0106File{Meta: &old}
+	if err := json.Unmarshal(b, &f); err != nil || old.ID != m.ID || len(old.Versions) != 1 || len(old.Comments) != 1 || f.Creator != "n1" || f.Unseen != 1 {
+		t.Fatalf("v0.106 reads %v %+v %+v", err, old, f)
+	}
+	var keys, known map[string]any
+	json.Unmarshal(b, &keys)
+	k, _ := json.Marshal(f)
+	json.Unmarshal(k, &known)
+	for key := range keys {
+		if _, ok := known[key]; !ok && key != "requests" {
+			t.Errorf("v0.106 doesn't know %q", key)
+		}
+	}
+	var zip bytes.Buffer
+	if _, err := s.Export(&zip); err != nil {
+		t.Fatal(err)
+	}
+	api, _ := json.Marshal(m)
+	for _, out := range []string{zip.String(), string(api)} {
+		if strings.Contains(out, reqKey("n1", "r1")) || strings.Contains(out, `"requests"`) {
+			t.Error("the request id is sent")
+		}
+	}
+	if err := os.WriteFile(filepath.Join(s.Dir(), m.ID, "meta.json"), k, 0o600); err != nil { // v0.106 writes it again
+		t.Fatal(err)
+	}
+	s, _ = NewStore(s.Dir())
+	if m, err := s.Get(m.ID); err != nil || len(m.Comments) != 1 || m.Creator != "n1" || len(m.requests) != 0 {
+		t.Errorf("read back: %v %+v", err, m)
+	}
 }
