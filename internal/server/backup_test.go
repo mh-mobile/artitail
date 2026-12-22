@@ -234,7 +234,7 @@ func TestImportBounded(t *testing.T) {
 	defer func() { <-importSem }()
 	select {
 	case rec := <-send(strings.NewReader("PK")):
-		if rec.Code != 503 || !strings.Contains(rec.Body.String(), "もう一度") {
+		if rec.Code != 503 || !strings.Contains(rec.Body.String(), "ほかのバックアップを読み込んでいます") {
 			t.Errorf("busy: %d %s", rec.Code, rec.Body)
 		}
 	case <-time.After(5 * time.Second):

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"slices"
@@ -126,6 +127,10 @@ func TestIsolationRoute(t *testing.T) {
 	if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Body.String(), `"tagged":true`) ||
 		!strings.Contains(rec.Body.String(), "you@example.com") {
 		t.Errorf("%d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+	a.Tailnet = func(*http.Request) (Tailnet, error) { return Tailnet{}, errors.New("whois: no answer") }
+	if rec := do(h, "GET", "/api/isolation", "", "Sec-Fetch-Site", "same-origin"); rec.Code != 503 || !strings.Contains(rec.Body.String(), "tailnet から") {
+		t.Errorf("the tailnet not answering: %d %s", rec.Code, rec.Body) // not a disk error
 	}
 	a.Tailnet = nil // -dev: not there
 	if rec := do(a.Handler(nil), "GET", "/api/isolation", "", "Sec-Fetch-Site", "same-origin"); rec.Code != 404 {

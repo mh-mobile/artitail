@@ -79,9 +79,7 @@ func TestImageThumbUpright(t *testing.T) {
 
 // A failure is tried again after thumbRetry (ffmpeg installed or upgraded, or a busy Mac ran out of time).
 func TestThumbFailureRetried(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("ffmpeg not installed")
-	}
+	toolOrSkip(t, "ffmpeg")
 	s := newTestStore(t)
 	m := publish(t, s, "", map[string]string{"broken.mp4": "not a video"})
 	s.Thumb(context.Background(), m.ID, 1)
@@ -97,10 +95,7 @@ func TestThumbFailureRetried(t *testing.T) {
 // Only the decoders phones and common tools need run, on frames of a sane size: anything else gets no
 // thumbnail (the list then shows the video itself). An audio track (not decoded) doesn't get in the way.
 func TestThumbDecoders(t *testing.T) {
-	ffmpeg, err := exec.LookPath("ffmpeg")
-	if err != nil {
-		t.Skip("ffmpeg not installed")
-	}
+	ffmpeg := toolOrSkip(t, "ffmpeg")
 	dir := t.TempDir()
 	// clip encodes a 1 s 64×36 video with sound, with the first of these encoder settings this ffmpeg has
 	clip := func(name string, tries ...[]string) string {
@@ -257,9 +252,7 @@ func TestEquiv(t *testing.T) {
 }
 
 func TestPageThumb(t *testing.T) {
-	if _, err := exec.LookPath("qlmanage"); err != nil {
-		t.Skip("no qlmanage (not macOS)")
-	}
+	toolOrSkip(t, "qlmanage") // macOS's
 	pngOf := func(c color.Color) []byte {
 		img := image.NewRGBA(image.Rect(0, 0, 64, 64))
 		for i := range 64 * 64 {
@@ -333,9 +326,7 @@ func TestPageThumb(t *testing.T) {
 // A PDF on a board gets its first page as a cover, uncut; a file not in the version, or of another kind, none.
 // Deleting the version takes its covers.
 func TestCover(t *testing.T) {
-	if _, err := exec.LookPath("qlmanage"); err != nil {
-		t.Skip("no qlmanage (not macOS)")
-	}
+	toolOrSkip(t, "qlmanage") // macOS's
 	pdf := "%PDF-1.4\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj\n" +
 		"3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R>> endobj\n" +
 		"4 0 obj <</Length 26>> stream\n1 0 0 rg 0 0 200 300 re f\nendstream endobj\ntrailer <</Root 1 0 R>>\n%%EOF\n"

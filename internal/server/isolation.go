@@ -54,8 +54,9 @@ func (a *App) isolationRoutes(mux *http.ServeMux) {
 			return
 		}
 		tn, err := a.Tailnet(r)
-		if err != nil {
-			serverErr(w, r, "isolation", err)
+		if err != nil { // the tailnet's answer, not the disk
+			log.Printf("isolation: %q", err)
+			http.Error(w, words{"tailnet から ArtiTail のノードの状態を読めませんでした。少し待ってから、もう一度開いてください", "Couldn't read the state of ArtiTail's nodes from the tailnet: try again in a moment"}.in(r), http.StatusServiceUnavailable)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")

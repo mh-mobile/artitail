@@ -177,7 +177,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		case importSem <- struct{}{}:
 			defer func() { <-importSem }()
 		case <-time.After(uploadWait): // as an upload: not a silent wait behind one that takes minutes
-			http.Error(w, words{"ほかの送信が終わっていません。少し待ってから、もう一度送ってください", "Another upload hasn't finished. Wait a little, then send it again"}.in(r), http.StatusServiceUnavailable)
+			http.Error(w, words{"ほかのバックアップを読み込んでいます。終わってから、もう一度送ってください", "Another backup is being imported. Send this one again once it's done"}.in(r), http.StatusServiceUnavailable)
 			return
 		case <-r.Context().Done():
 			return

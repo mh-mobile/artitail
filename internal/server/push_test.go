@@ -192,7 +192,7 @@ func TestPush(t *testing.T) {
 	}
 	var pl payload
 	json.Unmarshal(r.body, &pl)
-	if pl.ID != out.Artifact.ID || pl.V != 1 || pl.Aps.Alert.LocKey != "新しいアーティファクト" || pl.Aps.MutableContent != 1 {
+	if pl.ID != out.Artifact.ID || pl.V != 1 || pl.Aps.Alert.LocKey != "新しい成果物" || pl.Aps.MutableContent != 1 {
 		t.Fatalf("payload %s", r.body)
 	}
 

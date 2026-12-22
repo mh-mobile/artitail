@@ -296,7 +296,7 @@ func keysTag(r *http.Request, origin string, public bool) string {
 // assets is the files-origin URL prefix for them, ending in "/_/".
 func mdPage(body []byte, title, assets string) ([]byte, bool) {
 	var b bytes.Buffer
-	b.WriteString(`<!doctype html><html lang="ja"><head><meta charset="utf-8">
+	b.WriteString(`<!doctype html><html lang="` + pageLang(title+string(body)) + `"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
 <title>` + html.EscapeString(title) + `</title><style>` + mdCSS + `</style></head><body><main>`)
 	b.Write(body)
@@ -309,6 +309,15 @@ func mdPage(body []byte, title, assets string) ([]byte, bool) {
 	}
 	b.WriteString("</body></html>")
 	return b.Bytes(), diagram
+}
+
+// pageLang is the lang of a page drawn here, for the voice a screen reader reads it in: ja when its text has kana
+// or kanji, else en.
+func pageLang(text string) string {
+	if strings.ContainsFunc(text, func(r rune) bool { return unicode.In(r, unicode.Hiragana, unicode.Katakana, unicode.Han) }) {
+		return "ja"
+	}
+	return "en"
 }
 
 const mdCSS = `

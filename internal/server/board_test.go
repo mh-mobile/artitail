@@ -122,6 +122,34 @@ func TestBoardPageColor(t *testing.T) {
 	}
 }
 
+// A drawn page says its language (ja only when what it shows is Japanese), and a screen reader hears each edge
+// drawn, as the drawing is hidden from it: its ends, the way it points, its label. None for one to a node not there.
+func TestBoardPageSpoken(t *testing.T) {
+	n := func(id, text string) store.BoardNode {
+		return store.BoardNode{ID: id, Type: "text", Text: text, Width: 1, Height: 1}
+	}
+	h := string(boardPage(&store.Board{Nodes: []store.BoardNode{n("a", "Login\n  page"), n("b", "Home"), n("c", "")},
+		Edges: []store.BoardEdge{{FromNode: "a", ToNode: "b", Label: "signs <in>"}, {FromNode: "a", ToNode: "c", FromEnd: "arrow", ToEnd: "none"},
+			{FromNode: "b", ToNode: "c", ToEnd: "none"}, {FromNode: "a", ToNode: "gone"}}}, "Flow", ""))
+	for _, want := range []string{`<html lang="en">`, `aria-label="Connections"><li>“Login page” to “Home”: signs &lt;in&gt;</li><li>“text” to “Login page”</li><li>“Home” and “text”</li></ul>`} {
+		if !strings.Contains(h, want) || strings.Count(h, "<li>") != 3 {
+			t.Errorf("no %s in %s", want, h)
+		}
+	}
+	h = string(boardPage(&store.Board{Nodes: []store.BoardNode{n("a", "ログイン"), n("b", "Home")}, Edges: []store.BoardEdge{{FromNode: "a", ToNode: "b", Label: "go"}}}, "t", ""))
+	if !strings.Contains(h, `<html lang="ja">`) || !strings.Contains(h, `aria-label="つながり"><li>「ログイン」から「Home」へ：go</li></ul>`) {
+		t.Errorf("Japanese: %s", h)
+	}
+	if h := string(boardPage(&store.Board{Nodes: []store.BoardNode{n("a", "x")}}, "t", "")); strings.Contains(h, `class="sr"`) {
+		t.Errorf("a list of no edges: %s", h)
+	}
+	if md, _ := mdPage([]byte("<p>Notes</p>"), "Plan", ""); !strings.Contains(string(md), `<html lang="en">`) {
+		t.Errorf("Markdown in English: %.80s", md)
+	} else if md, _ := mdPage([]byte("<p>メモ</p>"), "Plan", ""); !strings.Contains(string(md), `<html lang="ja">`) {
+		t.Errorf("Markdown in Japanese: %.80s", md)
+	}
+}
+
 // One that can't be drawn is refused on the way in, saying why: from the page, curl, publish_artifact and
 // patch_artifact. What may change between tools (unknown keys and types, numbers with fractions, an edge to a
 // node not there) is let through.

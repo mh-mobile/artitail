@@ -56,11 +56,16 @@ func TestImportRefusesBadArtifacts(t *testing.T) {
 		"a huge title":               {id + "/meta.json": backupMeta(id, func(m *Meta) { m.Title = strings.Repeat("t", 70_000) }, "index.html"), id + "/v1/index.html": "x"},
 		"a bad project":              {id + "/meta.json": backupMeta(id, func(m *Meta) { m.Project = "a\nb" }, "index.html"), id + "/v1/index.html": "x"},
 		"versions out of order":      {id + "/meta.json": backupMeta(id, func(m *Meta) { m.Versions = append(m.Versions, m.Versions[0]) }, "index.html"), id + "/v1/index.html": "x"},
+		// what a publish refuses: a board or handwriting the apps couldn't draw
+		"a board not drawn":     {id + "/meta.json": backupMeta(id, nil, "index.html", "b.canvas"), id + "/v1/index.html": "x", id + "/v1/b.canvas": `{"nodes":{}}`},
+		"handwriting not drawn": {id + "/meta.json": backupMeta(id, nil, "w.ink"), id + "/v1/w.ink": `{"strokes":"x"}`},
 	} {
 		s := newTestStore(t)
-		// A good artifact after the bad one (ids are taken in order) still goes in
-		entries[good+"/meta.json"] = backupMeta(good, nil, "index.html")
+		// A good artifact after the bad one (ids are taken in order) still goes in, a board and handwriting too
+		entries[good+"/meta.json"] = backupMeta(good, nil, "index.html", "b.canvas", "w.ink")
 		entries[good+"/v1/index.html"] = "ok"
+		entries[good+"/v1/b.canvas"] = `{"nodes":[{"id":"a","type":"file","file":"w.ink","x":0,"y":0,"width":1,"height":1}]}`
+		entries[good+"/v1/w.ink"] = inkOK
 		z := buildZip(entries)
 		res, err := s.Import(bytes.NewReader(z), int64(len(z)), true)
 		if err != nil || res.Failed[id] == "" || len(res.Added) != 1 || res.Added[0] != good {

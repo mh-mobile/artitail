@@ -278,10 +278,7 @@ func TestAskOpenScriptAtTheCut(t *testing.T) {
 // Asked at a moment of a video: that frame goes as an image, its subtitles come first, and the note says which
 // moment (nothing the publisher wrote goes outside the markers: askInputOf checks).
 func TestAskVideoMoment(t *testing.T) {
-	ffmpeg, err := exec.LookPath("ffmpeg")
-	if err != nil {
-		t.Skip("ffmpeg not installed")
-	}
+	ffmpeg := toolOrSkip(t, "ffmpeg")
 	mp4 := filepath.Join(t.TempDir(), "v.mp4")
 	if b, err := exec.Command(ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=320x240:rate=10",
 		"-pix_fmt", "yuv420p", mp4).CombinedOutput(); err != nil {

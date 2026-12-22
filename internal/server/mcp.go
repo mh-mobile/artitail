@@ -930,6 +930,31 @@ type mcpPollOut struct {
 	NextPollMs int64      `json:"nextPollMs"`
 }
 
+// pollLog says in the log how the subscribers poll: a new subscription, each send given, and how many polls an
+// hour. One line an hour at most, not one a poll: an open subscription polls every few seconds, all day.
+type pollLog struct {
+	mu    sync.Mutex
+	polls int
+	since time.Time
+}
+
+// add counts a poll made at now, and logs format, or the count once an hour has gone by ("": nothing to tell).
+func (p *pollLog) add(now time.Time, format string, args ...any) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.since.IsZero() {
+		p.since = now
+	}
+	if p.polls++; format != "" || now.Sub(p.since) >= time.Hour {
+		if format == "" {
+			format = "mcp events: %d polls in %s"
+			args = []any{p.polls, now.Sub(p.since).Round(time.Second)}
+		}
+		log.Printf(format, args...)
+		p.polls, p.since = 0, now
+	}
+}
+
 // mcpCursor is the only position: a send leaves the queue when given out, so there is nothing to resume from
 const mcpCursor = "queue"
 
@@ -943,26 +968,8 @@ func (a *App) mcpEvents(s *mcp.Server) {
 		"inputSchema":   map[string]any{"type": "object", "properties": map[string]any{"project": project}},
 		"payloadSchema": map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string", "description": "the artifact"}, "project": map[string]any{"type": "string"}}, "required": []string{"id"}},
 	}
-	// The log says how the subscribers poll: a new subscription, each send given, and how many polls a minute
-	// (one line a minute at most, not one a poll)
-	var mu sync.Mutex
-	var polls int
-	var since time.Time
-	logPoll := func(format string, args ...any) {
-		mu.Lock()
-		defer mu.Unlock()
-		if since.IsZero() {
-			since = time.Now()
-		}
-		if polls++; format != "" || time.Since(since) >= time.Minute {
-			if format == "" {
-				format = "mcp events: %d polls in %s"
-				args = []any{polls, time.Since(since).Round(time.Second)}
-			}
-			log.Printf(format, args...)
-			polls, since = 0, time.Now()
-		}
-	}
+	var polls pollLog
+	logPoll := func(format string, args ...any) { polls.add(time.Now(), format, args...) }
 	// Errors only for a standard method's name: these aren't
 	_ = mcp.AddReceivingCustomMethod(s, "events/list", func(context.Context, *mcp.ServerSession, *mcpListIn) (*mcpListOut, error) {
 		return &mcpListOut{ResultType: "complete", Events: []any{event}}, nil

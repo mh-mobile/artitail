@@ -328,7 +328,7 @@ func TestUnlistedVersionsCleared(t *testing.T) {
 	}
 	os.Remove(filepath.Join(dir, "meta.json.tmp"))
 
-	for _, f := range []string{"v7/a.html", "thumb3-v7.jpg", "thumb3-v7.failed", "thumb3-v2.jpg", "thumb2-v2.jpg", "thumb2-v2.failed", "thumb-v2.jpg", "thumb-v7.failed", "v3.bak/a.html", "v07/a.html", "thumb3-v7.jpg.keep"} {
+	for _, f := range []string{"v7/a.html", "thumb3-v7.jpg", "thumb3-v7.failed", "thumb3-v2.jpg", "thumb3b-v2.jpg", "thumb3b-v7.failed", "thumb2-v2.jpg", "thumb2-v2.failed", "thumb-v2.jpg", "thumb-v7.failed", "v3.bak/a.html", "v07/a.html", "thumb3-v7.jpg.keep"} {
 		os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755)
 		os.WriteFile(filepath.Join(dir, f), nil, 0o644)
 	}
@@ -344,7 +344,7 @@ func TestUnlistedVersionsCleared(t *testing.T) {
 	for _, e := range ents {
 		left = append(left, e.Name())
 	}
-	if strings.Join(left, " ") != "meta.json thumb3-v2.jpg thumb3-v7.jpg.keep v07 v1 v2 v3.bak" {
+	if strings.Join(left, " ") != "meta.json thumb3-v2.jpg thumb3-v7.jpg.keep thumb3b-v2.jpg v07 v1 v2 v3.bak" {
 		t.Errorf("left: %v", left)
 	}
 }
@@ -428,10 +428,10 @@ func TestPhotosTitleAndLead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Entry != "image.jpg" || m.Title != "image.jpg" || listRowOf(m).Image != "image.jpg" {
-		t.Errorf("entry %q, title %q, row image %q", m.Entry, m.Title, listRowOf(m).Image)
+	if m.Entry != "image.jpg" || m.Title != "image.jpg" || listRowOf(s, m).Image != "image.jpg" {
+		t.Errorf("entry %q, title %q, row image %q", m.Entry, m.Title, listRowOf(s, m).Image)
 	}
-	if i := store.LeadImage("notes.txt", m.Files); i < 0 || m.Files[i] != "image-10.jpg" { // no image entry: the first
+	if i := s.LeadImage(m.ID, store.VersionInfo{Version: 1, Entry: "notes.txt", Files: m.Files}); i < 0 || m.Files[i] != "image-10.jpg" { // no image entry: the first
 		t.Errorf("lead without an image entry: %d", i)
 	}
 }
