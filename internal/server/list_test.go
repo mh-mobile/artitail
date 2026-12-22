@@ -88,12 +88,12 @@ func TestListFilters(t *testing.T) {
 		"done, searched":       {listQuery{Done: true, Q: "rails"}, ""},
 	} {
 		c.q.Limit = 50
-		if got := ids(pageOf(list, c.q, nil).Rows); got != c.want {
+		if got := ids(pageOf(nil, list, c.q, nil).Rows); got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
 		}
 	}
 	// A row its fields don't find but its files' text does is kept, with the words
-	p := pageOf(list, listQuery{Q: "puma", Limit: 50}, map[string]textHit{"b": {File: "index.html", Text: "Puma"}})
+	p := pageOf(nil, list, listQuery{Q: "puma", Limit: 50}, map[string]textHit{"b": {File: "index.html", Text: "Puma"}})
 	if ids(p.Rows) != "b" || p.Hits["b"].Text != "Puma" {
 		t.Errorf("hits: %s %v", ids(p.Rows), p.Hits)
 	}

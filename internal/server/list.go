@@ -203,7 +203,7 @@ func facetsOf(list []*store.Meta, q listQuery) listFacets {
 }
 
 // pageOf picks q's page of list (newest first), the rows the files' text found (hits) kept too.
-func pageOf(list []*store.Meta, q listQuery, hits map[string]textHit) listPage {
+func pageOf(s *store.Store, list []*store.Meta, q listQuery, hits map[string]textHit) listPage {
 	p := listPage{Rows: []listRow{}, Facets: facetsOf(list, q)}
 	var last *store.Meta
 	for _, m := range list {
@@ -219,7 +219,7 @@ func pageOf(list []*store.Meta, q listQuery, hits map[string]textHit) listPage {
 			p.Next = listCursor(last)
 			continue
 		}
-		p.Rows = append(p.Rows, listRowOf(m))
+		p.Rows = append(p.Rows, listRowOf(s, m))
 		last = m
 		if hit {
 			if p.Hits == nil {
@@ -253,5 +253,5 @@ func (a *App) listPageFor(ctx context.Context, list []*store.Meta, q listQuery) 
 			return listPage{}, err
 		}
 	}
-	return pageOf(list, q, hits), nil
+	return pageOf(a.Store, list, q, hits), nil
 }

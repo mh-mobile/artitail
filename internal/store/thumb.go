@@ -105,8 +105,8 @@ func (s *Store) Frame(ctx context.Context, id string, ver VersionInfo, sec float
 }
 
 // Thumb returns the path of a 176px square JPEG of what the list shows for version v (lead in
-// internal/server/ui/js): its lead image (LeadImage: the entry, else the first by order), else its video entry,
-// else its HTML entry as drawn (pageThumb). Made on first use (ffmpeg for a video); versions never change after
+// internal/server/ui/js): its lead image (LeadImage: the entry, else the first by order; a board's, the first it
+// shows), else its video entry, else its HTML entry as drawn (pageThumb). Made on first use (ffmpeg for a video); versions never change after
 // publish, so the file is valid forever. ErrNotFound if v is missing, it has none, the image is of a kind Go
 // can't read (WebP, HEIC, SVG…: the list shows the file itself), or ffmpeg or qlmanage is unavailable.
 func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
@@ -131,13 +131,17 @@ func (s *Store) Thumb(ctx context.Context, id string, v int) (string, error) {
 		}, "")
 	}
 	ext := func(f string) string { return strings.ToLower(path.Ext(f)) }
-	pic := LeadImage(ver.Entry, ver.Files)
+	pic := s.LeadImage(id, ver)
 	demux := VideoDemux(ver.Entry)
 	page := pic < 0 && demux == "" && (ext(ver.Entry) == ".html" || ext(ver.Entry) == ".htm")
 	if pic >= 0 && !thumbImage[ext(ver.Files[pic])] || pic < 0 && demux == "" && !page {
 		return "", ErrNotFound
 	}
-	return s.cached(ctx, id, v, fmt.Sprintf(thumbFile, v), fmt.Sprintf(thumbFailed, v), func(ctx context.Context) ([]byte, error) {
+	file, failed := thumbFile, thumbFailed
+	if IsBoard(ver.Entry) {
+		file, failed = boardThumbFile, boardThumbFailed
+	}
+	return s.cached(ctx, id, v, fmt.Sprintf(file, v), fmt.Sprintf(failed, v), func(ctx context.Context) ([]byte, error) {
 		if pic >= 0 {
 			return imageThumb(filepath.Join(dir, filepath.FromSlash(ver.Files[pic])))
 		} else if page {
@@ -269,7 +273,10 @@ func (s *Store) cached(ctx context.Context, id string, v int, out, failed string
 // photo it shows, and sweep removes the old ones: thumb-v<N> (0.29: a photo leads before a video) can be of the
 // video, thumb2-v<N> (0.35: the entry or first photo by order, LeadImage) of image-2. The page asks with k=3
 // (internal/server/ui/js), so browsers don't show their old copies either.
+// A board's are named apart: a thumb3 of one, made before it led with the first picture it shows, may be of a file
+// it doesn't.
 const thumbFile, thumbFailed = "thumb3-v%d.jpg", "thumb3-v%d.failed"
+const boardThumbFile, boardThumbFailed = "thumb3b-v%d.jpg", "thumb3b-v%d.failed"
 
 // The image files the list may lead with (kind() in internal/server/ui/js): true for those Go reads for a
 // thumbnail
@@ -580,12 +587,25 @@ func jpegOrientation(b []byte) int {
 	return 1
 }
 
-// LeadImage is the image a version's row and thumbnail lead with: its entry if that is one (the photo the
-// viewer opens on), else the first. -1: none.
-func LeadImage(entry string, files []string) int {
+// LeadImage is the index in v.Files of the image version v of artifact id leads with, in its row and thumbnail: its
+// entry if that is one (the photo the viewer opens on), else the first; a board's, the first picture it shows (in
+// its nodes' order), not one of its files it doesn't. -1: none.
+func (s *Store) LeadImage(id string, v VersionInfo) int {
 	isImage := func(f string) bool { _, ok := thumbImage[strings.ToLower(path.Ext(f))]; return ok }
-	if i := slices.Index(files, entry); i >= 0 && isImage(entry) {
+	if IsBoard(v.Entry) {
+		if !slices.ContainsFunc(v.Files, isImage) { // nothing to read it for
+			return -1
+		}
+		shows, _ := checkBoard(filepath.Join(s.dir, id, fmt.Sprintf("v%d", v.Version), filepath.FromSlash(v.Entry)))
+		for _, f := range shows {
+			if i := slices.IndexFunc(v.Files, func(g string) bool { return FoldName(g) == FoldName(f) }); i >= 0 && isImage(v.Files[i]) {
+				return i
+			}
+		}
+		return -1
+	}
+	if i := slices.Index(v.Files, v.Entry); i >= 0 && isImage(v.Entry) {
 		return i
 	}
-	return slices.IndexFunc(files, isImage)
+	return slices.IndexFunc(v.Files, isImage)
 }

@@ -541,9 +541,9 @@ func (s *Store) sweep() {
 // versionOf is the version a name in an artifact's folder belongs to, exactly as the store writes it: v<N> (its
 // files) or its thumbnail; old: a thumbnail of a kind no longer used. 0 for any other name.
 func versionOf(name string) (n int, old bool) {
-	for i, f := range []string{"v%d", thumbFile, thumbFailed, coverDir, "thumb2-v%d.jpg", "thumb2-v%d.failed", "thumb-v%d.jpg", "thumb-v%d.failed"} {
+	for i, f := range []string{"v%d", thumbFile, thumbFailed, boardThumbFile, boardThumbFailed, coverDir, "thumb2-v%d.jpg", "thumb2-v%d.failed", "thumb-v%d.jpg", "thumb-v%d.failed"} {
 		if _, err := fmt.Sscanf(name, f, &n); err == nil && n > 0 && fmt.Sprintf(f, n) == name {
-			return n, i >= 4
+			return n, i >= 6
 		}
 	}
 	return 0, false
@@ -1295,7 +1295,7 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 		return nil, err
 	}
 	dir := filepath.Join(s.dir, id)
-	for _, f := range []string{fmt.Sprintf(thumbFile, v), fmt.Sprintf(thumbFailed, v)} {
+	for _, f := range []string{fmt.Sprintf(thumbFile, v), fmt.Sprintf(thumbFailed, v), fmt.Sprintf(boardThumbFile, v), fmt.Sprintf(boardThumbFailed, v)} {
 		os.Remove(filepath.Join(dir, f))
 	}
 	os.RemoveAll(filepath.Join(dir, fmt.Sprintf(coverDir, v)))

@@ -193,3 +193,42 @@ func TestOldThumbNotServed(t *testing.T) {
 		}
 	}
 }
+
+// A board's row and thumbnail lead with the first picture it shows (in its nodes' order: a file, then a group's
+// background), not its first image by path; one that shows none has none, whatever images are with it.
+func TestBoardLead(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	pic := func(c color.Color) string {
+		img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+		for i := range 64 {
+			img.Set(i%8, i/8, c)
+		}
+		var b bytes.Buffer
+		png.Encode(&b, img)
+		return b.String()
+	}
+	node := func(id, kind, more string) string {
+		return `{"id":"` + id + `","type":"` + kind + `","x":0,"y":0,"width":10,"height":10,` + more + `}`
+	}
+	red, blue := color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}
+	m := publish(t, app, "", map[string]string{"b.canvas": `{"nodes":[` + node("t", "text", `"text":"x"`) + "," + node("f", "file", `"file":"Z.png"`) + "," +
+		node("g", "group", `"background":"y.png"`) + `]}`, "a.png": pic(blue), "y.png": pic(blue), "z.png": pic(red)})
+	if img := listRowOf(a.Store, m).Image; m.Entry != "b.canvas" || img != "z.png" {
+		t.Errorf("%s leads with %q", m.Entry, img)
+	}
+	p, err := a.Store.Thumb(context.Background(), m.ID, 1)
+	f, _ := os.Open(p)
+	if err != nil || f == nil {
+		t.Fatalf("no thumbnail: %v", err)
+	}
+	defer f.Close()
+	if img, err := jpeg.Decode(f); err != nil || filepath.Base(p) != "thumb3b-v1.jpg" {
+		t.Errorf("%s: %v", p, err)
+	} else if r, _, b, _ := img.At(88, 88).RGBA(); r>>8 < 200 || b>>8 > 60 {
+		t.Errorf("not of the picture shown: %v", img.At(88, 88))
+	}
+	m = publish(t, app, "", map[string]string{"b.canvas": `{"nodes":[` + node("t", "text", `"text":"x"`) + `]}`, "a.png": pic(blue)})
+	if _, err := a.Store.Thumb(context.Background(), m.ID, 1); listRowOf(a.Store, m).Image != "" || err == nil {
+		t.Errorf("a board showing no picture: %q, %v", listRowOf(a.Store, m).Image, err)
+	}
+}
