@@ -144,6 +144,34 @@ import UIKit
     #expect(UploadTarget.new(title: "T", tags: ["a", "b"], project: "").fields.map { "\($0.0)=\($0.1)" } == ["title=T", "tags=a,b", "project="])
 }
 
+/// A photo goes without where it was taken (a share link would hand it on), upright still and as it was otherwise; one
+/// that says nowhere goes as it is
+@Test func photosGoWithoutTheirPlace() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let image = try #require(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 30)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 40, height: 30)) }.cgImage)
+    let jpg = dir.appending(path: "a"), png = dir.appending(path: "b"), out = dir.appending(path: "body")
+    let dst = try #require(CGImageDestinationCreateWithURL(jpg as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+    let gps: [CFString: Any] = [kCGImagePropertyGPSLatitude: 35.68, kCGImagePropertyGPSLatitudeRef: "N", kCGImagePropertyGPSLongitude: 139.76, kCGImagePropertyGPSLongitudeRef: "E"]
+    CGImageDestinationAddImage(dst, image, [kCGImagePropertyOrientation: 6, kCGImagePropertyGPSDictionary: gps] as CFDictionary)
+    #expect(CGImageDestinationFinalize(dst))
+    try #require(UIImage(cgImage: image).pngData()).write(to: png)
+    let b = try writeMultipart(fields: [], files: [UploadFile(url: jpg, name: "IMG_1.JPG"), UploadFile(url: png, name: "b.png")], to: out)
+    let body = try Data(contentsOf: out)
+    func part(_ name: String) throws -> Data {
+        let start = try #require(body.range(of: Data("filename=\"\(name)\"\r\nContent-Type: application/octet-stream\r\n\r\n".utf8))).upperBound
+        return body[start..<(try #require(body.range(of: Data("\r\n--\(b)".utf8), in: start..<body.endIndex)).lowerBound)]
+    }
+    let src = try #require(CGImageSourceCreateWithData(try part("IMG_1.JPG") as CFData, nil))
+    let props = try #require(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
+    #expect(props[kCGImagePropertyGPSDictionary] == nil && props[kCGImagePropertyOrientation] as? Int == 6 && props[kCGImagePropertyPixelWidth] as? Int == image.width)
+    let tags = CGImageSourceCopyMetadataAtIndex(src, 0, nil).flatMap { CGImageMetadataCopyTags($0) as? [CGImageMetadataTag] } ?? []
+    #expect(!tags.contains { (CGImageMetadataTagCopyName($0) as String?)?.hasPrefix("GPS") == true })
+    #expect(try part("b.png") == Data(contentsOf: png))
+    #expect(!FileManager.default.fileExists(atPath: out.appendingPathExtension("photo").path(percentEncoded: false)))
+}
+
 /// The answer's lines: text, then done or why
 @Test func askEvents() {
     #expect(AskEvent(line: #"{"t":"こん"}"#) == .text("こん"))

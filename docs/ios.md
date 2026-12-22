@@ -61,7 +61,7 @@ The app draws boards (`.canvas`) itself and edits the latest version. Most of th
 From other apps, the share sheet's **ArtiTail** adds what's shared (photos and videos, files from Files, HTML, SVG or Markdown text) as a new artifact: check its title and tap **Add**.
 
 - A link alone (what a chat app's share button sends) can't be added: there is nothing behind it to fetch.
-- A HEIC or HEIF photo is converted to JPEG. Other photos (PNG, GIF, JPEG) and videos go as they are, so a video from Photos is often HEVC. A big video is sent while the sheet stays open: closing it stops the upload.
+- A HEIC or HEIF photo is converted to JPEG. Other photos (PNG, GIF, JPEG) and videos go as they are, so a video from Photos is often HEVC. A photo goes without where it was taken (its GPS data, which a share link would hand on), as it does from the app: the rest of its metadata, such as its orientation, stays. A video keeps its location. A big video is sent while the sheet stays open: closing it stops the upload.
 - The extension reads the address the app saved, from a keychain group the two share (the team's development profile covers it: no App Group or App ID to make).
 
 ## Widget

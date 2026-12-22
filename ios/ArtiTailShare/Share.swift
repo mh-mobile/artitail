@@ -121,7 +121,7 @@ private enum Item {
             _ = p.loadFileRepresentation(for: type, openInPlace: false) { url, _, error in
                 guard let url else { return c.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
                 // A photo as JPEG, as the app's picker sends it (any browser shows it; the server makes its thumbnail),
-                // its metadata kept (the orientation turns it upright)
+                // its metadata kept (the orientation turns it upright) but where it was taken (withoutPlace, as it is sent)
                 c.resume(with: Result { try heic ? jpeg(url, to: to) : FileManager.default.copyItem(at: url, to: to); return url.lastPathComponent })
             }
         }

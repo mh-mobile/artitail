@@ -3542,6 +3542,16 @@
         }
       }
     },
+    "%@ から撮影場所を消せませんでした": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't take out where %@ was taken"
+          }
+        }
+      }
+    },
     "このコメントを削除しますか？": {
       "localizations": {
         "en": {

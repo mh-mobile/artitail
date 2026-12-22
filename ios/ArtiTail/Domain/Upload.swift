@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
 /// A file to send: where it is on the phone, and the name it gets in the artifact.
@@ -118,6 +119,28 @@ func defaultTitle(_ files: [UploadFile], pasted: String = "") -> String {
     !pasted.isEmpty ? pasted : files.count == 1 ? (files[0].name as NSString).deletingPathExtension : ""
 }
 
+/// An image that says where it was taken (GPS: a share link would hand it on) written to `to` without it, its pixels
+/// and the rest of its metadata as they were (the orientation turns it upright); false: it says nowhere, or it isn't
+/// an image, and goes as it is. One whose place can't be taken out isn't sent. ponytail: videos keep theirs
+func withoutPlace(_ f: UploadFile, to: URL) throws -> Bool {
+    guard UTType(filenameExtension: (f.name as NSString).pathExtension)?.conforms(to: .image) == true,
+          let src = CGImageSourceCreateWithURL(f.url as CFURL, nil), let type = CGImageSourceGetType(src) else { return false }
+    let n = CGImageSourceGetCount(src)
+    let placed = (0..<n).contains { i in
+        (CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any])?[kCGImagePropertyGPSDictionary] != nil
+            || CGImageSourceCopyMetadataAtIndex(src, i, nil).flatMap { CGImageMetadataCopyTags($0) as? [CGImageMetadataTag] }?
+                .contains { CGImageMetadataTagCopyName($0).map { ($0 as String).hasPrefix("GPS") } == true } == true
+    }
+    guard placed else { return false }
+    var keep: [CFString: Any] = [kCGImageMetadataShouldExcludeGPS: true] // and with no metadata given, none is kept
+    keep[kCGImageDestinationMetadata] = CGImageSourceCopyMetadataAtIndex(src, 0, nil)
+    guard let dst = CGImageDestinationCreateWithURL(to as CFURL, type, n, nil),
+          CGImageDestinationCopyImageSource(dst, src, keep as CFDictionary, nil) else {
+        throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: String(localized: "\(f.name) から撮影場所を消せませんでした")])
+    }
+    return true
+}
+
 /// The request's body as a file (a long video never sits in memory): the fields, then each file part.
 /// Returns the boundary for the Content-Type.
 func writeMultipart(fields: [(String, String)], files: [UploadFile], to out: URL) throws -> String {
@@ -136,7 +159,9 @@ func writeMultipart(fields: [(String, String)], files: [UploadFile], to out: URL
     }
     for f in files {
         try put("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(quoted(f.name))\"\r\nContent-Type: application/octet-stream\r\n\r\n")
-        let r = try FileHandle(forReadingFrom: f.url)
+        let bare = out.appendingPathExtension("photo")
+        defer { try? FileManager.default.removeItem(at: bare) }
+        let r = try FileHandle(forReadingFrom: try withoutPlace(f, to: bare) ? bare : f.url)
         defer { try? r.close() }
         while let chunk = try r.read(upToCount: 1 << 20), !chunk.isEmpty { try h.write(contentsOf: chunk) }
         try put("\r\n")
