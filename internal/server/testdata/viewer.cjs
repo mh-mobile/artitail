@@ -1,4 +1,4 @@
-// The viewer's parts that need no page (03-viewer.js, 15-ink.js): which version stays on the screen, where a selection's buttons go.
+// The viewer's parts that need no page (03-viewer.js, 15-ink.js, 02-list.js): which version stays on the screen, where a selection's buttons go.
 const assert = require('assert'), fs = require('fs'), vm = require('vm');
 const src = f => fs.readFileSync('ui/js/' + f, 'utf8'), fn = (f, name) => src(f).match(new RegExp('^function ' + name + '\\([\\s\\S]*?\\n}', 'm'))[0];
 let media = null;
@@ -24,4 +24,12 @@ assert.equal(at(233, 300, 340).y, 246, 'above it');
 assert.equal(at(233, 70, 110).y, 118, 'near the top: below it, not under 変更を捨てる');
 at(20, 300, 340); at(450, 300, 340); // at the edges
 at(233, -300, 2000); at(233, -300, -100); at(233, 900, 990); // larger than the stage, or out of it
-console.log('Viewer: a version playing kept, a selection\'s buttons in sight passed.');
+
+// A page left open across an upgrade: a version of the server other than the first it heard offers a reload, not in
+// the app's web view (02-list.js)
+const nv = { hidden: true }, cls = new Set(), lx = vm.createContext({ $: () => nv, document: { body: { classList: { contains: c => cls.has(c) } } } });
+vm.runInContext(src('02-list.js').match(/^let pageVer[^]*?^}$/m)[0], lx);
+const said = v => { lx.newVersion(v); return !nv.hidden; };
+assert.deepEqual(['', 'v1.0', 'v1.0', '', 'v1.1', 'v1.0'].map(said), [false, false, false, false, true, false], 'the first, none, another, the first again');
+cls.add('embed'); assert.equal(said('v1.1'), false, 'the app reloads its own');
+console.log('Viewer: a version playing kept, a selection\'s buttons in sight, a new version said passed.');

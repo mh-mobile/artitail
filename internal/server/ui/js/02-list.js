@@ -137,7 +137,7 @@ async function load(fresh) {
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
     filesURL = j.files_url; all = j.artifacts.map(readHere); next = j.next || ""; total = j.total; facets = j.facets;
     hits = new Map(Object.entries(j.hits || {})); hitQ = folded(q);
-    loaded = true; $("#ver-app").textContent = j.version || "";
+    loaded = true; $("#ver-app").textContent = j.version || ""; newVersion(j.version);
     kindColors = j.colors || {}; paintKinds();
     if (all.some(x => x.id === gone)) gone = ""; // back (a backup read in): it opens again
     for (const k of failedLeads) leads.delete(k); // thumbnails that failed get another try
@@ -174,6 +174,14 @@ const ends = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)
 // While the banner shows, the list is read again every 5 s and when the device says it is online, until that works:
 // the 30 s refresh runs only with an artifact open, and coming back to the app reads it only once
 let retry = 0;
+// A page left open across an upgrade runs the old script: the server's version as the page first heard it, and
+// another since offers a reload (not in the app's web view, which the app loads again itself)
+let pageVer = "";
+function newVersion(v) {
+  pageVer ||= v || "";
+  $("#newver").hidden = !v || v === pageVer || document.body.classList.contains("embed");
+}
+$("#newver button").addEventListener("click", () => location.reload());
 function offline(on) {
   $("#offline").hidden = !on;
   clearTimeout(retry);
