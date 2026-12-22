@@ -204,13 +204,14 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   // version it made (a key is replayed before base_version is checked), so it is one's own, not another's
   {
     const kinds=ctx.kind,urls=ctx.fileURL,said=[];ctx.kind=()=>'ボード';ctx.alert=m=>said.push(m);ctx.confirm=()=>true;ctx.fileURL=(id,v)=>'/f/'+v;ctx.fetchOne=()=>{};ctx.show=()=>{};ctx.aiSt={owner:true};
-    let there=[],posts=[],made=new Map(),patched=[],lost=false,late=null,bad=false,gone=false;
+    let there=[],posts=[],made=new Map(),patched=[],lost=false,late=null,bad=false,gone=false,cut=false;
     const m=()=>({id:'test',version:there.length,versions:there.map((x,i)=>({version:i+1,entry:'b.canvas',files:['b.canvas']})),comments:[{id:'c',done_in:2}]});
     ctx.fetch=async(u,o={})=>{
       if(o.method==='PATCH'){patched.push(u);return {ok:true,json:async()=>({artifact:m()})};}
       if(o.method==='POST'){
         const key=o.headers['Idempotency-Key'],base=+o.body.get('base_version'),b=await o.body.get('file').text(),over=o.body.get('over'),sum=JSON.stringify([base,b,over,o.body.getAll('file').map(f=>f.name)]);
         posts.push({key,base,over,busy:run('bd.busy')});
+        if(cut){cut=false;return {ok:false,status:408,text:async()=>'stopped'};}
         if(late===true){late={key,b,sum};throw Error('offline');} // not there yet: it comes as it is sent again
         if(late){there.push(late.b);made.set(late.key,{sum:late.sum,v:there.length});late=null;}
         const was=made.get(key);
@@ -244,6 +245,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
     ctx.aiSt=null;there=[JSON.stringify(original),JSON.stringify(original)];posts=[];setup();run('bdEdit(b => b.nodes[0].text="over")');await run('bdSave(2)');assert.deepEqual(posts.map(p=>p.over),['1'],'who it is not known yet: sent (a refusal is said)');ctx.aiSt={owner:true};
     begin();lost=false;there.push(there[0]);await run('bdSave()');assert.equal(ctx.conflicts,1);assert.equal(rec(),null,'refused at once: nothing to send again');assert.equal(posts[0].over,null,'on its own base: no over');
     begin();lost=false;bad=true;await run('bdSave()');await run('bdSave()');assert.ok(one(),'an error on the way: it may be there, and is');assert.equal(there.length,2);assert.equal(run('bd.saved'),2);
+    begin();await run('bdSave()');cut=true;await run('bdSave()');assert.ok(rec(),'sent again, its body cut short on the way (408): not answered, kept');await run('bdSave()');assert.ok(one());assert.equal(there.length,2);assert.equal(run('bd.saved'),2);
     begin();lost=false;late=true;await run('bdSave()');assert.equal(there.length,1);await run('bdSave()');assert.equal(there.length,2);assert.equal(ctx.conflicts,0,'the one before came only as it was sent again: mine');assert.equal(posts.length,2);assert.ok(one());assert.equal(run('bd.draft'),null);assert.equal(kept(),null);
     // The version it made deleted since (410), or the key taken for another body (400): said, the draft kept as a draft
     begin();await run('bdSave()');gone=true;await run('bdSave()');gone=false;assert.equal(said.at(-1),'保存できませんでした：deleted since');assert.equal(kept().board.nodes[0].text,'mine');assert.equal(rec(),null);
@@ -1012,12 +1014,13 @@ async function inkTests() {
   // merged into a second); drawn on since, that goes on from it. Overwritten only when said: then over, the comments
   // done in the versions written over open again in the same write
   {
-    let there, made = new Map(), posts = [], lost = false, asked = 0;
+    let there, made = new Map(), posts = [], lost = false, asked = 0, cut = false;
     const A = () => ({id:'w', version:there.length, versions:there.map((_, i) => ({version:i + 1, entry:'wb.ink'}))});
     ctx.fetch = async (u, o = {}) => {
       if (o.method === 'POST') {
         const key = o.headers['Idempotency-Key'], base = +o.body.get('base_version'), b = await o.body.get('file').text(), over = o.body.get('over'), sum = JSON.stringify([base, b, over]), was = made.get(key);
         posts.push({key, base, over});
+        if (cut) { cut = false; return {ok:false, status:408, text:async () => 'stopped'}; }
         if (was) return was.sum === sum ? {ok:true, status:200, json:async () => ({artifact:A(), version:was.v})} : {ok:false, status:400, text:async () => 'reused'};
         if (base !== there.length) return {ok:false, status:409, text:async () => 'behind'};
         there.push(b); made.set(key, {sum, v:there.length});
@@ -1047,6 +1050,9 @@ async function inkTests() {
     begin(); {const net = ctx.fetch; ctx.fetch = async (u, o) => { const r = await net(u, o); if (o?.method === 'POST') { ctx.fetch = net; return {...r, json:async () => { throw Error('cut off'); }}; } return r; };
       await assert.rejects(save(2, [S('a'), S('n')]), /cut off/);} assert.ok(saved.has('artitail.ink.w.save'), 'kept to send again');
     await save(2, [S('a'), S('n')]); assert.equal(there.length, 3, 'one version'); assert.equal(new Set(posts.map(p => p.key)).size, 1);
+    // Sent again, its body cut short on the way (408): not answered, kept
+    begin(); lost = true; await assert.rejects(save(2, [S('a'), S('n')])); cut = true; await assert.rejects(save(2, [S('a'), S('n')]), /stopped/); assert.ok(saved.has('artitail.ink.w.save'), 'kept');
+    await save(2, [S('a'), S('n')]); assert.equal(there.length, 3); assert.equal(new Set(posts.map(p => p.key)).size, 1);
     // Saved, the answer lost, another's after it, and drawn on since: mine is in the latest, merged with as it was sent; nothing asked
     begin(); lost = true; await assert.rejects(save(2, [S('a'), S('n')])); there.push(T([S('a'), S('n'), S('t')]));
     const after = await save(2, [S('a'), S('n'), S('o')]); assert.equal(asked, 0); same(ids(after.strokes), ['a', 'n', 't', 'o']); assert.equal(after.version, 5);

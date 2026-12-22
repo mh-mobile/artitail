@@ -273,7 +273,7 @@ var uploadIdle = 2 * time.Minute
 const uploadMinRate = 1 << 10
 
 // idleBody drops an upload that stops sending, or sends less than uploadMinRate (it would hold its half-written
-// files, and one of the few slots).
+// files, and one of the few slots). stalled: that, or it was cut short (408: not answered, a retry's to tell)
 type idleBody struct {
 	r       io.ReadCloser
 	rc      *http.ResponseController
@@ -296,7 +296,7 @@ func (b *idleBody) Read(p []byte) (int, error) {
 	b.rc.SetReadDeadline(now.Add(uploadIdle))
 	n, err := b.r.Read(p)
 	b.got += int64(n)
-	if errors.Is(err, os.ErrDeadlineExceeded) {
+	if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF) {
 		b.stalled = true
 	}
 	return n, err
@@ -373,7 +373,10 @@ func decodeBodyOf(w http.ResponseWriter, r *http.Request, v any, max int64, wait
 	var raw json.RawMessage
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, max))
 	err := readBy(w, wait, func() error { return dec.Decode(&raw) })
-	if err != nil {
+	if errors.Is(err, os.ErrDeadlineExceeded) { // not all came (408): not refused, the page sends it again as it was
+		http.Error(w, "the request stopped sending", http.StatusRequestTimeout)
+		return false
+	} else if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return false
 	}

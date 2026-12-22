@@ -92,8 +92,9 @@ func TestBotsTakeTurns(t *testing.T) {
 	}
 }
 
-// A small body (JSON, an MCP call) that stops coming is dropped after bodyWait; once read, the deadline is
-// lifted (by net/http, readBy), so a handler that works on (Ask) keeps its request.
+// A small body (JSON, an MCP call) that stops coming is dropped after bodyWait, answered 408 (not refused: the page sends
+// a comment again with its id); once read, the deadline is lifted (by net/http, readBy), so a handler that works on
+// (Ask) keeps its request.
 func TestBodyWait(t *testing.T) {
 	defer func(d, m time.Duration) { bodyWait, mcpBodyWait = d, m }(bodyWait, mcpBodyWait)
 	bodyWait, mcpBodyWait = 200*time.Millisecond, 200*time.Millisecond
@@ -110,7 +111,7 @@ func TestBodyWait(t *testing.T) {
 		c.SetReadDeadline(time.Now().Add(5 * time.Second))
 		start := time.Now()
 		line, _ := bufio.NewReader(c).ReadString('\n')
-		if d := time.Since(start); d > 3*time.Second || line == "" {
+		if d := time.Since(start); d > 3*time.Second || !strings.Contains(line, " 408 ") {
 			t.Errorf("%s: a stalled body held on for %v (%q)", path, d, line)
 		}
 		c.Close()

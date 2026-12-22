@@ -264,7 +264,7 @@ async function cmAdd() {
     }
     let sent = there || await send(drafted(id, "#cm-id") || bdNewID().slice(0, 8));
     if (sent === 409) sent = await send(bdNewID().slice(0, 8)); // that one was made, and this was changed since: sent as another
-    if (sent !== null && !(sent >= 500)) draft(id, "#cm-id", ""); // made, or refused: nothing to send again
+    if (sent !== null && !(sent >= 500) && sent !== 408) draft(id, "#cm-id", ""); // made, or refused: nothing to send again (408: its body cut short, not refused)
     if (sent === true) {
       if (there && cur?.id === id) $("#ai-st").textContent = "";
       if (pics.length) cmPicsSet(id, (cmPics.get(id) || []).filter(p => !pics.includes(p))); // one added meanwhile stays; none sent: another tab's are let be

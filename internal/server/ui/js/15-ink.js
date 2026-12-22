@@ -576,7 +576,7 @@ async function inkSave(id, name, from, mine) {
     for (const [k, x] of [["id", id], ["entry", name], ["keep_files", "true"], ["base_version", String(rec.base)], ...rec.over ? [["over", String(rec.over)]] : []]) fd.append(k, x);
     fd.append("file", new Blob([rec.text], { type: "application/json" }), name);
     const r = await fetch("/api/artifacts", { method: "POST", headers: { "Idempotency-Key": rec.key }, body: fd }), j = r.ok ? await r.json() : null; // cut off: sent again
-    if (r.status < 500 && inkKept(rk)?.key === rec.key) inkStore(rk, null); // answered: kept no more
+    if (r.status < 500 && r.status !== 408 && inkKept(rk)?.key === rec.key) inkStore(rk, null); // answered: kept no more (408: its body cut short, not)
     if (j) return { artifact: j.artifact, version: j.version, strokes: inkRead(rec.text) };
     if (r.status === 409) return null;
     throw new Error((await r.text()).trim() || r.status);

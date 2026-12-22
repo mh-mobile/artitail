@@ -142,7 +142,7 @@ function send() {
     const ok = x.status >= 200 && x.status < 300, why = !ok && (p && x.status === 409 ? t("ほかの版が先に保存されたので、置いていません。最新の版でもう一度置いてください。") : t("追加できませんでした：") + (x.responseText.trim() || x.status));
     if (x.closed) return void (ok && bdPutUnchanged(art, p) ? bdPutDone(art, JSON.parse(x.responseText), p) : (fetchOne(art), why && alert(why))); // refused once closed: said
     if (p && x.status === 409) fetchOne(art);
-    if (!ok) return failed(why, x.status >= 500);
+    if (!ok) return failed(why, x.status >= 500 || x.status === 408); // 408: its body cut short on the way, not answered
     xhr = null; if (!upBack?.keep) upBack = null; // keep: a text not added with it
     $("#up").close();
     const j = JSON.parse(x.responseText), m = j.artifact;

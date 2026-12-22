@@ -1050,12 +1050,13 @@ async function bdBody(art, rec, again) {
 }
 // rec sent (fd: as built; none: built again, a retry): true, the version it made settles the draft; false (409), it never
 // was made; null, another send of it was answered first. Refused otherwise (410: what it made was deleted since), what to
-// say is thrown. Answered (below 500), it is kept no more; no answer, or the server's error (5xx): kept, to send again
+// say is thrown. Answered (below 500), it is kept no more; no answer (408 too: its body cut short on the way), or the
+// server's error (5xx): kept, to send again
 async function bdSend(art, rec, fd) {
   const r = await fetch("/api/artifacts", { method: "POST", headers: { "Idempotency-Key": rec.key }, body: fd || await bdBody(art, rec, true) });
   const j = r.ok ? await r.json() : null;
   if (bdRec(art)?.key !== rec.key) return j && put(j.artifact), null;
-  if (r.status < 500) inkStore(bdRecKey(art), null);
+  if (r.status < 500 && r.status !== 408) inkStore(bdRecKey(art), null);
   if (j) return bdSaved(art, rec, j.artifact, j.version), true;
   if (r.status === 409) return false;
   throw new Error((await r.text()).trim() || r.status);

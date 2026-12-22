@@ -131,6 +131,7 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  assert.equal((await send(made)).id,first.id,'sent again: the same id');assert.equal($('#cm-q').value,'');assert.equal(evalJS('drafted("k","#cm-id")'),'','answered: let go');
  type('#cm-q','直して');const two=await send(lost);type('#cm-q','');type('#cm-q','直して');assert.notEqual((await send(made)).id,two.id,'emptied, begun again: another comment');
  type('#cm-q','直して');await send({ok:false,status:502,text:async()=>'bad gateway'});const kept=evalJS('drafted("k","#cm-id")');assert.equal((await send(made)).id,kept,'an error on the way: kept');
+ type('#cm-q','直して');await send({ok:false,status:408,text:async()=>'stopped'});{const kept=evalJS('drafted("k","#cm-id")');assert.ok(kept);assert.equal((await send(made)).id,kept,'its body cut short on the way (408): kept');}
  // ponytail: v0.106's, sent with no id and not heard (#cm-tried: the comments there were then): found made, not sent again;
  // not there, sent; not known now, neither
  {const tried=JSON.stringify(['c1']),k='artitail.text.k#cm-tried',read=async a=>{pending.length=0;type('#cm-q','前の');store.set(k,tried);adding=evalJS('cmAdd()');await flush();const q=pending.pop();assert.match(q.url,/\/api\/artifacts\/k$/);q.resolve(a);await flush();await flush();};

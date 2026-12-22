@@ -120,6 +120,36 @@ func TestUploadBounds(t *testing.T) {
 	}
 }
 
+// A retry of a publish made, its body stopped or cut short on the way, is answered 408 (not heard), not refused: the
+// page and the app keep its key to send it again, and get the version it made
+func TestUploadRetryCutShort(t *testing.T) {
+	_, app, _ := newTestApp(t)
+	defer func(i time.Duration) { uploadIdle = i }(uploadIdle)
+	uploadIdle = 200 * time.Millisecond
+	body, ct := multipartBody(t, nil, map[string]string{"a.txt": "x"})
+	if rr := post(app, body, ct, "Idempotency-Key", "K", "Sec-Fetch-Site", "same-origin"); rr.Code != 200 {
+		t.Fatal(rr.Code, rr.Body)
+	}
+	srv := httptest.NewServer(app)
+	defer srv.Close()
+	for _, cut := range []bool{false, true} {
+		c, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprint(c, "POST /api/artifacts HTTP/1.1\r\nHost: example.com\r\nSec-Fetch-Site: same-origin\r\nIdempotency-Key: K\r\nContent-Type: multipart/form-data; boundary=B\r\nContent-Length: 100000\r\n\r\n"+
+			"--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\nhalf")
+		if cut {
+			c.(*net.TCPConn).CloseWrite()
+		}
+		c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if line, _ := bufio.NewReader(c).ReadString('\n'); !strings.Contains(line, " 408 ") {
+			t.Errorf("cut short %v: %q", cut, line)
+		}
+		c.Close()
+	}
+}
+
 // An upload that fails on the disk doesn't tell the client where the data folder is
 func TestUploadErrorNamesNoPath(t *testing.T) {
 	a, app, _ := newTestApp(t)
