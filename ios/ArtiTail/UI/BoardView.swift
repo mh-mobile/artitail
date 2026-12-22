@@ -814,6 +814,7 @@ struct BoardView: View {
     private func came(_ c: (version: Int, sent: BoardDraft)) {
         for f in c.sent.files.keys { pics[f] = nil } // in the version now
         if (stored?.base ?? 0) < c.version { stored = BoardDraft(base: c.version, name: c.sent.name, board: c.sent.board) }
+        if draft == nil { past = []; next = [] } // what was undone before is of the version before: not done again over this one
         saved = c.version
         error = nil // the save said to have failed is this one
         feel = Feel(.success)
