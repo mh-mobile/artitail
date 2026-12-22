@@ -27,6 +27,8 @@ function playing(a) {
   const m = player(), [id, v] = shown.split("/");
   return m && id === a.id && +v < a.version && a.versions.some(x => x.version === +v) && (!m.paused || m.currentTime > 1) && !m.ended ? +v : 0;
 }
+// The version of a drawn on the screen now (a board's: as read, a newer one maybe on its way), else 0
+const onScreen = a => { const [id, v] = shown.split("/"); return id !== a.id ? 0 : v === "board" ? bd?.art === a.id && bd.v || 0 : +v || 0; };
 let wentTo = ""; // the address show() last ran at
 const shownV = a => parseHash().v || playing(a) || bdHome(a); // the version of a on the screen
 // The latest, when one before it plays on

@@ -308,6 +308,8 @@ const EN = {
   "再試行": "Retry",
   "新しいバージョンがあります": "A new version is out",
   "再読み込み": "Reload",
+  "別のタブでこの下書きが変わりました。このタブでは編集できません。": "This draft was changed in another tab. It can't be edited in this one.",
+  "送っている途中です。やめますか？": "It is still being sent. Stop it?",
   "ドロップして追加": "Drop to add",
   "閉じる（答えも止める）": "Close (stops the answer too)",
   "この Mac の Claude Code が、見ている版について答えます。版のテキストファイル（画面に出ていないものも）とタイトル・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。": "Claude Code on this Mac answers about the version shown. Claude gets the version's text files (also those not on screen), its title, description and tags, and for a video the frame at the time shown. What the artifact says can sway the answer.",

@@ -16,6 +16,22 @@ m(); assert.equal(playing({ id: 'b', version: 3, versions: [{ version: 2 }] }), 
 assert.equal(playing({ id: 'a', version: 3, versions: [{ version: 3 }] }), 0, 'v2 deleted');
 media = null; assert.equal(playing(a(3)), 0, 'no video or sound');
 
+// Done (完了, e), or all deleted, up to the version on the screen: one held as a newer came (playing, or played to its
+// end) doesn't take the newer, unseen one with it; opened by its address, or shown as the latest (bdHome), the latest
+const sx = vm.createContext({ shown: 'a/2', bd: null, hash: {}, parseHash: () => sx.hash, bdHome: a => a.home || a.version });
+vm.runInContext(src('03-viewer.js').match(/^const onScreen = .*$/m)[0] + src('13-comments.js').match(/^const upTo = .*$/m)[0] + ';globalThis.upTo = upTo', sx);
+assert.equal(sx.upTo(a(3)), 2, 'v2 on the screen as v3 came');
+sx.shown = 'a/3'; assert.equal(sx.upTo(a(3)), 3, 'the latest itself');
+sx.shown = 'a/2'; sx.hash = { v: 2 }; assert.equal(sx.upTo(a(3)), 3, 'opened by its address');
+sx.hash = {}; sx.shown = 'a/2/3'; assert.equal(sx.upTo({ ...a(3), home: 2 }), 3, 'a whiteboard\'s draft under a page: as the latest');
+sx.shown = 'a/board'; sx.bd = { art: 'a', v: 2 }; assert.equal(sx.upTo(a(3)), 2, 'a board: as read'); sx.bd.v = 3; assert.equal(sx.upTo(a(3)), 3);
+sx.shown = 'b/2'; assert.equal(sx.upTo(a(3)), 3, 'another\'s on the screen');
+// 削除 (all of it): refused by the server if one newer than that on the screen came
+const on = {}, any = () => new Proxy({}, { get: (t, k) => k in t ? t[k] : k === 'addEventListener' ? (e, f) => { on[e] = f; } : k === 'showModal' ? () => {} : undefined, set: (t, k, v) => (t[k] = v, true) });
+Object.assign(sx, { $: s => s === '#ver' ? { value: '2' } : any(), t: s => s, cur: a(3), shown: 'a/2', hash: {}, bd: null, rmHow() {} });
+vm.runInContext(src('06-versions.js').match(/^let rmTarget[^]*?^\}\);$/m)[0] + ';globalThis.rm = () => rmTarget', sx);
+on.click(); assert.equal(sx.rm().latest, 2, 'v2 on the screen as v3 came');
+
 // A folded phone's stage: 466 × 600, 58 of it under 保存 and the zoom, the tools from 530. The buttons are 220 × 46
 const R = { W: 466, over: 58, under: 530 }, w = 220, h = 46;
 const at = (x, top, bottom) => { const p = inkSelAt({ x, top, bottom }, w, h, R);

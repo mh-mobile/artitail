@@ -95,8 +95,7 @@ function seekTo(id, v, at) {
   location.hash = `${id}/v${v}`;
   setTimeout(go, 0); // show() runs on hashchange, before this
 }
-async function cmSend(method, path, body) {
-  const id = cur?.id;
+async function cmSend(method, path, body, id = cur?.id) { // id: the artifact's
   if (!id) return false;
   let r = null, a = null, why = "";
   try {
@@ -113,7 +112,7 @@ async function cmSend(method, path, body) {
   if (cur?.id === id) $("#ai-st").textContent = why;
   if (a) put(a);
   if (a || r?.ok || r?.status === 404) load();
-  return a ? true : r && !r.ok ? false : null; // null: no answer heard
+  return a ? true : r && !r.ok ? r.status : null; // refused: its status; null: no answer heard
 }
 // The node or line selected on the board shown, when it is in the version the comment goes on (one only in the draft
 // isn't there yet), unless its 指定をやめる was clicked (for that selection: another one, or none, ends it). ponytail: one only, and none on an older version (nothing is
@@ -135,13 +134,13 @@ function cmTo() {
   const v = +aiFor.split("/")[1], now = videoAt(), k = cmKept(), sel = cmSelected();
   if (sel && cmKey(sel) !== cmOff) return { v, on: sel };
   if (k.v && k.v !== v && cur?.versions?.some(x => x.version === k.v)) return k;
-  const on = cmOn() || !cmBoard() && k.v === v && k.on, at = k.v && k.v !== v ? now : k.at ?? now;
+  const on = cmOn() || !cmBoard() && k.v === v && k.on, at = k.v && k.v !== v || k.at === undefined ? now : k.at; // null: sent without one
   return { v, ...(at != null && { at }), ...(on && { on }) };
 }
 function cmAbout() {
   const id = idOf(aiFor), any = $("#cm-q").value || cmPics.get(id)?.length;
   draft(id, "#cm-on", any ? JSON.stringify(cmTo()) : "");
-  if (!any) draft(id, "#cm-tried", "");
+  if (!any) draft(id, "#cm-id", ""); // begun again: another comment
   cmOnShow();
 }
 function cmOn() {
@@ -235,20 +234,23 @@ for (const ev of ["dragenter", "dragleave", "dragover", "drop"]) $("#ai").addEve
   if (ev !== "dragleave") e.preventDefault();
   if (ev === "drop") cmPicAdd([...e.dataTransfer.files]);
 });
+// Sent, a comment has an id (#cm-id) till it is answered: sent again, it is the same comment, which the server makes
+// once; about what it was sent about (kept as begun at: #cm-on), unless that is changed
 async function cmAdd() {
   const text = $("#cm-q").value.trim(), key = aiFor, id = idOf(key), { v, at, on } = cmTo(), pics = cmPics.get(id) || [];
   if (!text && !pics.length || !v || $("#cm-go").disabled || aiLong()) return;
   $("#cm-go").disabled = true;
   if (pics.length) $("#ai-st").textContent = t("送っています…"); // a while, on a slow line
   try {
-    const there = !!drafted(id, "#cm-tried") && await cmThereAlready(id, text, pics.length);
-    if (there === null) return void ($("#ai-st").textContent = t("送れませんでした"));
-    if (cur?.id !== id) return; // another opened meanwhile: not sent to that one; still written on this one
-    if (!there) draft(id, "#cm-tried", JSON.stringify((cur?.comments || []).map(c => c.id)));
-    const sent = there || await cmSend("POST", "", { version: v, text, ...(at == null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) });
-    if (sent !== null) draft(id, "#cm-tried", ""); // sent, or refused: nothing to look for
-    if (sent) {
-      if (there) $("#ai-st").textContent = "";
+    draft(id, "#cm-on", JSON.stringify({ v, at: at ?? null, on }));
+    const send = cid => {
+      draft(id, "#cm-id", cid);
+      return cmSend("POST", "", { id: cid, version: v, text, ...(at == null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) }, id);
+    };
+    let sent = await send(drafted(id, "#cm-id") || bdNewID().slice(0, 8));
+    if (sent === 409) sent = await send(bdNewID().slice(0, 8)); // that one was made, and this was changed since: sent as another
+    if (sent !== null && !(sent >= 500)) draft(id, "#cm-id", ""); // made, or refused: nothing to send again
+    if (sent === true) {
       if (pics.length) cmPicsSet(id, (cmPics.get(id) || []).filter(p => !pics.includes(p))); // one added meanwhile stays; none sent: another tab's are let be
       cmPicsShow();
       if (idOf(aiFor) === id && $("#cm-q").value.trim() === text) $("#cm-q").value = "";
@@ -256,18 +258,6 @@ async function cmAdd() {
       cmOnShow();
     }
   } finally { $("#cm-go").disabled = false; }
-}
-// Sent before and no answer heard (#cm-tried: the comments there were then): whether it is there already, not to be sent
-// twice. null: can't tell now
-async function cmThereAlready(id, text, pics) {
-  const before = JSON.parse(drafted(id, "#cm-tried"));
-  const r = await fetch("/api/artifacts/" + encodeURIComponent(id), { cache: "no-store" }).catch(() => null);
-  if (r?.status === 404) return false; // deleted: sending says so
-  const a = r?.ok && (await r.json().catch(() => null))?.artifact;
-  if (!a) return null;
-  if (!(a.comments || []).some(c => !before.includes(c.id) && c.text === text && (c.images || 0) === pics)) return false;
-  put(a);
-  return true;
 }
 $("#cm-go").addEventListener("click", cmAdd);
 // On a phone Enter is a new line, as in the app (there is no Shift+Enter there): 付ける sends
@@ -307,8 +297,9 @@ $("#cm-stop").addEventListener("click", async () => {
   cmAgents();
 });
 
-// Done: off the owner's list (until a new version), or back on it. latest: the server refuses it if a newer version came (one is out that isn't shown yet, as another plays).
-const upTo = a => !parseHash().v && playing(a) || a.version;
+// Done: off the owner's list (until a new version), or back on it. latest: the server refuses it if a newer version came (one is out that isn't shown yet:
+// an older one is on the screen, playing or played to its end). Opened by its address, or shown as the latest (bdHome): the latest's
+const upTo = a => { const v = !parseHash().v && onScreen(a); return v && v !== bdHome(a) ? v : a.version; };
 $("#vdone").addEventListener("click", () => cur && setDoneOf(cur));
 async function setDoneOf(a, latest = upTo(a)) {
   const r = await fetch(`/api/artifacts/${encodeURIComponent(a.id)}/done`, { method: "PATCH", headers: { "Content-Type": "application/json" },
