@@ -13,7 +13,7 @@ LOG=$(mktemp -d)
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "not on main"; exit 1; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "uncommitted changes"; exit 1; }
 ! git rev-parse -q --verify "refs/tags/v$V" >/dev/null || { echo "v$V exists"; exit 1; }
-command -v gh >/dev/null || { echo "gh is missing: CI's run can't be read"; exit 1; }
+[ -n "$GATE_ONLY" ] || command -v gh >/dev/null || { echo "gh is missing: CI's run can't be read"; exit 1; }
 HEAD_SHA=$(git rev-parse HEAD) # what is tested, pushed and tagged: a commit made meanwhile isn't
 SRC=$(mktemp -d)
 git archive "$HEAD_SHA" | tar -x -C "$SRC"
@@ -28,7 +28,7 @@ git archive "$HEAD_SHA" | tar -x -C "$SRC"
     compgen -G "$P/chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium" >/dev/null ||
     { echo "Chromium is missing (npx playwright install chromium): the page's browser tests would fail"; exit 1; }
   # ARTITAIL_STRICT: a test that needs a program not installed (ffmpeg, node, qlmanage) fails here, not skipped
-  ARTITAIL_STRICT=1 go test -race -count=1 ./... > "$LOG/test.log" 2>&1 || { echo "tests failed: $LOG/test.log"; exit 1; }
+  ARTITAIL_STRICT=1 go test -race -count=1 -timeout 20m ./... > "$LOG/test.log" 2>&1 || { echo "tests failed: $LOG/test.log"; exit 1; }
   GOVULN=$(command -v govulncheck || echo "$(go env GOPATH)/bin/govulncheck")
   "$GOVULN" ./... > "$LOG/vuln.log" 2>&1 || { echo "govulncheck: $LOG/vuln.log"; exit 1; }
 )

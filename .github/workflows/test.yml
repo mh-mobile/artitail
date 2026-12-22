@@ -23,7 +23,7 @@ jobs:
       # here and the run stayed green. qlmanage is macOS's, node the image's
       - run: command -v ffmpeg || brew install ffmpeg
       - run: npx -y playwright@1.66.1 install --only-shell chromium
-      - run: go test -race ./...
+      - run: go test -race -timeout 20m ./... # internal/server takes 6 to 7 of go's 10 minutes there
         env:
           ARTITAIL_STRICT: 1 # a test that needs a program not installed fails, not skipped
       - run: go test ./internal/store -run '^$' -fuzz '^FuzzCleanPath$' -fuzztime 30s
