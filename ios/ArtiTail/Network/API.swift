@@ -322,12 +322,15 @@ struct API: Sendable {
         return c.url ?? u
     }
 
+    /// The build (project.yml: the commits it has), never empty
+    static let build = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "1"
+
     private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
     func request(_ method: String, _ url: URL) -> URLRequest {
         var r = URLRequest(url: url)
         r.httpMethod = method
-        r.setValue("1", forHTTPHeaderField: "Artitail-App") // the server's uiOnly: this app is the page
+        r.setValue(API.build, forHTTPHeaderField: "Artitail-App") // the server's uiOnly: this app is the page (and its build)
         r.setValue(Locale.preferredLanguages.first ?? "ja", forHTTPHeaderField: "Accept-Language")
         r.timeoutInterval = 30
         return r

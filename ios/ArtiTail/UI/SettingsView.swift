@@ -96,7 +96,7 @@ struct SettingsView: View {
                 }
                 Section {
                     LabeledContent {
-                        Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                        Text(verbatim: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(API.build))")
                     } label: {
                         Label { Text("バージョン") } icon: { Tile("info", .gray) }
                     }

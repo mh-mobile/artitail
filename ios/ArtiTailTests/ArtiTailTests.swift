@@ -87,7 +87,7 @@ import UIKit
     let r = try #require(seen.request)
     #expect(r.url?.absoluteString == "https://a.example/api/artifacts/a1/comments")
     #expect(r.httpMethod == "POST")
-    #expect(r.value(forHTTPHeaderField: "Artitail-App") == "1")
+    #expect(r.value(forHTTPHeaderField: "Artitail-App") == API.build && API.build == Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
     #expect(r.value(forHTTPHeaderField: "Content-Type") == "application/json")
     #expect(try JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: AnyHashable] == ["version": 1, "text": "hi"])
 }
@@ -300,7 +300,7 @@ import UIKit
         await lib.load(f)
         try await lib.markDone("a", latest: 2, done: true)
         let p = try #require(server.patched)
-        #expect(p.url?.path() == "/api/artifacts/a/done" && p.httpMethod == "PATCH" && p.value(forHTTPHeaderField: "Artitail-App") == "1")
+        #expect(p.url?.path() == "/api/artifacts/a/done" && p.httpMethod == "PATCH" && p.value(forHTTPHeaderField: "Artitail-App") == API.build)
         #expect(try JSONSerialization.jsonObject(with: p.httpBody ?? Data()) as? [String: AnyHashable] == ["done": true, "latest": 2])
         #expect(lib.rows.map(\.id) == (kept ? ["a"] : []) && lib.details["a"]?.done == true)
         if kept { #expect(lib.rows[0].done == true) }
@@ -336,7 +336,7 @@ import UIKit
     await lib.seen("a", version: 2)
     await lib.seen("a", version: 2)
     let p = try #require(server.seen.first)
-    #expect(server.seen.count == 1 && p.url?.path() == "/api/artifacts/a/seen" && p.value(forHTTPHeaderField: "Artitail-App") == "1")
+    #expect(server.seen.count == 1 && p.url?.path() == "/api/artifacts/a/seen" && p.value(forHTTPHeaderField: "Artitail-App") == API.build)
     #expect(try JSONSerialization.jsonObject(with: p.httpBody ?? Data()) as? [String: AnyHashable] == ["version": 2])
     #expect(lib.rows.first?.unread == nil && !lib.unread.contains("a"))
     await lib.refresh() // the server still says unread
@@ -635,7 +635,7 @@ import UIKit
     let s = Server()
     #expect(try await API(base: URL(string: "https://a.example")!, transport: s).registerPush(token: "ab12", team: "ABCDE12345", env: "sandbox", topic: "com.example.mine"))
     let r = try #require(s.sent)
-    #expect(r.httpMethod == "POST" && r.url?.path() == "/api/push" && r.value(forHTTPHeaderField: "Artitail-App") == "1")
+    #expect(r.httpMethod == "POST" && r.url?.path() == "/api/push" && r.value(forHTTPHeaderField: "Artitail-App") == API.build)
     #expect(r.value(forHTTPHeaderField: "Content-Type") == "application/json")
     #expect(try JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: String] == ["token": "ab12", "team": "ABCDE12345", "env": "sandbox", "topic": "com.example.mine"])
 }
@@ -1314,7 +1314,7 @@ import UIKit
         try await Task.sleep(for: .milliseconds(300))
         t.cancel()
         let r = try #require(server.events.first)
-        #expect(r.url?.path() == "/api/events" && r.timeoutInterval == 60 && r.value(forHTTPHeaderField: "Artitail-App") == "1")
+        #expect(r.url?.path() == "/api/events" && r.timeoutInterval == 60 && r.value(forHTTPHeaderField: "Artitail-App") == API.build)
         #expect(server.lists == lists && server.events.count == 1, "\(status)")
     }
 }

@@ -102,6 +102,8 @@ printf 'DEVELOPMENT_TEAM = <your team id>\nARTITAIL_ID = <your bundle id>\nARTIT
 open ArtiTail.xcodeproj   # run on your phone
 ```
 
+Each build takes its version from git (the scheme's pre-action writes `Config/Build.xcconfig`, which isn't committed). The build number is the number of commits, and the version is the latest release tag. Settings shows both, as in `0.106.0 (512)`. Built without git, the version is 0.1.0 and the build number is 1.
+
 `ARTITAIL_ID` is the bundle id to build under, such as `com.example.artitail`: Apple keeps each bundle id to the team that registered it, so yours can't be this repository's (`io.github.mh-mobile.artitail`, used when it's left out). The extensions and the keychain group the app shares with them follow it (`<id>.share`, `<id>.widget`, `<id>.notify`, `<id>.shared`), and the app tells the server its id when it registers for notifications, so they are sent to your build (with a server of 0.81.0 or later: see [Notifications](#notifications)).
 
-The app sends the header `Artitail-App: 1`. The server accepts some requests, such as comments, only from its own page or from the app. A browser marks the page's requests with `Sec-Fetch-Site: same-origin`, and the app marks its requests with this header. Another site's page can't send the header (it would need CORS, which the server doesn't answer).
+The app sends the header `Artitail-App` with its build number. The server accepts some requests, such as comments, only from its own page or from the app. A browser marks the page's requests with `Sec-Fetch-Site: same-origin`, and the app marks its requests with this header. Another site's page can't send the header (it would need CORS, which the server doesn't answer).

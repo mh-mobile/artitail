@@ -7,4 +7,8 @@
 CODE_SIGN_STYLE = Automatic
 ARTITAIL_ID = io.github.mh-mobile.artitail
 ARTITAIL_HOST = artitail.invalid
+// The version and build, unless the scheme's pre-action found them in git (Build.xcconfig, not committed)
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+#include? "Build.xcconfig"
 #include? "Local.xcconfig"
