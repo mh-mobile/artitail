@@ -94,7 +94,7 @@ private struct AddFlow: ViewModifier {
                     onAdded(added)
                 }
             }
-            .alert("追加できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil; back() } })) {} message: { Text(error ?? "") }
+            .alert("追加できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil; Task { try? await Task.sleep(for: .milliseconds(400)); back() } } })) {} message: { Text(error ?? "") } // after it is gone
             .feels(nil, error: error)
     }
 
@@ -335,9 +335,9 @@ private struct UploadSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("やめる") { if changed && sending == nil { leaving = true } else { sending?.cancel(); dismiss() } }
+                    Button("やめる") { if changed { leaving = true } else { sending?.cancel(); dismiss() } }
                         .confirmationDialog("変更を捨てますか？", isPresented: $leaving, titleVisibility: .visible) {
-                            Button("変更を捨てる", role: .destructive) { dismiss() }
+                            Button("変更を捨てる", role: .destructive) { sending?.cancel(); dismiss() }
                         }
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("追加", action: send).disabled(sending != nil) }
