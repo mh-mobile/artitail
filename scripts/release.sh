@@ -13,8 +13,10 @@ LOG=$(mktemp -d)
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "not on main"; exit 1; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "uncommitted changes"; exit 1; }
 ! git rev-parse -q --verify "refs/tags/v$V" >/dev/null || { echo "v$V exists"; exit 1; }
+command -v gh >/dev/null || { echo "gh is missing: CI's run can't be read"; exit 1; }
+HEAD_SHA=$(git rev-parse HEAD) # what is tested, pushed and tagged: a commit made meanwhile isn't
 SRC=$(mktemp -d)
-git archive HEAD | tar -x -C "$SRC"
+git archive "$HEAD_SHA" | tar -x -C "$SRC"
 (
   cd "$SRC"
   [ -z "$(gofmt -l .)" ] || { echo "gofmt"; exit 1; }
@@ -37,15 +39,16 @@ echo "gate: ok"
 # Released only as CI passed it: the tests on GitHub's Mac with the browser and ffmpeg, and the app built and tested
 # with Xcode 26, which this gate doesn't do. main pushed, its run for HEAD waited for (at once, pushed before), then
 # the backup, so it is made just before the service changes
-git push -q origin main
-HEAD_SHA=$(git rev-parse HEAD)
+git push -q origin "$HEAD_SHA:refs/heads/main"
 RUN=
 for i in $(seq 1 60); do
   RUN=$(gh run list --workflow test.yml --commit "$HEAD_SHA" --event push --limit 1 --json databaseId -q '.[0].databaseId') && [ -n "$RUN" ] && break
   sleep 5
 done
 [ -n "$RUN" ] || { echo "no CI run for $HEAD_SHA after 5 minutes: main is pushed, no tag"; exit 1; }
-gh run watch "$RUN" --exit-status >/dev/null 2>&1 || { echo "CI failed for $HEAD_SHA (gh run view $RUN --log-failed): main is pushed, no tag"; exit 1; }
+echo "ci: waiting for run $RUN"
+gh run watch "$RUN" --exit-status --interval 15 >"$LOG/ci.log" 2>&1 ||
+  { echo "CI not passed for $HEAD_SHA: $(gh run view "$RUN" --json status,conclusion,url -q '"\(.status) \(.conclusion) \(.url)"' || tail -1 "$LOG/ci.log"). main is pushed, no tag"; exit 1; }
 echo "ci: ok (run $RUN)"
 
 # The data folder as the version installed left it, whole (trash, shares, settings, what the owner has seen, request
@@ -78,7 +81,7 @@ if [ -z "$ARTITAIL_URL" ]; then
   SUFFIX=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["MagicDNSSuffix"])')
   ARTITAIL_URL=https://artitail.$SUFFIX
 fi
-git tag "v$V"
+git tag "v$V" "$HEAD_SHA"
 git push -q origin "v$V"
 TAP=$(brew --repo mh-mobile/tap)
 URL=https://github.com/mh-mobile/artitail/archive/refs/tags/v$V.tar.gz

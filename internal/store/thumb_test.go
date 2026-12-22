@@ -126,6 +126,9 @@ func TestThumbDecoders(t *testing.T) {
 		{"anim.mov", clip("qtrle.mov", []string{"-c:v", "qtrle", "-c:a", "aac"}), 404}, // QuickTime Animation: not listed
 	} {
 		if c.data == "" {
+			if os.Getenv("ARTITAIL_STRICT") != "" { // as toolOrSkip in internal/server
+				t.Errorf("%s: this ffmpeg can't make one (ARTITAIL_STRICT is set)", c.name)
+			}
 			t.Logf("%s: this ffmpeg can't make one", c.name)
 			continue
 		}

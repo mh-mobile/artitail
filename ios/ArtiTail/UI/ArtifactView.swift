@@ -28,89 +28,14 @@ struct ArtifactView: View {
     var body: some View {
         Group {
             if let a = library.details[id], let files = library.filesURL, case let s = shown(a), let ver = a.at(s.version) {
-                // The description over the page, as a bar the page scrolls under
-                Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick, open: lead) { newest(a) }
-                    .environment(\.openURL, OpenURLAction { u in // a board's link to another artifact: as a page's
-                        guard let other = Row.led(u, from: a.id, files: files, app: library.api.base) else { return .systemAction }
-                        lead(other)
-                        return .handled
-                    })
-                    .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, newest: s.why == .playing ? { newest(a) } : nil, select: select) } }
-                    .onChange(of: ver.version, initial: true) { _, v in view.drew(v) }
-                    .onChange(of: view.upTo(s, latest: a.version), initial: true) { _, v in upTo(v) }
-                    .onChange(of: place, initial: true) { _, p in if let p, p.id == id { place = nil; go(p) } }
-                    .sheet(item: $opened) { OpenedFileSheet(file: $0) }
-                    .onChange(of: showComments || asking) { _, on in playhead.asked = on }
-                    .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
-                    // the latest, shown: read. Not while it isn't looked at (a video playing, locked, the digest over
-                    // it): the 30 s refresh brings a new version in
-                    .task(id: "\(a.id)/\(ver.version)/\(library.unread.contains(a.id))/\(looked)") {
-                        if let v = ViewState.read(ver.version, latest: a.version, looked: looked) { await library.seen(a.id, version: v) }
-                    }
-                .navigationSubtitle(subtitle(a, ver)) // under the title, as Mail's: the page gets the rest
-                .toolbar { toolbar(a, ver, s) }
-                .toolbar(full ? .hidden : .automatic, for: .navigationBar)
-                .statusBarHidden(full)
-                .persistentSystemOverlays(full ? .hidden : .automatic)
-                .safeAreaInset(edge: .top, spacing: 0) { // a strip of its own: over the page it covered the page's title
-                    if full {
-                        HStack {
-                            Spacer()
-                            Button { withAnimation { full = false } } label: { Label("全画面を終える", systemImage: "xmark").labelStyle(.iconOnly).frame(width: 44, height: 32) }
-                        }
-                        .background(.bar)
-                    }
-                }
-                .preference(key: FullScreen.self, value: full)
-                .overlay(alignment: .bottom) {
-                    if let f = library.saved.saving["\(a.id)/v\(ver.version)"] {
-                        ProgressView(value: f) {
-                            Text("オフライン用に保存中").font(.footnote)
-                        } currentValueLabel: { Text(f, format: .percent.precision(.fractionLength(0))) }
-                        .padding().frame(maxWidth: 360).glassEffect(in: .rect(cornerRadius: 16)).padding()
-                    }
-                }
-                .sheet(isPresented: $showComments) {
-                    let board = Kind(of: ver.entry) == .board
-                    CommentsView(id: a.id, shown: ver.version, playhead: Kind(of: ver.entry).plays ? playhead : nil, target: board ? pick.spot : nil, pick: board ? pick : nil)
-                }
-                .sheet(isPresented: $asking, onDismiss: { talk.stop() }) { // as the page's panel: closed, claude stops
-                    AskView(talk: talk, id: a.id, version: ver.version, playhead: Kind(of: ver.entry).plays ? playhead : nil)
-                        .onAppear { talk.reset("\(a.id)/\(ver.version)") }
-                }
-                .sheet(isPresented: $editing) { EditSheet(artifact: a) }
-                .sheet(isPresented: $diffing) { DiffView(id: a.id, version: ver.version) }
-                .adding($add, versionOf: VersionTarget(id: a.id, title: a.title), project: a.project) { added in
-                    if added.id == a.id { view.pick(added.version, by: .menu, home: home(added), latest: added.version) } else { select(added.id) } // its new version (pinned: a page over a draft's board), or a new one
-                }
-                .confirmationDialog("「\(deleting?.title ?? a.title)」を削除しますか？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { d in
-                    if d.versions > 1 {
-                        Button("この版（v\(d.version)）だけ削除", role: .destructive) { run { try await library.deleteVersion(d.id, d.version) } } // gone, the latest is shown
-                    }
-                    Button(d.versions > 1 ? "すべての版を削除" : "削除", role: .destructive) { run { try await library.delete(d.id, latest: d.latest); select(nil) } }
-                } message: { d in
-                    if d.versions > 1 { Text("すべての版を削除したときは、30 日間ゴミ箱に残り、その間は持ち主が設定から戻せます。1 つの版だけの削除は、元に戻せません。公開リンクは使えなくなります。") }
-                    else { Text("30 日間ゴミ箱に残り、その間は持ち主が設定から戻せます。公開リンクは使えなくなります。") }
-                }
-                .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
-                .feels(nil, error: error)
+                dialogs(sheets(bars(content(a, ver, s, files), a, ver, s), a, ver), a)
             } else if let i = library.saved.items.first(where: { $0.artifact == id }), library.detailErrors[id] != nil,
                       let url = library.saved.local(id, i.version) { // away from the Mac: the one saved here
                 if Kind(of: i.entry) == .audio { SoundView(url: url, title: i.title, playhead: playhead).id(i.id) } else {
                     VideoView(url: url, playhead: playhead).id(i.id).ignoresSafeArea(edges: .bottom)
                 }
             } else if let why = library.detailErrors[id] {
-                ContentUnavailableView {
-                    Label(why, systemImage: "questionmark.folder")
-                } actions: {
-                    Button("もう一度") { Task { await library.open(id) } }
-                }
-                .task { // and by itself, till it comes. Not over a video saved here: it would begin again
-                    while !Task.isCancelled, !library.gone.contains(id) {
-                        try? await Task.sleep(for: .seconds(5))
-                        if !Task.isCancelled { await library.open(id) }
-                    }
-                }
+                failed(why)
             } else if let row = library.rows.first(where: { $0.id == id }) { // its picture while it loads, as Content's
                 loading(row)
             } else {
@@ -129,10 +54,107 @@ struct ArtifactView: View {
         }
     }
 
-    /// Apart from body, its types spelled out: in body, Xcode 26's compiler gave up on this one (too long to type-check)
+    // body's parts, each with its modifiers in the order they apply. Apart: in one expression they were more than
+    // Xcode 26's compiler type-checks ("unable to type-check this expression in reasonable time", at any of them)
+
+    private func content(_ a: Artifact, _ ver: VersionInfo, _ s: (version: Int, why: ViewState.Why), _ files: URL) -> some View {
+        // The description over the page, as a bar the page scrolls under
+        Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick, open: lead) { newest(a) }
+            .environment(\.openURL, OpenURLAction { u in // a board's link to another artifact: as a page's
+                guard let other = Row.led(u, from: a.id, files: files, app: library.api.base) else { return .systemAction }
+                lead(other)
+                return .handled
+            })
+            .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, newest: s.why == .playing ? { newest(a) } : nil, select: select) } }
+            .onChange(of: ver.version, initial: true) { _, v in view.drew(v) }
+            .onChange(of: view.upTo(s, latest: a.version), initial: true) { _, v in upTo(v) }
+            .onChange(of: place, initial: true) { _, p in if let p, p.id == id { place = nil; go(p) } }
+            .sheet(item: $opened) { OpenedFileSheet(file: $0) }
+            .onChange(of: showComments || asking) { _, on in playhead.asked = on }
+            .ignoresSafeArea(.keyboard) // the search's keyboard beside it doesn't move the page
+            // the latest, shown: read. Not while it isn't looked at (a video playing, locked, the digest over
+            // it): the 30 s refresh brings a new version in
+            .task(id: "\(a.id)/\(ver.version)/\(library.unread.contains(a.id))/\(looked)") {
+                if let v = ViewState.read(ver.version, latest: a.version, looked: looked) { await library.seen(a.id, version: v) }
+            }
+    }
+
+    private func bars(_ page: some View, _ a: Artifact, _ ver: VersionInfo, _ s: (version: Int, why: ViewState.Why)) -> some View {
+        page
+            .navigationSubtitle(subtitle(a, ver)) // under the title, as Mail's: the page gets the rest
+            .toolbar { toolbar(a, ver, s) }
+            .toolbar(full ? .hidden : .automatic, for: .navigationBar)
+            .statusBarHidden(full)
+            .persistentSystemOverlays(full ? .hidden : .automatic)
+            .safeAreaInset(edge: .top, spacing: 0) { // a strip of its own: over the page it covered the page's title
+                if full {
+                    HStack {
+                        Spacer()
+                        Button { withAnimation { full = false } } label: { Label("全画面を終える", systemImage: "xmark").labelStyle(.iconOnly).frame(width: 44, height: 32) }
+                    }
+                    .background(.bar)
+                }
+            }
+            .preference(key: FullScreen.self, value: full)
+            .overlay(alignment: .bottom) {
+                if let f = library.saved.saving["\(a.id)/v\(ver.version)"] {
+                    ProgressView(value: f) {
+                        Text("オフライン用に保存中").font(.footnote)
+                    } currentValueLabel: { Text(f, format: .percent.precision(.fractionLength(0))) }
+                    .padding().frame(maxWidth: 360).glassEffect(in: .rect(cornerRadius: 16)).padding()
+                }
+            }
+    }
+
+    private func sheets(_ page: some View, _ a: Artifact, _ ver: VersionInfo) -> some View {
+        page
+            .sheet(isPresented: $showComments) {
+                let board = Kind(of: ver.entry) == .board
+                CommentsView(id: a.id, shown: ver.version, playhead: Kind(of: ver.entry).plays ? playhead : nil, target: board ? pick.spot : nil, pick: board ? pick : nil)
+            }
+            .sheet(isPresented: $asking, onDismiss: { talk.stop() }) { // as the page's panel: closed, claude stops
+                AskView(talk: talk, id: a.id, version: ver.version, playhead: Kind(of: ver.entry).plays ? playhead : nil)
+                    .onAppear { talk.reset("\(a.id)/\(ver.version)") }
+            }
+            .sheet(isPresented: $editing) { EditSheet(artifact: a) }
+            .sheet(isPresented: $diffing) { DiffView(id: a.id, version: ver.version) }
+            .adding($add, versionOf: VersionTarget(id: a.id, title: a.title), project: a.project) { added in
+                if added.id == a.id { view.pick(added.version, by: .menu, home: home(added), latest: added.version) } else { select(added.id) } // its new version (pinned: a page over a draft's board), or a new one
+            }
+    }
+
+    private func dialogs(_ page: some View, _ a: Artifact) -> some View {
+        page
+            .confirmationDialog("「\(deleting?.title ?? a.title)」を削除しますか？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { d in
+                if d.versions > 1 {
+                    Button("この版（v\(d.version)）だけ削除", role: .destructive) { run { try await library.deleteVersion(d.id, d.version) } } // gone, the latest is shown
+                }
+                Button(d.versions > 1 ? "すべての版を削除" : "削除", role: .destructive) { run { try await library.delete(d.id, latest: d.latest); select(nil) } }
+            } message: { d in
+                if d.versions > 1 { Text("すべての版を削除したときは、30 日間ゴミ箱に残り、その間は持ち主が設定から戻せます。1 つの版だけの削除は、元に戻せません。公開リンクは使えなくなります。") }
+                else { Text("30 日間ゴミ箱に残り、その間は持ち主が設定から戻せます。公開リンクは使えなくなります。") }
+            }
+            .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
+            .feels(nil, error: error)
+    }
+
+    private func failed(_ why: String) -> some View {
+        ContentUnavailableView {
+            Label(why, systemImage: "questionmark.folder")
+        } actions: {
+            Button("もう一度") { Task { await library.open(id) } }
+        }
+        .task { // and by itself, till it comes. Not over a video saved here: it would begin again
+            while !Task.isCancelled, !library.gone.contains(id) {
+                try? await Task.sleep(for: .seconds(5))
+                if !Task.isCancelled { await library.open(id) }
+            }
+        }
+    }
+
     private func loading(_ row: Row) -> some View {
         Cover(id: id, version: row.version, kind: Kind(of: row.entry), picture: row.image != nil)
-            .overlay(alignment: .center) { ProgressView().controlSize(.large).tint(Color.white).offset(x: 0, y: 110) }
+            .overlay { ProgressView().controlSize(.large).tint(.white).offset(y: 110) }
             // where the page's goes (as page()): under the whole screen, it reached under the list beside it
             // (open), its picture off the middle, then moved there, and the list took its colors (a flicker)
             .ignoresSafeArea(edges: [.bottom, .trailing])
