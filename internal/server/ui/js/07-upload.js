@@ -92,6 +92,34 @@ async function dropped(dt) {
   const one = entries.length === 1 && entries[0].isDirectory ? entries[0].name : "";
   return { list: one ? out.map(x => ({ file: x.file, name: x.name.slice(one.length + 1) })) : out, title: one };
 }
+// A photo without where it was taken (GPS: a share link would hand it on), as the app sends it; anything else as it
+// is. Its bytes are blanked where they are, in its Exif (JPEG, HEIC, WebP) and its XMP, the rest untouched.
+// ponytail: not a PNG's Exif (its checksum), nor a video's
+const isPhoto = f => /^image\/(jpeg|hei[cf]|webp)$/.test(f.type) || /\.(jpe?g|hei[cf]|webp)$/i.test(f.name || "");
+async function withoutPlace(f) {
+  const b = new Uint8Array(await f.arrayBuffer()), d = new DataView(b.buffer), s = new TextDecoder("latin1").decode(b); // a character a byte
+  let placed = false;
+  for (const m of s.matchAll(/(?:Exif\0\0|EXIF[^]{4})(?=II\*\0|MM\0\*)/g)) try {
+    const t = m.index + m[0].length, le = s[t] === "I", at = t + d.getUint32(t + 4, le); // TIFF: its first directory
+    for (let i = 0; i < d.getUint16(at, le); i++) {
+      if (d.getUint16(at + 2 + i * 12, le) !== 0x8825) continue; // the GPS one's place
+      const g = t + d.getUint32(at + 10 + i * 12, le), n = d.getUint16(g, le);
+      if (!n || n > 64) continue;
+      for (let x = g + 2; x < g + 2 + n * 12; x += 12) { // values longer than 4 bytes are elsewhere
+        const len = ([, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8][d.getUint16(x + 2, le)] || 1) * d.getUint32(x + 4, le), v = t + d.getUint32(x + 8, le);
+        if (len > 4 && len < 4096) b.fill(0, v, v + len);
+      }
+      b.fill(0, g, g + 2 + n * 12); // no entries
+      placed = true;
+    }
+  } catch (e) { if (!(e instanceof RangeError)) throw e; } // not a directory after all: past its end
+  for (const m of s.matchAll(/exif:GPS\w+(?:="([^"<]*)"|>([^<]*)<)/g)) {
+    const v = m[1] ?? m[2], at = m.index + m[0].length - 1 - v.length;
+    if (v.trim()) { b.fill(32, at, at + v.length); placed = true; }
+  }
+  return placed ? new File([b], f.name, { type: f.type, lastModified: f.lastModified }) : f;
+}
+let upReading = false; // photos being read: sent once they are
 // forV: the artifact the viewer's 新しい版 was for (the new version is then the choice made)
 function ask(list, title, forV) {
   const n = list.length;
@@ -114,13 +142,18 @@ function ask(list, title, forV) {
   $("#up-meta").hidden = !!forV;
   $("#up-err").textContent = "";
   $("#up-bar").hidden = true;
-  $("#up-go").disabled = false;
+  const photos = list.filter(x => isPhoto(x.file));
+  $("#up-go").disabled = upReading = !!photos.length;
+  if (photos.length) (async () => {
+    for (const x of photos) try { x.file = await withoutPlace(x.file); } catch { /* can't be read: the upload says so */ }
+    if (upFiles === list) $("#up-go").disabled = upReading = false;
+  })();
   $("#up").showModal();
 }
 // A new version keeps its title and tags (the server keeps them when these are empty)
 for (const r of ["#up-new", "#up-old", "#up-put"]) $(r).addEventListener("change", () => { $("#up-meta").hidden = !$("#up-new").checked; });
 function send() {
-  if (xhr || !upFiles.length) return;
+  if (xhr || upReading || !upFiles.length) return;
   const putting = upPut && $("#up-put").checked, art = upTarget?.id, old = upTarget && $("#up-old").checked;
   const sig = JSON.stringify([putting, old, $("#up-title").value.trim(), upTags.get(), $("#up-proj").value.trim()]), again = upSent?.sig === sig && upSent;
   if (putting && !again && !bdCanPut(upFiles, art)) return void ($("#up-err").textContent = t("このボードにはもう置けません（新しい版が出たか、編集できない状態です）"));

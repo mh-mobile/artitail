@@ -1,0 +1,16 @@
+[
+  {"why": "a code block copied: what is inside", "in": "```html\n<p>x</p>\n```", "text": "<p>x</p>", "kind": "html"},
+  {"why": "Markdown that begins and ends with blocks of its own: its fences kept", "in": "```js\na\n```\n\n# Notes\ntext\n\n```sh\nb\n```", "text": "```js\na\n```\n\n# Notes\ntext\n\n```sh\nb\n```", "kind": "md"},
+  {"why": "Markdown with a block, copied as one: what is inside", "in": "```markdown\n# T\n```js\na\n```\nend\n```", "text": "# T\n```js\na\n```\nend", "kind": "md"},
+  {"why": "tags in a code block are text shown", "in": "# How to center\n\n```html\n<div class=x>hi</div>\n<script>a()</script>\n```\n", "text": "# How to center\n\n```html\n<div class=x>hi</div>\n<script>a()</script>\n```", "kind": "md"},
+  {"why": "a page's piece", "in": " <div>hi</div>\n", "text": "<div>hi</div>", "kind": "html"},
+  {"why": "a page's piece by another tag", "in": "<section>\n<h1>A</h1>\n</section>", "text": "<section>\n<h1>A</h1>\n</section>", "kind": "html"},
+  {"why": "a table", "in": "<!-- made by x -->\n<table><tr><td>1</td></tr></table>", "text": "<!-- made by x -->\n<table><tr><td>1</td></tr></table>", "kind": "html"},
+  {"why": "a whole page", "in": "<!DOCTYPE html><html><body>x</body></html>", "text": "<!DOCTYPE html><html><body>x</body></html>", "kind": "html"},
+  {"why": "a link in <> is Markdown's", "in": "<https://a.example>", "text": "<https://a.example>", "kind": "md"},
+  {"why": "Markdown that begins with a picture's tag", "in": "<img src=\"a.png\">\n\n# Title\n\ntext", "text": "<img src=\"a.png\">\n\n# Title\n\ntext", "kind": "md"},
+  {"why": "an SVG", "in": "<svg xmlns=\"http://www.w3.org/2000/svg\"><style>a{}</style></svg>", "text": "<svg xmlns=\"http://www.w3.org/2000/svg\"><style>a{}</style></svg>", "kind": "svg"},
+  {"why": "Inkscape's, with a DOCTYPE", "in": "<?xml version=\"1.0\"?>\n<!-- Inkscape -->\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n<svg width=\"1\"></svg>", "text": "<?xml version=\"1.0\"?>\n<!-- Inkscape -->\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n<svg width=\"1\"></svg>", "kind": "svg"},
+  {"why": "Illustrator's, its DOCTYPE with entities", "in": "<!DOCTYPE svg PUBLIC \"a\" \"b\" [\n<!ENTITY ns_svg \"http://www.w3.org/2000/svg\">\n]>\n<svg></svg>", "text": "<!DOCTYPE svg PUBLIC \"a\" \"b\" [\n<!ENTITY ns_svg \"http://www.w3.org/2000/svg\">\n]>\n<svg></svg>", "kind": "svg"},
+  {"why": "words", "in": "just words", "text": "just words", "kind": "md"}
+]

@@ -154,7 +154,7 @@ function show() {
     // A link it opens in a new tab is an ordinary page there, not one in this sandbox (blank or broken). Safe: a page
     // of the files origin opened so is still sandboxed by that origin's own CSP, which also decides it for HTML.
     // ?keys: ⌥E / ⌥U typed in it come here (keys.js, the "message" in 05-keys.js)
-    case "HTML": case "Markdown": v = el("iframe", { src: url + (url.includes("?") ? "&keys" : "?keys"), title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"); break;
+    case "HTML": case "Markdown": v = el("iframe", { src: url + (url.includes("?") ? "&keys" : "?keys"), title: a.title }); v.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"); v.setAttribute("allow", "clipboard-write; fullscreen"); break; // its copy buttons and full screen (another origin's frame has neither by itself)
     // #t=0.1 makes iOS paint the first frame instead of a black box before play.
     // Photos and other videos that came with it are under it: the version's entry is one of them, not all there is (its poster isn't one)
     case "動画": {

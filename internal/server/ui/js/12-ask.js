@@ -128,7 +128,7 @@ async function aiAsk() {
   const q = $("#ai-q").value.trim(), key = aiFor, at = videoAt();
   if (!q || !key || aiLong()) return;
   const [id, v] = key.split("/");
-  const ans = el("p", { className: "a" });
+  const ans = el("p", { className: "a" }); // added to as it comes, not set again: #ai-log is read aloud, from the start each time otherwise
   $("#ai-log").append(el("p", { className: "q" }, ...(at === null ? [] : [el("span", { className: "at", textContent: mmss(at) })]), q), ans);
   $("#ai-q").value = ""; draft(idOf(key), "#ai-q", "");
   const log = $("#ai-log"), down = () => { log.scrollTop = log.scrollHeight; };
@@ -152,7 +152,7 @@ async function aiAsk() {
         buf += value;
         for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) {
           const ev = JSON.parse(buf.slice(0, i));
-          if (ev.t) { const at = log.scrollTop + log.clientHeight > log.scrollHeight - 40; text += ev.t; ans.textContent = text; if (at) down(); }
+          if (ev.t) { const at = log.scrollTop + log.clientHeight > log.scrollHeight - 40; text += ev.t; ans.append(ev.t); if (at) down(); }
           if (ev.error) err = ev.error;
           if (ev.done) finished = true;
         }

@@ -91,10 +91,11 @@ struct Pasted: Equatable, Sendable {
     let text: String
     let kind: Kind
 
-    init(_ raw: String) {
+    /// as: the kind picked by hand; else told by the text
+    init(_ raw: String, as picked: Kind? = nil) {
         let t = Pasted.unfence(raw)
         text = t
-        kind = Pasted.kind(of: t)
+        kind = picked ?? Pasted.kind(of: t)
     }
 
     var name: String {
@@ -114,15 +115,24 @@ struct Pasted: Equatable, Sendable {
         return (found ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// A copied code block may keep its ``` fence; the page is what is inside
+    // The page's rules (10-add.js fences, unfence, kindOf), tested by the same cases (testdata/pasted.json)
+
+    /// Each block, from its fence to the next
+    private static let fences = #"(?m)^```[\s\S]*?^```"#
+
+    /// A copied code block may keep its ``` fence; the page is what is inside. Not Markdown that begins and ends with
+    /// blocks of its own: inside, the first fence is bare (the first block's end)
     static func unfence(_ s: String) -> String {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        return first(#"^```[\w-]*\n([\s\S]*?)\n```$"#, in: t) ?? t
+        guard let inside = first(#"^```[\w-]*\n([\s\S]*?)\n```$"#, in: t) else { return t }
+        if let f = first("(" + fences + ")", in: inside), first(#"^(\W+\n)"#, in: f) != nil { return t }
+        return inside
     }
 
     static func kind(of t: String) -> Kind {
-        if first(#"(?i)^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<svg)[\s>]"#, in: t) != nil { return .svg }
-        if first(#"(?i)(<!doctype html|<html[\s>]|<body[\s>]|</(div|p|script|style)>)"#, in: t) != nil { return .html }
+        if first(#"(?i)^((<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*|<!doctype svg[^>\[]*(\[[^\]]*\]\s*)?>\s*)*<svg[\s>])"#, in: t) != nil { return .svg }
+        let shown = t.replacingOccurrences(of: fences, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+        if first(#"(?i)(<!doctype html|<html[\s>]|<body[\s>]|</(?:div|p|script|style)>|^(?:<!--[\s\S]*?-->\s*)*<[a-z][\w-]*[\s>][\s\S]*>$)"#, in: shown) != nil { return .html }
         return .md
     }
 
@@ -215,7 +225,13 @@ func writeMultipart(fields: [(String, String)], files: [UploadFile], to out: URL
         try put("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(quoted(g.name))\"\r\nContent-Type: application/octet-stream\r\n\r\n")
         let r = try FileHandle(forReadingFrom: g.url)
         defer { try? r.close() }
-        while let chunk = try r.read(upToCount: 1 << 20), !chunk.isEmpty { try h.write(contentsOf: chunk) }
+        // Each let go of as it is written: kept till the end otherwise, a long video is all in memory, more than the share
+        // extension may have
+        while try autoreleasepool(invoking: {
+            guard let chunk = try r.read(upToCount: 1 << 20), !chunk.isEmpty else { return false }
+            try h.write(contentsOf: chunk)
+            return true
+        }) {}
         try put("\r\n")
     }
     try put("--\(boundary)--\r\n")

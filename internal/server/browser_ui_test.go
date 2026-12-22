@@ -1,14 +1,17 @@
 package server
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -364,6 +367,84 @@ func TestPageInBrowser(t *testing.T) {
 		}
 		p.key("Escape", 27) // at once: the closed dialog's field may still have focus (Chrome moves it at the next frame)
 		p.waitFor(`!document.body.classList.contains("full")`)
+	})
+
+	// A page's own copy button and full screen: another origin's frame has neither unless the page gives them
+	t.Run("ArtifactMayCopy", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "page"}, map[string]string{"index.html": `<script>setInterval(() => parent.postMessage({ may: ["clipboard-write", "fullscreen"].filter(f => document.featurePolicy.allowsFeature(f)).join() }, "*"), 50)</script>`})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.eval(`addEventListener("message", e => { if (e.data?.may !== undefined) window.may = e.data.may; })`)
+		p.waitFor(`window.may !== undefined`)
+		if got := p.eval(`may`); got != "clipboard-write,fullscreen" {
+			t.Errorf("the page may only %q", got)
+		}
+	})
+
+	// An answer is added to as it comes: set again whole each time, a screen reader reads it from the start each time
+	t.Run("AnswerAddedTo", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "page"}, map[string]string{"index.html": "<p>hi</p>"})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(`cur`)
+		got := p.eval(`(async () => {
+			aiFor = cur.id + "/1"; $("#ai-q").value = "q";
+			const real = window.fetch; let removed = 0;
+			window.fetch = () => Promise.resolve(new Response('{"t":"one "}\n{"t":"two "}\n{"t":"three"}\n{"done":true}\n'));
+			const o = new MutationObserver(ms => { for (const m of ms) removed += m.removedNodes.length; });
+			o.observe($("#ai-log"), { childList: true, subtree: true });
+			await aiAsk(); window.fetch = real;
+			await new Promise(r => setTimeout(r));
+			return removed + " " + $("#ai-log .a").textContent;
+		})()`)
+		if got != "0 one two three" {
+			t.Errorf("nodes taken out, and the answer: %q", got)
+		}
+	})
+
+	// A photo added goes without where it was taken, and otherwise as it is
+	t.Run("PhotoWithoutItsPlace", func(t *testing.T) {
+		s := newSite(t)
+		tiff := "MM\x00*\x00\x00\x00\x08" + "\x00\x02" + // orientation 6, then the GPS directory at 38
+			"\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00" + "\x88\x25\x00\x04\x00\x00\x00\x01\x00\x00\x00\x26" + "\x00\x00\x00\x00" +
+			"\x00\x02" + "\x00\x01\x00\x02\x00\x00\x00\x02N\x00\x00\x00" + "\x00\x02\x00\x05\x00\x00\x00\x03\x00\x00\x00\x44" + "\x00\x00\x00\x00" +
+			"LATITUDE-24-BYTES-of-it." + "after"
+		app1 := func(s string) string {
+			return "\xff\xe1" + string([]byte{byte((len(s) + 2) >> 8), byte(len(s) + 2)}) + s
+		}
+		photo := "\xff\xd8" + app1("Exif\x00\x00"+tiff) + app1(`http://ns.adobe.com/xap/1.0/`+"\x00"+`<x exif:GPSLatitude="35,41.1N" a="kept"/>`) + "\xff\xd9"
+		p := b.open(t, s.url)
+		p.eval(`ask([{ file: new File([Uint8Array.from(atob("` + base64.StdEncoding.EncodeToString([]byte(photo)) + `"), c => c.charCodeAt(0))], "a.jpg", { type: "image/jpeg" }), name: "a.jpg" }], "")`)
+		p.waitFor(`!$("#up-go").disabled`)
+		p.eval(`$("#up-go").click()`)
+		p.waitFor(`cur`)
+		id := p.eval(`cur.id`).(string)
+		got := readFile(filepath.Join(s.Store.Dir(), id, "v1", "a.jpg"))
+		want := strings.NewReplacer("LATITUDE-24-BYTES-of-it.", strings.Repeat("\x00", 24), "35,41.1N", strings.Repeat(" ", 8)).Replace(photo)
+		gps := strings.Index(want, tiff[:8]) + 38
+		want = want[:gps] + strings.Repeat("\x00", 26) + want[gps+26:]
+		if got != want {
+			t.Errorf("got  %q\nwant %q", got, want)
+		}
+	})
+
+	// A board whose name has a quote, saved from the page: the board, not another file beside it
+	t.Run("BoardNameWithAQuote", func(t *testing.T) {
+		s := newSite(t)
+		name := `a "b" .canvas`
+		m, err := s.Store.Publish(&store.Meta{Title: "board"}, func(put func(string, io.Reader) error) error { return put(name, strings.NewReader(board)) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(boardReady)
+		addNote(p, "two")
+		p.eval(`[...document.querySelectorAll(".board .bar button.go")].at(-1).click()`)
+		p.waitFor(`!bd.busy && !bd.draft`)
+		got, _ := s.Store.Get(m.ID)
+		if got.Version != 2 || !slices.Equal(got.Files, []string{name}) || !strings.Contains(readFile(filepath.Join(s.Store.Dir(), m.ID, "v2", name)), "two") {
+			t.Errorf("v%d %q", got.Version, got.Files)
+		}
 	})
 
 	// By touch (a finger is captured by what it lands on, till the board takes it): a note is dragged all the way, and

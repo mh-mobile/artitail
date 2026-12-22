@@ -259,9 +259,10 @@ private struct PasteSheet: View {
     let done: (Pasted) -> Void
     let images: ([NSItemProvider]) -> Void
     @State private var leaving = false
+    @State private var picked: Pasted.Kind? // by hand; else the text tells
 
     var body: some View {
-        let p = Pasted(text)
+        let p = Pasted(text, as: picked)
         NavigationStack {
             TextEditor(text: $text)
                 .font(.system(.footnote, design: .monospaced))
@@ -290,7 +291,13 @@ private struct PasteSheet: View {
                         }
                         .labelStyle(.titleAndIcon)
                         Spacer()
-                        if !p.text.isEmpty { Text(p.name).font(.caption).foregroundStyle(.secondary) }
+                        if !p.text.isEmpty {
+                            Picker("種類", selection: Binding(get: { p.kind }, set: { picked = $0 })) {
+                                Text(verbatim: "HTML").tag(Pasted.Kind.html)
+                                Text(verbatim: "SVG").tag(Pasted.Kind.svg)
+                                Text(verbatim: "Markdown").tag(Pasted.Kind.md)
+                            }
+                        }
                     }
                     .padding(8)
                 }

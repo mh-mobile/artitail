@@ -193,6 +193,35 @@ private func formSum(_ r: URLRequest) -> [String] {
     let md = Pasted("intro\n# 議事録\n- a")
     #expect(md.kind == .md && md.name == "note.md" && md.title == "議事録")
     #expect(Pasted("just words").title == "")
+    #expect(Pasted("just words", as: .html).name == "index.html") // picked by hand
+}
+
+/// Told as the page tells it (10-add.js): the same cases, from the same file
+@Test func pastedAsThePage() throws {
+    struct Case: Decodable { let why, `in`, text: String; let kind: String }
+    let file = URL(filePath: #filePath).appending(path: "../../../internal/server/testdata/pasted.json").standardized
+    let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: file))
+    #expect(cases.count > 10)
+    for c in cases {
+        let p = Pasted(c.in)
+        #expect(p.text == c.text && p.kind.rawValue == c.kind, "\(c.why)")
+    }
+}
+
+/// A long video is copied into the request a piece at a time: the share extension has 120 MB, and is ended over it
+@Test func longVideoStaysOffMemory() throws {
+    func peak() -> Int { var u = rusage(); getrusage(RUSAGE_SELF, &u); return u.ru_maxrss } // bytes, on Apple's
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let f = dir.appending(path: "v")
+    try Data().write(to: f)
+    let h = try FileHandle(forWritingTo: f)
+    try h.truncate(atOffset: 600 << 20)
+    try h.close()
+    let before = peak()
+    _ = try writeMultipart(fields: [], files: [UploadFile(url: f, name: "v.mov")], to: dir.appending(path: "body"))
+    #expect(peak() - before < 200 << 20)
 }
 
 /// The body the server reads: fields, then each file under its name (a quote in it can't end the parameter)

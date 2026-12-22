@@ -96,6 +96,11 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 			// Part.FileName() strips directories, so read the raw parameter.
 			_, params, _ := mime.ParseMediaType(p.Header.Get("Content-Disposition"))
 			if fn := params["filename"]; fn != "" {
+				// A form's file name has its quotes and line breaks as %22, %0D, %0A (browsers', the app's), its fields don't:
+				// the file entry names is by that name, not another beside the one it was
+				if in.Entry != "" && fn == formEscaper.Replace(in.Entry) {
+					fn = in.Entry
+				}
 				file := sha256.New()
 				if err := put(fn, io.TeeReader(p, file)); err != nil {
 					return err
@@ -123,7 +128,9 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 			case "change_note":
 				in.ChangeNote = s
 			case "entry":
-				in.Entry = s
+				if in.Entry = s; ui { // the file's own name, spaces and all
+					in.Entry = string(v)
+				}
 			case "tags":
 				in.Tags = splitTags(s)
 			case "project":
@@ -195,6 +202,8 @@ func turn(sem chan struct{}, busy words, w http.ResponseWriter, r *http.Request)
 	}
 	return false
 }
+
+var formEscaper = strings.NewReplacer(`"`, "%22", "\r", "%0D", "\n", "%0A")
 
 func splitTags(s string) []string {
 	var out []string

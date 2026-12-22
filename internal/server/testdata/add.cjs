@@ -22,13 +22,10 @@ run(fs.readFileSync('ui/js/09-share.js', 'utf8').match(/^let shareSeq[^]*?^async
   // A code block copied keeps its fence: the page is what is inside. Markdown that begins and ends with blocks of
   // its own is Markdown, and so is one whose block shows a page's tags
   const unfence = run('unfence'), kindOf = run('kindOf');
-  assert.equal(unfence('```html\n<p>x</p>\n```'), '<p>x</p>');
-  const md = '```js\na\n```\n\n# Notes\ntext\n\n```sh\nb\n```';
-  assert.equal(unfence(md), md, 'two blocks of Markdown: its fences kept');
-  assert.equal(kindOf(unfence(md)), 'md');
-  assert.equal(unfence('```markdown\n# T\n```js\na\n```\nend\n```'), '# T\n```js\na\n```\nend', 'Markdown with a block, copied as one: what is inside');
-  assert.equal(kindOf('# How to center\n\n```html\n<div class=x>hi</div>\n```\n'), 'md', 'tags in a code block');
-  assert.equal(kindOf('<div>hi</div>'), 'html');
+  for (const c of JSON.parse(fs.readFileSync('testdata/pasted.json', 'utf8'))) { // the app's test reads them too
+    assert.equal(unfence(c.in), c.text, c.why);
+    assert.equal(kindOf(unfence(c.in)), c.kind, c.why);
+  }
   // The kind told by the text, till one is picked by hand; the next paste is told by its own again
   const type = s => { $('#pa-text').value = s; $('#pa-text').on.input(); return $('#pa-kind').value; };
   $('#addm-paste').on.click();
