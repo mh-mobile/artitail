@@ -139,6 +139,12 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
   await read({ok:true,json:async()=>({artifact:{...ctx.cur,comments:[{id:'c1',text:'前の'}]}})});{const q=pending.pop();assert.equal(JSON.parse(q.opts.body).text,'前の','not there: sent');q.resolve(made);}await adding;assert.equal(store.has(k),false);
   await read({ok:false,status:503});await adding;assert.equal(pending.length,0);assert.equal($('#ai-st').textContent,'送れませんでした');assert.equal(store.get(k),tried,'kept');
   type('#cm-q','');assert.equal(store.has(k),false,'emptied: another comment');}
+ // Its version deleted after it was sent, the answer lost: sent again as it was (made, the same comment); never made, the
+ // server's 404 lets its id go, and it goes on the version shown
+ {const gone={ok:false,status:404,text:async()=>'not found'},on2=()=>{ctx.cur=vs(2);ctx.aiFor='k/2';},on3=()=>{ctx.cur={...vs(3),versions:[{version:3}]};ctx.aiFor='k/3';};
+  on2();type('#cm-q','消える版');const was=await send(lost);on3();{const b=await send(made);assert.deepEqual([b.id,b.version],[was.id,2],'the same comment');}
+  on2();type('#cm-q','消える版');const never=await send(lost);on3();{const b=await send(gone);assert.deepEqual([b.id,b.version],[never.id,2]);}
+  assert.equal(evalJS('drafted("k","#cm-id")'),'');{const b=await send(made);assert.notEqual(b.id,never.id);assert.equal(b.version,3,'then on the one shown');}}
  // Sent at 0:15 (the video not read yet as it was typed), the answer lost, the video gone on: sent again about 0:15;
  // made now's (いま見ているところにする): about that, the same comment still
  now=null;Object.assign(ctx,{videoAt:()=>now,player:()=>({})});type('#cm-q','ここ');now=15;const at=await send(lost);now=40;
