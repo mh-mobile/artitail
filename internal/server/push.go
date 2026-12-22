@@ -243,7 +243,7 @@ func later(status int, why string) bool {
 func (p *Push) post(t PushTarget, id string, v int) (status int, why string, err error) {
 	text := "新しい版" // the app's strings (Localizable.xcstrings): shown as they are if the phone can't read the title
 	if v == 1 {
-		text = "新しいアーティファクト"
+		text = "新しい成果物"
 	}
 	body, _ := json.Marshal(map[string]any{
 		"aps": map[string]any{"alert": map[string]any{"loc-key": text}, "sound": "default", "mutable-content": 1},
