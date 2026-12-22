@@ -242,3 +242,35 @@ func TestRetryOfDeletedFromThePageIsGone(t *testing.T) {
 		t.Errorf("owner unknown, no key: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// An upload's files in another order are the same request (the app sends them from a dictionary): replayed; other
+// contents, or a field changed, are another.
+func TestRequestSumIgnoresFileOrder(t *testing.T) {
+	_, app, _ := newTestApp(t)
+	up := func(fields []string, files ...string) int {
+		b, ct := form(fields, files...)
+		return post(app, b, ct, "Idempotency-Key", "k").Code
+	}
+	if up([]string{"title", "t"}, "a.html", "1", "b.png", "2", "c/d.txt", "3") != 200 {
+		t.Fatal("first")
+	}
+	if c := up([]string{"title", "t"}, "c/d.txt", "3", "a.html", "1", "b.png", "2"); c != 200 {
+		t.Errorf("files in another order: %d", c)
+	}
+	for _, c := range []struct {
+		fields []string
+		files  []string
+	}{
+		{[]string{"title", "t"}, []string{"b.png", "2", "a.html", "1"}},
+		{[]string{"title", "t"}, []string{"b.png", "2", "a.html", "x", "c/d.txt", "3"}},
+		{[]string{"title", "t", "tags", "x"}, []string{"a.html", "1", "b.png", "2", "c/d.txt", "3"}},
+	} {
+		if code := up(c.fields, c.files...); code != 400 {
+			t.Errorf("%v %v: %d", c.fields, c.files, code)
+		}
+	}
+	var list struct{ Artifacts []json.RawMessage }
+	if json.Unmarshal(do(app, "GET", "/api/artifacts", "").Body.Bytes(), &list); len(list.Artifacts) != 1 {
+		t.Errorf("%d artifacts", len(list.Artifacts))
+	}
+}

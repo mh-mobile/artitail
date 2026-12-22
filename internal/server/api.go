@@ -76,11 +76,15 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	asked := []string(nil)
 	// The owner publishing from the page or the app has seen it; from a terminal (curl, an agent), not
 	in.Seen = owner && ui
-	sum := sha256.New() // of the files and fields (aside's left out)
+	// Of the fields in their order (one sent twice: the last counts), aside's left out, then of the files in any
+	// order (the app's come from a dictionary)
+	sum, files := sha256.New(), []string{}
 	m, err := a.Store.Publish(&in, func(put func(string, io.Reader) error) error {
 		for {
 			p, err := mr.NextPart()
 			if err == io.EOF {
+				slices.Sort(files)
+				io.WriteString(sum, strings.Join(files, ""))
 				in.RequestSum = hex.EncodeToString(sum.Sum(nil))
 				return nil
 			} else if err != nil {
@@ -93,7 +97,7 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				if err := put(fn, io.TeeReader(p, file)); err != nil {
 					return err
 				}
-				fmt.Fprintf(sum, "file %q %x\n", fn, file.Sum(nil))
+				files = append(files, fmt.Sprintf("file %q %x\n", fn, file.Sum(nil)))
 				continue
 			}
 			v, err := io.ReadAll(io.LimitReader(p, 64<<10+1))
