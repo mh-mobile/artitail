@@ -193,6 +193,7 @@ struct DigestView: View {
     /// The card on top gone by, done or kept; done, the server's told (and it's back on top if it can't be)
     private func pass(done: Bool) {
         guard !busy, let row = deck?.top else { return }
+        let seen = Self.seen(row, reading: reading, library.details[row.id]) // before the page goes
         side = done ? 1 : -1 // before: the card leaves to it
         withAnimation(.snappy) {
             deck?.pass(done: done)
@@ -206,7 +207,12 @@ struct DigestView: View {
             }
         }
         guard done else { return }
-        mark(row, done: true) { _ = deck?.back() }
+        mark(row, latest: seen, done: true) { _ = deck?.back() }
+    }
+
+    /// The version done is about: the card's (a newer one read since isn't seen), or the page's while it is open
+    static func seen(_ row: Row, reading: String?, _ a: Artifact?) -> Int {
+        reading == row.id ? a?.version ?? row.version : row.version
     }
 
     /// The last card back on top; it was done: not any more. Left for later after its page was read: read again
@@ -221,11 +227,10 @@ struct DigestView: View {
         }
     }
 
-    private func mark(_ row: Row, done: Bool, else undo: @escaping () -> Void) {
+    private func mark(_ row: Row, latest: Int? = nil, done: Bool, else undo: @escaping () -> Void) {
         busy = true
         Task {
-            // Read, a newer version may have come: the latest the page showed
-            do { try await library.markDone(row.id, latest: library.details[row.id]?.version ?? row.version, done: done, refresh: false) } catch {
+            do { try await library.markDone(row.id, latest: latest ?? row.version, done: done, refresh: false) } catch {
                 withAnimation(.snappy) { undo() }
                 self.error = Library.say(error)
             }

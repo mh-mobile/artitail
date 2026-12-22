@@ -311,6 +311,14 @@ import UIKit
     }
 }
 
+/// Done from a card is of the card's version (a newer one read since isn't seen), or the page's while it is open
+@Test func doneIsOfTheVersionShown() {
+    let row = Row(id: "a", title: "a", entry: "i.html", version: 2, updated: .now)
+    let a = Artifact(id: "a", title: "a", entry: "i.html", version: 3, versions: [])
+    #expect(DigestView.seen(row, reading: nil, a) == 2 && DigestView.seen(row, reading: "b", a) == 2)
+    #expect(DigestView.seen(row, reading: "a", a) == 3 && DigestView.seen(row, reading: "a", nil) == 2)
+}
+
 /// The owner's unread one, opened at its latest: said seen once, and read at once; a list read before the server
 /// heard of it (still unread there) doesn't bring the dot back
 @MainActor @Test func seenOnce() async throws {

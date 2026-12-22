@@ -11,7 +11,7 @@ struct ArtifactView: View {
     let select: (String?) -> Void // another artifact (a related one), or none (this one deleted)
     @State private var version: Int? // nil: the latest, which follows new versions
     @State private var showComments = false
-    @State private var askDelete = false
+    @State private var deleting: Deleting? // what the dialog asks about, as it was when it opened
     @State private var editing = false
     @State private var asking = false
     @State private var diffing = false
@@ -81,13 +81,13 @@ struct ArtifactView: View {
                 .adding($add, versionOf: VersionTarget(id: a.id, title: a.title), project: a.project) { added in
                     if added.id == a.id { version = playhead.pick(added.version, home: home(added)) } else { select(added.id) } // its new version (pinned: a page over a draft's board), or a new one
                 }
-                .confirmationDialog("「\(a.title)」を削除しますか？", isPresented: $askDelete, titleVisibility: .visible) {
-                    if a.versions.count > 1 {
-                        Button("この版（v\(ver.version)）だけ削除", role: .destructive) { run { try await library.deleteVersion(a.id, ver.version); version = nil } }
+                .confirmationDialog("「\(deleting?.title ?? a.title)」を削除しますか？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { d in
+                    if d.versions > 1 {
+                        Button("この版（v\(d.version)）だけ削除", role: .destructive) { run { try await library.deleteVersion(d.id, d.version); version = nil } }
                     }
-                    Button(a.versions.count > 1 ? "すべての版を削除" : "削除", role: .destructive) { run { try await library.delete(a.id, latest: a.version); select(nil) } }
-                } message: {
-                    if a.versions.count > 1 { Text("すべての版を削除したときは、30 日間ゴミ箱に残り、その間は持ち主が設定から戻せます。1 つの版だけの削除は、元に戻せません。公開リンクは使えなくなります。") }
+                    Button(d.versions > 1 ? "すべての版を削除" : "削除", role: .destructive) { run { try await library.delete(d.id, latest: d.latest); select(nil) } }
+                } message: { d in
+                    if d.versions > 1 { Text("すべての版を削除したときは、30 日間ゴミ箱に残り、その間は持ち主が設定から戻せます。1 つの版だけの削除は、元に戻せません。公開リンクは使えなくなります。") }
                     else { Text("30 日間ゴミ箱に残り、その間は持ち主が設定から戻せます。公開リンクは使えなくなります。") }
                 }
                 .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
@@ -217,7 +217,7 @@ struct ArtifactView: View {
                         Label(on ? "完了を外す" : "完了にする", systemImage: on ? "arrow.uturn.backward.circle" : "checkmark.circle")
                     }
                 }
-                Button(role: .destructive) { askDelete = true } label: { Label("削除", systemImage: "trash") }
+                Button(role: .destructive) { deleting = Deleting(id: a.id, title: a.title, version: ver.version, latest: a.version, versions: a.versions.count) } label: { Label("削除", systemImage: "trash") }
             } label: {
                 Label("その他", systemImage: "ellipsis")
             }
@@ -256,6 +256,12 @@ struct ArtifactView: View {
             do { try await f() } catch { self.error = Library.say(error) }
         }
     }
+}
+
+/// The artifact and version 削除 was pressed on: a version read meanwhile doesn't change what is deleted
+private struct Deleting {
+    let id, title: String
+    let version, latest, versions: Int
 }
 
 /// An artifact shown full screen: the list beside it hides too (RootView)
