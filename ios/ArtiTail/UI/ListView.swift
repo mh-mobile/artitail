@@ -6,6 +6,7 @@ import SwiftUI
 struct ListView: View {
     @Environment(Library.self) private var library
     @Binding var selected: Row.ID?
+    @Binding var digesting: Bool // RootView's: the artifact beside the list isn't looked at under the cards
     let zoom: Namespace.ID
     // Remembered on this phone, as the page remembers them
     @AppStorage("filter.project") private var project = ""
@@ -16,7 +17,6 @@ struct ListView: View {
     @State private var error: String?
     @State private var showSettings = false
     @State private var add: AddSource?
-    @State private var digesting = false
     @State private var showSaved = false
     @State private var feel: Feel?
     @Environment(\.colorScheme) private var scheme

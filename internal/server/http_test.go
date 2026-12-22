@@ -361,6 +361,10 @@ func TestRefusalsInJapanese(t *testing.T) {
 	if rec := do(app, "POST", "/api/artifacts/"+m.ID+"/shares", `{"days":1}`, page...); rec.Code != 409 || !strings.Contains(rec.Body.String(), "共有がオフです") {
 		t.Errorf("sharing off: %d %s", rec.Code, rec.Body)
 	}
+	a.Share.st = ShareStatus{On: true, State: "login"}
+	if rec := do(app, "POST", "/api/artifacts/"+m.ID+"/shares", `{"days":1}`, page...); rec.Code != 409 || !strings.Contains(rec.Body.String(), "準備ができていません") {
+		t.Errorf("sharing on, the node not serving yet: %d %s", rec.Code, rec.Body)
+	}
 	if text, _ := call(t, mcpClient(t, a), "update_artifact", map[string]any{"id": m.ID, "title": " "}); text != "title can't be empty" {
 		t.Errorf("MCP: %s", text)
 	}
@@ -577,6 +581,29 @@ func TestLogLimited(t *testing.T) {
 	refused("bot", "z")
 	if !strings.Contains(buf.String(), `audit: "bot" refused z`) {
 		t.Errorf("a refusal was left out after bad requests:\n%s", buf)
+	}
+}
+
+// A member refused a route of the owner's, again and again, is logged a few times a minute (refused), as a bot
+// is; a bot on a path that is no route has the path logged, quoted and cut short (there is no route to name).
+func TestRefusalsLimitedAndNamed(t *testing.T) {
+	buf := captureLog(t)
+	a, app, _ := newShareApp(t)
+	a.Who = func(*http.Request) string { return "member" }
+	for range 3 * refusalsPerMinute {
+		do(app, "GET", "/api/shares", "", "X-Owner", "no")
+	}
+	if n := strings.Count(buf.String(), `audit: "member" refused GET /api/shares (owner only)`); n < refusalsPerMinute || n > 2*refusalsPerMinute ||
+		!strings.Contains(buf.String(), `"member": more refusals this minute left out`) {
+		t.Errorf("%d lines:\n%s", n, buf)
+	}
+	b, bots := botApp(t)
+	b.Who = func(*http.Request) string { return "bot" }
+	buf = captureLog(t)
+	do(bots, "GET", "/nope%0A2026/01/01%2000:00:00%20audit:%20forged"+strings.Repeat("x", 300), "", bot1...)
+	const forged = "/nope\n2026/01/01 00:00:00 audit: forged" // 39 characters
+	if l := buf.String(); strings.Count(l, "\n") != 1 || !strings.Contains(l, `audit: "bot" refused GET "`+strings.ReplaceAll(forged, "\n", `\n`)+strings.Repeat("x", 200-39)+`…" (bot)`) {
+		t.Errorf("logged %q", l)
 	}
 }
 

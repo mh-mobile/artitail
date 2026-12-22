@@ -36,6 +36,11 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # What a page may ask for (<input type=file capture>, getUserMedia, an image saved): without them iOS stops the
+        # app. In English: InfoPlist.xcstrings
+        NSCameraUsageDescription: ページが写真やビデオを撮るときに使います。
+        NSMicrophoneUsageDescription: ページが音を録るときに使います。
+        NSPhotoLibraryAddUsageDescription: ページの画像を写真に保存するときに使います。
         ArtiTailKeychainGroup: $(AppIdentifierPrefix)$(ARTITAIL_ID).shared # SharedAddress
         CFBundleURLTypes:
           - CFBundleURLName: $(ARTITAIL_ID)

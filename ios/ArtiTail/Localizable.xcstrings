@@ -3542,12 +3542,12 @@
         }
       }
     },
-    "%@ から撮影場所を消せませんでした": {
+    "%@ は撮影場所を消せないので、外しました": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't take out where %@ was taken"
+            "value": "%@ is left out: where it was taken couldn't be removed"
           }
         }
       }
@@ -3638,6 +3638,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "The Tailscale key of %1$@ expires on %2$@, and ArtiTail can't be reached from then on (for a name ending in -share: share links alone). In the Tailscale admin console, under Machines, choose Disable key expiry from the … menu of each."
+          }
+        }
+      }
+    },
+    "iPhone に保存できませんでした。空き容量を確かめてください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t store it on the iPhone. Check its free storage."
+          }
+        }
+      }
+    },
+    "時間内に答えがありませんでした。Tailscale がオンか、Mac が起きているか確かめてください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No answer in time. Check that Tailscale is on and the Mac is awake."
+          }
+        }
+      }
+    },
+    "http のアドレスにはつなげません。https のアドレスにしてください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can’t connect to an http address. Use the https one."
+          }
+        }
+      }
+    },
+    "安全につなげませんでした（証明書）。アドレスが ArtiTail の https のものか確かめてください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t connect securely (certificate). Check that the address is ArtiTail’s https one."
           }
         }
       }

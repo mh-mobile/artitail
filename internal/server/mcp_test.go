@@ -368,6 +368,13 @@ func TestDroppedAdviceBringsTheEntryBack(t *testing.T) {
 	} else if m, _ := a.Store.Get(v1.ID); m.Entry != "data.json" {
 		t.Errorf("v5: entry %s", m.Entry)
 	}
+	// Nor over one of its kind chosen over it: a page that replaced another stays, the other sent back beside it
+	b := pub(map[string]any{"title": "t", "files": []map[string]any{file("a.html", "a")}})
+	pub(map[string]any{"id": b.ID, "entry": "b.html", "files": []map[string]any{file("b.html", "b")}})
+	pub(map[string]any{"id": b.ID, "keep_files": true, "files": []map[string]any{file("a.html", "a")}})
+	if m, _ := a.Store.Get(b.ID); m.Entry != "b.html" {
+		t.Errorf("b.html chosen, then a.html sent back: entry %s", m.Entry)
+	}
 }
 
 // A new version sent with only the changed file says which files it dropped; with keep_files it keeps them

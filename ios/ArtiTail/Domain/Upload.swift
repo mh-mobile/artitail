@@ -47,15 +47,22 @@ struct UploadKey {
 func uploadable(_ files: [UploadFile]) -> [UploadFile] {
     var seen = Set<String>()
     return files.filter { !$0.name.split(separator: "/").contains { $0.hasPrefix(".") } }.map { f in
-        var f = f, i = 2
-        let base = (f.name as NSString).deletingPathExtension, ext = (f.name as NSString).pathExtension
-        while seen.contains(f.name.lowercased()) {
-            f.name = base + "-\(i)" + (ext.isEmpty ? "" : "." + ext)
-            i += 1
-        }
+        var f = f
+        f.name = unused(f.name, seen)
         seen.insert(f.name.lowercased())
         return f
     }
+}
+
+/// name, numbered till it is none of seen's (lowercased)
+private func unused(_ name: String, _ seen: Set<String>) -> String {
+    let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+    var n = name, i = 2
+    while seen.contains(n.lowercased()) {
+        n = base + "-\(i)" + (ext.isEmpty ? "" : "." + ext)
+        i += 1
+    }
+    return n
 }
 
 /// The text another app shares (its selection): handed over as a string, or as bytes or styled text, by how that app
@@ -137,10 +144,16 @@ func defaultTitle(_ files: [UploadFile], pasted: String = "") -> String {
     !pasted.isEmpty ? pasted : files.count == 1 ? (files[0].name as NSString).deletingPathExtension : ""
 }
 
+/// A photo whose place can't be taken out, not even as a JPEG: left out of what is sent, said by name
+struct PlaceStays: LocalizedError {
+    let file: UploadFile
+    var errorDescription: String? { String(localized: "\(file.name) は撮影場所を消せないので、外しました") }
+}
+
 /// An image that says where it was taken (GPS: a share link would hand it on) written to `to` without it, its pixels
-/// and the rest of its metadata as they were (the orientation turns it upright); false: it says nowhere, or it isn't
-/// an image, and goes as it is. One whose place can't be taken out isn't sent. ponytail: videos keep theirs
-func withoutPlace(_ f: UploadFile, to: URL) throws -> Bool {
+/// and the rest of its metadata as they were (the orientation turns it upright): the file to send. nil: it says
+/// nowhere, or it isn't an image, and goes as it is. ponytail: videos keep theirs
+func withoutPlace(_ f: UploadFile, to: URL, renaming: Bool = true) throws -> UploadFile? {
     func placed(_ s: CGImageSource) -> Bool {
         (0..<CGImageSourceGetCount(s)).contains { i in
             (CGImageSourceCopyPropertiesAtIndex(s, i, nil) as? [CFString: Any])?[kCGImagePropertyGPSDictionary] != nil
@@ -150,22 +163,30 @@ func withoutPlace(_ f: UploadFile, to: URL) throws -> Bool {
     }
     func done() -> Bool { CGImageSourceCreateWithURL(to as CFURL, nil).map { !placed($0) } ?? false }
     guard UTType(filenameExtension: (f.name as NSString).pathExtension)?.conforms(to: .image) == true,
-          let src = CGImageSourceCreateWithURL(f.url as CFURL, nil), let type = CGImageSourceGetType(src), placed(src) else { return false }
-    let n = CGImageSourceGetCount(src)
+          let src = CGImageSourceCreateWithURL(f.url as CFURL, nil), let type = CGImageSourceGetType(src), placed(src) else { return nil }
+    let n = CGImageSourceGetCount(src), sent = UploadFile(url: to, name: f.name)
     // Copied as it is but its place (JPEG, HEIC); where that leaves it (PNG), encoded again without it
     var keep: [CFString: Any] = [kCGImageMetadataShouldExcludeGPS: true] // and with no metadata given, none is kept
     keep[kCGImageDestinationMetadata] = CGImageSourceCopyMetadataAtIndex(src, 0, nil)
-    if let d = CGImageDestinationCreateWithURL(to as CFURL, type, n, nil), CGImageDestinationCopyImageSource(d, src, keep as CFDictionary, nil), done() { return true }
+    if let d = CGImageDestinationCreateWithURL(to as CFURL, type, n, nil), CGImageDestinationCopyImageSource(d, src, keep as CFDictionary, nil), done() { return sent }
     if let d = CGImageDestinationCreateWithURL(to as CFURL, type, n, nil) {
         for i in 0..<n { CGImageDestinationAddImageFromSource(d, src, i, [kCGImagePropertyGPSDictionary: kCFNull] as CFDictionary) }
-        if CGImageDestinationFinalize(d), done() { return true }
+        if CGImageDestinationFinalize(d), done() { return sent }
     }
-    throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: String(localized: "\(f.name) から撮影場所を消せませんでした")])
+    // A board's files are named in it, and were drawn here or read from the server: as they are
+    guard renaming else { return nil }
+    // A type ImageIO doesn't write (WebP, camera RAW): a JPEG, as the share extension makes of HEIC, its colours and
+    // orientation kept. ponytail: an animation's first picture only
+    if let d = CGImageDestinationCreateWithURL(to as CFURL, UTType.jpeg.identifier as CFString, 1, nil) {
+        CGImageDestinationAddImageFromSource(d, src, 0, [kCGImagePropertyGPSDictionary: kCFNull, kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+        if CGImageDestinationFinalize(d), done() { return UploadFile(url: to, name: (f.name as NSString).deletingPathExtension + ".jpg") }
+    }
+    throw PlaceStays(file: f)
 }
 
 /// The request's body as a file (a long video never sits in memory): the fields, then each file part.
 /// Returns the boundary for the Content-Type.
-func writeMultipart(fields: [(String, String)], files: [UploadFile], to out: URL) throws -> String {
+func writeMultipart(fields: [(String, String)], files: [UploadFile], to out: URL, renaming: Bool = true) throws -> String {
     let boundary = "artitail-" + UUID().uuidString
     FileManager.default.createFile(atPath: out.path, contents: nil)
     let h = try FileHandle(forWritingTo: out)
@@ -179,11 +200,14 @@ func writeMultipart(fields: [(String, String)], files: [UploadFile], to out: URL
     for (k, v) in fields {
         try put("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(k)\"\r\n\r\n\(v)\r\n")
     }
+    var taken = Set(files.map { $0.name.lowercased() }) // a photo made a JPEG is named apart from all of them
     for f in files {
-        try put("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(quoted(f.name))\"\r\nContent-Type: application/octet-stream\r\n\r\n")
         let bare = out.appendingPathExtension("photo")
         defer { try? FileManager.default.removeItem(at: bare) }
-        let r = try FileHandle(forReadingFrom: try withoutPlace(f, to: bare) ? bare : f.url)
+        var g = try withoutPlace(f, to: bare, renaming: renaming) ?? f
+        if g.name != f.name { g.name = unused(g.name, taken); taken.insert(g.name.lowercased()) }
+        try put("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(quoted(g.name))\"\r\nContent-Type: application/octet-stream\r\n\r\n")
+        let r = try FileHandle(forReadingFrom: g.url)
         defer { try? r.close() }
         while let chunk = try r.read(upToCount: 1 << 20), !chunk.isEmpty { try h.write(contentsOf: chunk) }
         try put("\r\n")

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -75,3 +77,16 @@ func do(h http.Handler, method, target, body string, hdr ...string) *httptest.Re
 
 // theOwner makes every request the owner's (the import is theirs only)
 func theOwner(*http.Request) (bool, error) { return true, nil }
+
+// toolOrSkip is the path of a program a test needs. Without it the test is skipped, or fails where none may be
+// (ARTITAIL_STRICT=1: the release's gate, scripts/release.sh).
+func toolOrSkip(t *testing.T, name string) string {
+	t.Helper()
+	p, err := exec.LookPath(name)
+	if err != nil && os.Getenv("ARTITAIL_STRICT") != "" {
+		t.Fatalf("%s is not installed (ARTITAIL_STRICT is set)", name)
+	} else if err != nil {
+		t.Skipf("%s is not installed", name)
+	}
+	return p
+}

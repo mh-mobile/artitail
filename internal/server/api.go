@@ -53,7 +53,10 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { <-uploadSem }()
-	if free, ok := store.FreeSpace(a.Store.Dir()); ok && free-max(r.ContentLength, 0) < store.DiskSpare {
+	// Not a retry of one made, which writes nothing. ponytail: one over 64 MB still meets RoomWriter's check while
+	// its files are read; hash them without keeping them if a retry of a video on a full disk bites
+	node, _ := a.device(r)
+	if free, ok := store.FreeSpace(a.Store.Dir()); ok && free-max(r.ContentLength, 0) < store.DiskSpare && !a.Store.Known(node, r.Header.Get("Idempotency-Key")) {
 		http.Error(w, errDiskFull.in(r), http.StatusInsufficientStorage)
 		return
 	}
@@ -223,10 +226,11 @@ type listRow struct {
 	Unread       bool      `json:"unread,omitempty"` // the owner hasn't seen the latest version; to the owner only (ownersRows)
 }
 
-func listRowOf(m *store.Meta) listRow {
+// listRowOf: s reads a board for the picture its row leads with (nil only where no row is a board: tests).
+func listRowOf(s *store.Store, m *store.Meta) listRow {
 	row := listRow{ID: m.ID, Title: m.Title, Description: m.Description, Tags: m.Tags, Project: m.Project, Device: m.Versions[0].CreatedBy, Bot: m.Versions[0].Bot, Entry: m.Entry,
 		Version: m.Version, Updated: m.Updated, OpenComments: len(store.OpenComments(m)), Related: m.Related, Done: m.Done, Unread: m.Unread()}
-	if i := store.LeadImage(m.Entry, m.Files); i >= 0 {
+	if i := s.LeadImage(m.ID, store.VersionInfo{Version: m.Version, Entry: m.Entry, Files: m.Files}); i >= 0 {
 		row.Image = m.Files[i]
 	}
 	return row
@@ -275,7 +279,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		list = byDevice(a.visibleTo(r, list), r.URL.Query().Get("device")) // a bot sees only what it made
 		rows := make([]listRow, len(list))
 		for i, m := range list {
-			rows[i] = listRowOf(m)
+			rows[i] = listRowOf(a.Store, m)
 		}
 		writeBigJSON(w, r, map[string]any{"files_url": a.FilesURL, "artifacts": a.ownersRows(r, rows), "version": Version, "colors": a.Settings.Load().Colors})
 	})

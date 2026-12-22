@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -61,4 +62,17 @@ func captureLog(t *testing.T) *logBuf {
 	log.SetOutput(l)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	return l
+}
+
+// toolOrSkip is the path of a program a test needs. Without it the test is skipped, or fails where none may be
+// (ARTITAIL_STRICT=1: the release's gate, scripts/release.sh).
+func toolOrSkip(t *testing.T, name string) string {
+	t.Helper()
+	p, err := exec.LookPath(name)
+	if err != nil && os.Getenv("ARTITAIL_STRICT") != "" {
+		t.Fatalf("%s is not installed (ARTITAIL_STRICT is set)", name)
+	} else if err != nil {
+		t.Skipf("%s is not installed", name)
+	}
+	return p
 }

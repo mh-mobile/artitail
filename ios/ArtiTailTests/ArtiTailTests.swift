@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import ImageIO
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 import UIKit
@@ -133,6 +134,17 @@ private func formSum(_ r: URLRequest) -> [String] {
     }
 }
 
+/// What a failure says to check: Tailscale for a connection not made, else what it is (no answer in time, a
+/// certificate, an address in http, the phone full)
+@Test func errorsSayWhatToCheck() {
+    let tailscale = say(URLError(.notConnectedToInternet))
+    #expect(tailscale.contains("Tailscale") && say(URLError(.cannotFindHost)) == tailscale && say(URLError(.cannotConnectToHost)) == tailscale)
+    let full = say(CocoaError(.fileWriteOutOfSpace))
+    #expect(say(URLError(.cannotWriteToFile)) == full && say(NSError(domain: NSURLErrorDomain, code: NSURLErrorUnknown, userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))])) == full)
+    let each = [say(URLError(.timedOut)), say(URLError(.serverCertificateUntrusted)), say(URLError(.appTransportSecurityRequiresSecureConnection)), full]
+    #expect(Set(each + [tailscale]).count == 5 && say(URLError(.secureConnectionFailed)) == each[1])
+}
+
 /// As the page: dot names left out, the same name numbered (any case), the extension kept
 @Test func uploadNames() {
     let u = URL(filePath: "/x")
@@ -169,7 +181,7 @@ private func formSum(_ r: URLRequest) -> [String] {
 }
 
 /// A photo goes without where it was taken (a share link would hand it on), upright still and as it was otherwise; one
-/// that says nowhere goes as it is
+/// that says nowhere goes as it is; one of a type ImageIO doesn't write (WebP) as a JPEG, but a board's as it is
 @Test func photosGoWithoutTheirPlace() throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -183,9 +195,11 @@ private func formSum(_ r: URLRequest) -> [String] {
         #expect(CGImageDestinationFinalize(dst))
     }
     try #require(UIImage(cgImage: image).pngData()).write(to: png)
-    let files = [UploadFile(url: jpg, name: "IMG_1.JPG"), UploadFile(url: png, name: "b.png"), UploadFile(url: placed, name: "c.png")]
-    func part(_ name: String, of out: URL = out) throws -> Data {
-        let b = try writeMultipart(fields: [], files: files, to: out), body = try Data(contentsOf: out)
+    let webp = dir.appending(path: "d")
+    try placedWebP.write(to: webp)
+    let files = [UploadFile(url: jpg, name: "IMG_1.JPG"), UploadFile(url: png, name: "b.png"), UploadFile(url: placed, name: "c.png"), UploadFile(url: webp, name: "IMG_1.webp")]
+    func part(_ name: String, of out: URL = out, _ only: [UploadFile]? = nil, renaming: Bool = true) throws -> Data {
+        let b = try writeMultipart(fields: [], files: only ?? files, to: out, renaming: renaming), body = try Data(contentsOf: out)
         let start = try #require(body.range(of: Data("filename=\"\(name)\"\r\nContent-Type: application/octet-stream\r\n\r\n".utf8))).upperBound
         return body[start..<(try #require(body.range(of: Data("\r\n--\(b)".utf8), in: start..<body.endIndex)).lowerBound)]
     }
@@ -198,7 +212,39 @@ private func formSum(_ r: URLRequest) -> [String] {
         #expect(try part(name) == part(name, of: dir.appending(path: "again")), "the same each time: sent again (its answer lost), it is the same upload")
     }
     #expect(try part("b.png") == Data(contentsOf: png))
+    // A JPEG, named apart from IMG_1.JPG
+    let src = try #require(CGImageSourceCreateWithData(try part("IMG_1-2.jpg") as CFData, nil))
+    let props = try #require(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
+    #expect(CGImageSourceGetType(src) as String? == UTType.jpeg.identifier && props[kCGImagePropertyGPSDictionary] == nil && props[kCGImagePropertyOrientation] as? Int == 6 && props[kCGImagePropertyPixelWidth] as? Int == 1)
+    #expect(try part("IMG_1-2.jpg") == part("IMG_1-2.jpg", of: dir.appending(path: "again")))
+    #expect(try part("IMG_1.webp", [files[3]], renaming: false) == Data(contentsOf: webp))
     #expect(!FileManager.default.fileExists(atPath: out.appendingPathExtension("photo").path(percentEncoded: false)))
+}
+
+/// A WebP (which ImageIO doesn't write) 1×1, turned (6), where it was taken in its EXIF chunk
+private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAAAAAAAAVlA4TA4AAAAvAAAAEAcQERGIiP4HAEVYSUa4AAAATU0AKgAAAAgAAwESAAMAAAABAAYAAIdpAAQAAAABAAAAMoglAAQAAAABAAAAUAAAAAAAAqACAAQAAAABAAAABKADAAQAAAABAAAAAwAAAAAABAABAAIAAAACTgAAAAACAAUAAAADAAAAhgADAAIAAAACRQAAAAAEAAUAAAADAAAAngAAAAAAAAAjAAAAAQAAACgAAAABAAASwAAAAGQAAACLAAAAAQAAAC0AAAABAAAOEAAAAGT/7Q==")!
+
+/// A board names its files: one of them goes as it is, though its place can't be taken out without making it a JPEG;
+/// an upload's goes as one. One that can't be made one either is left out, by name
+@Test func boardPhotosKeepTheirNames() async throws {
+    final class Seen: Transport, @unchecked Sendable {
+        var body = Data()
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            body = r.httpBody ?? Data()
+            return (Data(#"{"artifact":{"id":"a1","title":"T","entry":"b.canvas","version":1,"files":[],"versions":[]}}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let f = UploadFile(url: dir.appending(path: "x"), name: "x.webp"), seen = Seen(), api = API(base: URL(string: "https://a.example")!, transport: seen)
+    try placedWebP.write(to: f.url)
+    _ = try await api.upload([f], as: .board(of: "a1", entry: "b.canvas", base: 1), key: "k") { _ in }
+    #expect(seen.body.range(of: Data(#"filename="x.webp""#.utf8)) != nil && seen.body.range(of: placedWebP) != nil)
+    _ = try await api.upload([f], as: .version(of: "a1"), key: "k") { _ in }
+    #expect(seen.body.range(of: Data(#"filename="x.jpg""#.utf8)) != nil && seen.body.range(of: placedWebP) == nil)
+    let e = #expect(throws: PlaceStays.self) { try withoutPlace(f, to: dir.appending(path: "none/x")) }
+    #expect(e?.file == f && e?.localizedDescription.contains("x.webp") == true)
 }
 
 /// The answer's lines: text, then done or why
@@ -336,20 +382,37 @@ private func formSum(_ r: URLRequest) -> [String] {
     }
 }
 
-/// Done from a card is of the card's version, or of a newer one its page showed (opened, then back to the card): not
-/// one read since but not shown
-@MainActor @Test func doneIsOfTheVersionShown() async throws {
-    final class Server: Transport, @unchecked Sendable {
-        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            (Data(#"{"artifact":{"id":"a","title":"a","entry":"i.html","version":3,"versions":[]},"unread":true}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-        }
+/// The version a page shows and why, as links, the menu, new versions and players come and go; what is read, and what
+/// 完了 and deleting all of it are up to (the server refuses a newer one than that)
+@Test func viewStates() {
+    struct Case { let what: String; var act: (inout ViewState) -> Void = { _ in }; let home: Int; var latest: Int? = nil; var versions = [1, 2, 3, 4]; var holding = false; let shown: Int; let why: ViewState.Why; let upTo: Int }
+    let rows = [
+        Case(what: "opened", home: 3, shown: 3, why: .latest, upTo: 3),
+        Case(what: "a newer one comes, the one drawn not playing", act: { $0.drew(3) }, home: 4, shown: 4, why: .latest, upTo: 4),
+        Case(what: "a newer one comes, the one drawn playing: it plays on", act: { $0.drew(3) }, home: 4, holding: true, shown: 3, why: .playing, upTo: 3),
+        Case(what: "playing, its version deleted meanwhile", act: { $0.drew(3) }, home: 4, versions: [1, 2, 4], holding: true, shown: 4, why: .latest, upTo: 4),
+        Case(what: "a link to the version drawn, playing (#184)", act: { $0.drew(3); $0.pick(3, by: .link, home: 3, latest: 3) }, home: 4, holding: true, shown: 3, why: .playing, upTo: 3),
+        Case(what: "the menu's, the same", act: { $0.drew(3); $0.pick(3, by: .menu, home: 3, latest: 3) }, home: 4, holding: true, shown: 3, why: .playing, upTo: 3),
+        Case(what: "a link to an older one", act: { $0.pick(2, by: .link, home: 3, latest: 3) }, home: 3, shown: 2, why: .link, upTo: 3),
+        Case(what: "a link's, a newer one come since: unseen, not done with it", act: { $0.pick(2, by: .link, home: 3, latest: 3) }, home: 4, holding: true, shown: 2, why: .link, upTo: 3),
+        Case(what: "the menu's older one", act: { $0.pick(2, by: .menu, home: 3, latest: 3) }, home: 3, shown: 2, why: .menu, upTo: 3),
+        Case(what: "the one picked, deleted", act: { $0.pick(2, by: .menu, home: 3, latest: 3) }, home: 3, versions: [1, 3], shown: 3, why: .latest, upTo: 3),
+        Case(what: "the latest picked, from one held", act: { $0.drew(3); $0.pick(4, by: .menu, home: 4, latest: 4) }, home: 4, holding: true, shown: 4, why: .latest, upTo: 4),
+        Case(what: "the latest opened, from one held (開く)", act: { $0.drew(3); $0.pick(nil, by: .menu, home: 4, latest: 4) }, home: 4, holding: true, shown: 4, why: .latest, upTo: 4),
+        Case(what: "a draft's board under a page: as the latest", act: { $0.drew(2) }, home: 2, latest: 3, shown: 2, why: .latest, upTo: 3),
+    ]
+    for r in rows {
+        var v = ViewState()
+        r.act(&v)
+        let s = v.shown(home: r.home, versions: r.versions, holding: r.holding)
+        #expect(s.version == r.shown && s.why == r.why && v.upTo(s, latest: r.latest ?? r.home) == r.upTo, "\(r.what)")
     }
-    let row = Row(id: "a", title: "a", entry: "i.html", version: 2, updated: .now)
-    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: Server()))
-    await lib.open("a") // v3 read, not shown
-    #expect(DigestView.seen(row, lib.seenHere["a"]) == 2)
-    await lib.seen("a", version: 3) // its page showed it
-    #expect(DigestView.seen(row, lib.seenHere["a"]) == 3 && DigestView.seen(row, 1) == 2)
+    #expect(ViewState.read(3, latest: 3, looked: true) == 3)
+    #expect(ViewState.read(3, latest: 3, looked: false) == nil, "the digest's cards over it (#217), or the app away")
+    #expect(ViewState.read(2, latest: 3, looked: true) == nil, "an older one")
+    #expect(ViewState.card(2, page: nil) == 2, "its page not opened: the card's")
+    #expect(ViewState.card(2, page: 3) == 3, "its page showed a newer one (read elsewhere already, so not said seen here)")
+    #expect(ViewState.card(2, page: 2) == 2, "its page held v2 as v3 came")
 }
 
 /// The owner's unread one, opened at its latest: said seen once, and read at once; a list read before the server
@@ -694,6 +757,18 @@ private func formSum(_ r: URLRequest) -> [String] {
     let f = try await Picked.images([p])
     #expect(f.map(\.name) == ["image.gif"])
     #expect(try String(contentsOf: #require(f.first).url, encoding: .utf8) == UTType.gif.identifier)
+}
+
+/// The paste sheet's text outlives the page it was typed on (an image pasted over it, added as a new artifact,
+/// opens that one's page): the library keeps it, and its sheet opens again once, if anything is written
+@MainActor @Test func pastedTextOutlivesItsPage() {
+    let lib = Library(api: API(base: URL(string: "https://a.example")!))
+    lib.pasted = "# notes"
+    lib.pasteAgain = true
+    #expect(lib.takePasteAgain() && !lib.takePasteAgain() && lib.pasted == "# notes")
+    lib.pasted = ""
+    lib.pasteAgain = true
+    #expect(!lib.takePasteAgain() && !lib.pasteAgain)
 }
 
 /// The cards: passed in turn, taken back last first with what became of each, none past the end
@@ -1537,20 +1612,20 @@ private func formSum(_ r: URLRequest) -> [String] {
     try Data("video".utf8).write(to: tmp)
     let note = Downloads.Note(item: Saved.Item(artifact: "a1", version: 3, title: "T", entry: "c.mp4", bytes: 0), dir: "host")
     let back = try #require(Downloads.Note(String(decoding: JSONEncoder().encode(note), as: UTF8.self))) // as the task's description
-    #expect(!Downloads.keep(tmp, status: 404, back, root: root, current: { "host" }))
-    #expect(!Downloads.keep(tmp, status: 200, back, root: root, current: { nil })) // its server forgotten meanwhile
-    #expect(!Downloads.keep(tmp, status: 200, back, root: root, current: { "other" }))
+    #expect(try !Downloads.keep(tmp, status: 404, back, root: root, current: { "host" }))
+    #expect(try !Downloads.keep(tmp, status: 200, back, root: root, current: { nil })) // its server forgotten meanwhile
+    #expect(try !Downloads.keep(tmp, status: 200, back, root: root, current: { "other" }))
     #expect(!FileManager.default.fileExists(atPath: root.appending(path: "host").path(percentEncoded: false)))
-    #expect(Downloads.keep(tmp, status: 200, back, root: root, current: { "host" }))
+    #expect(try Downloads.keep(tmp, status: 200, back, root: root, current: { "host" }))
     let s = Saved(dir: root.appending(path: "host"))
     #expect(s.items.map(\.id) == ["a1/v3"] && s.items.first?.bytes == 5)
     #expect(try String(contentsOf: try #require(s.local("a1", 3)), encoding: .utf8) == "video")
     #expect(!FileManager.default.fileExists(atPath: tmp.path(percentEncoded: false)))
-    // Its list can't be written (a full disk): not kept, its file not left unlisted
+    // Its list can't be written (a full disk): not kept, its file not left unlisted, and why said
     try FileManager.default.createDirectory(at: root.appending(path: "full/saved.json"), withIntermediateDirectories: true)
     try Data("video".utf8).write(to: tmp)
     let full = Downloads.Note(item: note.item, dir: "full")
-    #expect(!Downloads.keep(tmp, status: 200, full, root: root, current: { "full" }))
+    #expect(throws: (any Error).self) { try Downloads.keep(tmp, status: 200, full, root: root, current: { "full" }) }
     #expect(!FileManager.default.fileExists(atPath: root.appending(path: "full/\(note.item.file)").path(percentEncoded: false)))
 }
 
@@ -1564,7 +1639,7 @@ private func formSum(_ r: URLRequest) -> [String] {
     final class Box: @unchecked Sendable { var dir: String? = "host"; var kept = true }
     let box = Box(), done = DispatchSemaphore(value: 0)
     Saved.locked { // the forget: its address gone, then its folder removed under the lock
-        DispatchQueue.global().async { box.kept = Downloads.keep(tmp, status: 200, note, root: root) { box.dir }; done.signal() }
+        DispatchQueue.global().async { box.kept = (try? Downloads.keep(tmp, status: 200, note, root: root) { box.dir }) ?? true; done.signal() }
         Thread.sleep(forTimeInterval: 0.2) // the save ending, waiting
         box.dir = nil
     }
@@ -2450,6 +2525,48 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     }
 }
 
+/// A link pressed in a page that runs no scripts (Markdown's, a PDF) opens the artifact it leads to: there is no press
+/// for its script to say
+@Test func linksInScriptlessPages() {
+    #expect(WebView.scriptless(URL(string: "https://files.example/0123456789ab/v1/notes.md?render")))
+    #expect(WebView.scriptless(URL(string: "https://files.example/0123456789ab/v1/Report.PDF")))
+    #expect(!WebView.scriptless(URL(string: "https://files.example/0123456789ab/v1/index.html")) && !WebView.scriptless(nil))
+}
+
+/// A board is drawn under what covers its trailing side (the side column), as a page is, but the size it fits itself
+/// in (BoardView.fit, middle) is without it already: its right side isn't put under the column, and taking the column
+/// off again (#209) would fit it narrower
+@MainActor @Test func boardFitsBesideTheSideColumn() async throws {
+    final class Box { var size = CGSize.zero, inset = EdgeInsets(), drawn = CGSize.zero }
+    let box = Box()
+    let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let w = UIWindow(windowScene: scene)
+    w.frame = scene.screen.bounds
+    let host = UIHostingController(rootView: GeometryReader { g in Color.clear.onAppear { box.drawn = g.size } } // as BoardView's
+        .ignoresSafeArea(edges: [.bottom, .trailing])
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { box.inset = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { box.size = $0 })
+    host.additionalSafeAreaInsets.right = 80 // a side column
+    w.rootViewController = host
+    w.isHidden = false
+    defer { w.isHidden = true }
+    for _ in 0..<50 where box.drawn == .zero { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(box.drawn.width == w.bounds.width, "drawn under the column")
+    #expect(box.inset.trailing >= 80 && box.size.width == w.bounds.width - box.inset.trailing, "fitted beside it")
+}
+
+/// What a page may ask for (a photo taken, sound recorded, an image saved) is said, in both languages: without it iOS
+/// stops the app
+@Test func pagesMayAskForTheCameraMicrophoneAndPhotos() throws {
+    let en = try #require(Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)))
+    for k in ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSPhotoLibraryAddUsageDescription"] {
+        let ja = Bundle.main.object(forInfoDictionaryKey: k) as? String
+        #expect(ja?.isEmpty == false, "\(k)")
+        let said = en.localizedString(forKey: k, value: nil, table: "InfoPlist")
+        #expect(said != k && said != ja, "\(k) in English")
+    }
+}
+
 /// Text another app shares, however it made the item: as an object, as an archived one (Safari's selection), as bytes
 @Test @MainActor func sharedTextIsRead() async throws {
     let id = UTType.plainText.identifier
@@ -2475,42 +2592,25 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     #expect(!offline(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))) // an answer: it isn't there
 }
 
-/// A version picked by a link or the menu is the player's, also when it is the one shown already: a newer one doesn't
-/// stop it
-@Test @MainActor func aVersionPickedIsThePlayers() {
-    let head = Playhead()
-    head.version = 3
-    #expect(head.pick(3, home: 4) == 3 && head.version == 3, "the one playing, shown already")
-    #expect(head.pick(nil, home: 4) == nil && head.version == 4, "the latest")
-    #expect(head.pick(4, home: 4) == nil && head.version == 4, "the latest by its number: it follows new ones")
-}
-
-/// A version played, or paused part way, stays when a newer one comes; one not begun, ended or let go doesn't
+/// A player played, or paused part way, holds its version as a newer one comes (ViewState); one not begun, ended or
+/// that can't be played doesn't
 @Test @MainActor func aVersionPlayingStays() async throws {
     let u = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).wav")
     defer { try? FileManager.default.removeItem(at: u) }
     let f = AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1)!, b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: 80_000)!
     b.frameLength = 80_000
     do { try AVAudioFile(forWriting: u, settings: f.settings).write(from: b) }
-    func versions(_ n: Int) throws -> Artifact {
-        let v = (1...n).map { #"{"version":\#($0),"entry":"a.wav","files":["a.wav"],"created":"2026-12-07T00:00:00Z"}"# }.joined(separator: ",")
-        return try API.decoder.decode(ArtifactResponse.self, from: Data(#"{"artifact":{"id":"a1","title":"T","entry":"a.wav","version":\#(n),"files":["a.wav"],"versions":[\#(v)]}}"#.utf8)).artifact
-    }
     let head = Playhead(), player = AVPlayer(url: u)
+    #expect(!head.holding, "none")
     head.player = player
-    head.version = 1
     for _ in 0..<100 where player.currentItem?.status != .readyToPlay { try await Task.sleep(for: .milliseconds(50)) }
-    #expect(head.held(in: try versions(2)) == nil, "not begun")
+    #expect(!head.holding, "not begun")
     await player.seek(to: CMTime(seconds: 4, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-    #expect(head.held(in: try versions(2)) == 1)
-    #expect(head.held(in: try versions(1)) == nil, "the latest itself")
-    head.version = 0
-    #expect(head.held(in: try versions(2)) == nil, "let go")
-    head.version = 1
+    #expect(head.holding)
     await player.seek(to: CMTime(seconds: 10, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-    #expect(head.held(in: try versions(2)) == nil, "ended")
+    #expect(!head.holding, "ended")
     head.asked = true
-    #expect(head.held(in: try versions(2)) == 1, "a comment about it is being written")
+    #expect(head.holding, "a comment about it is being written")
     head.asked = false
     let bad = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).wav")
     defer { try? FileManager.default.removeItem(at: bad) }
@@ -2519,5 +2619,5 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     head.player = broken
     broken.play()
     for _ in 0..<100 where broken.currentItem?.status != .failed { try await Task.sleep(for: .milliseconds(50)) }
-    #expect(head.held(in: try versions(2)) == nil, "can't be played")
+    #expect(!head.holding, "can't be played")
 }

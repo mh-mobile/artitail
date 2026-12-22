@@ -47,6 +47,7 @@ extension View {
 }
 
 private struct AddFlow: ViewModifier {
+    @Environment(Library.self) private var library
     @Binding var source: AddSource?
     let versionOf: VersionTarget?
     let project: String?
@@ -55,8 +56,8 @@ private struct AddFlow: ViewModifier {
     @State private var photos: [PhotosPickerItem] = []
     @State private var adding: Adding?
     @State private var error: String?
-    @State private var pasted = "" // the paste sheet's text, till it is added or thrown away
-    @State private var backToPaste = false // what came of it (次へ, an image pasted over it) done with: back to its text
+    @State private var added: Artifact? // another artifact, opened once its sheet is gone: this page goes then
+    @State private var backToPaste = false // what came of the paste sheet (次へ, an image pasted over it) done with: back to its text (library.pasted)
 
     func body(content: Content) -> some View {
         content
@@ -70,7 +71,7 @@ private struct AddFlow: ViewModifier {
                 Task { await take { try Picked.files(result.get()) } }
             }
             .sheet(isPresented: shown(.paste)) {
-                PasteSheet(text: $pasted) { p in
+                PasteSheet(text: Bindable(library).pasted) { p in
                     backToPaste = true // not added after all: written still
                     Task { await take(title: p.title, ofText: true) { [try Picked.text(p.text, name: p.name)] } }
                 } images: { providers in
@@ -88,11 +89,16 @@ private struct AddFlow: ViewModifier {
                     Task { await take(title: String(localized: "新しいホワイトボード")) { [try Picked.text(String(decoding: Ink.empty, as: UTF8.self), name: "whiteboard.ink")] } }
                 }
             }
-            .sheet(item: $adding, onDismiss: back) { a in
-                UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "") { added in
-                    if a.ofText { pasted = "" }
-                    onAdded(added)
+            .sheet(item: $adding, onDismiss: dismissed) { a in
+                UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "") { made in
+                    if a.ofText { library.pasted = "" }
+                    if versionOf.map({ $0.id == made.id }) ?? true { onAdded(made) } else { added = made } // another's page: once this sheet is gone
                 }
+            }
+            .task { // handed over by the page that added this one (dismissed)
+                guard library.pasteAgain else { return }
+                try? await Task.sleep(for: .milliseconds(400)) // its sheet goes first: one sheet at a time
+                if !Task.isCancelled, adding == nil, library.takePasteAgain() { source = .paste }
             }
             .alert("追加できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil; Task { try? await Task.sleep(for: .milliseconds(400)); back() } } })) {} message: { Text(error ?? "") } // after it is gone
             .feels(nil, error: error)
@@ -106,7 +112,16 @@ private struct AddFlow: ViewModifier {
     private func back() {
         guard backToPaste else { return }
         backToPaste = false
-        if !pasted.isEmpty { source = .paste }
+        if !library.pasted.isEmpty { source = .paste }
+    }
+
+    /// The upload sheet gone: back to the paste sheet; or, an artifact's page that added another, that one opened,
+    /// and this page goes (its state with it): the paste sheet comes back there
+    private func dismissed() {
+        guard let a = added else { return back() }
+        added = nil
+        if backToPaste { backToPaste = false; library.pasteAgain = true }
+        onAdded(a)
     }
 
     /// The files, named for the server, then the sheet; a lone file's name is its title
@@ -278,6 +293,7 @@ private struct UploadSheet: View {
     @State private var error: String?
     @State private var leaving = false
     @State private var key = UploadKey()
+    @State private var refused: Set<UploadFile> = [] // whose place can't be taken out: the rest go
     private let given: (title: String, project: String) // as it opened: what is typed since is asked about before it goes
 
     init(files: [UploadFile], title: String, versionOf: VersionTarget?, project: String, onAdded: @escaping (Artifact) -> Void) {
@@ -296,7 +312,7 @@ private struct UploadSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    ForEach(files.prefix(5), id: \.self) { Text($0.name).lineLimit(1) }
+                    ForEach(files.prefix(5), id: \.self) { Text($0.name).lineLimit(1).strikethrough(refused.contains($0)) }
                     if files.count > 5 { Text("ほか \(files.count - 5) 個").foregroundStyle(.secondary) }
                 }
                 if let v = versionOf {
@@ -341,7 +357,7 @@ private struct UploadSheet: View {
                             Button("変更を捨てる", role: .destructive) { sending?.cancel(); dismiss() }
                         }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("追加", action: send).disabled(sending != nil) }
+                ToolbarItem(placement: .confirmationAction) { Button("追加", action: send).disabled(sending != nil || refused.count == files.count) }
             }
             .interactiveDismissDisabled() // a swipe down lost the files picked, and what was typed
         }
@@ -365,12 +381,16 @@ private struct UploadSheet: View {
         sending = Task {
             defer { sending = nil }
             do {
-                let a = try await library.upload(files, as: target, key: k) { p in Task { @MainActor in progress = p } }
+                let a = try await library.upload(files.filter { !refused.contains($0) }, as: target, key: k) { p in Task { @MainActor in progress = p } }
                 UINotificationFeedbackGenerator().notificationOccurred(.success) // the sheet goes: felt now
                 dismiss()
                 onAdded(a)
             } catch is CancellationError {
             } catch let e as URLError where e.code == .cancelled {
+            } catch let e as PlaceStays { // nothing sent: the next 追加 sends the rest
+                refused.insert(e.file)
+                progress = nil
+                self.error = e.localizedDescription
             } catch {
                 key.failed(error)
                 progress = nil

@@ -35,6 +35,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var selected: Row.ID?
     @State private var place: Place? // a link's version and file, till its artifact shows them
+    @State private var digesting = false // the unread's cards over the list, and the artifact beside it
     @State private var columns = NavigationSplitViewVisibility.automatic
     @State private var before: NavigationSplitViewVisibility? // the columns as they were, while one is full screen
     @Namespace private var zoom // a row's picture opens into its page
@@ -55,11 +56,11 @@ struct RootView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            ListView(selected: $selected, zoom: zoom)
+            ListView(selected: $selected, digesting: $digesting, zoom: zoom)
                 .safeAreaInset(edge: .top, spacing: 0) { if selected == nil { draftWarning } }
         } detail: {
             if let id = selected {
-                ArtifactView(id: id, place: $place, select: { selected = $0 }).id(id)
+                ArtifactView(id: id, place: $place, covered: digesting, select: { selected = $0 }).id(id)
                     .safeAreaInset(edge: .top, spacing: 0) { draftWarning }
                     .navigationTransition(.zoom(sourceID: id, in: zoom))
             } else {

@@ -211,8 +211,11 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		if !decodeBody(w, r, &in) {
 			return
 		}
-		if !a.Share.Status().On { // a link made now would have no URL to give
+		if st := a.Share.Status(); !st.On { // a link made now would have no URL to give
 			http.Error(w, words{"共有がオフです。設定でオンにしてから作ってください", "Share links are off. Turn them on in Settings first"}.in(r), http.StatusConflict)
+			return
+		} else if st.State != "on" { // on, but not serving: not yet (a login, an approval) or not any more (an error)
+			http.Error(w, words{"公開リンクの準備ができていません。設定で状態を確かめてください", "Share links aren't ready: see their state in Settings"}.in(r), http.StatusConflict)
 			return
 		}
 		if !slices.Contains([]int{0, 1, 7, 30}, in.Days) {

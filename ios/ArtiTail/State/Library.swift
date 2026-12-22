@@ -57,11 +57,16 @@ import UIKit
     /// The artifacts opened whose latest version the owner hasn't seen (the server says it to the owner only)
     private(set) var unread: Set<String> = []
     /// The version seen here, by artifact: read in a list read before the server heard of it
-    @ObservationIgnored private(set) var seenHere: [String: Int] = [:]
+    @ObservationIgnored private var seenHere: [String: Int] = [:]
     @ObservationIgnored private var reading = false
 
     /// Videos kept on this phone to watch away from the Mac
     let saved: Saved
+    /// The paste sheet's text (AddFlow), till it is added or thrown away: here, as an image pasted over it and added
+    /// as a new artifact opens that one's page, and the page it was typed on goes
+    var pasted = ""
+    /// That page's paste sheet opens again on the one opened (takePasteAgain)
+    var pasteAgain = false
 
     init(api: API, drafts file: URL? = nil, saved dir: URL? = nil) {
         self.api = api
@@ -88,6 +93,12 @@ import UIKit
         if let all, good.count == all.count { return (good, false) }
         do { try FileManager.default.moveItem(at: file, to: file.appendingPathExtension("unread-\(Int(Date.now.timeIntervalSince1970))")) } catch { return nil }
         return (good, true)
+    }
+
+    /// Whether to open the paste sheet again, once
+    func takePasteAgain() -> Bool {
+        defer { pasteAgain = false }
+        return pasteAgain && !pasted.isEmpty
     }
 
     /// Each project once, whatever its case (of the status shown)

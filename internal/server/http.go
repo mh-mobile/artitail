@@ -143,6 +143,9 @@ func (a *App) botGuard(mux *http.ServeMux) http.Handler {
 		if !page && unknownDevice(w, r, node, bot) {
 			return
 		} else if !page && bot && !slices.Contains(botRoutes, p) {
+			if p == "" { // no route: what it asked for, quoted (a path can hold a newline) and cut short
+				p = fmt.Sprintf("%s %q", r.Method, clip(r.URL.Path, 200))
+			}
 			refused(a.whoami(r), "%s (bot)", p)
 			http.Error(w, errBot.Error(), http.StatusForbidden)
 			return
@@ -562,7 +565,7 @@ func (a *App) ownerOnly(h http.HandlerFunc) http.HandlerFunc {
 			whoIsDown(w, r) // not refused as someone else: can't tell yet
 			return
 		} else if !ok {
-			audit(a.whoami(r), "refused %s (owner only)", r.Pattern) // the pattern: a path can hold a link's token
+			refused(a.whoami(r), "%s (owner only)", r.Pattern) // the pattern: a path can hold a link's token
 			http.Error(w, words{"これは、この ArtiTail の持ち主だけができます", "Only the owner of this ArtiTail can do this"}.in(r), http.StatusForbidden)
 			return
 		}
@@ -570,8 +573,8 @@ func (a *App) ownerOnly(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// audit logs who deleted, exported, imported or shared something, or was refused as not the owner, as one
-// line starting "audit:". The log stays on this Mac.
+// audit logs who deleted, exported, imported or shared something, as one line starting "audit:" (what someone was
+// refused: refused, a few a minute). The log stays on this Mac.
 func audit(who, format string, args ...any) {
 	log.Printf("audit: %q "+format, append([]any{who}, args...)...)
 }

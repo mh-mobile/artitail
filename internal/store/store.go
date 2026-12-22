@@ -102,10 +102,19 @@ type Meta struct {
 
 // request is a publish that named a request id, as meta.json keeps it.
 type request struct {
-	Key string `json:"key"` // reqKey: the device's and its id's hash (an id is any string, which JSON may not keep as it is)
-	Sum string `json:"sum"` // its RequestSum
-	V   int    `json:"v"`   // the version it made; 1: it made the artifact
+	Key  string    `json:"key"`            // reqKey: the device's and its id's hash (an id is any string, which JSON may not keep as it is)
+	Sum  string    `json:"sum"`            // its RequestSum
+	V    int       `json:"v"`              // the version it made; 1: it made the artifact
+	At   time.Time `json:"at"`             // when it was made, or its version deleted (unlisted)
+	Mine bool      `json:"mine,omitempty"` // the owner's, from the page or the app (Seen)
 }
+
+// reqKeep: how long a request id is answered (live)
+var reqKeep = 7 * 24 * time.Hour
+
+// live: a retry of it still gets its result. An agent's for reqKeep: it retries within minutes. The page's and the
+// app's while its version is listed (a draft may wait days for the network), then reqKeep, to be told it's gone.
+func (r request) live(listed bool) bool { return r.Mine && listed || time.Since(r.At) < reqKeep }
 
 func reqKey(node, id string) string {
 	h := sha256.Sum256([]byte(node + "\x00" + id))
@@ -270,23 +279,53 @@ type Store struct {
 }
 
 type reqDone struct {
+	request
 	asked, id string // the id the publish named ("": a new artifact), and the artifact it made a version of
-	sum       string // its RequestSum
-	v         int
 }
 
-// remember adds m's requests to the index, at the start (sweep). One whose version was deleted doesn't take the
-// place of another artifact's: an agent's retry of it made that one since.
+// remember adds m's live requests to the index, at the start (sweep) and as it is put back (Restore). One whose
+// version was deleted doesn't take the place of another artifact's: an agent's retry of it made that one since.
 func (s *Store) remember(m *Meta) {
 	for _, r := range m.requests {
-		d := reqDone{"", m.ID, r.Sum, r.V}
+		d := reqDone{r, "", m.ID}
 		if r.V != 1 { // a new artifact's version is 1, and only its
 			d.asked = m.ID
 		}
-		if _, listed := m.At(r.V); listed || s.reqs[r.Key].id == "" {
+		if _, listed := m.At(r.V); r.live(listed) && (listed || s.reqs[r.Key].id == "") {
 			s.reqs[r.Key] = d
 		}
 	}
+}
+
+// unlisted: m's requests of version v (0: all of them) are of one deleted now: the page's and the app's live
+// reqKeep from now on (an agent's keeps its time); in m, which the caller writes, and in the index. Under s.mu.
+func (s *Store) unlisted(m *Meta, v int) {
+	for i, r := range m.requests {
+		if r.Mine && (v == 0 || r.V == v) {
+			m.requests[i].At = time.Now()
+			if d := s.reqs[r.Key]; d.id == m.ID {
+				d.At = m.requests[i].At
+				s.reqs[r.Key] = d
+			}
+		}
+	}
+}
+
+// Known: this device's key is of a publish whose version is there, so sent again it writes nothing (an upload's
+// check of the free space before it reads the files passes it).
+func (s *Store) Known(node, key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.reqs[reqKey(node, key)]
+	if !ok || !d.live(d.Mine) {
+		return false
+	}
+	m, err := s.get(d.id)
+	if err != nil {
+		return false
+	}
+	_, listed := m.At(d.V)
+	return listed
 }
 
 // ErrOverOwner: only the owner's page or app saves a board over others' versions (Over).
@@ -311,7 +350,7 @@ func (s *Store) replayed(in *Meta, early bool) (m *Meta, ok bool, err error) {
 		return nil, true, errors.New("request_id is too long (200 bytes at most)")
 	}
 	d, done := s.reqs[reqKey(in.Creator, in.RequestID)]
-	if !done {
+	if !done || !d.live(d.Mine) { // the page's and the app's: whether its version is listed is looked at below
 		return nil, false, nil
 	}
 	if early && (in.IDLater || d.asked != in.ID) {
@@ -321,37 +360,64 @@ func (s *Store) replayed(in *Meta, early bool) (m *Meta, ok bool, err error) {
 		return nil, true, ErrRequestReused
 	}
 	m, err = s.get(d.id)
+	if pe := (*fs.PathError)(nil); err != nil && !errors.Is(err, ErrNotFound) { // there, maybe: can't tell now (the server's error, 500)
+		if !errors.As(err, &pe) { // a meta.json not JSON: not the client's either
+			err = &fs.PathError{Op: "read", Path: d.id + "/meta.json", Err: err}
+		}
+		return nil, true, err
+	}
 	if err == nil && !BotMay(m, in.Creator, in.Bot) { // a bot now (tagged since, or its artifact restored as no one's): not told of it
 		return nil, true, ErrNotYours
 	}
-	if err != nil || !slices.ContainsFunc(m.Versions, func(x VersionInfo) bool { return x.Version == d.v }) { // deleted since
-		if in.Seen { // the owner's page or app: it was there, and they (or another of theirs) took it away
+	i := -1
+	if err == nil {
+		i = slices.IndexFunc(m.Versions, func(x VersionInfo) bool { return x.Version == d.V })
+	}
+	if i < 0 { // deleted since
+		if in.Seen && d.live(false) { // the owner's page or app: it was there, and they (or another of theirs) took it away
 			return nil, true, ErrGone
 		}
 		return nil, false, nil // an agent's: published again
 	}
-	if d.sum != in.RequestSum { // answered with the first one's, this one would be lost and said to be published
-		return nil, true, fmt.Errorf("%w. Nothing was published now: that one made %s v%d with other contents", ErrRequestReused, d.id, d.v)
+	if d.Sum != in.RequestSum { // answered with the first one's, this one would be lost and said to be published
+		return nil, true, fmt.Errorf("%w. Nothing was published now: that one made %s v%d with other contents", ErrRequestReused, d.id, d.V)
 	}
-	// The artifact as it is now (a client's latest never goes back); what the publish answers (dropped, resolved) is
-	// read from the version it made, and the one before
-	m.Made = d.v
+	// What the publish answers (dropped, resolved) is read from the version it made, and the one before. The page and
+	// the app get the artifact as it is now (their latest never goes back); an agent as that version left it, as
+	// v0.106 answered: artifact.version is the one it made, which it may publish from (base_version)
+	m.Made = d.V
+	if !in.Seen {
+		v := m.Versions[i]
+		m.Versions, m.Version, m.Entry, m.Files, m.CreatedBy, m.Updated = m.Versions[:i+1], v.Version, v.Entry, v.Files, v.CreatedBy, v.Created
+	}
 	return m, true, nil
 }
 
 // asked records in.RequestID's result on m, for a retry of it; written with the version, then remembered (done).
+// The requests no longer live go then.
 func asked(in, m *Meta) {
-	if in.RequestID != "" {
-		k := reqKey(in.Creator, in.RequestID)
-		m.requests = append(slices.DeleteFunc(m.requests, func(r request) bool { return r.Key == k }), request{k, in.RequestSum, m.Version})
+	if in.RequestID == "" {
+		return
 	}
+	k := reqKey(in.Creator, in.RequestID)
+	m.requests = append(slices.DeleteFunc(m.requests, func(r request) bool {
+		_, listed := m.At(r.V)
+		return r.Key == k || !r.live(listed)
+	}), request{k, in.RequestSum, m.Version, time.Now(), in.Seen})
 }
 
-// done: m, with in.RequestID's version, is written: a retry gets its result; under s.mu.
+// done: m, with in.RequestID's version, is written: a retry gets its result; under s.mu. The agents' no longer
+// live go (the page's and the app's at the next start).
 func (s *Store) done(in, m *Meta) {
-	if in.RequestID != "" {
-		s.reqs[reqKey(in.Creator, in.RequestID)] = reqDone{in.ID, m.ID, in.RequestSum, m.Version}
+	if in.RequestID == "" {
+		return
 	}
+	for k, d := range s.reqs {
+		if !d.live(d.Mine) {
+			delete(s.reqs, k)
+		}
+	}
+	s.reqs[reqKey(in.Creator, in.RequestID)] = reqDone{m.requests[len(m.requests)-1], in.ID, m.ID}
 }
 
 // Dir is the data folder.
@@ -475,9 +541,9 @@ func (s *Store) sweep() {
 // versionOf is the version a name in an artifact's folder belongs to, exactly as the store writes it: v<N> (its
 // files) or its thumbnail; old: a thumbnail of a kind no longer used. 0 for any other name.
 func versionOf(name string) (n int, old bool) {
-	for i, f := range []string{"v%d", thumbFile, thumbFailed, coverDir, "thumb2-v%d.jpg", "thumb2-v%d.failed", "thumb-v%d.jpg", "thumb-v%d.failed"} {
+	for i, f := range []string{"v%d", thumbFile, thumbFailed, boardThumbFile, boardThumbFailed, coverDir, "thumb2-v%d.jpg", "thumb2-v%d.failed", "thumb-v%d.jpg", "thumb-v%d.failed"} {
 		if _, err := fmt.Sscanf(name, f, &n); err == nil && n > 0 && fmt.Sprintf(f, n) == name {
-			return n, i >= 4
+			return n, i >= 6
 		}
 	}
 	return 0, false
@@ -569,7 +635,7 @@ func checkMeta(m *Meta) error {
 	if err := checkComments(m); err != nil {
 		return fmt.Errorf("comments: %w", err)
 	}
-	if b, _ := json.Marshal(m); len(b) > metaMax {
+	if b, _ := json.Marshal(fileOf(m)); len(b) > metaMax { // its requests too
 		return ErrMetaSize
 	}
 	return nil
@@ -763,8 +829,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 			}
 			entry := m.Entry // stays: kept, or sent again (Index.html for index.html)
 			// The one before's entry, which the latest dropped (data.json sent alone became it), sent back as dropped
-			// advises: the entry again, so the page comes back with its files
-			if n := len(m.Versions); n > 1 && !slices.ContainsFunc(m.Files, func(f string) bool { return FoldName(f) == FoldName(m.Versions[n-2].Entry) }) && seen[FoldName(m.Versions[n-2].Entry)] {
+			// advises: the entry again, so the page comes back with its files. Only over one of a lesser kind: one
+			// chosen over it (b.html for a.html) stays
+			if n := len(m.Versions); n > 1 && !slices.ContainsFunc(m.Files, func(f string) bool { return FoldName(f) == FoldName(m.Versions[n-2].Entry) }) && seen[FoldName(m.Versions[n-2].Entry)] && entryRank(m.Versions[n-2].Entry) < entryRank(m.Entry) {
 				entry = m.Versions[n-2].Entry
 			}
 			if i := slices.IndexFunc(files, func(f string) bool { return FoldName(f) == FoldName(entry) }); in.Entry == "" && i >= 0 {
@@ -974,27 +1041,29 @@ func pickEntry(want string, files []string) string {
 		}
 		return ""
 	}
-	// Prefer what a viewer would open: a board (it shows the others, pages too), index.html, then by kind,
-	// shallowest path first, then the first in the order the viewer shows photos (image-2 before image-10).
-	rank := func(f string) int {
-		switch {
-		case IsBoard(f):
-			return 0
-		case f == "index.html":
-			return 1
-		case IsInk(f):
-			return 2
-		}
-		for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".mp3 .m4a .wav .aac", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg .heic .heif .avif"} {
-			if strings.Contains(exts+" ", strings.ToLower(path.Ext(f))+" ") && path.Ext(f) != "" {
-				return 3 + i
-			}
-		}
-		return 9
-	}
+	// Prefer what a viewer would open, by kind, shallowest path first, then the first in the order the viewer shows
+	// photos (image-2 before image-10).
 	return slices.MinFunc(files, func(a, b string) int {
-		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(strings.Count(a, "/"), strings.Count(b, "/")), NatCompare(a, b))
+		return cmp.Or(cmp.Compare(entryRank(a), entryRank(b)), cmp.Compare(strings.Count(a, "/"), strings.Count(b, "/")), NatCompare(a, b))
 	})
+}
+
+// entryRank: what a viewer would open first, lowest: a board (it shows the others, pages too), index.html, then by kind.
+func entryRank(f string) int {
+	switch {
+	case IsBoard(f):
+		return 0
+	case f == "index.html":
+		return 1
+	case IsInk(f):
+		return 2
+	}
+	for i, exts := range []string{".html .htm", ".mp4 .mov .m4v .webm", ".mp3 .m4a .wav .aac", ".pdf", ".md .markdown", ".png .jpg .jpeg .gif .webp .svg .heic .heif .avif"} {
+		if strings.Contains(exts+" ", strings.ToLower(path.Ext(f))+" ") && path.Ext(f) != "" {
+			return 3 + i
+		}
+	}
+	return 9
 }
 
 // NatCompare orders file names as the viewer's gallery does: by name without the extension, numbers by value
@@ -1066,7 +1135,7 @@ func WriteFileSynced(name string, b []byte) error {
 		f.Close()
 		return err
 	}
-	if err := f.Sync(); err != nil { // a power loss must not leave a truncated meta.json (artifact would vanish)
+	if err := SyncFile(f, true); err != nil { // a power loss must not leave a truncated meta.json (artifact would vanish)
 		f.Close()
 		return err
 	}
@@ -1083,9 +1152,18 @@ func WriteFileSynced(name string, b []byte) error {
 	return nil
 }
 
-// fsync puts a file's data or a folder's entries on the drive. os.File.Sync (F_FULLFSYNC on macOS) also
-// flushes the drive's cache, with all that was fsynced before it in it. A variable for a test to watch.
-var fsync = func(f *os.File) error { return syscall.Fsync(int(f.Fd())) }
+// SyncFile puts a file's data or a folder's entries on the drive; full: os.File.Sync (F_FULLFSYNC on macOS, ~10 ms),
+// which also flushes the drive's cache, with all that was fsynced before it in it. A variable: a test that publishes
+// by the thousand (a fuzz) does without, or stops at one.
+var SyncFile = func(f *os.File, full bool) error {
+	if full {
+		return f.Sync()
+	}
+	return syscall.Fsync(int(f.Fd()))
+}
+
+// fsync: SyncFile, not full. A variable for a test to watch.
+var fsync = func(f *os.File) error { return SyncFile(f, false) }
 
 // syncTree makes everything under dir durable before a rename makes it visible: each file and folder is
 // fsynced, then one full sync of dir flushes the drive's cache (one per file would take ~6 ms each).
@@ -1114,7 +1192,7 @@ var syncDir = func(dir string) error {
 		return err
 	}
 	defer f.Close()
-	return f.Sync()
+	return SyncFile(f, true)
 }
 
 func (s *Store) get(id string) (*Meta, error) {
@@ -1138,6 +1216,11 @@ func readMeta(dir string) (*Meta, error) {
 		return nil, err
 	}
 	m.Creator, m.Unseen, m.requests = f.Creator, f.Unseen, f.Requests
+	for i := range m.requests {
+		if m.requests[i].At.IsZero() { // written before they had one: from now
+			m.requests[i].At = time.Now()
+		}
+	}
 	m.OpenComments = 0        // counted for list_artifacts only; one in a meta.json (a backup's) isn't believed
 	if len(m.Versions) == 0 { // written before version history existed (all were v1)
 		m.Versions = []VersionInfo{{Version: m.Version, Entry: m.Entry, Files: m.Files, Created: m.Updated}}
@@ -1167,6 +1250,12 @@ func (s *Store) Delete(id string, latest int) error {
 	if err := writeJSONAtomic(filepath.Join(s.dir, ".deleted", id), max(m.Version, m.LastVersion)); err != nil {
 		return err
 	}
+	if len(m.requests) > 0 { // a retry from the page or the app is told it's gone, reqKeep from now (Restore: answered)
+		s.unlisted(m, 0)
+		if err := s.writeMeta(id, m); err != nil {
+			return err
+		}
+	}
 	return s.toTrash(id)
 }
 
@@ -1192,6 +1281,7 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 	m.LastVersion = max(m.LastVersion, m.Version)
 	m.Versions = slices.Delete(m.Versions, i, i+1)
 	reconcileDone(m)
+	s.unlisted(m, v)
 	if v == m.Version {
 		l := m.Versions[len(m.Versions)-1]
 		m.Version, m.Entry, m.Files, m.CreatedBy = l.Version, l.Entry, l.Files, l.CreatedBy
@@ -1205,7 +1295,7 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 		return nil, err
 	}
 	dir := filepath.Join(s.dir, id)
-	for _, f := range []string{fmt.Sprintf(thumbFile, v), fmt.Sprintf(thumbFailed, v)} {
+	for _, f := range []string{fmt.Sprintf(thumbFile, v), fmt.Sprintf(thumbFailed, v), fmt.Sprintf(boardThumbFile, v), fmt.Sprintf(boardThumbFailed, v)} {
 		os.Remove(filepath.Join(dir, f))
 	}
 	os.RemoveAll(filepath.Join(dir, fmt.Sprintf(coverDir, v)))
