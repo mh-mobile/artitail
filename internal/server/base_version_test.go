@@ -139,8 +139,8 @@ func TestRequestIDOverMCPAndHTTP(t *testing.T) {
 }
 
 // A retry after a newer version gets the first answer's version, entry, dropped and resolved, over MCP and HTTP;
-// over HTTP its artifact is the one there is now (a client's latest never goes back), and version says which it
-// made.
+// over HTTP version says which it made, and its artifact is as that version left it for an agent (as v0.106
+// answered), the one there is now for the page and the app (their latest never goes back).
 func TestRetryAnswersWhatItMade(t *testing.T) {
 	a, app, _ := newTestApp(t)
 	a.Owner = theOwner
@@ -168,9 +168,9 @@ func TestRetryAnswersWhatItMade(t *testing.T) {
 		t.Errorf("MCP again: %+v, first %+v", again, first)
 	}
 	c2 := comment()
-	httpPub := func() map[string]json.RawMessage {
+	httpPub := func(hdr ...string) map[string]json.RawMessage {
 		b, ct := form([]string{"id", m.ID, "resolves", c2}, "index.html", "4")
-		rec := post(app, b, ct, "Idempotency-Key", "k")
+		rec := post(app, b, ct, append(hdr, "Idempotency-Key", "k")...)
 		var out map[string]json.RawMessage
 		if json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != 200 {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
@@ -179,16 +179,17 @@ func TestRetryAnswersWhatItMade(t *testing.T) {
 	}
 	one := httpPub()
 	publish(t, app, m.ID, map[string]string{"index.html": "5", "b.css": "y"})
-	two := httpPub()
-	var now struct{ Version int }
-	json.Unmarshal(two["artifact"], &now)
+	two, page := httpPub(), httpPub("Sec-Fetch-Site", "same-origin")
+	var then, now struct{ Version int }
+	json.Unmarshal(two["artifact"], &then)
+	json.Unmarshal(page["artifact"], &now)
 	for _, k := range []string{"version", "entry_url", "dropped", "resolved"} {
-		if string(one[k]) != string(two[k]) {
-			t.Errorf("%s: %s, first %s", k, two[k], one[k])
+		if string(one[k]) != string(two[k]) || string(one[k]) != string(page[k]) {
+			t.Errorf("%s: %s and %s, first %s", k, two[k], page[k], one[k])
 		}
 	}
-	if string(one["version"]) != "4" || now.Version != 5 || !strings.Contains(string(one["entry_url"]), "/v4/") {
-		t.Errorf("made %s, artifact v%d, %s", one["version"], now.Version, one["entry_url"])
+	if string(one["version"]) != "4" || then.Version != 4 || now.Version != 5 || !strings.Contains(string(one["entry_url"]), "/v4/") {
+		t.Errorf("made %s, artifact v%d (the page's v%d), %s", one["version"], then.Version, now.Version, one["entry_url"])
 	}
 	// The keys stay in meta.json: not in what the API and MCP send
 	said := do(app, "GET", "/api/artifacts/"+m.ID, "").Body.String() + do(app, "GET", "/api/artifacts", "").Body.String()

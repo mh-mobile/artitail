@@ -53,7 +53,10 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { <-uploadSem }()
-	if free, ok := store.FreeSpace(a.Store.Dir()); ok && free-max(r.ContentLength, 0) < store.DiskSpare {
+	// Not a retry of one made, which writes nothing. ponytail: one over 64 MB still meets RoomWriter's check while
+	// its files are read; hash them without keeping them if a retry of a video on a full disk bites
+	node, _ := a.device(r)
+	if free, ok := store.FreeSpace(a.Store.Dir()); ok && free-max(r.ContentLength, 0) < store.DiskSpare && !a.Store.Known(node, r.Header.Get("Idempotency-Key")) {
 		http.Error(w, errDiskFull.in(r), http.StatusInsufficientStorage)
 		return
 	}

@@ -8,6 +8,8 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -18,21 +20,24 @@ import (
 	"artitail/internal/store"
 )
 
-// faults serves a test's requests as the network and a restart treat them: the next one may be answered, done with
-// its answer lost (the client sees the connection drop), or refused before it's done (503). A restart is another App
-// on a new Store of the same folder; the old one is never used again.
+// faults serves a test's requests as the network, a crash and a restart treat them: the next one may be answered,
+// done with its answer lost (the client sees the connection drop), refused before it's done (503), or stopped
+// between its version's folder and its meta (a crash: the connection drops, and the server starts again). A restart
+// is another App on a new Store of the same folder; the old one is never used again.
 type faults struct {
-	mu   sync.Mutex
-	app  *App
-	h    http.Handler
-	next int
-	lost *httptest.ResponseRecorder // what the server answered the last request whose answer was lost
+	mu    sync.Mutex
+	app   *App
+	h     http.Handler
+	next  int
+	lost  *httptest.ResponseRecorder // what the server answered the last request whose answer was lost
+	crash string                     // the folder whose next sync stops the server (cleared then)
 }
 
 const (
 	answered = iota
 	faultLost
 	faultDown
+	faultCrash
 )
 
 func (f *faults) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +99,20 @@ func TestFaultsLostAnswerAndRestart(t *testing.T) {
 	}
 }
 
+// A crash between a version's folder and its meta: nothing is published, the folder goes at the start, and the
+// retry makes the version.
+func TestFaultsCrashBeforeMeta(t *testing.T) {
+	r := newRun(t)
+	r.do(t, r.agent(), faultCrash)
+	if _, err := os.Stat(filepath.Join(r.dir, r.id, "v2")); len(r.pending) != 1 || err == nil {
+		t.Fatalf("not stopped there: %d pending, v2 %v", len(r.pending), err)
+	}
+	r.end(t)
+	if fmt.Sprint(r.made, r.versions(t)) != "map[agent-1:2] [1 2]" {
+		t.Errorf("made %v, versions %v", r.made, r.versions(t))
+	}
+}
+
 // Random runs of the app's board saves, an agent's publishes over HTTP (keyed) and MCP, comments with ids, answers
 // lost, refusals, restarts and deleted versions. However they fall: a key makes one version at a time (an app's one
 // ever: deleted, it is gone), every answer to a key names it, a save made from an older version than the latest is
@@ -107,13 +126,13 @@ func FuzzFaults(f *testing.F) {
 		f.Add(b)
 	}
 	f.Fuzz(func(t *testing.T, ops []byte) {
-		if len(ops) > 40 { // each publish is synced to the disk
+		if len(ops) > 40 {
 			ops = ops[:40]
 		}
 		r := newRun(t)
 		for _, b := range ops {
-			mode := int(b/8) % 3
-			switch b % 8 {
+			mode := int(b/9) % 4
+			switch b % 9 {
 			case 0, 1:
 				r.do(t, r.save(), mode)
 			case 2:
@@ -129,7 +148,9 @@ func FuzzFaults(f *testing.F) {
 			case 6:
 				r.restart(t)
 			case 7:
-				r.deleteOne(t, int(b/8))
+				r.deleteOne(t, int(b/9))
+			case 8:
+				r.do(t, r.over(t), mode)
 			}
 		}
 		r.end(t)
@@ -161,6 +182,7 @@ type frozen struct {
 	base     int
 	body, ct string
 	hdr      []string
+	over     int // a save's over
 }
 
 var (
@@ -170,6 +192,23 @@ var (
 
 func newRun(t testing.TB) *run {
 	r := &run{f: &faults{}, dir: t.TempDir(), made: map[string]int{}, ops: map[string]*frozen{}, base: map[int]int{}, deleted: map[int]bool{}}
+	// The disk's syncs aren't what is tested (they'd take ~10 ms each): all done at once, but the one a crash stops at
+	sync := store.SyncFile
+	t.Cleanup(func() { store.SyncFile = sync })
+	r.f.mu.Lock() // the server's goroutines read it after it (start, ServeHTTP)
+	store.SyncFile = func(f *os.File, full bool) error {
+		r.f.mu.Lock()
+		stop := r.f.crash != "" && f.Name() == r.f.crash
+		if stop {
+			r.f.crash = ""
+		}
+		r.f.mu.Unlock()
+		if stop {
+			panic(http.ErrAbortHandler)
+		}
+		return nil
+	}
+	r.f.mu.Unlock()
 	r.srv = httptest.NewServer(r.f)
 	t.Cleanup(r.srv.Close)
 	r.f.start(t, r.dir, r.srv.URL)
@@ -196,11 +235,31 @@ func boardSaying(s string) string {
 }
 
 // save: the app's draft of the version it shows, saved as the next (base_version), with its own key
-func (r *run) save() *frozen {
+func (r *run) save() *frozen { return r.saveOver(r.seen, 0) }
+
+// over: the app's draft saved over the latest, an agent's since the version it shows (the owner said so): its
+// base_version the latest, over the one it shows. What the latest addressed (the owner marked every comment done)
+// is open again; nothing newer than the one it shows is said to address one.
+func (r *run) over(t testing.TB) *frozen {
+	vs := r.versions(t)
+	if r.seen >= vs[len(vs)-1] {
+		return r.save()
+	}
+	for _, c := range r.cids {
+		r.f.app.Store.SetCommentDone(r.id, c, true)
+	}
+	return r.saveOver(vs[len(vs)-1], r.seen)
+}
+
+func (r *run) saveOver(base, over int) *frozen {
 	r.n++
 	key := fmt.Sprintf("save-%d", r.n)
-	b, ct := form([]string{"id", r.id, "entry", "b.canvas", "keep_files", "true", "base_version", fmt.Sprint(r.seen)}, "b.canvas", boardSaying(key), "k.txt", key)
-	return &frozen{"save", key, r.seen, b.String(), ct, appIs}
+	fields := []string{"id", r.id, "entry", "b.canvas", "keep_files", "true", "base_version", fmt.Sprint(base)}
+	if over != 0 {
+		fields = append(fields, "over", fmt.Sprint(over))
+	}
+	b, ct := form(fields, "b.canvas", boardSaying(key), "k.txt", key)
+	return &frozen{"save", key, base, b.String(), ct, appIs, over}
 }
 
 // agent: an agent's curl, a new version from whatever is there (no base_version), keyed
@@ -208,7 +267,7 @@ func (r *run) agent() *frozen {
 	r.n++
 	key := fmt.Sprintf("agent-%d", r.n)
 	b, ct := form([]string{"id", r.id, "keep_files", "true"}, "k.txt", key)
-	return &frozen{"agent", key, 0, b.String(), ct, agentIs}
+	return &frozen{"agent", key, 0, b.String(), ct, agentIs, 0}
 }
 
 // comment: the page's comment on v1 (never deleted here), with its id
@@ -216,7 +275,7 @@ func (r *run) comment() *frozen {
 	r.n++
 	cid := fmt.Sprintf("%08x", r.n)
 	r.cids = append(r.cids, cid)
-	return &frozen{"comment", cid, 0, fmt.Sprintf(`{"id":%q,"version":1,"text":"c %d"}`, cid, r.n), "application/json", page}
+	return &frozen{"comment", cid, 0, fmt.Sprintf(`{"id":%q,"version":1,"text":"c %d"}`, cid, r.n), "application/json", page, 0}
 }
 
 // retry takes the oldest of those sent and not answered
@@ -230,7 +289,7 @@ func (r *run) retry() *frozen {
 }
 
 // send sends o, exactly as it was sent before, and gives the server's answer: the client's, or, lost, the one it
-// would have had (code 0 for the client)
+// would have had (code 0 for the client); stopped by a crash, code 0 (one that synced nothing is answered)
 func (r *run) send(t testing.TB, o *frozen, mode int) (int, []byte) {
 	url := r.srv.URL + "/api/artifacts"
 	if o.kind == "comment" {
@@ -246,8 +305,22 @@ func (r *run) send(t testing.TB, o *frozen, mode int) (int, []byte) {
 	}
 	r.f.mu.Lock()
 	r.f.next = mode
+	if mode == faultCrash {
+		r.f.next, r.f.crash = answered, filepath.Join(r.dir, r.id)
+	}
 	r.f.mu.Unlock()
 	res, err := r.client.Do(req)
+	r.f.mu.Lock()
+	crashed := mode == faultCrash && r.f.crash == ""
+	r.f.crash = ""
+	r.f.mu.Unlock()
+	if crashed {
+		if err == nil {
+			res.Body.Close()
+			t.Fatalf("%s: answered though stopped", o.key)
+		}
+		return 0, nil
+	}
 	if mode == faultLost {
 		if err == nil {
 			res.Body.Close()
@@ -269,8 +342,11 @@ func (r *run) send(t testing.TB, o *frozen, mode int) (int, []byte) {
 func (r *run) do(t testing.TB, o *frozen, mode int) {
 	t.Helper()
 	code, body := r.send(t, o, mode)
-	if mode == faultDown {
-		r.pending = append(r.pending, o) // not done: sent again later
+	if mode == faultDown || code == 0 { // not done: sent again later
+		r.pending = append(r.pending, o)
+		if mode == faultCrash {
+			r.restart(t)
+		}
 		return
 	}
 	var out struct {
@@ -291,12 +367,18 @@ func (r *run) do(t testing.TB, o *frozen, mode int) {
 		if had && r.deleted[v] && o.kind == "save" {
 			t.Fatalf("%s: the app's v%d deleted since, published again as v%d", o.key, v, out.Version)
 		}
-		if out.Artifact.Version < r.latest {
+		if o.kind == "save" && out.Artifact.Version < r.latest {
 			t.Fatalf("%s: answered latest v%d after v%d", o.key, out.Artifact.Version, r.latest)
 		}
-		r.latest, r.made[o.key], r.ops[o.key] = out.Artifact.Version, out.Version, o
+		if o.kind == "agent" && out.Artifact.Version != out.Version { // v0.106's answer: its version is the artifact's
+			t.Fatalf("%s: answered the artifact at v%d for v%d", o.key, out.Artifact.Version, out.Version)
+		}
+		if i := slices.IndexFunc(out.Artifact.Comments, func(c store.Comment) bool { return c.DoneIn > o.over }); o.over != 0 && !had && i >= 0 {
+			t.Fatalf("%s saved over v%d as v%d: %+v still addressed", o.key, o.over, out.Version, out.Artifact.Comments[i])
+		}
+		r.made[o.key], r.ops[o.key] = out.Version, o
 		if o.kind == "save" {
-			r.base[out.Version] = o.base
+			r.latest, r.base[out.Version] = out.Artifact.Version, o.base
 		}
 	case code == 409 && o.kind == "save":
 		if had && !r.deleted[v] {
@@ -381,6 +463,13 @@ func (r *run) end(t testing.TB) {
 	m, err := r.f.app.Store.Get(r.id)
 	if err != nil {
 		t.Fatal(err)
+	}
+	ents, _ := os.ReadDir(filepath.Join(r.dir, r.id)) // a crash's version folder went at the start
+	for _, e := range ents {
+		var n int
+		if _, err := fmt.Sscanf(e.Name(), "v%d", &n); err == nil && !slices.Contains(r.versions(t), n) {
+			t.Errorf("%s: no meta lists it", e.Name())
+		}
 	}
 	keys := map[string]int{} // by key, the versions it is in
 	for _, v := range m.Versions {

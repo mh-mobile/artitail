@@ -216,8 +216,11 @@ func (s *Store) AddComment(id, cid string, v int, on Spot, text, by string, imag
 			c := m.Comments[i]
 			same := c.Version == v && c.Text == text && (c.At == nil) == (on.At == nil) && (c.At == nil || *c.At == *on.At) && c.Node == on.Node && c.Edge == on.Edge && c.Images == len(images)
 			for n := 0; same && n < len(images); n++ {
-				b, err := s.CommentImage(m, cid, n+1)
-				same = err == nil && bytes.Equal(b, images[n])
+				b, err := os.ReadFile(filepath.Join(s.dir, id, commentDir, commentImageName(cid, n+1)))
+				if err != nil { // the server's to say, not other contents: one missing is one lost
+					return err
+				}
+				same = bytes.Equal(b, images[n])
 			}
 			if !same {
 				return ErrCommentID
@@ -292,9 +295,15 @@ func (s *Store) CommentImage(m *Meta, cid string, n int) ([]byte, error) {
 	return b, err
 }
 
-// removeCommentImages: those of a comment no meta lists any more. One that can't be removed goes on the next start
-// (sweepComments).
+// removeCommentImages: those of a comment no meta lists any more, after the write that took it out (or failed to
+// put it in). Looked at again under the lock: a retry of it may have put it back with them since. One that can't be
+// removed goes on the next start (sweepComments).
 func (s *Store) removeCommentImages(id, cid string, n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m, err := s.get(id); err == nil && slices.ContainsFunc(m.Comments, func(c Comment) bool { return c.ID == cid }) || err != nil && !errors.Is(err, ErrNotFound) {
+		return
+	}
 	for i := range n {
 		if err := os.Remove(filepath.Join(s.dir, id, commentDir, commentImageName(cid, i+1))); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			log.Printf("comment %s/%s: %q", id, cid, err)

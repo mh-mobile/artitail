@@ -79,10 +79,12 @@ func TestV0106RequestShapes(t *testing.T) {
 		t.Errorf("v3: %+v", m)
 	}
 	upload(409, curl, []string{"id", id, "base_version", "2"}, "index.html", "stale")
-	// The same request again with its Idempotency-Key: the first one's answer, not a second version
+	// The same request again with its Idempotency-Key: the first one's answer, not a second version, though someone
+	// else's came between: the artifact as its version left it, which it may publish from (base_version)
 	k := []string{"Idempotency-Key", "k1"}
 	first := artifact(upload(200, k, []string{"id", id}, "index.html", "4"))
-	if again := artifact(upload(200, k, []string{"id", id}, "index.html", "4")); first.Version != 4 || again.Version != 4 || latest().Version != 4 {
+	upload(200, curl, []string{"id", id}, "index.html", "someone else's")
+	if again := artifact(upload(200, k, []string{"id", id}, "index.html", "4")); first.Version != 4 || again.Version != 4 || len(again.Versions) != 4 || latest().Version != 5 {
 		t.Errorf("replayed v%d of v%d, latest v%d", again.Version, first.Version, latest().Version)
 	}
 	upload(400, k, []string{"id", id}, "index.html", "other")

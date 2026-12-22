@@ -131,8 +131,26 @@ func (s *Store) Restore(key string) (*Meta, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Its keys an agent's retry took to another artifact while it was here stay that one's: a key answers one
+	// artifact, after a restart too (the folders are read in any order)
+	n := len(m.requests)
+	m.requests = slices.DeleteFunc(m.requests, func(r request) bool {
+		d, ok := s.reqs[r.Key]
+		if !ok || d.id == id {
+			return false
+		}
+		h, err := s.get(d.id)
+		if err != nil {
+			return false
+		}
+		_, listed := h.At(d.V)
+		return listed
+	})
+	write := len(m.requests) != n
 	if used > max(m.Version, m.LastVersion) {
-		m.LastVersion = used
+		m.LastVersion, write = used, true
+	}
+	if write {
 		if err := writeMetaSynced(filepath.Join(from, "meta.json"), m); err != nil && !errors.Is(err, ErrUnsynced) {
 			return nil, err
 		}
@@ -140,6 +158,7 @@ func (s *Store) Restore(key string) (*Meta, error) {
 	if err := os.Rename(from, dir); err != nil {
 		return nil, err
 	}
+	s.remember(m)
 	for _, d := range []string{s.dir, filepath.Join(s.dir, ".trash")} {
 		if err := syncDir(d); err != nil {
 			log.Printf("restore %s: sync: %v", id, err)

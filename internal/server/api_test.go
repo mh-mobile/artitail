@@ -20,6 +20,64 @@ import (
 	"artitail/internal/store"
 )
 
+// A retry of an upload made writes nothing: answered though the disk is full, which refuses another.
+func TestUploadRetryOnFullDisk(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	defer func(d int64) { store.DiskSpare = d }(store.DiskSpare)
+	send := func(key string) int {
+		body, ct := multipartBody(t, nil, map[string]string{"a.txt": "x"})
+		return post(app, body, ct, "Idempotency-Key", key).Code
+	}
+	if c := send("k1"); c != 200 {
+		t.Fatal(c)
+	}
+	store.DiskSpare = 1 << 62
+	if c, d := send("k1"), send("k2"); c != 200 || d != http.StatusInsufficientStorage {
+		t.Errorf("disk full: the retry %d, another %d", c, d)
+	}
+	if l, _ := a.Store.List("", "", ""); len(l) != 1 {
+		t.Errorf("%d listed", len(l))
+	}
+}
+
+// A retry of one that can't be read now (its meta.json damaged, a disk error) is the server's error, 500, from an
+// agent's curl and the page alike: neither published again nor said to be gone; a comment sent again whose picture
+// can't be read too, not said to have other contents.
+func TestRetryOfOneUnreadable(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	a.Owner = theOwner
+	send := func(hdr ...string) int {
+		body, ct := multipartBody(t, nil, map[string]string{"a.txt": "x"})
+		return post(app, body, ct, append(hdr, "Idempotency-Key", "k1")...).Code
+	}
+	if c := send(); c != 200 {
+		t.Fatal(c)
+	}
+	l, _ := a.Store.List("", "", "")
+	id := l[0].ID
+	comment := func() int {
+		b, _ := json.Marshal(map[string]any{"id": "0000000a", "version": 1, "text": "c", "images": [][]byte{jpegOf(2, 2)}})
+		return do(app, "POST", "/api/artifacts/"+id+"/comments", string(b), page...).Code
+	}
+	if c := comment(); c != 200 {
+		t.Fatal(c)
+	}
+	meta := filepath.Join(a.Store.Dir(), id, "meta.json")
+	good, _ := os.ReadFile(meta)
+	os.WriteFile(meta, []byte("{"), 0o600)
+	if c, d := send(), send("Sec-Fetch-Site", "same-origin"); c != 500 || d != 500 {
+		t.Errorf("meta.json damaged: an agent's retry %d, the page's %d", c, d)
+	}
+	os.WriteFile(meta, good, 0o600)
+	os.Remove(filepath.Join(a.Store.Dir(), id, "comments", "0000000a-1.jpg"))
+	if c := comment(); c != 500 {
+		t.Errorf("its picture gone, the comment again: %d", c)
+	}
+	if l, _ := a.Store.List("", "", ""); len(l) != 1 {
+		t.Errorf("%d listed", len(l))
+	}
+}
+
 // An upload is bounded: in size, by the disk's free space, and in time without sending.
 func TestUploadBounds(t *testing.T) {
 	a, app, _ := newTestApp(t)
