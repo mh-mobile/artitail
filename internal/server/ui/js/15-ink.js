@@ -413,15 +413,14 @@ function inkEdit(strokes, { title, done, draft, closed }) {
 }
 
 // Three ways merged: base (the version the draft was made from), mine (the draft), theirs (the latest). Each stroke
-// is touched (added, removed or changed) on one side at most, else null (asked). The result: theirs, less what I
-// removed, mine where I changed or added; mine as it is when it has all they did (theirs is what I saved, the answer
-// lost on the way).
+// is touched (added, removed or changed) on one side at most, or put the same on both (mine, saved before), else null
+// (asked). The result: theirs, less what I removed, mine where I changed or added; mine as it is when it has all they did.
 function inkMerge(base, mine, theirs) {
   const map = l => new Map(l.map(s => [s.id, JSON.stringify(s)])), B = map(base), M = map(mine), T = map(theirs);
   const touched = X => new Set([...B.keys(), ...X.keys()].filter(id => B.get(id) !== X.get(id)));
   const tm = touched(M), tt = touched(T);
   if ([...tt].every(id => M.get(id) === T.get(id))) return mine;
-  if ([...tm].some(id => tt.has(id))) return null;
+  if ([...tm].some(id => tt.has(id) && (!M.has(id) || M.get(id) !== T.get(id)))) return null;
   const mine1 = new Map(mine.map(s => [s.id, s]));
   return [...theirs.filter(s => !tm.has(s.id) || mine1.has(s.id)).map(s => tm.has(s.id) ? mine1.get(s.id) : s), ...mine.filter(s => !B.has(s.id) && !T.has(s.id))];
 }
@@ -508,6 +507,7 @@ async function whiteboard(a, ver) {
   const body = el("div", { className: "inkbody" }), me = inkOn = { id: a.id, box, v: ver.version, busy: false };
   let orig = inkText(strokes), unkept = false, drafted = !!kept;
   const keep = ss => {
+    if (bdStale.has(a.id)) return; // another tab's: nothing said of storage
     const text = inkText(ss);
     drafted = text !== orig || from.base !== me.v || !!inkKept(inkRecKey(a.id)); // drawn back to what is saved: no draft (but a save not answered: it may be saved, and then this takes it back)
     if (!inkStore(key, drafted ? { base: from.base, entry: ver.entry, text } : null) && drafted && !unkept) { // held here: kept through a version coming
@@ -559,6 +559,7 @@ async function whiteboard(a, ver) {
   body.append(el("div", { className: "inksave" }, toss, save, over));
   box.append(body);
   $("#body").replaceChildren(box);
+  if (bdStale.has(a.id)) me.stale(); // built again (a version came): still another tab's
   const down = e => { if (box.isConnected && !me.busy && !bdStale.has(a.id) && !$("dialog[open]:modal")) keys(e, false); };
   const up = e => { if (e.key === " ") p.hold(false); };
   addEventListener("keydown", down);
@@ -574,9 +575,9 @@ async function inkSave(id, name, from, mine) {
     const fd = new FormData();
     for (const [k, x] of [["id", id], ["entry", name], ["keep_files", "true"], ["base_version", String(rec.base)], ...rec.over ? [["over", String(rec.over)]] : []]) fd.append(k, x);
     fd.append("file", new Blob([rec.text], { type: "application/json" }), name);
-    const r = await fetch("/api/artifacts", { method: "POST", headers: { "Idempotency-Key": rec.key }, body: fd });
+    const r = await fetch("/api/artifacts", { method: "POST", headers: { "Idempotency-Key": rec.key }, body: fd }), j = r.ok ? await r.json() : null; // cut off: sent again
     if (r.status < 500 && inkKept(rk)?.key === rec.key) inkStore(rk, null); // answered: kept no more
-    if (r.ok) { const j = await r.json(); return { artifact: j.artifact, version: j.version, strokes: inkRead(rec.text) }; }
+    if (j) return { artifact: j.artifact, version: j.version, strokes: inkRead(rec.text) };
     if (r.status === 409) return null;
     throw new Error((await r.text()).trim() || r.status);
   };
@@ -586,17 +587,13 @@ async function inkSave(id, name, from, mine) {
     return send(rec);
   };
   const rec = inkKept(rk);
-  let made = rec && await send(rec), base, theirs, v; // v: the version merged with
+  let made = rec && await send(rec);
   if (made && inkText(mine) === (rec.mine || rec.text)) return made; // not drawn on since
   if (!rec && (made = await post(from.base, mine))) return made;
-  if (made) ({ version: v, strokes: theirs } = made), base = inkRead(rec.mine || rec.text); // its own, drawn on since
-  else {
-    const m = (await fetch("/api/artifacts/" + encodeURIComponent(id)).then(x => x.json()))?.artifact;
-    const top = m?.versions?.find(x => x.version === m.version);
-    v = m?.version;
-    theirs = top?.entry === name ? inkRead(await fetch(fileURL(id, m.version, name)).then(x => x.ok ? x.text() : "")) : null;
-    base = theirs && (from.strokes || inkRead(await fetch(fileURL(id, from.base, name)).then(x => x.ok ? x.text() : "").catch(() => "")));
-  }
+  // Another's came (409); or mine was made, and drawn on since: the latest has it, merged with from the draft it was sent from
+  const m = (await fetch("/api/artifacts/" + encodeURIComponent(id)).then(x => x.json()))?.artifact, v = m?.version, top = m?.versions?.find(x => x.version === v);
+  const theirs = top?.entry === name ? inkRead(await fetch(fileURL(id, v, name)).then(x => x.ok ? x.text() : "")) : null;
+  const base = theirs && (made ? inkRead(rec.mine || rec.text) : from.strokes || inkRead(await fetch(fileURL(id, from.base, name)).then(x => x.ok ? x.text() : "").catch(() => "")));
   let ss = base && inkMerge(base, mine, theirs), over = 0;
   if (!ss) {
     if (!confirm(t("ほかで新しい版 v{0} が保存されています。この下書きで上書きしますか？", v))) return null;

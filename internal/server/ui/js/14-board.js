@@ -1082,7 +1082,8 @@ async function bdSave(over, carry = [], auto) { // carry: files of the draft's b
       conflict = got === false;
     }
   } catch (e) {
-    if (!auto) alert(t("保存できませんでした：{0}", e.message));
+    if (auto && (bdRec(art) || b.draft?.sent)) b.asked = 0; // not heard: sent again as the next refresh comes
+    else alert(t("保存できませんでした：{0}", e.message)); // 410: what it made deleted since, said
   }
   if (bd !== b) return;
   bd.busy = false;

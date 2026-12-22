@@ -95,8 +95,7 @@ function seekTo(id, v, at) {
   location.hash = `${id}/v${v}`;
   setTimeout(go, 0); // show() runs on hashchange, before this
 }
-async function cmSend(method, path, body) {
-  const id = cur?.id;
+async function cmSend(method, path, body, id = cur?.id) { // id: the artifact's
   if (!id) return false;
   let r = null, a = null, why = "";
   try {
@@ -235,22 +234,20 @@ for (const ev of ["dragenter", "dragleave", "dragover", "drop"]) $("#ai").addEve
   if (ev !== "dragleave") e.preventDefault();
   if (ev === "drop") cmPicAdd([...e.dataTransfer.files]);
 });
-// Sent, a comment has an id (#cm-id, with what it was sent as) till it is answered: sent again, it is the same comment,
-// which the server makes once. Its words as sent: about what it was then
+// Sent, a comment has an id (#cm-id) till it is answered: sent again, it is the same comment, which the server makes
+// once; about what it was sent about (kept as begun at: #cm-on), unless that is changed
 async function cmAdd() {
-  const text = $("#cm-q").value.trim(), key = aiFor, id = idOf(key), pics = cmPics.get(id) || [];
-  let k = null;
-  try { k = JSON.parse(drafted(id, "#cm-id") || "null"); } catch {}
-  const { v, at, on } = k?.text === text ? k : cmTo();
+  const text = $("#cm-q").value.trim(), key = aiFor, id = idOf(key), { v, at, on } = cmTo(), pics = cmPics.get(id) || [];
   if (!text && !pics.length || !v || $("#cm-go").disabled || aiLong()) return;
   $("#cm-go").disabled = true;
   if (pics.length) $("#ai-st").textContent = t("送っています…"); // a while, on a slow line
   try {
+    draft(id, "#cm-on", JSON.stringify({ v, at, on }));
     const send = cid => {
-      draft(id, "#cm-id", JSON.stringify({ id: cid, text, v, at, on }));
-      return cmSend("POST", "", { id: cid, version: v, text, ...(at == null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) });
+      draft(id, "#cm-id", cid);
+      return cmSend("POST", "", { id: cid, version: v, text, ...(at == null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) }, id);
     };
-    let sent = await send(k?.id || bdNewID().slice(0, 8));
+    let sent = await send(drafted(id, "#cm-id") || bdNewID().slice(0, 8));
     if (sent === 409) sent = await send(bdNewID().slice(0, 8)); // that one was made, and this was changed since: sent as another
     if (sent !== null && !(sent >= 500)) draft(id, "#cm-id", ""); // made, or refused: nothing to send again
     if (sent === true) {

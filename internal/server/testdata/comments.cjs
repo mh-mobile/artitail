@@ -126,15 +126,21 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  type('#cm-q','直して');const first=await send(lost);assert.equal($('#cm-q').value,'直して');again();
  assert.equal((await send(made)).id,first.id,'sent again: the same id');assert.equal($('#cm-q').value,'');assert.equal(evalJS('drafted("k","#cm-id")'),'','answered: let go');
  type('#cm-q','直して');const two=await send(lost);type('#cm-q','');type('#cm-q','直して');assert.notEqual((await send(made)).id,two.id,'emptied, begun again: another comment');
- type('#cm-q','直して');await send({ok:false,status:502,text:async()=>'bad gateway'});const kept=JSON.parse(evalJS('drafted("k","#cm-id")')).id;assert.equal((await send(made)).id,kept,'an error on the way: kept');
- // Sent at 0:15, the answer lost, the video gone on: sent again about what it was then
- now=15;Object.assign(ctx,{videoAt:()=>now,player:()=>({})});type('#cm-q','ここ');const at=await send(lost);now=40;ctx.bd=null;evalJS('draft("k","#cm-on","")');
- {const b=await send(made);assert.deepEqual([b.id,b.at],[at.id,15]);}Object.assign(ctx,{videoAt:()=>null,player:()=>null});
+ type('#cm-q','直して');await send({ok:false,status:502,text:async()=>'bad gateway'});const kept=evalJS('drafted("k","#cm-id")');assert.equal((await send(made)).id,kept,'an error on the way: kept');
+ // Sent at 0:15 (the video not read yet as it was typed), the answer lost, the video gone on: sent again about 0:15;
+ // made now's (いま見ているところにする): about that, the same comment still
+ now=null;Object.assign(ctx,{videoAt:()=>now,player:()=>({})});type('#cm-q','ここ');now=15;const at=await send(lost);now=40;
+ {const b=await send(made);assert.deepEqual([b.id,b.at],[at.id,15],'what it was sent about');}
+ now=null;type('#cm-q','そこ');now=15;const at2=await send(lost);now=40;evalJS('cmOnShow()');assert.equal($('#cm-on').hidden,false,'said it is about 0:15');$('#cm-on button').listeners.click();
+ {const b=await send(made);assert.deepEqual([b.id,b.at],[at2.id,40],'made now\'s');}Object.assign(ctx,{videoAt:()=>null,player:()=>null});
  // Changed after it was sent: refused for that id (it was made as it was), then sent once more as a new one
  type('#cm-q','直して');const was=await send(lost);type('#cm-q','直してください');
  pending.length=0;adding=evalJS('cmAdd()');await flush();{const q=pending.pop();assert.equal(JSON.parse(q.opts.body).id,was.id);q.resolve(taken);}await flush();await flush();
  {const q=pending.pop(),b=JSON.parse(q.opts.body);assert.notEqual(b.id,was.id,'a new id');assert.equal(b.text,'直してください');q.resolve(made);}await adding;
  assert.equal($('#cm-q').value,'');assert.equal(evalJS('drafted("k","#cm-id")'),'');assert.equal(pending.length,0,'once');
+ // Another opened as the first was refused (409): the new one goes to its own artifact, not the one open now
+ type('#cm-q','直して');await send(lost);type('#cm-q','直してね');
+ pending.length=0;adding=evalJS('cmAdd()');await flush();{const was=ctx.cur;ctx.cur={...vs(1),id:'other'};pending.pop().resolve(taken);await flush();await flush();const q=pending.pop();assert.match(q.url,/\/api\/artifacts\/k\/comments$/,'to its own');q.resolve(made);await adding;ctx.cur=was;}
  // Longer than the server takes: kept whole, said, and not sent
  $('#ai').dataset.mode='cm';$('#cm-q').dataset={max:'1000'};type('#cm-q','😀'.repeat(1000));assert.equal($('#ai-long').hidden,true,'counted as the server does');
  type('#cm-q','あ'.repeat(1203));assert.equal($('#ai-long').hidden,false);assert.match($('#ai-long').textContent,/1203/);pending.length=0;await evalJS('cmAdd()');assert.equal(pending.length,0);assert.equal(evalJS('drafted("k","#cm-q")').length,1203);

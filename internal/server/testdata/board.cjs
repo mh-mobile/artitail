@@ -265,6 +265,9 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
       const first=run('bdSave()');await new Promise(r=>setTimeout(r));run('bd={...bd,busy:false,draft:bdLoad("test")}');const second=run('bdSave()');await new Promise(r=>setTimeout(r));
       await held[0]();await first;assert.equal(rec(),null);await held[1]();await second;ctx.fetch=net;}
     assert.ok(one());assert.equal(there.length,2);assert.equal(ctx.conflicts,0);assert.equal(run('bd.saved'),2);assert.equal(kept(),null);
+    // Sent again as a version came, and not heard: sent again at the next; what it made deleted since (410): said
+    begin();await run('bdSave()');lost=true;run('bd.newest=bd.latest=bd.want=2');{const net=ctx.fetch;ctx.fetch=async(u,o={})=>{if(o.method==='POST')throw Error('offline');return net(u,o);};await run('bdAgain()');ctx.fetch=net;}
+    assert.equal(run('bd.asked'),0,'asked again');assert.equal(said.length,1,'nothing said');lost=false;gone=true;await run('bdAgain()');gone=false;assert.equal(said.at(-1),'保存できませんでした：deleted since');assert.equal(rec(),null);
     // An older version looked at: left there
     begin();await run('bdSave()');run('bd.newest=bd.latest=2;bd.want=1');await run('bdAgain()');assert.ok(!run('bd.saved'));assert.ok(kept());assert.ok(rec());
     // Handwriting taken off and saved, the answer lost, then back by undo: the draft goes on from that version, and its file from the one before
@@ -1003,6 +1006,17 @@ async function inkTests() {
     begin(); there.push(T([S('a', 5)])); lost = true; await assert.rejects(save(2, [S('a', 9)])); await save(2, [S('a', 9)]);
     assert.equal(asked, 1); assert.deepEqual(posts.map(p => [p.base, p.over]), [[2, null], [3, '2'], [3, '2']]); assert.equal(there.length, 4);
     ctx.aiSt = {owner:false}; begin(); there.push(T([S('a', 5)])); await save(2, [S('a', 9)]); assert.equal(posts.at(-1).over, null, 'not the owner: none'); ctx.aiSt = {owner:true};
+    // Its answer cut off as it was read: kept, and sent again
+    begin(); {const net = ctx.fetch; ctx.fetch = async (u, o) => { const r = await net(u, o); if (o?.method === 'POST') { ctx.fetch = net; return {...r, json:async () => { throw Error('cut off'); }}; } return r; };
+      await assert.rejects(save(2, [S('a'), S('n')]), /cut off/);} assert.ok(saved.has('artitail.ink.w.save'), 'kept to send again');
+    await save(2, [S('a'), S('n')]); assert.equal(there.length, 3, 'one version'); assert.equal(new Set(posts.map(p => p.key)).size, 1);
+    // Saved, the answer lost, another's after it, and drawn on since: mine is in the latest, merged with as it was sent; nothing asked
+    begin(); lost = true; await assert.rejects(save(2, [S('a'), S('n')])); there.push(T([S('a'), S('n'), S('t')]));
+    const after = await save(2, [S('a'), S('n'), S('o')]); assert.equal(asked, 0); same(ids(after.strokes), ['a', 'n', 't', 'o']); assert.equal(after.version, 5);
+    begin(); lost = true; await assert.rejects(save(2, [S('a'), S('n')])); there.push(T([S('a'), S('n'), S('t')]));
+    const moved = await save(2, [S('a'), S('n', 7)]); assert.equal(asked, 0, 'mine moved since: no conflict with my own'); same(moved.strokes.map(s => s.id + s.pts[0][0]), ['a0', 'n7', 't0']);
+    // and found as another's (no key: v0.106's, or sent again): the stroke put the same on both sides is no conflict
+    begin(); there.push(T([S('a'), S('n'), S('t')])); await save(2, [S('a'), S('n'), S('o')]); assert.equal(asked, 0); same(ids(run('inkRead')(there.at(-1))), ['a', 'n', 't', 'o']);
   }
   ctx.fetch = net; ctx.confirm = () => true;
   // Saved: the draft dropped only if it is the one sent (not one drawn on a whiteboard shown again meanwhile); shown
@@ -1083,7 +1097,11 @@ async function inkTests() {
   await run('whiteboard')(W, {version:2, entry:'wb.ink'}); draw(10); const elsewhere = JSON.stringify({base:2, entry:'wb.ink', text:two}); saved.set('artitail.ink.w', elsewhere);
   keys.storage({key:'artitail.ink.w'});
   assert.ok(page.querySelector('.inkbar')?.children.some(b => b.textContent === '再読み込み'), 'said, with a reload'); assert.ok(bar()['保存'].disabled, 'not saved from here');
-  draw(30); assert.equal(saved.get('artitail.ink.w'), elsewhere, 'theirs not written over');
-  run('bdStale.clear()');
+  let staleSaid = 0; ctx.alert = () => { staleSaid++; };
+  draw(30); assert.equal(saved.get('artitail.ink.w'), elsewhere, 'theirs not written over'); assert.equal(staleSaid, 0, 'nothing said of storage');
+  ctx.shown = 'w/3/3'; await run('whiteboard')({...W, version:3, versions:[...W.versions, {version:3, entry:'wb.ink'}]}, {version:3, entry:'wb.ink'});
+  assert.ok(page.querySelector('.inkbar')?.children.some(b => b.textContent === '再読み込み'), 'built again (a version came): still said'); assert.ok(bar()['保存'].disabled);
+  draw(50); assert.equal(saved.get('artitail.ink.w'), elsewhere); assert.equal(staleSaid, 0);
+  run('bdStale.clear()'); ctx.alert = () => {};
   console.log('Ink: read as the server reads it, bounded and drawn alike, merged by stroke, cut into pieces, handwriting edited into a new file, a whiteboard drawn on in place passed.');
 }
