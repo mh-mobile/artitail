@@ -1,6 +1,6 @@
 #!/bin/bash
-# scripts/release.sh 1.2.3 : gate, back up the data, then tag v1.2.3, update the Homebrew tap, upgrade and restart the
-# service, check it's live. ARTITAIL_DATA is the service's data folder (by default ~/Library/Application Support/artitail/data),
+# scripts/release.sh 1.2.3 : gate, push main and wait for its CI, back up the data, then tag v1.2.3, update the Homebrew
+# tap, upgrade and restart the service, check it's live. ARTITAIL_DATA is the service's data folder (by default ~/Library/Application Support/artitail/data),
 # ARTITAIL_BACKUPS where its copies go (by default ~/Library/Application Support/artitail-backups).
 # The gate runs on a clean export of HEAD (what the tag's tarball holds), so an untracked file can't make it pass.
 # ARTITAIL_URL (e.g. https://artitail.<tailnet>.ts.net) is the live app; by default it is found with `tailscale status`.
@@ -34,6 +34,20 @@ rm -rf "$SRC"
 echo "gate: ok"
 [ -z "$GATE_ONLY" ] || exit 0 # GATE_ONLY=1: check without releasing
 
+# Released only as CI passed it: the tests on GitHub's Mac with the browser and ffmpeg, and the app built and tested
+# with Xcode 26, which this gate doesn't do. main pushed, its run for HEAD waited for (at once, pushed before), then
+# the backup, so it is made just before the service changes
+git push -q origin main
+HEAD_SHA=$(git rev-parse HEAD)
+RUN=
+for i in $(seq 1 60); do
+  RUN=$(gh run list --workflow test.yml --commit "$HEAD_SHA" --event push --limit 1 --json databaseId -q '.[0].databaseId') && [ -n "$RUN" ] && break
+  sleep 5
+done
+[ -n "$RUN" ] || { echo "no CI run for $HEAD_SHA after 5 minutes: main is pushed, no tag"; exit 1; }
+gh run watch "$RUN" --exit-status >/dev/null 2>&1 || { echo "CI failed for $HEAD_SHA (gh run view $RUN --log-failed): main is pushed, no tag"; exit 1; }
+echo "ci: ok (run $RUN)"
+
 # The data folder as the version installed left it, whole (trash, shares, settings, what the owner has seen, request
 # ids), before anything is published or restarted: an APFS clone, made at once, sharing the files' blocks (elsewhere,
 # a copy). Without one, no release. The newest 5 of these copies are kept, by the time in their names; nothing else
@@ -64,7 +78,6 @@ if [ -z "$ARTITAIL_URL" ]; then
   SUFFIX=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["MagicDNSSuffix"])')
   ARTITAIL_URL=https://artitail.$SUFFIX
 fi
-git push -q origin main
 git tag "v$V"
 git push -q origin "v$V"
 TAP=$(brew --repo mh-mobile/tap)

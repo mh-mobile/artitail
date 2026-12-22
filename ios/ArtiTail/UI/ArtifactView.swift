@@ -112,12 +112,7 @@ struct ArtifactView: View {
                     }
                 }
             } else if let row = library.rows.first(where: { $0.id == id }) { // its picture while it loads, as Content's
-                Cover(id: id, version: row.version, kind: Kind(of: row.entry), picture: row.image != nil)
-                    .overlay { ProgressView().controlSize(.large).tint(.white).offset(y: 110) }
-                    // where the page's goes (as page()): under the whole screen, it reached under the list beside it
-                    // (open), its picture off the middle, then moved there, and the list took its colors (a flicker)
-                    .ignoresSafeArea(edges: [.bottom, .trailing])
-                    .accessibilityHidden(true)
+                loading(row)
             } else {
                 ProgressView()
             }
@@ -132,6 +127,16 @@ struct ArtifactView: View {
             talk.stop() // another artifact, or back to the list: no one reads the answer
             if place?.id == id { place = nil } // a link's version never shown (it couldn't be read): not the next time it is opened
         }
+    }
+
+    /// Apart from body, its types spelled out: in body, Xcode 26's compiler gave up on this one (too long to type-check)
+    private func loading(_ row: Row) -> some View {
+        Cover(id: id, version: row.version, kind: Kind(of: row.entry), picture: row.image != nil)
+            .overlay(alignment: .center) { ProgressView().controlSize(.large).tint(Color.white).offset(x: 0, y: 110) }
+            // where the page's goes (as page()): under the whole screen, it reached under the list beside it
+            // (open), its picture off the middle, then moved there, and the list took its colors (a flicker)
+            .ignoresSafeArea(edges: [.bottom, .trailing])
+            .accessibilityHidden(true)
     }
 
     /// Looked at: the app in use, the digest's cards not over it

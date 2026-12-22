@@ -19,7 +19,13 @@ jobs:
           go-version-file: go.mod
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
+      # What the release's gate has (scripts/release.sh): without them the page's browser tests and ffmpeg's were skipped
+      # here and the run stayed green. qlmanage is macOS's, node the image's
+      - run: command -v ffmpeg || brew install ffmpeg
+      - run: npx -y playwright@1.66.1 install --only-shell chromium
       - run: go test -race ./...
+        env:
+          ARTITAIL_STRICT: 1 # a test that needs a program not installed fails, not skipped
       - run: go test ./internal/store -run '^$' -fuzz '^FuzzCleanPath$' -fuzztime 30s
       - run: go test ./internal/store -run '^$' -fuzz '^FuzzImport$' -fuzztime 60s
       # Nearly every run is new to its coverage (the server's goroutines, random ids): minimizing each would take the minute
@@ -33,14 +39,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The newest Xcode released on the image
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -vi beta | sort -V | tail -1)" && xcodebuild -version
+      # The oldest the app says it builds with (docs/ios.md: Xcode 26 or later), its newest release on the image. A
+      # newer Xcode builds what this one does; this one gave up on expressions a newer one types in time
+      - name: Xcode 26
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | grep -vi beta | sort -V | tail -1)" && xcodebuild -version
       - run: brew install xcodegen
       - run: cd ios && xcodegen
-      - name: Tests on the newest iOS simulator's first iPhone, in Japanese (the tests check the app's own words)
+      - name: Tests on the newest iOS 26 simulator's first iPhone (one Xcode 26 runs), in Japanese (the tests check the app's own words)
         run: |
           id=$(xcrun simctl list devices available -j | python3 -c '
           import json, re, sys
           d = json.load(sys.stdin)["devices"]
-          print(max((tuple(map(int, re.findall(r"\d+", k.split("iOS-")[1]))), -i, x["udid"]) for k, v in d.items() if "SimRuntime.iOS-" in k for i, x in enumerate(v) if x["name"].startswith("iPhone"))[2])')
+          print(max((tuple(map(int, re.findall(r"\d+", k.split("iOS-")[1]))), -i, x["udid"]) for k, v in d.items() if "SimRuntime.iOS-26-" in k for i, x in enumerate(v) if x["name"].startswith("iPhone"))[2])')
           cd ios && xcodebuild test -scheme ArtiTail -destination "id=$id" -testLanguage ja -testRegion JP CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
