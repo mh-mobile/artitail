@@ -76,6 +76,9 @@ struct WebView: UIViewRepresentable {
         if v.obscuredContentInsets != i { v.obscuredContentInsets = i }
     }
 
+    /// A page that runs no scripts, so says no press (Markdown's rendering, a PDF): its links are only pressed
+    nonisolated static func scriptless(_ page: URL?) -> Bool { page.map { [.doc, .pdf].contains(Kind(of: $0.lastPathComponent)) } ?? false }
+
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
         var home: URL?
         var inPlace = false
@@ -166,8 +169,7 @@ struct WebView: UIViewRepresentable {
             guard let u = action.request.url else { return .cancel }
             if action.targetFrame?.isMainFrame != false, let other = leads?(u) {
                 // A link, or a button whose script goes there; a page doesn't take the screen away by itself
-                // (Markdown's page runs no scripts, so says no press either; its links are only pressed)
-                let plain = action.navigationType == .linkActivated && action.sourceFrame.request.url.map { Kind(of: $0.lastPathComponent) } == .doc
+                let plain = action.navigationType == .linkActivated && WebView.scriptless(action.sourceFrame.request.url)
                 let pressed = try? await webView.evaluateJavaScript("Date.now() - pressed < 2000", in: action.sourceFrame, contentWorld: .defaultClient)
                 if plain || pressed as? Bool == true { open(other) }
                 return .cancel

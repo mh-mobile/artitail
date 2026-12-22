@@ -2513,6 +2513,14 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     }
 }
 
+/// A link pressed in a page that runs no scripts (Markdown's, a PDF) opens the artifact it leads to: there is no press
+/// for its script to say
+@Test func linksInScriptlessPages() {
+    #expect(WebView.scriptless(URL(string: "https://files.example/0123456789ab/v1/notes.md?render")))
+    #expect(WebView.scriptless(URL(string: "https://files.example/0123456789ab/v1/Report.PDF")))
+    #expect(!WebView.scriptless(URL(string: "https://files.example/0123456789ab/v1/index.html")) && !WebView.scriptless(nil))
+}
+
 /// Text another app shares, however it made the item: as an object, as an archived one (Safari's selection), as bytes
 @Test @MainActor func sharedTextIsRead() async throws {
     let id = UTType.plainText.identifier
