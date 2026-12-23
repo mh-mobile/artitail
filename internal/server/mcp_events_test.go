@@ -148,7 +148,7 @@ func TestMCPEvents(t *testing.T) {
 	if len(ev) != 1 || res["hasMore"] != true {
 		t.Errorf("maxEvents 1: %v", res)
 	}
-	ev2, _, _ := poll("queue", `,"maxEvents":1`)
+	ev2, _, _ := poll("queue", `,"maxEvents":-1`) // no limit, not none
 	if len(ev2) != 1 {
 		t.Fatalf("the rest: %v", ev2)
 	}

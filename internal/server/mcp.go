@@ -393,7 +393,7 @@ Pass base_version (the version you read): if a newer one was published since (th
 		m, err := a.Store.DeleteVersion(in.ID, in.Version)
 		if errors.Is(err, store.ErrNotFound) {
 			if _, e := a.Store.Get(in.ID); e == nil {
-				err = fmt.Errorf("artifact %s has no version %d (see artifact.versions)", in.ID, in.Version)
+				err = fmt.Errorf("artifact %s has no version %d: it was deleted before (by this call, if you sent it again), or never made (see artifact.versions)", in.ID, in.Version)
 			}
 		}
 		if err != nil {

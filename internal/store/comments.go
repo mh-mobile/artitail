@@ -140,7 +140,7 @@ func (s *Store) change(id string, f func(*Meta) error) (*Meta, error) {
 	return m, s.writeMeta(id, m)
 }
 
-var ErrStaleDone = Words{"新しい版が出ていたので、完了にしていません", "A newer version was published meanwhile: not marked done"}
+var ErrStaleDone = Words{"最新の版が変わっていたので（新しい版が出たか、削除されました）、完了にしていません", "The latest version has changed (one was published or deleted meanwhile): not marked done"}
 
 // SetDone marks an artifact done (off the owner's list) or not. latest is the newest version the person saw: one
 // published since would be marked done unseen (ErrBehind). Updated stays: the list's order is by new versions.

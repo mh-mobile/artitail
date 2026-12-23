@@ -14,12 +14,14 @@ import WidgetKit
 
     private(set) var phase = Phase.loading
     private(set) var files: [UploadFile] = []
+    private(set) var left: String? // what of it couldn't be read, and was left out
     var title = ""
 
     @ObservationIgnored private let api: API?
     @ObservationIgnored private let finish: (Bool) -> Void
     @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var key = UploadKey() // while this share lasts
+    @ObservationIgnored private var dir: URL? // the copies
 
     init(server: URL?, finish: @escaping (Bool) -> Void) {
         api = server.map { API(base: $0) }
@@ -32,27 +34,17 @@ import WidgetKit
         guard api != nil else { phase = .failed(String(localized: "先に ArtiTail アプリでサーバーに接続してください")); return }
         do {
             let dir = FileManager.default.temporaryDirectory.appending(path: "share-\(UUID().uuidString)")
+            self.dir = dir
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            var got: [UploadFile] = [], pastedTitle = "", links = 0
-            for p in providers {
-                switch try await SharedItem.read(p, into: dir) {
-                case .file(let f): got.append(f)
-                case .text(let t) where t.onlyLink: links += 1
-                case .text(let t):
-                    let to = dir.appending(path: UUID().uuidString)
-                    try Data(t.text.utf8).write(to: to)
-                    got.append(UploadFile(url: to, name: t.name))
-                    if pastedTitle.isEmpty { pastedTitle = t.title }
-                case nil: continue
-                }
-            }
-            files = uploadable(got)
-            title = defaultTitle(files, pasted: pastedTitle)
+            let got = await SharedItem.files(providers, into: dir)
+            files = uploadable(got.files)
+            title = defaultTitle(files, pasted: got.title)
+            left = files.isEmpty ? nil : got.left
             phase = !files.isEmpty ? .ready
-                : .failed(links > 0 ? String(localized: "リンクだけでは登録できません。ページの中身（HTML、画像、ファイル）を共有してください。")
-                    : String(localized: "登録できるものがありません"))
+                : .failed(got.links > 0 ? String(localized: "リンクだけでは登録できません。ページの中身（HTML、画像、ファイル）を共有してください。")
+                    : got.left ?? String(localized: "登録できるものがありません"))
         } catch {
-            phase = .failed(error.localizedDescription)
+            phase = .failed(say(error))
         }
     }
 
@@ -89,9 +81,7 @@ import WidgetKit
     }
 
     private func cleanUp() {
-        for d in Set(files.map { $0.url.deletingLastPathComponent() }) where d.lastPathComponent.hasPrefix("share-") {
-            try? FileManager.default.removeItem(at: d)
-        }
+        if let dir { try? FileManager.default.removeItem(at: dir) }
     }
 }
 

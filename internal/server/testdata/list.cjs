@@ -35,6 +35,7 @@ const ctx = vm.createContext({ console, $, el: (tag, props, ...kids) => node(pro
   kind: f => /\.canvas$/.test(f) ? 'ボード' : /\.png$/i.test(f) ? '画像' : 'HTML', bd: null, gone: '', aiSt: { owner: true }, filesURL: '', kindColors: {}, rtfNarrow: null, cur: null });
 const run = s => vm.runInContext(s, ctx), flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
 run('var items = [];');
+run(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const errWords[^]*?^const reach.*$/m)[0]);
 run(fs.readFileSync('ui/js/02-list.js', 'utf8'));
 run(fs.readFileSync('ui/js/14-board.js', 'utf8').match(/^const bdPath = [^]*?^};$/m)[0]);
 const keys = fs.readFileSync('ui/js/05-keys.js', 'utf8');

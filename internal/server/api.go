@@ -71,11 +71,11 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 	in.Creator, in.Bot = a.device(r)
 	in.RequestID, in.IDLater = r.Header.Get("Idempotency-Key"), true
 	owner, err := a.owner(r)
-	ui := r.Header.Get("Sec-Fetch-Site") == "same-origin" || r.Header.Get(appHeader) != ""
-	if err != nil && ui && in.RequestID != "" { // a retry taken for an agent's would publish one deleted since again
+	if err != nil { // taken for someone else's: a retry would publish one deleted since again, resolves mark nothing
 		whoIsDown(w, r)
 		return
 	}
+	ui := r.Header.Get("Sec-Fetch-Site") == "same-origin" || r.Header.Get(appHeader) != ""
 	asked := []string(nil)
 	// The owner publishing from the page or the app has seen it; from a terminal (curl, an agent), not
 	in.Seen, in.UI = owner && ui, ui
@@ -382,6 +382,10 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			TagsWas []string `json:"tags_was"`
 		}
 		if !decodeBody(w, r, &in) {
+			return
+		}
+		if in.ID != "" && in.ID != r.PathValue("id") { // MCP's field: here the path says it
+			http.Error(w, "id: another artifact than the path's", http.StatusBadRequest)
 			return
 		}
 		node, bot := a.device(r)

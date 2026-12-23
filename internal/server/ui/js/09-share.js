@@ -5,7 +5,7 @@ const shareRow = (o, withTitle) => {
   const when = o.gone ? t("削除した版") : o.expired ? t("期限切れ") : o.expires ? t("{0} まで", new Date(o.expires).toLocaleDateString(LANG)) : t("無期限");
   const live = o.url && !o.gone && !o.expired;
   const btn = (textContent, onclick) => el("button", { type: "button", textContent, onclick });
-  const say = why => withTitle ? (why || !importing && !exportState) && impSay(why) : $("#sh-err").textContent = why; // "": done, what was said before goes
+  const say = why => $(withTitle ? "#set-share-msg" : "#sh-err").textContent = why; // "": done, what was said before goes
   return el("li", {},
     el("div", { textContent: (withTitle ? `${o.title || o.id} ` : "") + `v${o.version} · ${when}` + (o.note ? ` · ${o.note}` : "") }),
     live ? el("div", { className: "u", textContent: o.url })
@@ -17,7 +17,7 @@ const shareRow = (o, withTitle) => {
         const note = prompt(t("メモ（だれに渡すか など。相手には見えません）"), o.note || "");
         if (note === null) return;
         const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }).catch(() => null);
-        say(r?.ok ? "" : t("メモを保存できませんでした：") + (r ? (await r.text()).trim() : t("接続できません")));
+        say(r?.ok ? "" : t("メモを保存できませんでした：") + await whyNot(r));
         refreshShares();
       }),
       btn(t("取り消す"), async () => {
@@ -25,7 +25,7 @@ const shareRow = (o, withTitle) => {
         const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "DELETE" }).catch(() => null);
         // 500: revoked, but not saved (the server's text says what that means), so not "couldn't"
         say(r?.ok || r?.status === 404 ? "" // 404: revoked before, its answer lost
-          : r?.status === 500 ? (await r.text()).trim() : t("取り消せませんでした：") + (r ? (await r.text()).trim() : t("接続できません")));
+          : (r?.status === 500 ? "" : t("取り消せませんでした：")) + await whyNot(r));
         refreshShares();
       })));
 };
@@ -47,16 +47,19 @@ async function refreshShares() {
   const inDlg = $("#sh").open, id = inDlg ? shareFor.id : "", seq = ++shareSeq;
   clearTimeout(shareTimer);
   if (!aiSt?.owner) { // the server answers only the owner (aiStatus says who that is)
-    $("#set-share-st").textContent = t("この ArtiTail の持ち主だけが使えます。");
+    $("#set-share-st").textContent = aiSt ? t("この ArtiTail の持ち主だけが使えます。") : aiSt === false ? t("公開リンクの状態を読めませんでした：") + aiWhy : "";
     $("#set-shares").replaceChildren();
     return;
   }
-  const r = await fetch("/api/shares" + (id ? "?id=" + encodeURIComponent(id) : "")).catch(() => null);
-  if (seq !== shareSeq) return;
-  const say = inDlg ? s => $("#sh-err").textContent = s : impSay;
-  if (!r?.ok) return say(t("公開リンクの状態を読めませんでした：") + (r ? (await r.text()).trim() : t("接続できません")));
-  const j = await r.json(), st = j.status;
+  const r = await fetch("/api/shares" + (id ? "?id=" + encodeURIComponent(id) : "")).catch(() => null), j = r?.ok ? await r.json().catch(() => null) : null;
+  const why = j ? "" : t("公開リンクの状態を読めませんでした：") + await whyNot(r);
   if (seq !== shareSeq) return; // asked again while this one was still coming
+  if (why) { // in the settings, in place of the state; in the dialog, not over what failed before it (a link not revoked)
+    const at = $(inDlg ? "#sh-err" : "#set-share-st");
+    if (!inDlg || !at.textContent) at.textContent = why;
+    return;
+  }
+  const st = j.status;
   if (inDlg && $("#sh").open) {
     $("#sh-list").replaceChildren(...j.shares.map(o => shareRow(o)));
     if (shMade?.seen) shMade = null;
@@ -77,7 +80,7 @@ $("#set-share").addEventListener("change", async e => {
   const r = await fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }) }).catch(() => null);
   e.target.disabled = false;
   // A 500 turning it off: off, but not saved (the server's text says what that means), so not "couldn't"
-  if (!r?.ok) impSay(r?.status === 500 && !on ? (await r.text()).trim() : t("切り替えられませんでした：") + (r ? (await r.text()).trim() : t("接続できません")));
+  $("#set-share-msg").textContent = r?.ok ? "" : (r?.status === 500 && !on ? "" : t("切り替えられませんでした：")) + await whyNot(r);
   refreshShares();
 });
 // Share: send or save the version's files, or make a public link. What it's for is fixed when the menu opens.
@@ -119,16 +122,16 @@ async function prepareSend(s) {
   try {
     // Sizes first, so a long video isn't pulled into memory
     let total = 0;
-    for (const f of s.files) total += +(await fetch(fileURL(s.id, s.v, f), { method: "HEAD", signal })).headers.get("Content-Length") || 0;
+    for (const f of s.files) total += +(await reach(fileURL(s.id, s.v, f), { method: "HEAD", signal })).headers.get("Content-Length") || 0;
     if (total > SEND_MAX) {
       s.open = true;
       sendSay(t(s.many ? "大きいので（{0}）zip 1 つにして Safari でダウンロードします" : "大きいので（{0}）Safari で開きます。そこの共有ボタンから送ってください", MB(total)));
     } else {
       const got = [];
       for (const f of s.zip ? [null] : s.files) {
-        const r = await fetch(f ? fileURL(s.id, s.v, f) : zipURL(s), { signal });
-        if (!r.ok) throw new Error(`${r.status} ${(await r.text()).trim()}`);
-        const blob = await r.blob();
+        const r = await reach(f ? fileURL(s.id, s.v, f) : zipURL(s), { signal });
+        if (!r.ok) throw new Error(await whyNot(r));
+        const blob = await r.blob().catch(cut);
         got.push(new File([blob], f ? f.split("/").pop() : safeName(s.title) + ".zip", { type: blob.type || "application/octet-stream" }));
       }
       if (navigator.canShare({ files: got })) {
@@ -191,7 +194,7 @@ $("#sh-make").addEventListener("click", async () => {
   if (r?.ok) shMade = null; // refused (not ready, say) tells nothing of one sent before it: kept
   b.disabled = false;
   if (r?.ok) $("#sh-note").value = "";
-  $("#sh-err").textContent = r?.ok ? "" : t("作れませんでした：") + (r ? (await r.text()).trim() : t("接続できません"));
+  $("#sh-err").textContent = r?.ok ? "" : t("作れませんでした：") + await whyNot(r);
   refreshShares();
 });
 $("#sh-set").addEventListener("click", () => { $("#sh").close(); $("#gear").click(); });

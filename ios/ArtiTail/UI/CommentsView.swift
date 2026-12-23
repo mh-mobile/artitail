@@ -66,7 +66,7 @@ struct CommentsView: View {
                         ShareLink(item: ask) { Label("エージェントに頼む文を送る", systemImage: "square.and.arrow.up") } // to any other agent
                     }
                 }
-                if deliveryFailed {
+                if deliveryFailed, !open.isEmpty { // none open: nothing to deliver
                     Section { Text("配信状況を取得できません").foregroundStyle(.secondary) }
                 } else if let delivery, open.contains(where: delivery.includes) {
                     Section {

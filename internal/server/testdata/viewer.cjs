@@ -66,6 +66,7 @@ assert.deepEqual([v1.currentTime, film.currentTime, built], [60, 30, ['']], 'a v
 held(); vm.runInContext('seekTo("a", 1, 30)', px); assert.deepEqual([film.currentTime, built], [30, []], 'v1\'s: in place');
 // The diff not read, no answer at all: the Mac not reached (not something that couldn't be sent)
 const dx = vm.createContext({ $, t: s => s, cur: a(2), viewNow: () => ({ on: 2 }), fetch: () => Promise.reject(new Error('off')) });
+vm.runInContext(src('02-list.js').match(/^const unread = .*$/m)[0], dx);
 vm.runInContext(src('04-diff.js').match(/^async function openDiff[^]*?^}$/m)[0], dx);
 dx.openDiff().then(() => assert.equal($('#df-what').textContent, 'この Mac に接続できません。Tailscale の接続を確認してください。'));
 

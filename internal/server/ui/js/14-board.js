@@ -100,18 +100,17 @@ async function board(a, ver, fresh) {
   if (!same) bd?.writing?.(true); // another board: a note being written on this one is kept first
   const seq = ++bdSeq, url = fileURL(a.id, ver.version, ver.entry);
   if (!same) $("#body").replaceChildren(el("div", { className: "empty", textContent: t("読み込み中…") }));
-  let read = null, came = false;
-  try {
-    const r = await fetch(url);
-    if (r.ok) { const s = await r.text(); came = true; read = boardRead(s); }
-  } catch {}
+  const r = await fetch(url).catch(() => null), text = r?.ok ? await r.text().catch(() => null) : null;
+  const came = text != null, read = came ? boardRead(text) : null, why = came ? "" : await whyNot(r);
   if (seq !== bdSeq || shown !== a.id + "/board") return; // another was asked for meanwhile
   if (!came && same) { // not read (offline): the board as it is, its draft (a note written meanwhile, too) and one being written; read at the next show()
     return bd.writing || bd.drag || bd.rewire ? bdBars() : bdShow();
   }
-  if (!read) { // one this page can't draw: the server's page of it, as before
+  if (!read) {
     bd?.writing?.(true);
     bd = null;
+    if (!came) return $("#body").replaceChildren(unreadHere(why, bdLoad(a.id), show));
+    // one this page can't draw: the server's page of it, as before
     const f = el("iframe", { src: url + "?render", title: a.title });
     f.setAttribute("sandbox", "allow-popups allow-popups-to-escape-sandbox");
     return $("#body").replaceChildren(f);
@@ -126,6 +125,10 @@ async function board(a, ver, fresh) {
   if (!same) { bdFit(); bdAgain(); }
   if ($("#ai").open && $("#ai").dataset.mode === "cm") renderCm(); // its comments say what they are about, from it
 }
+
+// A board or whiteboard not read, in its place: a draft of it is said to be there still. again: asked for at the next refresh, too
+const unreadHere = (why, draft, again) => el("div", { className: "empty" }, el("div", { textContent: t("読み込めませんでした：") + why }),
+  draft ? el("div", { textContent: t("下書きは残っています") }) : "", el("button", { type: "button", className: "openbtn", textContent: t("もう一度"), onclick: () => again() }));
 
 // The board's JSON, if it is one: an object with lists of nodes and edges (each node is checked as it is drawn)
 function boardRead(text) {
@@ -1034,19 +1037,19 @@ async function bdBody(art, rec, again) {
   const now = bd?.art === art ? bd : null, fd = bdForm(art, rec.name, rec.base, JSON.parse(rec.text), { ...now?.pics, ...(now ? now.draft : bdLoad(art))?.files });
   if (rec.over) fd.append("over", String(rec.over));
   for (const [f, v] of rec.extra || []) {
-    let r = await fetch(fileURL(art, v, f));
+    let r = await reach(fileURL(art, v, f));
     if (again && r.status === 404) {
-      const a = await fetch("/api/artifacts/" + encodeURIComponent(art), { cache: "no-store" });
-      if (!a.ok) throw new Error(t("エラー {0}", a.status));
-      const o = bdFrom((await a.json()).artifact.versions?.filter(x => x.version !== v), v, f);
-      if (o) r = await fetch(fileURL(art, o, f));
+      const a = await reach("/api/artifacts/" + encodeURIComponent(art), { cache: "no-store" });
+      if (!a.ok) throw new Error(await whyNot(a));
+      const o = bdFrom((await a.json().catch(cut)).artifact.versions?.filter(x => x.version !== v), v, f);
+      if (o) r = await reach(fileURL(art, o, f));
       if (r.status === 404) {
         if (bdRec(art)?.key === rec.key) inkStore(bdRecKey(art), null);
         throw new Error(t("{0} の入った版が削除されたので、この保存は送り直せません。下書きは残っています", f));
       }
     }
     if (!r.ok) throw new Error(t("{0} を読み込めませんでした（HTTP {1}）", f, r.status));
-    fd.append("file", await r.blob(), f);
+    fd.append("file", await r.blob().catch(cut), f);
   }
   return fd;
 }
@@ -1055,14 +1058,16 @@ async function bdBody(art, rec, again) {
 // say is thrown. Answered (below 500), it is kept no more; no answer (408 too: its body cut short on the way), or the
 // server's error (5xx): kept, to send again
 async function bdSend(art, rec, fd) {
-  const r = await fetch("/api/artifacts", { method: "POST", headers: { "Idempotency-Key": rec.key }, body: fd || await bdBody(art, rec, true) });
-  const j = r.ok ? await r.json() : null;
+  const r = await reach("/api/artifacts", { method: "POST", headers: { "Idempotency-Key": rec.key }, body: fd || await bdBody(art, rec, true) });
+  const j = r.ok ? await r.json().catch(cut) : null; // cut off: kept, too
   if (bdRec(art)?.key !== rec.key) return j && put(j.artifact), null;
   if (r.status < 500 && r.status !== 408) inkStore(bdRecKey(art), null);
   if (j) return bdSaved(art, rec, j.artifact, j.version), true;
   if (r.status === 409) return false;
-  throw new Error((await r.text()).trim() || r.status);
+  throw new Error(await whyNot(r));
 }
+// A save that failed, said; not heard: the draft is there still (if this browser keeps it), and 保存 sends no second one
+const saveFailed = (e, kept) => alert(t("保存できませんでした：{0}", e.message) + (e.unheard && kept ? "\n" + t("下書きは残っています。つながったら、もう一度「保存」を押してください（二重には保存されません）。") : ""));
 // Saved as a new version of the one it was made from (its other files kept); refused (409) if another came since,
 // till the owner says to save over it (over: the latest they were told of). The comments the versions saved over
 // addressed are open again, in the same write (over: the newest whose comments it keeps).
@@ -1100,7 +1105,7 @@ async function bdSave(over, carry = [], auto) { // carry: files of the draft's b
     }
   } catch (e) {
     if (auto && (bdRec(art) || b.draft?.sent)) b.asked = 0; // not heard: sent again as the next refresh comes
-    else alert(t("保存できませんでした：{0}", e.message)); // 410: what it made deleted since, said
+    else saveFailed(e, !bdUnstored.has(art)); // 410: what it made deleted since, said
   }
   if (bd !== b) return;
   bd.busy = false;
@@ -1145,7 +1150,7 @@ function bdSaved(art, rec, m, v) {
 // latest it was told of), the comments done in those are opened again, as v0.106 did once it was saved. Throws when that
 // can't be told now. Delete it, and sent in bdLoad, bdKeep and bdAgain, in the release after the one that keeps keys.
 async function bdLegacy(art, d) {
-  const get = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) throw new Error(t("エラー {0}", r.status)); return r; };
+  const get = async u => { const r = await reach(u, { cache: "no-store" }); if (!r.ok) throw new Error(await whyNot(r)); return r; };
   let m = (await (await get("/api/artifacts/" + encodeURIComponent(art))).json()).artifact;
   for (const v of m.versions || []) if (v.version > (d.over || d.base) && v.entry === d.name && canon(boardRead(await (await get(fileURL(art, v.version, v.entry))).text())) === d.sent) {
     for (const c of d.over && m.comments || []) if (!c.by_hand && c.done_in > Math.max(d.base, d.top || 0) && c.done_in <= d.over) {

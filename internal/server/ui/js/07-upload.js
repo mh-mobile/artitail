@@ -178,7 +178,7 @@ function send() {
   const failed = (why, unknown) => { xhr = null; if (unknown) upSent = { sig, key, fd, p }; $("#up-err").textContent = why; $("#up-go").disabled = false; $("#up-bar").hidden = true; };
   x.onload = () => {
     const ok = x.status >= 200 && x.status < 300, why = !ok && (p && x.status === 409 ? t("ほかの版が先に保存されたので、置いていません。最新の版でもう一度置いてください。")
-      : old && x.status === 409 ? t("最新の版が変わったので、追加していません。もう一度「追加」を押すと、最新の版の次に追加します。") : t("追加できませんでした：") + (x.responseText.trim() || x.status));
+      : old && x.status === 409 ? t("最新の版が変わったので、追加していません。もう一度「追加」を押すと、最新の版の次に追加します。") : t("追加できませんでした：") + errWords(x.responseText, x.status));
     if (x.closed) return void (ok && bdPutUnchanged(art, p) ? bdPutDone(art, JSON.parse(x.responseText), p) : (fetchOne(art), why && alert(why))); // refused once closed: said
     if (p && x.status === 409) fetchOne(art);
     if (!p && old && x.status === 409) { // told of it: the next goes after the one there now

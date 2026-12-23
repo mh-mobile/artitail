@@ -12,6 +12,7 @@ ctx.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),re
 const ask=fs.readFileSync('ui/js/12-ask.js','utf8'), part=ask.match(/^const drafts = new Map[^]*?^for \(const q of .*addEventListener\("input".*$/m)[0].replace(/^const idOf.*$/m,'').replace('const drafts','var drafts');
 vm.runInContext(part,ctx);vm.runInContext(ask.match(/^function aiLong[^]*?^}$/m)[0],ctx);vm.runInContext(ask.match(/^function aiReset[^]*?^}$/m)[0],ctx);
 ctx.indexedDB={open(){const o={};setImmediate(()=>{o.result={close(){},transaction(){const tx={objectStore:()=>({get:k=>({result:idb.get(k)}),put:(v,k)=>{idb.set(k,v);return {}},delete:k=>{idb.delete(k);return {}}})};setImmediate(()=>tx.oncomplete());return tx}};o.onsuccess()});return o}};
+vm.runInContext(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const errWords[^]*?^const reach.*$/m)[0],ctx);
 vm.runInContext(fs.readFileSync('ui/js/13-comments.js','utf8'),ctx);
 const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r));
 (async()=>{

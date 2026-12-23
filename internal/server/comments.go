@@ -488,7 +488,7 @@ func (s *sent) takeSome(ctx context.Context, d time.Duration, start bool, projec
 		s.queue = slices.DeleteFunc(s.queue, func(e sentID) bool {
 			// one of another project (or none), while an agent of its own waits: left for that one
 			own := strings.ToLower(e.project)
-			if (max == 0 || len(picked) < max) && takes(want, e.project) && (want == own || s.waiting[own] == 0 && time.Since(s.last[own]) >= waitGap) {
+			if (max <= 0 || len(picked) < max) && takes(want, e.project) && (want == own || s.waiting[own] == 0 && time.Since(s.last[own]) >= waitGap) {
 				picked = append(picked, e)
 				return true
 			}

@@ -22,12 +22,12 @@ async function save() {
   if (body.tags) body.tags_was = edWas.tags; // what was added and taken off, not the list: an agent may have added one meanwhile
   $("#ed-go").disabled = true;
   const r = await fetch("/api/artifacts/" + edId, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-  if (!r?.ok) {
-    $("#ed-err").textContent = r ? t("保存できませんでした：") + ((await r.text()).trim() || r.status) : t("送れませんでした。Tailscale の接続を確認してください。");
+  const m = r?.ok && (await r.json().catch(() => null))?.artifact;
+  if (!m) { // cut off as it was read: as not heard, and pressed again it changes nothing more
+    $("#ed-err").textContent = r && !r.ok ? t("保存できませんでした：") + await whyNot(r) : t("送れませんでした。Tailscale の接続を確認してください。");
     $("#ed-go").disabled = false;
     return;
   }
-  const m = (await r.json()).artifact;
   $("#ed").close();
   put(m); // the new title and tags, without reloading the viewer
   follow(m);

@@ -35,6 +35,7 @@ const ctx = vm.createContext({console, structuredClone, atob, btoa, TextEncoder,
 const shared=fs.readFileSync('ui/js/01-shared.js','utf8');
 vm.runInContext(shared.match(/^const KINDS = .*$/m)[0]+';'+shared.match(/^const kind = .*$/m)[0].replace('const kind','var realKind')+';globalThis.KINDS=KINDS;', ctx);
 vm.runInContext(shared.match(/^function onEsc[^]*?^}$/m)[0], ctx);
+vm.runInContext(shared.match(/^const errWords[^]*?^const reach.*$/m)[0], ctx);
 vm.runInContext(fs.readFileSync('ui/js/14-board.js','utf8'), ctx);
 vm.runInContext(fs.readFileSync('ui/js/14-board-conflict.js','utf8'), ctx);
 vm.runInContext(fs.readFileSync('ui/js/15-ink.js','utf8'), ctx);
@@ -529,7 +530,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.match(flatten(modal()),/比較をやり直して/);button(modal(),'キャンセル').onclick();
   // Read failures can be retried; neither a failed nor an abandoned comparison modifies the draft.
   ctx.fetch=async()=>{throw Error('offline')};await run('bdConflict()');
-  assert.equal(button(modal(),'上書きして保存').disabled,true);assert.match(flatten(modal()),/offline/);
+  assert.equal(button(modal(),'上書きして保存').disabled,true);assert.match(flatten(modal()),/接続できません/);
   ctx.fetch=fetchComparison;button(modal(),'もう一度').onclick();await flush();
   assert.equal(button(modal(),'上書きして保存').disabled,false);button(modal(),'キャンセル').onclick();
   let pendingRead,signal;
@@ -597,7 +598,7 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   assert.equal(button(modal(),'上書きして保存').disabled,false);button(modal(),'キャンセル').onclick();
   // Unread, it is still a page over it, not "came while saving"
   restoreOverPage();ctx.fetch=async()=>{throw Error('offline')};
-  await run('bdConflict()');assert.match(flatten(modal()),/最新版はボードではありません.*offline/);button(modal(),'キャンセル').onclick();
+  await run('bdConflict()');assert.match(flatten(modal()),/最新版はボードではありません.*接続できません/);button(modal(),'キャンセル').onclick();
   // Over the page too, the board's own file node isn't sent twice (the server refuses the save)
   run('bdEdit(b=>b.nodes.push({id:"self",type:"file",file:bd.draft.name,x:20,y:0,width:10,height:10}))');
   picPosts=[];ctx.fetch=async(url,options={})=>{
@@ -1007,7 +1008,7 @@ async function inkTests() {
   page.replaceChildren(); ctx.shown = 'w/2/2'; await run('whiteboard')(W, {version:2, entry:'wb.ink'});
   assert.equal(ctx.shown, '', 'read again'); assert.ok(page.children[0].children.some(b => b.textContent === 'もう一度'), 'or by hand');
   ctx.fetch = net; ctx.shown = 'w/2/2'; await run('whiteboard')(W, {version:2, entry:'wb.ink'});
-  const stays = page.children[0]; ctx.fetch = async () => ({ok:false}); ctx.shown = 'w/3/3';
+  const stays = page.children[0]; ctx.fetch = async () => ({ok:false, status:500, text:async () => 'x'}); ctx.shown = 'w/3/3';
   await run('whiteboard')({...W, version:3, versions:[...W.versions, {version:3, entry:'wb.ink'}]}, {version:3, entry:'wb.ink'}); assert.equal(page.children[0], stays); ctx.fetch = net;
   // but not an older one looked at: it would stand as the latest
   ctx.shown = 'w/1/2'; await run('whiteboard')(W, {version:1, entry:'wb.ink'}); assert.ok(ask('この版から書く'));
@@ -1044,7 +1045,7 @@ async function inkTests() {
     ctx.confirm = () => (asked++, true);
     const T = ss => run('inkText')(ss), ids = ss => ss.map(s => s.id), save = (base, mine) => { ctx.mine = mine; return run(`inkSave("w", "wb.ink", {base:${base}, strokes:null}, mine)`); };
     const begin = () => { there = [T([S('a')]), T([S('a')])]; made.clear(); posts = []; asked = 0; saved.delete('artitail.ink.w.save'); };
-    begin(); lost = true; await assert.rejects(save(2, [S('a'), S('n')]), /offline/); assert.ok(saved.has('artitail.ink.w.save'), 'kept to send again');
+    begin(); lost = true; await assert.rejects(save(2, [S('a'), S('n')]), /接続できません/); assert.ok(saved.has('artitail.ink.w.save'), 'kept to send again');
     const got = await save(2, [S('a'), S('n')]);
     assert.equal(got.version, 3); assert.equal(there.length, 3, 'one version'); assert.equal(new Set(posts.map(p => p.key)).size, 1, 'the same key'); assert.equal(asked, 0); assert.ok(!saved.has('artitail.ink.w.save'));
     begin(); lost = true; await assert.rejects(save(2, [S('a'), S('n')])); const more = await save(2, [S('a'), S('n'), S('o')]);
@@ -1059,7 +1060,7 @@ async function inkTests() {
     ctx.aiSt = null; begin(); there.push(T([S('a', 5)])); await save(2, [S('a', 9)]); assert.equal(posts.at(-1).over, '2', 'not known yet: sent'); ctx.aiSt = {owner:true};
     // Its answer cut off as it was read: kept, and sent again
     begin(); {const net = ctx.fetch; ctx.fetch = async (u, o) => { const r = await net(u, o); if (o?.method === 'POST') { ctx.fetch = net; return {...r, json:async () => { throw Error('cut off'); }}; } return r; };
-      await assert.rejects(save(2, [S('a'), S('n')]), /cut off/);} assert.ok(saved.has('artitail.ink.w.save'), 'kept to send again');
+      await assert.rejects(save(2, [S('a'), S('n')]), /接続できません/);} assert.ok(saved.has('artitail.ink.w.save'), 'kept to send again');
     await save(2, [S('a'), S('n')]); assert.equal(there.length, 3, 'one version'); assert.equal(new Set(posts.map(p => p.key)).size, 1);
     // Sent again, its body cut short on the way (408): not answered, kept
     begin(); lost = true; await assert.rejects(save(2, [S('a'), S('n')])); cut = true; await assert.rejects(save(2, [S('a'), S('n')]), /stopped/); assert.ok(saved.has('artitail.ink.w.save'), 'kept');

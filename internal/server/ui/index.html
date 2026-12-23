@@ -52,7 +52,7 @@
   <div id="body"></div>
   <button id="unfull" class="iconbtn" type="button" hidden aria-label="全画面を終える" title="全画面を終える（Esc）">✕</button>
 </section>
-<div id="offline" hidden role="status">この Mac に接続できません。Tailscale の接続を確認してください。<button id="retry">再試行</button></div>
+<div id="offline" hidden role="status"><span></span><button id="retry">再試行</button></div>
 <div id="newver" hidden role="status">新しいバージョンがあります<button type="button">再読み込み</button></div>
 <div id="drop" hidden>ドロップして追加</div>
 <dialog id="ai" aria-labelledby="ai-h" data-mode="ask">
@@ -91,6 +91,7 @@
   <h2 class="sub">公開リンク</h2>
   <div class="grp"><label class="r"><span class="grow">Tailscale を使っていない人にも見せる</span><input type="checkbox" class="tog" id="set-share" role="switch"></label></div>
   <p class="foot" id="set-share-st"></p>
+  <p class="err" id="set-share-msg" role="alert"></p>
   <ul class="shl" id="set-shares"></ul>
   <h2 class="sub">AI に聞く</h2>
   <div class="grp"><label class="r"><span class="grow">見ている成果物について、この Mac の Claude Code に聞く</span><input type="checkbox" class="tog" id="set-ask" role="switch"></label></div>
@@ -106,6 +107,7 @@
   <div class="hd"><button id="iso-no" class="bk" type="button"><span aria-hidden="true">‹</span> 設定</button><h2 id="iso-h">ほかの端末を守る</h2></div>
   <p class="files">ArtiTail の鍵が漏れても、その鍵で同じ tailnet のほかの端末に届かないようにします。しなくても使えます。</p>
   <div class="grp" id="set-iso-nodes"></div>
+  <p class="err" id="iso-err" role="alert"></p>
   <p class="foot" id="set-iso-st"></p>
   <ol class="files steps" id="set-iso-steps"></ol>
   <details class="pol"><summary>ポリシーを見る</summary><pre id="set-iso-policy"></pre></details>

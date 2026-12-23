@@ -4,6 +4,7 @@ import UserNotifications
 /// The app's side of push notifications: the token Apple gives this phone, and the artifact a tapped one opens
 @MainActor @Observable final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUserNotificationCenterDelegate {
     private(set) var token: Data?
+    private(set) var refused: String? // why Apple gave none (offline as the app opened, say); asked again as the app is shown
     /// A tapped notification's artifact, until the list picks it up
     var opened: String?
 
@@ -19,8 +20,10 @@ import UserNotifications
     }
 
     func application(_: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        token = deviceToken
+        (token, refused) = (deviceToken, nil)
     }
+
+    func application(_: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) { refused = error.localizedDescription }
 
     /// Asked once (the system keeps the answer); then this phone is registered with Apple, and its token comes above
     func ask() async {

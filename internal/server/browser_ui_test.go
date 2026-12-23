@@ -809,6 +809,193 @@ func TestPageInBrowser(t *testing.T) {
 		twice("DELETE /api/trash/"+tr[0].Key, `window.over = false; drop.onclick().then(() => { over = true })`, `over && $("#trash-err").textContent`, `over && !$("#trash-err").textContent && !document.querySelectorAll("#trash-list li").length`)
 	})
 
+	// What failed is said as it was: no answer, refused (the server's words) or not told; a proxy's page, or the
+	// browser's own words, aren't shown
+	t.Run("WhyItFailed", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "board"}, map[string]string{"board.canvas": board})
+		m2 := pub(t, s.curl, map[string]string{"title": "page"}, map[string]string{"index.html": "x"})
+		w := pub(t, s.curl, map[string]string{"title": "ink"}, map[string]string{"w.ink": `{"ink":1,"strokes":[]}`})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(boardReady + ` && aiSt?.owner`)
+		// answer: how the requests whose method and path match re are answered, till heal
+		p.eval(`{ const real = fetch; window.fake = null; window.fetch = (u, o) => fake && fake[0].test((o?.method || "GET") + " " + u) ? fake[1]() : real(u, o); }`)
+		answer := func(re, js string) { t.Helper(); p.eval(`fake = [` + re + `, async () => { ` + js + ` }]; 0`) }
+		heal := func() { t.Helper(); p.eval(`fake = null`) }
+		has := func(sel, want string) { // sel's text has it, in the page's language
+			t.Helper()
+			p.waitFor(`$("` + sel + `").textContent.includes(` + want + `)`)
+		}
+		alerted := func(want, not string) {
+			t.Helper()
+			all := p.said()
+			if s := all[len(all)-1]; !strings.Contains(s, p.eval(want).(string)) || not != "" && strings.Contains(s, p.eval(not).(string)) {
+				t.Errorf("said %q", s)
+			}
+		}
+		const none, full, kept = `throw new TypeError("Failed to fetch")`, `Storage.prototype`, `t("下書きは残っています")`
+
+		addNote(p, "two")
+		answer(`/^POST .*artifacts$/`, none)
+		p.eval(`bdSave()`)
+		p.waitFor(`!bd.busy`)
+		alerted(kept, `"Failed"`)
+		alerted(`t("接続できません")`, "")
+		answer(`/^POST .*artifacts$/`, `return new Response("<html>nginx</html>", { status: 502 })`)
+		p.eval(`bdSave()`)
+		p.waitFor(`!bd.busy`)
+		alerted(`"502"`, `"nginx"`)
+		answer(`/^POST .*artifacts$/`, none)
+		p.eval(`{ const set = ` + full + `.setItem; ` + full + `.setItem = () => { throw new Error("full"); }; bdEdit(b => { b.nodes[0].text = "three"; }); bdSave().then(() => { ` + full + `.setItem = set; window.unkept = true; }); }`)
+		p.waitFor(`window.unkept && !bd.busy`)
+		alerted(`t("接続できません")`, kept) // this browser doesn't keep it: not promised
+		p.eval(`bdRetryStorage()`)
+
+		// A board not read, opened: said, its draft too, and asked for again by hand
+		p.eval(`location.hash = "` + m2.ID + `"`)
+		p.waitFor(`cur?.id === "` + m2.ID + `" && !document.querySelector(".board")`)
+		answer(`/\.canvas/`, none)
+		p.eval(`location.hash = "` + m.ID + `"`)
+		has("#body .empty", kept)
+		heal()
+		p.eval(`document.querySelector("#body .empty button").click()`)
+		p.waitFor(boardReady + ` && bd.draft`)
+
+		// A whiteboard, the same; and its save not heard
+		p.eval(`localStorage.setItem("artitail.ink.` + w.ID + `", JSON.stringify({ base: 1, entry: "w.ink", text: '{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[0,0,9,9]}]}' })); 0`)
+		answer(`/\.ink/`, `return new Response("gone away", { status: 503 })`)
+		p.eval(`location.hash = "` + w.ID + `"`)
+		has("#body .empty", kept)
+		has("#body .empty", `"gone away"`)
+		answer(`/^POST .*artifacts$/`, none)
+		p.eval(`document.querySelector("#body .empty button").click()`)
+		p.waitFor(`inkOn?.save && !inkOn.save.disabled`)
+		p.eval(`inkOn.save.click()`)
+		p.waitFor(`!inkOn.busy && localStorage.getItem(inkRecKey(cur.id))`)
+		alerted(kept, `"Failed"`)
+		heal()
+		p.eval(`location.hash = "` + m.ID + `"`)
+		p.waitFor(boardReady + ` && cur.id === "` + m.ID + `"`)
+
+		// The banner: the list's words, not Tailscale; no answer, that; the artifact open, itself, till it is read or left
+		answer(`/^GET .*artifacts\?/`, `return new Response("disk trouble", { status: 500 })`)
+		p.eval(`load()`)
+		has("#offline", `"disk trouble"`)
+		if p.is(`$("#offline").textContent.includes("Tailscale")`) {
+			t.Error("a list refused, blamed on Tailscale")
+		}
+		answer(`/^GET .*artifacts\?/`, none)
+		p.eval(`load()`)
+		has("#offline", `"Tailscale"`)
+		answer(`/^GET .*artifacts\/`+m.ID+`$/`, `return new Response("meta trouble", { status: 500 })`)
+		p.eval(`load()`)
+		has("#offline", `t("この成果物を読み込めませんでした：") + "meta trouble"`)
+		p.eval(`location.hash = "` + m2.ID + `"`)
+		p.waitFor(`$("#offline").hidden && cur?.id === "` + m2.ID + `"`)
+		p.eval(`location.hash = "` + m.ID + `"`)
+		has("#offline", `"meta trouble"`)
+		p.eval(`location.hash = ""`)
+		p.waitFor(`$("#offline").hidden`)
+		p.eval(`location.hash = "` + m.ID + `"`)
+		has("#offline", `"meta trouble"`)
+		heal()
+		p.eval(`fetchOne("` + m.ID + `")`)
+		p.waitFor(`$("#offline").hidden && cur?.id === "` + m.ID + `"`)
+
+		// On a phone it is over the comments' sheet, not under it
+		p.do("Emulation.setDeviceMetricsOverride", map[string]any{"width": 390, "height": 800, "deviceScaleFactor": 1, "mobile": true})
+		p.eval(`$("#cmt").click(); offline("one", "x")`)
+		p.waitFor(`(() => { const r = $("#offline").getBoundingClientRect(), a = $("#ai").getBoundingClientRect(); return $("#ai").open && r.bottom <= a.top && r.top >= $("#vh").getBoundingClientRect().bottom && $("#offline").contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()`)
+		p.do("Emulation.clearDeviceMetricsOverride", nil)
+		p.eval(`$("#ai").close(); offline("one")`)
+
+		// The settings, with the owner not told: not "the owner only"; told later, the links' state is read by itself
+		p.eval(`aiSt = false`)
+		answer(`/\/api\/ask$/`, `return new Response("try again", { status: 503 })`)
+		p.eval(`$("#gear").click()`)
+		has("#set-ask-st", `"try again"`)
+		has("#set-share-st", `"try again"`)
+		heal()
+		p.eval(`aiStatus()`)
+		has("#set-share-st", `"`+shareBase+`"`)
+		// Known already, one that fails later changes nothing
+		answer(`/\/api\/ask$/`, none)
+		if p.eval(`aiStatus().then(() => !!aiSt.owner)`) != true {
+			t.Error("the owner forgotten")
+		}
+		// A link's error in its own line, there after the list is read again; not in the backup's
+		answer(`/^POST .*\/api\/share$/`, `return new Response("no funnel", { status: 409 })`)
+		p.eval(`$("#set-share").dispatchEvent(new Event("change"))`)
+		has("#set-share-msg", `"no funnel"`)
+		if p.eval(`refreshShares().then(() => $("#set-share-msg").textContent + "|" + $("#set-msg").textContent)`).(string) != p.eval(`t("切り替えられませんでした：") + "no funnel|"`) {
+			t.Error("the link's error gone, or in the backup's line")
+		}
+		// Its row's own: in that line too. In the share dialog, there still when the list can't be read either
+		p.eval(`{ window.row = shareRow({ token: "x", version: 1, id: cur.id, url: "u" }, true); window.confirm = () => true; }`)
+		revoke := `[...row.querySelectorAll("button")].at(-1).click()`
+		answer(`/\/api\/shares/`, none)
+		p.eval(revoke)
+		has("#set-share-msg", `t("取り消せませんでした：")`)
+		has("#set-share-st", `t("公開リンクの状態を読めませんでした：")`)
+		p.eval(`$("#set").close(); shareFor = { id: cur.id, v: 1, title: "t", files: [] }; $("#sh-err").textContent = ""; $("#sh").showModal(); window.row = shareRow({ token: "x", version: 1, id: cur.id, url: "u" }); ` + revoke)
+		has("#sh-err", `t("取り消せませんでした：")`)
+		if s := p.eval(`refreshShares().then(() => $("#sh-err").textContent)`).(string); !strings.Contains(s, p.eval(`t("取り消せませんでした：")`).(string)) {
+			t.Errorf("a link not revoked, said as %q", s)
+		}
+		p.eval(`$("#sh").close(); $("#gear").click()`)
+		// The files to share, not reached
+		answer(`/^HEAD /`, none)
+		p.eval(`prepareSend(job = { id: cur.id, v: 1, files: ["a"], ctl: new AbortController() })`)
+		has("#shm-err", `t("接続できません")`)
+		// Answers cut off: not heard, and what was pressed can be again
+		cutOff := `return new Response(new ReadableStream({ start(c) { c.error(new TypeError("cut")); } }))`
+		answer(`/^PATCH /`, cutOff)
+		p.eval(`$("#set").close(); $("#edit").click(); $("#ed-title").value += "x"; save()`)
+		p.waitFor(`$("#ed-err").textContent && !$("#ed-go").disabled`)
+		p.eval(`$("#ed").close(); $("#gear").click()`)
+		answer(`/api\/import/`, cutOff)
+		p.eval(`{ const d = new DataTransfer(); d.items.add(new File(["x"], "a.zip")); $("#imp").files = d.files; $("#imp").dispatchEvent(new Event("change")); }`)
+		has("#set-msg", `t("接続できません")`)
+		p.waitFor(`!importing`)
+		// The nodes' state not told: said, and a key's end said before stays; not the owner's: nothing
+		answer(`/isolation/`, `return new Response("try later", { status: 503 })`)
+		p.eval(`isoStatus()`)
+		has("#set-warn", `"try later"`)
+		p.eval(`isoWarned = true; $("#set-warn").textContent = "key"; isoStatus()`)
+		has("#iso-err", `"try later"`)
+		if p.eval(`$("#set-warn").textContent`) != "key" {
+			t.Error("the key's end written over")
+		}
+		answer(`/isolation/`, `return new Response("no", { status: 403 })`)
+		p.eval(`isoStatus()`)
+		p.waitFor(`!$("#set-warn").textContent && !$("#iso-err").textContent`)
+		// What came of a backup while the settings were closed is there as they are opened, once
+		p.eval(`$("#set").close(); impSay("2 failed"); $("#gear").click()`)
+		has("#set-msg", `"2 failed"`)
+		p.eval(`$("#set").close(); $("#gear").click()`)
+		p.waitFor(`!$("#set-msg").textContent`)
+		p.eval(`$("#set").close()`)
+
+		// The delivery not told: said with a comment open, not with none
+		answer(`/delivery/`, none)
+		p.eval(`cur.comments = []; cmReadDelivery()`)
+		p.waitFor(`cmDeliveryError && $("#cm-delivery").hidden`)
+		p.eval(`cur.comments = [{ id: "c", created: "" }]; renderCmDelivery()`)
+		p.waitFor(`!$("#cm-delivery").hidden && $("#cm-delivery").textContent`)
+		p.eval(`cur.comments = []; renderCmDelivery()`)
+
+		// An answer that isn't the server's, and one cut off
+		for body, want := range map[string]string{`"{\"t\":\"a\"}\n<html>\n"`: "答えを読めませんでした", `new ReadableStream({ start(c) { c.error(new TypeError("cut")); } })`: "途中で切れました"} {
+			answer(`/\/ask$/`, `return new Response(`+body+`)`)
+			p.eval(`$("#ai-log").replaceChildren(); aiFor = cur.id + "/1"; $("#ai-q").value = "q"; aiAsk()`)
+			has("#ai-log", `t("`+want+`")`)
+		}
+		heal()
+		// A folder that can't be read, dropped
+		p.eval(`dispatchEvent(Object.assign(new Event("drop"), { dataTransfer: { types: ["Files"], files: [], items: [{ kind: "file", webkitGetAsEntry: () => ({ isDirectory: true, name: "d", createReader: () => ({ readEntries: (ok, no) => no(new Error("x")) }) }) }] } })); new Promise(r => setTimeout(r, 50))`)
+		alerted(`t("ドロップしたものを読み込めませんでした")`, "")
+	})
+
 	// Tags edited as an agent added one meanwhile: it stays
 	t.Run("TagsEditedMeanwhile", func(t *testing.T) {
 		s := newSite(t)

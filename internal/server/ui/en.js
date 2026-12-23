@@ -140,7 +140,7 @@ const EN = {
   "サイドバーを隠す": "Hide the sidebar",
   "「{0}」": "“{0}”",
   "この版（v{0}）だけ": "This version (v{0}) only",
-  "新しい版が出ていたので、削除していません。最新の版を確かめてから、もう一度削除してください。": "A newer version came, so nothing was deleted. Check the latest version, then delete again.",
+  "最新の版が変わっていたので、削除していません。最新の版を確かめてから、もう一度削除してください。": "The latest version has changed, so nothing was deleted. Check the latest version, then delete again.",
   "削除できませんでした：": "Couldn't delete: ",
   "接続できません": "can't connect",
   "#{0} を外す": "Remove #{0}",
@@ -158,7 +158,7 @@ const EN = {
   "まとめ終わりました。保存します": "Done. Saving it",
   "書き出せませんでした：": "Couldn't export: ",
   "読み込んでいます…": "Importing…",
-  "読み込めませんでした：": "Couldn't import: ",
+  "読み込めませんでした：": "Couldn't load it: ",
   "8 GB を超えています。Mac でサービスを止めて、artitail -import で読み込んでください": "It's over 8 GB. On the Mac, stop the service and run artitail -import",
   "zip として送れませんでした": "Couldn't send it as a zip",
   "途中で切れました。もう一度選んでください": "It was cut short. Choose it again",
@@ -509,5 +509,13 @@ const EN = {
   "大きく見る": "See it larger",
   "1 つのコメントに付けられる画像は {0} 枚までです": "A comment takes {0} images at most",
   "この画像は付けられません": "This image can't be attached",
-  "送っています…": "Sending…"
+  "送っています…": "Sending…",
+  "一覧を読み込めませんでした：": "Couldn't load the list: ",
+  "この成果物を読み込めませんでした：": "Couldn't load this artifact: ",
+  "「ほかの端末を守る」の状態と Tailscale の鍵の期限を確かめられませんでした：": "Couldn't check \"Protect your other devices\" and when the Tailscale keys expire: ",
+  "ドロップしたものを読み込めませんでした": "Couldn't read what was dropped",
+  "状態を読めませんでした：": "Couldn't read its state: ",
+  "答えを読めませんでした": "Couldn't read the answer",
+  "下書きは残っています": "Your draft is kept",
+  "下書きは残っています。つながったら、もう一度「保存」を押してください（二重には保存されません）。": "Your draft is kept. Once you're connected, press Save again (it won't be saved twice)."
 };

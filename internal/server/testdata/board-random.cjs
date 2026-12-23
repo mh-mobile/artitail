@@ -38,7 +38,7 @@ class Element {
   contains(e) { return e === this || this.children.some(c => c instanceof Element && c.contains(e)); }
 }
 const shared = fs.readFileSync('ui/js/01-shared.js', 'utf8');
-const scripts = [['01-shared.js', shared.match(/^const KINDS = .*$/m)[0] + '\n' + shared.match(/^const kind = .*$/m)[0]],
+const scripts = [['01-shared.js', shared.match(/^const KINDS = .*$/m)[0] + '\n' + shared.match(/^const kind = .*$/m)[0] + '\n' + shared.match(/^const errWords[^]*?^const reach.*$/m)[0]],
   ...['14-board.js', '14-board-conflict.js', '15-ink.js'].map(f => [f, fs.readFileSync('ui/js/' + f, 'utf8')]),
   // the review's 上書きして保存 (harness.reviewing): the version it pins; each review, as it is asked for
   ['harness', 'const realSave = bdSave, realConflict = bdConflict; bdSave = (over, carry, auto) => { if (over && harness.reviewing) harness.reviewed(over); return realSave(over, carry, auto); }; bdConflict = () => { if (bd?.draft) harness.asked(bd.draft); return realConflict(); };'],

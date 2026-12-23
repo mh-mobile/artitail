@@ -22,6 +22,7 @@ struct ShareView: View {
                         }
                         Section { TextField("タイトル", text: $share.title) }
                     }
+                    if let left = share.left { Text(left).foregroundStyle(.secondary) }
                     if case .sending(let p) = share.phase {
                         ProgressView(value: p) { Text("送っています…") }
                     }

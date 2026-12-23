@@ -10,7 +10,7 @@ const ctx = vm.createContext({ console, $, el: node, t: (s, ...a) => s.replace(/
   onEsc: (d, f) => { win.esc = f; }, bdNewID: () => 'key' + ++ids, confirm: () => true,
   FormData: class { parts = []; append(...p) { this.parts.push(p); } }, location: { hash: '' }, proj: '', facets: null, viewNow: a => ({ upTo: a.version }), canPut: false, bdCanPut: () => ctx.canPut, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
 const kind = fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const kind = .*$/m)[0];
-vm.runInContext(kind + ';var cur = null; function parseHash() { return { id: location.hash.slice(1).split("/")[0] }; }', ctx);
+vm.runInContext(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const errWords[^]*?^const reach.*$/m)[0] + '\n' + kind + ';var cur = null; function parseHash() { return { id: location.hash.slice(1).split("/")[0] }; }', ctx);
 const upListeners = {}, upEl = node();
 upEl.addEventListener = (k, f) => { upListeners[k] = f; };
 els['#up'] = upEl;

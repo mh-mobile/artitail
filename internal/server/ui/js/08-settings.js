@@ -1,8 +1,9 @@
 // ==== Settings: backup and restore ====
 // Settings: for now, backup. The zip holds every artifact and version (not the tailnet keys).
 let importing = false; // reopening the dialog meanwhile keeps the message and can't start a second one
-const impSay = (text, ok) => { $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
-$("#gear").addEventListener("click", () => { if (!importing && !exportState) impSay(""); document.querySelectorAll("#set .pb, #agents .pb").forEach(b => b.textContent = t("コピー")); $("#set").showModal(); aiStatus().then(refreshShares); isoStatus(); trashRead(); }); // links are the owner's
+let impSeen = true; // what came of a backup, said while the settings were closed: there till they are opened
+const impSay = (text, ok) => { impSeen = $("#set").open; $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
+$("#gear").addEventListener("click", () => { if (!importing && !exportState && impSeen) impSay(""); impSeen = true; $("#set-share-msg").textContent = ""; document.querySelectorAll("#set .pb, #agents .pb").forEach(b => b.textContent = t("コピー")); $("#set").showModal(); aiStatus(); isoStatus(); trashRead(); }); // links are the owner's
 $("#set-no").addEventListener("click", () => $("#set").close());
 // Two pages of their own, in place of the settings: back brings the settings again
 const subPage = (open, page, back) => {
@@ -56,7 +57,7 @@ $("#set-export").addEventListener("click", async e => {
     return;
   }
   exportState = "";
-  impSay(t("書き出せませんでした：") + (r ? (await r.text().catch(() => "")).trim() || r.status : t("接続できません")));
+  impSay(t("書き出せませんでした：") + await whyNot(r));
 });
 $("#imp").addEventListener("change", async () => {
   const f = $("#imp").files[0];
@@ -68,8 +69,10 @@ $("#imp").addEventListener("change", async () => {
   impSay(t("読み込んでいます…"), true);
   try {
     const r = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/zip" }, body: f }).catch(() => null);
-    if (!r?.ok) return impSay(t("読み込めませんでした：") + (r ? impWhy(r.status, (await r.text()).trim()) : t("接続できません")));
-    const j = await r.json(), failed = Object.entries(j.failed || {});
+    if (!r?.ok) return impSay(t("読み込めませんでした：") + (r ? impWhy(r.status, await whyNot(r)) : t("接続できません")));
+    const j = await r.json().catch(() => null);
+    if (!j) return impSay(t("読み込めませんでした：") + await whyNot(r));
+    const failed = Object.entries(j.failed || {});
     impSay([
       t("{0} 件を読み込みました", j.added.length),
       j.skipped.length ? t("{0} 件はもうあるので飛ばしました", j.skipped.length) : "",
@@ -83,21 +86,21 @@ $("#imp").addEventListener("change", async () => {
 });
 // What backup.go says in English alone, in the page's words (the rest it says in them itself)
 const impWhy = (status, s) => status === 413 ? t("8 GB を超えています。Mac でサービスを止めて、artitail -import で読み込んでください")
-  : status === 415 ? t("zip として送れませんでした") : s === "upload cut short" ? t("途中で切れました。もう一度選んでください") : s || status;
+  : status === 415 ? t("zip として送れませんでした") : s === "upload cut short" ? t("途中で切れました。もう一度選んでください") : s;
 // What was deleted: put back as it was, or removed for good. The owner's: the row isn't there for others
 let trashSeq = 0, trashKeys = [];
 async function trashRead() {
   const seq = ++trashSeq, r = await fetch("/api/trash").catch(() => null), j = r?.ok && await r.json().catch(() => null);
   if (seq !== trashSeq) return;
   if (!j) { // what it showed stays
-    if ($("#trash").open) $("#trash-err").textContent = t("ゴミ箱を読み込めませんでした：") + (r ? r.status : t("接続できません"));
+    if ($("#trash").open) $("#trash-err").textContent = t("ゴミ箱を読み込めませんでした：") + await whyNot(r);
     return;
   }
   trashKeys = j.trash.map(o => o.key);
   $("#set-trash-open").hidden = false;
   $("#set-trash-n").textContent = trashKeys.length || t("空");
   $("#trash-all").hidden = !trashKeys.length;
-  const say = async r => { if (!r?.ok) $("#trash-err").textContent = r ? (await r.text()).trim() || r.status : t("接続できません"); return r?.ok; };
+  const say = async r => { if (!r?.ok) $("#trash-err").textContent = await whyNot(r); return r?.ok; };
   $("#trash-list").replaceChildren(...j.trash.map(o => {
     const left = Math.max(0, Math.ceil((new Date(o.until) - Date.now()) / 86400000));
     const b = (text, what, className, f) => {
@@ -141,8 +144,8 @@ function colorRows(owner) {
     const back = el("button", { type: "button", className: "kreset", textContent: t("元に戻す"), hidden: !kindColors[i], disabled: !owner });
     const save = async color => {
       const r = await fetch("/api/colors", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: i, color }) }).catch(() => null);
-      if (r?.ok) kindColors = (await r.json()).colors || {};
-      const why = r?.ok ? "" : r ? t("保存できませんでした：") + ((await r.text()).trim() || r.status) : t("送れませんでした。Tailscale の接続を確認してください。");
+      if (r?.ok) kindColors = (await r.json().catch(() => ({ colors: kindColors }))).colors || {};
+      const why = r?.ok ? "" : r ? t("保存できませんでした：") + await whyNot(r) : t("送れませんでした。Tailscale の接続を確認してください。");
       paintKinds(); colorRows(owner); // not saved: back to the saved one
       if (why) $("#set-colors-st").textContent = why; // after the rows, which clear it
     };
@@ -154,13 +157,22 @@ function colorRows(owner) {
 }
 // Keeping ArtiTail's nodes from the owner's other devices (optional): the owner's page only, as the policy names
 // their login. Each node's tags as the tailnet says now; the steps until all are tagged.
-let isoPolicy = "";
+let isoPolicy = "", isoWarned = false;
 async function isoStatus() {
-  const r = await fetch("/api/isolation").catch(() => null);
-  $("#set-iso").hidden = !r?.ok; // not the owner, or the dev server
-  if (!r?.ok) return;
-  const j = await r.json(), [app, files, share] = j.nodes;
+  const r = await fetch("/api/isolation").catch(() => null), j = r?.ok ? await r.json().catch(() => null) : null;
+  if (!j) { // not the owner, or the dev server: not theirs. Else it can't be told now: said, what was shown stays
+    const no = r && [403, 404].includes(r.status);
+    if (no) $("#set-iso").hidden = true;
+    const why = no ? "" : t("「ほかの端末を守る」の状態と Tailscale の鍵の期限を確かめられませんでした：") + await whyNot(r);
+    $("#iso-err").textContent = why;
+    if (no || !isoWarned) $("#set-warn").textContent = why; // a key about to end, said before, matters more
+    return;
+  }
+  $("#set-iso").hidden = false;
+  $("#iso-err").textContent = "";
+  const [app, files, share] = j.nodes;
   const soon = j.nodes.filter(n => n.expires);
+  isoWarned = soon.length > 0;
   $("#set-warn").textContent = soon.length ? t("{0} の Tailscale の鍵が {1} に切れます。切れると、ArtiTail につながらなくなります（名前が -share で終わるものは、公開リンクだけ）。Tailscale の管理画面の Machines で、それぞれの「…」から Disable key expiry を選んでください。",
     soon.map(n => n.name).join(t("、")), new Date(Math.min(...soon.map(n => new Date(n.expires)))).toLocaleDateString(LANG)) : "";
   isoPolicy = j.policy;

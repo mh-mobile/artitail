@@ -48,7 +48,7 @@ listen();
 document.addEventListener("visibilitychange", listen);
 // And now and then without it (one small GET), as before it was there
 setInterval(() => { if (document.visibilityState === "visible") listTimes(); if (aiSt === false) aiStatus(); else listen(); const id = parseHash().id; if (id && id !== gone && document.visibilityState === "visible") fetchOne(id); }, 30000);
-addEventListener("hashchange", show);
+addEventListener("hashchange", () => { offline("one"); show(); }); // what couldn't be read is another now
 addEventListener("focus", () => { if (cur?.unread) show(); }); // looked at again: read (markSeen)
 // e 完了 (or back) / u 未読に戻す (あとで), on the one open, as the owner: then the next in the list (or none), so it
 // isn't read again. False: not now
@@ -98,13 +98,19 @@ async function fetchOne(id) {
   if (fetchAgain && fetching === "") { fetchAgain = false; setTimeout(() => parseHash().id === id && fetchOne(id)); } // after this one is shown
   // A read started later answers for it (A → B → A: the first A's answer may come last, and be older)
   if (seq !== fetchSeq || parseHash().id !== id) return;
-  if (r?.status === 404) { gone = id; cur = null; show(); return; } // deleted elsewhere
-  // The viewer still says 読み込み中: say why. Retried only with no answer at all: the list would read fine, hide the
-  // banner and ask for this again, every 5 s
-  if (!m) { if (r) $("#offline").hidden = false; else offline(true); return; }
+  if (r?.status === 404) { offline("one"); gone = id; cur = null; show(); return; } // deleted elsewhere
+  // The viewer still says 読み込み中: say why. Retried every 5 s only with no answer: the list would read fine, and ask for
+  // this again each time
+  if (!m) {
+    if (!r || r.ok) return offline("list", unreached()); // cut off, too
+    const why = t("この成果物を読み込めませんでした：") + await whyNot(r);
+    if (seq === fetchSeq && parseHash().id === id) offline("one", why);
+    return;
+  }
+  offline("one");
   if (gone === id) gone = ""; // back (a backup read in): refreshed again
   if (seen !== puts && cur?.id === id) return; // a write's answer came meanwhile: newer than this
-  if (!$("#offline").hidden) load(); // back after a failed read: the list says whether all is well again (and hides it)
+  if (unread.list) load(); // back after a failed read: the list says whether all is well again (and hides it)
   m.unread = !!j.unread && !(seenV.get(id) >= m.version); // the owner's alone: the server says it to them only
   cur = m; rel = { id, rows: j.related || [] };
   const i = all.findIndex(x => x.id === id), row = brief(m);

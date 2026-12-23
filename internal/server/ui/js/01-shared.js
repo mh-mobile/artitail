@@ -20,6 +20,15 @@ if (!JA) { // the page's own texts and labels
     for (const at of ["title", "aria-label", "placeholder"]) if (e.hasAttribute(at)) e.setAttribute(at, t(e.getAttribute(at)));
 }
 
+// Why a request failed, said after what did: no answer (r null; or one that was OK, cut off as it was read), the server's words, or its status when it has none (a
+// page of HTML is a proxy's, not its words)
+const errWords = (s, status) => (s = s.trim()) && s[0] !== "<" ? s : t("エラー {0}", status);
+const whyNot = async r => r && !r.ok ? errWords(await r.text().catch(() => ""), r.status) : t("接続できません");
+// fetch, no answer said in the page's words (the browser's are "Load failed"); unheard: it may have been done
+const noAnswer = () => Object.assign(new Error(t("接続できません")), { unheard: true });
+const cut = e => { throw e.name === "AbortError" ? e : noAnswer(); }; // for an answer's body, too
+const reach = (u, o) => fetch(u, o).catch(cut);
+
 // Static SVG strings only. Never interpolate artifact data into innerHTML (this is the privileged origin).
 const P = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"';
 const ICONS = {

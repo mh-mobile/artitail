@@ -2972,6 +2972,56 @@
         }
       }
     },
+    "%@ は読み込めなかったので、外しました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t read %@, so it was left out"
+          }
+        }
+      }
+    },
+    "このファイルはこの版にありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file isn’t in this version"
+          }
+        }
+      }
+    },
+    "v%lld を読み込めていません：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v%1$lld isn’t loaded: %2$@"
+          }
+        }
+      }
+    },
+    "Apple に登録できませんでした：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t register with Apple: %@"
+          }
+        }
+      }
+    },
+    "Tailscale の鍵の期限を確かめられませんでした：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t check when the Tailscale keys expire: %@"
+          }
+        }
+      }
+    },
     "この版はもうありません": {
       "localizations": {
         "en": {

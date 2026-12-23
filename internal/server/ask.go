@@ -80,6 +80,13 @@ func (k *asker) StopAll() {
 func NewAsker(claude, dir string) *asker {
 	home, _ := os.UserHomeDir()
 	bin := findClaude(claude, home)
+	if bin != "" {
+		log.Printf("ask: claude at %q", bin)
+	} else if claude != "" {
+		log.Printf("ask: -claude %q can't be run: AI に聞く is off", claude)
+	} else {
+		log.Print("ask: no claude found (PATH, ~/.local/bin, /opt/homebrew/bin, /usr/local/bin): AI に聞く is off; -claude says where it is")
+	}
 	name := os.Getenv("USER")
 	if u, err := user.Current(); name == "" && err == nil {
 		name = u.Username
@@ -135,7 +142,11 @@ type askTurn struct {
 
 func (a *App) askRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ask", func(w http.ResponseWriter, r *http.Request) {
-		owner := a.isOwner(r)
+		owner, err := a.owner(r)
+		if err != nil { // "not the owner" would stay on the page and the app till they are opened again
+			whoIsDown(w, r)
+			return
+		}
 		out := map[string]any{"on": a.Settings.Load().Ask, "available": a.Ask.bin != "", "owner": owner}
 		if owner {
 			out["claude"] = homeless(a.Ask.bin) // an agent may read this: not the home folder, which names the user

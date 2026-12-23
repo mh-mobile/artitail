@@ -30,10 +30,11 @@ struct InkWeb: View {
     let done: @MainActor ([InkStroke]) throws -> Void
     @State private var open = false
     @State private var unread = false
+    @State private var missing = false // the page didn't come (the server can't be reached): it says so itself, with もう一度
 
     var body: some View {
         let quoted = { (s: String) in String(decoding: (try? JSONEncoder().encode(s)) ?? Data(#""""#.utf8), as: UTF8.self) }
-        WebView(url: inkPage(library.api.base, nil), loaded: { open = false /* till the editor says so: 閉じる there meanwhile */ }, said: { m in
+        WebView(url: inkPage(library.api.base, nil), loaded: { (open, missing) = (false, false) /* till the editor says so: 閉じる there meanwhile */ }, said: { m in
             switch m as? String {
             case "open": open = true
             case "unread": unread = true
@@ -49,15 +50,16 @@ struct InkWeb: View {
             { const ss = inkRead(\(quoted(String(decoding: Ink.data(strokes), as: UTF8.self)))), say = m => webkit.messageHandlers.artitail.postMessage(m);
               if (!ss) say("unread"); // not opened empty: its 完了 would throw them away
               else { inkEdit(ss, { title: t("手書き"), draft: \(quoted(draft)), done: async ss => (await say({ ink: inkText(ss) })) === true }).addEventListener("close", () => say("closed")); say("open"); } }
-            """)
+            """, missed: { missing = true })
         .ignoresSafeArea() // the page keeps to the safe areas itself
         .overlay {
             if !open {
                 VStack(spacing: 16) {
-                    if unread { Text("この手書きは大きすぎて、ここでは開けません").multilineTextAlignment(.center) } else { ProgressView() }
+                    if unread { Text("この手書きは大きすぎて、ここでは開けません").multilineTextAlignment(.center) } else if !missing { ProgressView() }
                     Button("閉じる") { dismiss() }.buttonStyle(.bordered)
                 }
                 .padding()
+                .frame(maxHeight: .infinity, alignment: missing ? .bottom : .center) // not over what the page says
             }
         }
         .interactiveDismissDisabled()

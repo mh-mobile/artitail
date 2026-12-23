@@ -504,7 +504,7 @@ func TestMCPSaysWhatIsWrong(t *testing.T) {
 		{"publish_artifact", map[string]any{"id": none, "project": "", "files": files}, `no artifact with id "000000000000"`},
 		{"update_artifact", map[string]any{"id": none, "title": "x"}, `no artifact with id "000000000000"`},
 		{"delete_version", map[string]any{"id": none, "version": 1}, `no artifact with id "000000000000"`},
-		{"delete_version", map[string]any{"id": m.ID, "version": 9}, "artifact " + m.ID + " has no version 9 (see artifact.versions)"},
+		{"delete_version", map[string]any{"id": m.ID, "version": 9}, "artifact " + m.ID + " has no version 9: it was deleted before (by this call, if you sent it again), or never made (see artifact.versions)"},
 		{"get_artifact", map[string]any{"id": m.ID, "path": "b.html"}, `no file "b.html" in version 1`},
 		{"publish_artifact", map[string]any{"project": "", "files": []map[string]any{{"path": "x/.env", "content": "1"}}}, `invalid file path "x/.env": names starting with a dot are not accepted`},
 		{"publish_artifact", map[string]any{"project": "", "files": []map[string]any{{"path": "../x", "content": "1"}}}, `invalid file path "../x"`},

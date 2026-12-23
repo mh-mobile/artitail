@@ -11,7 +11,7 @@ The sparkle button in the viewer opens a panel where you ask about the version y
 - What it sees: the entry file (an image up to 3.75 MB or a PDF up to 20 MB; HTML and SVG without big scripts, styles and embedded files), the version's other text files (`.tsx`, `.js`, `.md`, `.json`, `.vtt` … up to 40 KB each; not HTML, SVG or CSS), sharing 100 KB of text with the entry, and the title, description, tags and file names. Of a video, only the frame at the moment you ask about (made with `ffmpeg`, if installed; the video pauses while you type) and its subtitles first: publish the code it was made from, a script or subtitles with it. Of a sound (`.mp3`, `.m4a`, `.wav`, `.aac`), only the moment and those files: Claude can't hear it. All of it goes to Anthropic through your Claude Code.
 - The answer is shown as plain text: no Markdown, links or images, so nothing in it can load a URL.
 - One question at a time, 2 minutes each; closing the panel or switching artifacts stops it. A new version arriving while you follow the latest keeps the panel: the answer under way finishes, a line says the talk so far was about the old version, and the next question is about the new one, without the earlier turns. Questions, answers and claude's error output aren't saved or logged.
-- `claude` is looked for on `PATH`, then `~/.local/bin`, Homebrew and `/usr/local/bin`; `-claude /path/to/claude` sets it.
+- `claude` is looked for on `PATH`, then `~/.local/bin`, Homebrew and `/usr/local/bin`; `-claude /path/to/claude` sets it. Which one was found, or that none was, is in the log at startup.
 
 ## Comments for the next version
 

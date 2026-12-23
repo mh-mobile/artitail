@@ -337,7 +337,7 @@ var ErrOverOwner = Words{"over は、持ち主が ArtiTail のページかアプ
 var ErrGone = Words{"この送信で公開した版は、その後に削除されています。もう一度は公開していません。公開し直すなら、新しく送ってください", "What this request published was deleted since, so it wasn't published again. To publish it again, send it as a new request"}
 
 // ErrRequestReused: a request id sent again with another artifact's id (or a new one's), or other contents.
-var ErrRequestReused = errors.New("request_id was used for another publish: send a new one for each publish")
+var ErrRequestReused = Words{"前の公開に使った番号（request_id、HTTP では Idempotency-Key）で、違う中身が送られました。公開していません。もう一度送ってください（番号は公開ごとに変えます）", "request_id (Idempotency-Key over HTTP) was used for another publish: send a new one for each publish"}
 
 // errLater: a request id known, sent with an id and contents not known yet (HTTP's are in its body): decided then.
 var errLater = errors.New("later")
@@ -349,7 +349,7 @@ func (s *Store) replayed(in *Meta, early bool) (m *Meta, ok bool, err error) {
 		return nil, false, nil
 	}
 	if len(in.RequestID) > 200 {
-		return nil, true, errors.New("request_id is too long (200 bytes at most)")
+		return nil, true, Words{"request_id（HTTP では Idempotency-Key）が長すぎます（200 バイトまで）", "request_id (Idempotency-Key over HTTP) is too long (200 bytes at most)"}
 	}
 	d, done := s.reqs[reqKey(in.Creator, in.RequestID)]
 	if !done || !d.live(d.Mine) { // the page's and the app's: whether its version is listed is looked at below
@@ -477,8 +477,8 @@ func (s *Store) related(self string, ids []string, d, by Device) ([]string, erro
 	return out, nil
 }
 
-// ErrStale: a version was published since the one the request names (nothing was changed).
-var ErrStale = errors.New("a newer version was published meanwhile; nothing was deleted")
+// ErrStale: the latest isn't the one the request names: published since, or that one deleted (nothing was changed).
+var ErrStale = Words{"最新の版が変わっていたので（新しい版が出たか、削除されました）、削除していません", "The latest version has changed (one was published or deleted meanwhile): nothing was deleted"}
 
 func NewStore(dir string) (*Store, error) {
 	dir = filepath.Clean(dir) // error paths are clean; redacting them (import) compares against this
@@ -749,7 +749,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if in.Over != 0 && !in.Seen {
 		return nil, ErrOverOwner
 	} else if in.Over != 0 && (in.Over < 1 || in.Over >= in.BaseVersion) {
-		return nil, errors.New("over: a version before base_version (the latest, saved over), which it needs")
+		return nil, Words{"over は、base_version（上書きする最新の版）より前の版にしてください", "over: a version before base_version (the latest, saved over), which it needs"}
 	}
 	// a board the app couldn't draw or edit is refused here, not found broken there; shows: a file a board sent
 	// shows (folded), and that board

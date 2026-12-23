@@ -44,10 +44,10 @@ function renderCmDelivery() {
   if (!a) return;
   const delivery = cmDeliveryData;
   const sent = new Set(delivery?.comments || []);
-  const active = (a.comments || []).some(c => !c.done_in && sent.has(c.id));
+  const open = (a.comments || []).filter(c => !c.done_in), active = open.some(c => sent.has(c.id)), lost = cmDeliveryError && open.length > 0; // none open: nothing to deliver
   const ds = $("#cm-delivery");
-  ds.hidden = !active && !cmDeliveryError;
-  const summary = cmDeliveryError ? t("配信状況を取得できません") : active ?
+  ds.hidden = !active && !lost;
+  const summary = lost ? t("配信状況を取得できません") : active ?
     (delivery.state === "queued" ? t("待機中（送信 {0}）", ago(delivery.sent_at)) : t("配信済み（{0}）。受領・着手は未確認です。", ago(delivery.dispatched_at))) : "";
   if (ds.textContent !== summary) ds.textContent = summary;
   for (const c of a.comments || []) {
@@ -112,7 +112,7 @@ async function cmSend(method, path, body, id = cur?.id) { // id: the artifact's
     if (r.ok) a = (await r.json()).artifact;
     // Deleted meanwhile (elsewhere, or by an agent): the reload below shows what is left
     else if (r.status === 404) why = method === "DELETE" ? "" : t(path ? "このコメントはもうありません" : "この版はもうありません");
-    else why = (await r.text()).trim() || t("エラー {0}", r.status);
+    else why = await whyNot(r);
   } catch {
     // Cut off after the server answered OK: it may have done it, so the reload below shows what is there
     why = t(r?.ok ? "返事が途中で切れました。表示を更新したので、届いたか確かめてください" : "送れませんでした");
@@ -308,9 +308,9 @@ $("#cm-copy").addEventListener("click", async () => {
 // shown while an agent waits, or did a while ago (it may be addressing comments, to wait again)
 async function cmAgents() {
   const r = await fetch("/api/agents/waiting").catch(() => null);
-  $("#cm-stop").hidden = !(r?.ok && (await r.json()).recent);
+  $("#cm-stop").hidden = !(r?.ok && (await r.json().catch(() => ({}))).recent);
 }
-const cmSay = async (r, ok) => !r ? t("送れませんでした") : r.ok ? ok(r) : (await r.text()).trim() || t("エラー {0}", r.status);
+const cmSay = async (r, ok) => !r ? t("送れませんでした") : r.ok ? Promise.resolve(ok(r)).catch(() => t("返事が途中で切れました。表示を更新したので、届いたか確かめてください")) : whyNot(r);
 $("#cm-send").addEventListener("click", async () => {
   const id = cur?.id;
   if (!id) return;
@@ -332,8 +332,9 @@ $("#vdone").addEventListener("click", () => cur && setDoneOf(cur));
 async function setDoneOf(a, latest = viewNow(a).upTo) {
   const r = await fetch(`/api/artifacts/${encodeURIComponent(a.id)}/done`, { method: "PATCH", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ done: !a.done, latest }) }).catch(() => null);
-  if (r?.ok) put((await r.json()).artifact);
-  else alert(r ? (await r.text()).trim() || t("エラー {0}", r.status) : t("送れませんでした"));
+  const m = r?.ok && (await r.json().catch(() => null))?.artifact;
+  if (m) put(m);
+  else alert(r && !r.ok ? await whyNot(r) : t("送れませんでした"));
   load();
 }
 // The done ones, or the rest

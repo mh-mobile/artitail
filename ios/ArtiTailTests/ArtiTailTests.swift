@@ -162,6 +162,7 @@ private func formSum(_ r: URLRequest) -> [String] {
         Issue.record("no error")
     } catch let e as APIError {
         #expect(e.status == 404 && e.message == "見つかりません")
+        #expect(say(APIError(status: 502, body: "<html>\n<h1>502 Bad Gateway</h1></html>\n")) == "HTTP 502") // a proxy's page isn't them
     } catch {
         Issue.record("\(error)")
     }
@@ -207,6 +208,17 @@ private func formSum(_ r: URLRequest) -> [String] {
     let (files, left) = await Picked.images([png, gone])
     defer { for f in files { try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent()) } }
     #expect(files.map(\.name) == ["image.png"] && left?.contains("2") == true)
+}
+
+/// Files picked: one that can't be read, or a folder shown as a file, is left out by name, and the others go
+@Test func filesThatCantBeReadAreLeftOut() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), note = dir.appending(path: "a.txt"), pack = dir.appending(path: "memo.rtfd")
+    try FileManager.default.createDirectory(at: pack, withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: note)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let (files, left) = try Picked.files([pack, note, dir.appending(path: "gone.pdf")])
+    defer { for f in files { try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent()) } }
+    #expect(files.map(\.name) == ["a.txt"] && left?.contains("memo.rtfd") == true && left?.contains("gone.pdf") == true)
 }
 
 /// As the page: dot names left out, the same name numbered (any case), the extension kept
@@ -3017,6 +3029,11 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     try Data("x".utf8).write(to: txt)
     guard case .file(let notes)? = try await SharedItem.read(provider(txt, .plainText, named: nil), into: into) else { Issue.record("a file of text"); return }
     #expect(notes.name == "notes.txt")
+    // Several, one not read (in iCloud): the others go, its place said; a link alone is counted
+    let gone = NSItemProvider()
+    gone.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier, fileOptions: [], visibility: .all) { done in done(nil, false, CocoaError(.fileReadUnknown)); return nil }
+    let all = await SharedItem.files([provider(dir.appending(path: "d.png"), .png, named: nil), gone, NSItemProvider(object: "# 議事録" as NSString), NSItemProvider(object: URL(string: "https://example.com/a")! as NSURL)], into: into)
+    #expect(all.files.map(\.name) == ["d.png", "note.md"] && all.title == "議事録" && all.links == 1 && all.left?.contains("2") == true)
 }
 
 /// A word being converted (kana, not settled) in the field typed in: the list isn't searched for it

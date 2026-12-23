@@ -79,6 +79,14 @@ struct APIError: LocalizedError, Sendable {
     var errorDescription: String? { message.isEmpty ? "HTTP \(status)" : message }
 }
 
+extension APIError {
+    /// The server's words, said as they are; a page of HTML isn't them (a proxy's): the status alone, as the page (errWords)
+    init(status: Int, body: String) {
+        let s = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.init(status: status, message: s.hasPrefix("<") ? "" : s)
+    }
+}
+
 /// ArtiTail's JSON API (internal/server/api.go), over the tailnet like the page.
 struct API: Sendable {
     let base: URL
@@ -118,7 +126,7 @@ struct API: Sendable {
         guard (200..<300).contains(http.statusCode) else {
             var body = ""
             for try await l in lines { body += l + "\n" }
-            throw APIError(status: http.statusCode, message: body.trimmingCharacters(in: .whitespacesAndNewlines))
+            throw APIError(status: http.statusCode, body: body)
         }
         return AsyncThrowingStream { c in
             let t = Task {
@@ -363,7 +371,7 @@ struct API: Sendable {
 
     private func check(_ data: Data, _ http: HTTPURLResponse) throws -> Data {
         guard (200..<300).contains(http.statusCode) else {
-            throw APIError(status: http.statusCode, message: String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+            throw APIError(status: http.statusCode, body: String(decoding: data, as: UTF8.self))
         }
         return data
     }
@@ -415,7 +423,7 @@ func say(_ error: any Error) -> String {
 }
 
 /// The phone's storage is full (a file a download writes, too), however deep in the error that is said
-private func full(_ error: any Error) -> Bool {
+func full(_ error: any Error) -> Bool {
     let e = error as NSError
     return e.domain == NSCocoaErrorDomain && e.code == NSFileWriteOutOfSpaceError || e.domain == NSPOSIXErrorDomain && e.code == Int(ENOSPC)
         || e.domain == NSURLErrorDomain && [NSURLErrorCannotWriteToFile, NSURLErrorCannotCreateFile].contains(e.code)

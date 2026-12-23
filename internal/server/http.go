@@ -220,7 +220,12 @@ func (a *App) Handler(mcpHandler http.Handler) http.Handler {
 			r.Header.Del(whoHeader)
 			r.Header.Set(whoHeader, a.whoami(r))
 			r.Header.Del(ownerHeader)
-			if a.isOwner(r) {
+			owner, err := a.owner(r)
+			if err != nil { // taken for someone else's, resolves would mark nothing and a subscription would end
+				whoIsDown(w, r)
+				return
+			}
+			if owner {
 				r.Header.Set(ownerHeader, "1")
 			}
 			node, bot := a.device(r)
@@ -441,11 +446,12 @@ func diskErr(err error) bool {
 }
 
 // The page speaks Japanese or English, as the device's language is (ui/js does the same with
-// navigator.languages[0]): the language the request likes best, Japanese when it says none (curl, tests).
+// navigator.languages[0]): the language the request likes best, Japanese when it says none (curl, tests), but over
+// MCP, whose tools' errors are English.
 func japanese(r *http.Request) bool {
 	h := r.Header.Get("Accept-Language")
 	if strings.TrimSpace(h) == "" {
-		return true
+		return r.URL.Path != "/mcp"
 	}
 	best, bq := "", -1.0
 	for _, part := range strings.Split(h, ",") {
@@ -488,7 +494,6 @@ var jaErrs = []struct {
 	text string
 }{
 	{store.ErrNotFound, "見つかりません"},
-	{store.ErrStale, "新しい版が出ていたので、削除していません"},
 	{store.ErrNoFiles, "ファイルがありません"},
 	{store.ErrNoTitle, "タイトルを空にはできません"},
 	{store.ErrBadProject, "プロジェクト名は 64 文字までで、改行などは使えません"},
@@ -533,6 +538,10 @@ func (a *App) httpErr(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	if errors.Is(err, errBot) || errors.Is(err, store.ErrOverOwner) {
 		http.Error(w, pageText(r, err), http.StatusForbidden)
+		return
+	}
+	if errors.Is(err, store.ErrWhoIs) {
+		whoIsDown(w, r)
 		return
 	}
 	if errors.Is(err, store.ErrGone) {

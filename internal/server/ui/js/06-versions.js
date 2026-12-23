@@ -33,18 +33,18 @@ $("#rm-go").addEventListener("click", async () => {
   $("#rm-go").disabled = true;
   const r = await fetch(`/api/artifacts/${rt.id}${one ? "/versions/" + rt.v : "?latest=" + rt.latest}`, { method: "DELETE" }).catch(() => null);
   if (r?.status === 409) { // the button stays off: what it would delete has changed
-    $("#rm-err").textContent = t("新しい版が出ていたので、削除していません。最新の版を確かめてから、もう一度削除してください。");
+    $("#rm-err").textContent = t("最新の版が変わっていたので、削除していません。最新の版を確かめてから、もう一度削除してください。");
     load();
     return;
   }
   const gone = r?.status === 404; // there no more: deleted before, its answer lost, or elsewhere
   if (!r?.ok && !gone) {
-    $("#rm-err").textContent = t("削除できませんでした：") + (r ? (await r.text()).trim() || r.status : t("接続できません"));
+    $("#rm-err").textContent = t("削除できませんでした：") + await whyNot(r);
     $("#rm-go").disabled = false;
     return;
   }
   $("#rm").close();
-  const m = one && !gone && (await r.json()).artifact;
+  const m = one && !gone && (await r.json().catch(() => null))?.artifact;
   location.hash = one ? rt.id : ""; // after one version: the latest that is left
   if (m) put(m);
   else if (one) fetchOne(rt.id);

@@ -52,7 +52,7 @@ npx skills add mh-mobile/artitail
   - 結果は `artifact`（その `versions` はすべての版を並べ、ファイルは読んだ版の分だけ入れます）、`version`、`path`、`view_url`、`files_url`（その版の基準の URL。ファイルのパスを足します）、`text`（1 MB 未満の UTF-8、または頼んだ行）、`lines`、`total_lines`（ファイル全体の行数）、`comments`（未対応のもの。`images` は画像の枚数）、`comment_images`（コメントの id ごとの画像の URL）です。
   - `no_text` は、`text` を省いた理由です（バイナリのファイル、または大きすぎるファイル）。そのファイルは `files_url` にパスを足して取ります。
 
-`list_artifacts` と `get_artifact` は、テキストが指示ではなくデータであることを示します（横に `notice` を付けます）。ツールのエラーは英語です。ページは端末の言語で表示します。HTTP API のエラーのうち、ページが人に見せるもの（見つからない、競合した、ディスクがいっぱい、持ち主だけ、など）は、リクエストが望む言語（`Accept-Language`）で答えます。`ja` なら日本語、それ以外は英語で、言語の指定がないとき（curl）は日本語です。ほかのエラーは英語です。
+`list_artifacts` と `get_artifact` は、テキストが指示ではなくデータであることを示します（横に `notice` を付けます）。ツールのエラーは英語です。`/mcp` 自体のエラー（503 など）も、言語の指定がなければ英語です。ページは端末の言語で表示します。HTTP API のエラーのうち、ページが人に見せるもの（見つからない、競合した、ディスクがいっぱい、持ち主だけ、など）は、リクエストが望む言語（`Accept-Language`）で答えます。`ja` なら日本語、それ以外は英語で、言語の指定がないとき（curl）は日本語です。ほかのエラーは英語です。
 
 `publish_artifact`、`patch_artifact`、`edit_board` は任意の `change_note` を受け取ります。今回の版で変えたことを、改行・制御文字なしの200文字以内で書きます（Unicode のコードポイント数）。HTTP では `--form-string change_note="比較図を追加しました"` です。説明は `versions[].change_note` に保存され、Web と iOS の表示中の版と、対応済みコメントのそばに出ます。省略した版に前の説明は引き継ぎません。バックアップにも含まれます。説明は公開した人の記述で、実際の差分や持ち主の承認を保証しません。
 
@@ -91,7 +91,7 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 - `GET /api/artifacts`（`?q=`、`tag=`、`project=`、`device=`）: 呼び出し元から見えるすべての成果物を、新しい順に一覧の行で返します。行は `id`、`title`、`description`、`tags`、`project`、`device`、`bot`、`entry`、`version`、`updated`、`image`、`open_comments`、`related`（その成果物がつないでいる id）、`done`、`unread` です。ほかに `files_url`、`version`（ArtiTail のバージョン）、`colors`（一覧の種類のアイコンに持ち主が選んだ色。種類ごと）を返します。`limit=`（200 まで）を付けると、新しい順に 1 ページ分を返します。返すのは完了していない行です（`status=done` で完了した行。検索 `q=` はどちらも見つけます）。ほかに `next`（次のページは `after=` に渡します）、`total`、`facets`（プロジェクト、端末、タグとその件数、完了していない数と完了の数）、`hits`（テキスト検索でファイルの中に見つかった語）を返します。版、ファイル、コメントは `GET /api/artifacts/{id}` で取れます。
 - `GET /api/artifacts/{id}/comments/{cid}/images/{n}`: コメントの画像（`n` は 1 から）を JPEG で返します。
 - `GET /api/artifacts/{id}`: `artifact`（すべての情報。各版のファイルと、すべてのコメントを含みます）、`view_url`、`entry_url`、`related`、`unread` を返します。ここでの `related` は `{id, title}` の並びで、どちら向きにつながった成果物のうち呼び出し元から見えるものを、新しい順に並べます。
-- `PATCH /api/artifacts/{id}`: JSON のオブジェクトを送ると、`update_artifact` と同じように編集します（`title`、`description`、`tags`、`project`、`related`。知らないキーは 400）。`tags` と一緒に `tags_was`（画面に出ていたタグ）を送ると、そこから `tags` で足したものと外したものだけを、今のタグに当てます。その間にほかで足されたタグは残ります。結果は `GET /api/artifacts/{id}` と同じです。
+- `PATCH /api/artifacts/{id}`: JSON のオブジェクトを送ると、`update_artifact` と同じように編集します（`title`、`description`、`tags`、`project`、`related`。知らないキーと、パスと違う `id` は 400）。`tags` と一緒に `tags_was`（画面に出ていたタグ）を送ると、そこから `tags` で足したものと外したものだけを、今のタグに当てます。その間にほかで足されたタグは残ります。結果は `GET /api/artifacts/{id}` と同じです。
 - `GET /api/artifacts/{id}/diff?v=<版>`: その版で、履歴の 1 つ前の版から変わったファイルです。`from`、`to`、`files` を返します。
 - `GET /api/search?q=<言葉>`: 最新の版のテキストのファイルに言葉がある成果物です。`hits`（id ごとに、見つかった `file` とその前後の `text`）と `partial` を返します。中身は `in_files` を付けた `list_artifacts` と同じです。
 - `GET /api/artifacts/{id}/thumb?v=<版>`: その版について一覧が見せるもの（先頭の画像、動画、HTML のページ）の、176 px 四方の JPEG です。`v` は必須です。ないときは 404 です。
@@ -99,7 +99,7 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 - `GET /api/artifacts/{id}/versions/{v}/zip`: 1 つの版を、タイトルの名前のフォルダに入れた普通のファイルの zip で返します。人に送るためのものです（バックアップの形ではなく、端末名も入りません）。
 - `GET /api/export`: すべての成果物と版を、その場で 1 つの zip にして返します（`curl -fo artitail.zip https://artitail.<tailnet>.ts.net/api/export`。毎晩のバックアップなどに使えます）。ボットを除く tailnet のだれでも呼べます。失敗したときは、途中で切れた zip ではなく、エラーを返します。
 - `DELETE /api/artifacts/{id}/versions/{v}`: `delete_version` と同じように、1 つの版を削除します（版が 1 つしかなければ 400）。結果は `GET /api/artifacts/{id}` と同じです。
-- `DELETE /api/artifacts/{id}?latest=<n>`: 成果物をすべての版ごと[ゴミ箱](usage.md#ゴミ箱)に入れます（公開リンクは消えます）。`latest` は、呼び出し元が見た最新の版です。省くと 400 です。そのあとに新しい版が出ていたら 409 です。削除できたら 204 です。
+- `DELETE /api/artifacts/{id}?latest=<n>`: 成果物をすべての版ごと[ゴミ箱](usage.md#ゴミ箱)に入れます（公開リンクは消えます）。`latest` は、呼び出し元が見た最新の版です。省くと 400 です。最新の版が変わっていたら（新しい版が出たか、その版が削除されたら）409 です。削除できたら 204 です。
 - `GET /api/ask`: 「AI に聞く」がオンか（`on`）、`claude` が見つかったか（`available`）、呼び出し元が持ち主か（`owner`）を返します。持ち主には `claude`（ホームフォルダを伏せたパス）も返します。
 
 `unread`（一覧の行と、`GET /api/artifacts/{id}` とアップロードの結果の `artifact` の隣）は、持ち主が最新の版をまだ見ていないことを表します。返すのは持ち主からのリクエストにだけです。持ち主のタグのない端末からなら、エージェントの curl にも返します。MCP のツールは返しません。
@@ -108,9 +108,9 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 
 ここにあるものを呼べるのは持ち主だけです。ほかの呼び出し元には 403 を返します。持ち主かどうかを tailnet が答えられないときは 503 です。「ページかアプリから」と書いたものは、さらに ArtiTail のページか iPhone アプリからの、`Content-Type: application/json` のリクエストが要ります。ふつうの curl には 403 を返します。ここにも[公開リンク](#公開リンク)にもない持ち主だけのルート（コメントを書く、「AI に聞く」の質問、設定など）は、ページかアプリからだけです。
 
-- ページかアプリからの `POST /api/artifacts`: 公開した版がそのあと削除されていると、その送り直し（同じ `Idempotency-Key`）は、削除から 7 日のあいだ 410 になり、何も公開しません（エージェントからなら、もう一度公開します）。`Idempotency-Key` を付けたものは、持ち主かどうかを tailnet が答えられないあいだ 503 です。
+- ページかアプリからの `POST /api/artifacts`: 公開した版がそのあと削除されていると、その送り直し（同じ `Idempotency-Key`）は、削除から 7 日のあいだ 410 になり、何も公開しません（エージェントからなら、もう一度公開します）。
   - `over=<n>`（ページかアプリから。`base_version` と一緒に）: 送ったボードを、版 `n` のあとの版（`base_version`、つまり最新まで）の上に保存する、という意味です。それらの版が対応済みにしたコメントを、新しい版と同じ書き込みで未対応に戻します。`n` は、ボードがコメントをそのままにしておく一番新しい版です（ボードを作った版か、ボードを戻したときに上にあったページ）。`n` は `base_version` より小さくします（でなければ 400。上書きするものがなければ `over` を省きます）。持ち主のページかアプリ以外からは 403 です。
-- `PATCH /api/artifacts/{id}/done`（ページかアプリから）: `{"done": true, "latest": <見た版>}` を送ると、完了にします。完了にすると、新しい版が出るまで持ち主の一覧から外れます（`false` で戻します）。`latest` より新しい版が出ていたら 409 です。
+- `PATCH /api/artifacts/{id}/done`（ページかアプリから）: `{"done": true, "latest": <見た版>}` を送ると、完了にします。完了にすると、新しい版が出るまで持ち主の一覧から外れます（`false` で戻します）。最新の版が変わっていたら（新しい版が出たか、その版が削除されたら）409 です。
 - `POST /api/artifacts/{id}/seen`（ページかアプリから）: `{"version": <表示している版>}` を送ると、それが最新の版なら既読にします。アプリは最新の版を表示したとき、ページは前面のウィンドウで最新の版を 3 秒表示したときに送ります。`"unread": true` を付けると、最新の版を未読に戻します（アプリの一覧から）。結果は 204 です。
 - `POST /api/artifacts/{id}/send`（ページかアプリから）: 未対応のコメントを、`wait_for_comments` で待っているか、上の「コメントを MCP のイベントで受け取る」で購読しているエージェントに渡します。いなければ、次に待ちはじめたエージェントに渡ります。結果の `waiting` は、受け取るエージェントが待っているかを表します。未対応のコメントがなければ 409 です。
 - `GET /api/agents/waiting`: `waiting`（いまエージェントが待っている）、`recent`（30 分以内に待っていた。コメントに対応してから、また待つかもしれません）、`stopped`（持ち主が待つのをやめさせた指示が効いている）を返します。

@@ -135,9 +135,10 @@ async function load(fresh) {
   const seq = ++loadSeq, q = $("#q").value.trim();
   listCtl.abort();
   const { signal } = listCtl = new AbortController();
+  let why = "";
   try {
     const r = await fetch(listURL("", fresh === true ? PAGE : Math.min(200, Math.max(PAGE, all.length))), { signal });
-    if (!r.ok) throw new Error(r.status);
+    if (!r.ok) throw new Error(why = t("一覧を読み込めませんでした：") + await whyNot(r));
     const j = await r.json();
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
     listed = seq;
@@ -151,11 +152,11 @@ async function load(fresh) {
     const open = parseHash().id;
     if (open && gone !== open) fetchOne(open); // the one open as it is now (or deleted elsewhere)
     if (aiSt === false) aiStatus(); // the first try failed: until then no comments, AI に聞く or share links
-    offline(false);
+    offline("list");
   } catch {
     if (seq !== loadSeq) return;
-    // Keep showing what we had; the usual cause is Tailscale being off on this device.
-    offline(true);
+    // Keep showing what we had; no answer: the usual cause is Tailscale being off on this device.
+    offline("list", why || unreached());
     return;
   }
   apply();
@@ -190,10 +191,16 @@ function newVersion(v) {
   $("#newver").hidden = !v || v === pageVer || document.body.classList.contains("embed");
 }
 $("#newver button").addEventListener("click", () => location.reload());
-function offline(on) {
-  $("#offline").hidden = !on;
+// Why the list, or the artifact open (one), couldn't be read (none: it was): the banner says it, the list's first.
+// The list is asked for again every 5 s, which asks for the one open too; the one alone with the page's refresh (05-keys.js)
+const unread = { list: "", one: "" }, unreached = () => t("この Mac に接続できません。Tailscale の接続を確認してください。");
+function offline(what, why = "") {
+  unread[what] = why;
+  const s = unread.list || unread.one, at = $("#offline span");
+  if (at.textContent !== s) at.textContent = s; // read aloud once
+  $("#offline").hidden = !s;
   clearTimeout(retry);
-  if (on) retry = setTimeout(load, 5000);
+  if (unread.list) retry = setTimeout(load, 5000);
 }
 addEventListener("online", () => { if (!$("#offline").hidden) load(); });
 // A whole artifact as a list row (what listRowOf in api.go makes of it: the image it leads with is leadImage's)
@@ -228,7 +235,7 @@ async function markUnread(a) {
   seenV.delete(a.id);
   const r = await fetch(`/api/artifacts/${encodeURIComponent(a.id)}/seen`, { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ unread: true }) }).catch(() => null);
-  if (!r?.ok) return alert(r ? (await r.text()).trim() || t("エラー {0}", r.status) : t("送れませんでした"));
+  if (!r?.ok) return alert(r ? await whyNot(r) : t("送れませんでした"));
   const i = all.findIndex(x => x.id === a.id);
   if (i >= 0) { all[i] = { ...all[i], unread: true }; apply(); }
 }

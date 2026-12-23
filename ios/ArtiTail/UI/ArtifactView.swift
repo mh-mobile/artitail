@@ -279,7 +279,8 @@ struct ArtifactView: View {
         let ver = p.version.flatMap { a.at($0) }
         view.pick(ver?.version, by: .link, home: home(a), latest: a.version)
         if p.version != nil, ver == nil { error = String(localized: "この版はもうありません") }
-        else if let f = p.file, let files = library.filesURL, let ver = ver ?? a.at(home(a)), f != ver.entry, ver.files.contains(f) {
+        else if let f = p.file, let files = library.filesURL, let ver = ver ?? a.at(home(a)), f != ver.entry {
+            guard ver.files.contains(f) else { error = String(localized: "このファイルはこの版にありません"); return }
             let u = fileURL(files, id, ver.version, f)
             opened = OpenedFile(url: [.doc, .board, .whiteboard].contains(Kind(of: f)) ? u.appending(queryItems: [URLQueryItem(name: "render", value: nil)]) : u, name: (f as NSString).lastPathComponent)
         }

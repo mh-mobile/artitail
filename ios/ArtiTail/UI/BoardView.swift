@@ -837,6 +837,9 @@ struct BoardView: View {
                     let newer = newest > (d.top ?? d.base) // restored over a page: that one was there
                     Text(newer ? "新しい版 v\(newest) が出ています" : "v\(d.base) から")
                         .font(.caption).foregroundStyle(newer ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    if let failed, stored?.base != ver.version { // the latest under the draft: what is compared with, and commented on
+                        Text("v\(ver.version) を読み込めていません：\(failed)").font(.caption).foregroundStyle(.secondary).task(id: failures) { await later() }
+                    }
                 }
                 Spacer(minLength: 0)
                 Button { undo() } label: { Label("取り消す", systemImage: "arrow.uturn.backward") }

@@ -120,7 +120,7 @@ func TestRequestIDOverMCPAndHTTP(t *testing.T) {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
 		b, ct = multipartBody(t, c[0], c[1])
-		if rec := post(app, b, ct, "Idempotency-Key", "k-"+name); rec.Code != 400 || !strings.Contains(rec.Body.String(), "with other contents") {
+		if rec := post(app, b, ct, "Idempotency-Key", "k-"+name); rec.Code != 400 || !strings.Contains(rec.Body.String(), "違う中身が送られました。公開していません") {
 			t.Errorf("HTTP, another %s: %d %s", name, rec.Code, rec.Body)
 		}
 	}
@@ -258,7 +258,7 @@ func TestRetryOfDeletedFromThePageIsGone(t *testing.T) {
 	if rec := up(b.Handler(nil), "page", "Sec-Fetch-Site", "same-origin"); rec.Code != 503 {
 		t.Errorf("owner unknown: %d %s", rec.Code, rec.Body)
 	}
-	if rec := up(b.Handler(nil), "", "Sec-Fetch-Site", "same-origin"); rec.Code != 200 { // without a key, as before
+	if rec := up(b.Handler(nil), "", "Sec-Fetch-Site", "same-origin"); rec.Code != 503 { // without a key too: it would be taken for an agent's
 		t.Errorf("owner unknown, no key: %d %s", rec.Code, rec.Body)
 	}
 }

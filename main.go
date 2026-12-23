@@ -174,7 +174,8 @@ func main() {
 				return server.Tailnet{}, fmt.Errorf("whois: %v", err)
 			}
 			ctx := r.Context()
-			return server.Tailnet{Login: w.UserProfile.LoginName, Others: server.PeerTags(ctx, lc), Nodes: nodes(ctx)}, nil
+			others, err := server.PeerTags(ctx, lc)
+			return server.Tailnet{Login: w.UserProfile.LoginName, Others: others, Nodes: nodes(ctx)}, err
 		}
 	}
 

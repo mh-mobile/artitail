@@ -73,11 +73,11 @@ function bdChangeSection(title, changes, shared) {
 
 async function bdConflictRead(art, draft, signal) {
   const get = async url => {
-    const r = await fetch(url, { signal, cache: "no-store" });
+    const r = await reach(url, { signal, cache: "no-store" });
     if (!r.ok) throw Error(t("比較に必要な版を読み込めませんでした（HTTP {0}）", r.status));
     return r;
   };
-  const m = (await (await get("/api/artifacts/" + encodeURIComponent(art))).json()).artifact;
+  const m = (await (await get("/api/artifacts/" + encodeURIComponent(art))).json().catch(cut)).artifact;
   const latest = m?.versions?.find(v => v.version === m.version), was = m?.versions?.find(v => v.version === draft.base);
   if (m?.id !== art || !latest || !Number.isInteger(m.version)) throw Error(t("ボードの変更を比較できません"));
   // Compared with the newest board (a page over it: the board under it), saved over the latest. The pictures the

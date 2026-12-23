@@ -76,7 +76,10 @@ private struct AddFlow: ViewModifier {
                 }
             }
             .fileImporter(isPresented: shown(.files), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-                Task { await take { try Picked.files(result.get()) } }
+                Task {
+                    let r = Result { try Picked.files(result.get()) }
+                    await take(left: (try? r.get())?.left) { try r.get().files }
+                }
             }
             .sheet(isPresented: shown(.paste)) {
                 PasteSheet(text: Bindable(library).pasted) { p in
@@ -150,7 +153,7 @@ private struct AddFlow: ViewModifier {
             try? await Task.sleep(for: .milliseconds(400)) // the picker's sheet goes first: one sheet at a time
             adding = Adding(files: files, title: t, ofText: ofText, left: left)
         } catch {
-            self.error = error.localizedDescription
+            self.error = Library.say(error)
         }
     }
 }
@@ -163,15 +166,24 @@ enum Picked {
         return d
     }
 
-    static func files(_ urls: [URL]) throws -> [UploadFile] {
+    /// What can't be read is left out, said by name: a folder shown as a file (.rtfd), too, which can't be sent as one
+    static func files(_ urls: [URL]) throws -> (files: [UploadFile], left: String?) {
         let d = try dir()
-        return try urls.map { u in
+        var out: [UploadFile] = [], failed: [String] = []
+        for u in urls {
             let ok = u.startAccessingSecurityScopedResource()
             defer { if ok { u.stopAccessingSecurityScopedResource() } }
             let to = d.appending(path: UUID().uuidString)
-            try FileManager.default.copyItem(at: u, to: to)
-            return UploadFile(url: to, name: u.lastPathComponent)
+            do {
+                if try u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true { throw CocoaError(.fileReadUnknown) }
+                try FileManager.default.copyItem(at: u, to: to)
+                out.append(UploadFile(url: to, name: u.lastPathComponent))
+            } catch {
+                if full(error) { throw error } // the phone's storage, said as that
+                failed.append(u.lastPathComponent)
+            }
         }
+        return (out, leftOut(failed))
     }
 
     /// Photos in a type browsers show, as they are (PNG, GIF, WebP, JPEG; another, HEIC, a JPEG, as the share sheet
@@ -184,12 +196,7 @@ enum Picked {
             let f = movie ? try? await item.loadTransferable(type: Movie.self)?.file : try? await item.loadTransferable(type: Photo.self)?.file
             if let f { out.append(f) } else { failed.append(i + 1) }
         }
-        return (out, left(failed))
-    }
-
-    /// Those that couldn't be read (their places, from 1), as said
-    private static func left(_ failed: [Int]) -> String? {
-        failed.isEmpty ? nil : String(localized: "\(failed.map(String.init).formatted(.list(type: .and))) 番目は読み込めなかったので、外しました")
+        return (out, leftOut(failed))
     }
 
     /// Images pasted, in a type browsers show (PNG, JPEG, GIF, WebP); another (HEIC) becomes JPEG. What can't be read is
@@ -210,7 +217,7 @@ enum Picked {
                 failed.append(i + 1)
             }
         }
-        return (out, left(failed))
+        return (out, leftOut(failed))
     }
 
     static func text(_ text: String, name: String) throws -> UploadFile {

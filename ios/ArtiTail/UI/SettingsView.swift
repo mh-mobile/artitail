@@ -5,6 +5,7 @@ import UserNotifications
 /// Which server, whether this phone is told of what's published, and the page for what the app doesn't do itself.
 struct SettingsView: View {
     @Environment(Server.self) private var server
+    @Environment(AppDelegate.self) private var delegate
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var feel: Feel?
@@ -13,6 +14,7 @@ struct SettingsView: View {
     @State private var waiting: AgentsWaiting? // agents waiting for comments: the owner's
     @State private var trashed: Int? // artifacts in the trash: the owner's
     @State private var expiring: [ExpiringNode] = [] // the Mac's nodes about to be out of reach: the owner's
+    @State private var unchecked: String? // why that couldn't be told
     @State private var error: String?
 
     var body: some View {
@@ -40,6 +42,7 @@ struct SettingsView: View {
                         } icon: { Tile("exclamationmark.triangle.fill", .orange) }
                     }
                 }
+                if let unchecked { Section { Text("Tailscale の鍵の期限を確かめられませんでした：\(unchecked)").foregroundStyle(.secondary) } }
                 Section {
                     LabeledContent {
                         Text(server.url?.host() ?? "").lineLimit(1).truncationMode(.middle).textSelection(.enabled)
@@ -93,7 +96,8 @@ struct SettingsView: View {
                     }
                     .tint(.primary)
                 } footer: {
-                    Text("新しい成果物と新しい版を知らせます。この iPhone から公開したものは知らせません。")
+                    if delegate.token == nil, let why = delegate.refused { Text("Apple に登録できませんでした：\(why)") }
+                    else { Text("新しい成果物と新しい版を知らせます。この iPhone から公開したものは知らせません。") }
                 }
                 Section {
                     LabeledContent {
@@ -120,7 +124,11 @@ struct SettingsView: View {
             .task { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
             .task { waiting = try? await server.library?.agentWaiting() } // another member's: 403, no row
             .onAppear { Task { trashed = try? await server.library?.trash().count } } // and back from the trash
-            .task { expiring = (try? await server.library?.expiring()) ?? [] }
+            .task {
+                do { expiring = try await server.library?.expiring() ?? [] }
+                catch let e as APIError where e.status != 403 && e.status != 404 { unchecked = Library.say(e) } // another member's, the dev server: none
+                catch {} // not reached: said above
+            }
             .alert("できませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
             .feels(feel, error: error)
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in

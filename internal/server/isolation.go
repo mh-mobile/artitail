@@ -199,10 +199,11 @@ func expiresSoon(expiry *time.Time, now time.Time) *time.Time {
 }
 
 // PeerTags lists the tags of the other devices a node sees, but ArtiTail's own.
-func PeerTags(ctx context.Context, lc *local.Client) []string {
+// An error isn't none: the policy would leave them out, and they would lose what they reach.
+func PeerTags(ctx context.Context, lc *local.Client) ([]string, error) {
 	st, err := lc.Status(ctx)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var tags []string
 	for _, p := range st.Peer {
@@ -216,5 +217,5 @@ func PeerTags(ctx context.Context, lc *local.Client) []string {
 		}
 	}
 	slices.Sort(tags)
-	return tags
+	return tags, nil
 }

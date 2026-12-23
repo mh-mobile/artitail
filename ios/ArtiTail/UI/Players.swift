@@ -22,6 +22,8 @@ struct WebView: UIViewRepresentable {
     var open: (Place) -> Void = { _ in }
     /// Run once the page has loaded (the app's page only)
     var then: String?
+    /// The page didn't come: that is said in its place, with もう一度 (after loaded)
+    var missed: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -50,6 +52,7 @@ struct WebView: UIViewRepresentable {
         context.coordinator.said = said
         context.coordinator.then = then
         context.coordinator.first = then
+        context.coordinator.missed = missed
         return v
     }
 
@@ -87,6 +90,7 @@ struct WebView: UIViewRepresentable {
         var open: (Place) -> Void = { _ in }
         var said: (@MainActor (Any) async throws -> Any?)?
         var then: String?
+        var missed: () -> Void = {}
         var first: String? // then, for the page loaded again from nothing
         var came = false // the page has been shown: what fails after it (a link) leaves it there
         var again: Task<Void, Never>?
@@ -103,7 +107,8 @@ struct WebView: UIViewRepresentable {
                     if !Task.isCancelled, let v { self?.load(v) }
                 }
             }
-            guard blank == nil, first == nil else { return } // one with a script to run has its own spinner and 閉じる over it
+            missed()
+            guard blank == nil else { return }
             var c = UIContentUnavailableConfiguration.empty()
             c.image = UIImage(systemName: "wifi.exclamationmark")
             c.text = String(localized: "読み込めませんでした")

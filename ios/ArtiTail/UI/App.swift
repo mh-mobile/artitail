@@ -86,6 +86,7 @@ struct RootView: View {
                 Task {
                     await library.refresh()
                     if let t = delegate.token { await library.registerPush(t) } // Apple may have refused it meanwhile: the Mac forgot it
+                    else if delegate.refused != nil { await delegate.ask() }
                 }
             }
             if now == .background {
