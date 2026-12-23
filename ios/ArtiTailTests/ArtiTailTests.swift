@@ -109,6 +109,39 @@ private func formParts(_ r: URLRequest) -> [(name: String, file: String?, value:
     }
 }
 
+/// A new version goes with the latest its page was up to (base_version: refused if another came since); the tags with
+/// those shown (tags_was: another's stay), to a server that takes it; what is deleted already is deleted, not an error
+@MainActor @Test func writesSayWhatWasSeen() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var release = "v0.107.4", patch: [String: AnyHashable] = [:], gone = false
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let answer = { (s: String, code: Int) in (Data(s.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!) }
+            if r.httpMethod == "DELETE" { return answer("not found", 404) }
+            if r.httpMethod == "PATCH" { patch = try #require(JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: AnyHashable]) }
+            if r.url?.path() == "/api/artifacts" { return answer(#"{"artifacts":[],"files_url":"https://f.example","version":"\#(release)"}"#, 200) }
+            return gone ? answer("not found", 404) : answer(#"{"artifact":{"id":"a","title":"T","entry":"i.html","version":1,"files":[],"versions":[]}}"#, 200)
+        }
+    }
+    #expect(UploadTarget.version(of: "a", base: 3).fields.map { "\($0.0)=\($0.1)" } == ["id=a", "base_version=3"])
+    #expect(UploadTarget.version(of: "a").fields.count == 1)
+    let server = Server(), api = API(base: URL(string: "https://a.example")!, transport: server)
+    for (release, was) in [("v0.107.4", ["x"]), ("dev", ["x"]), ("v0.107.3", nil)] as [(String, [String]?)] {
+        server.release = release
+        let lib = Library(api: api)
+        try await lib.edit("a", title: nil, description: nil, tags: ["y"], tagsWas: ["x"], project: nil)
+        #expect(server.patch["tags"] as? [String] == ["y"] && server.patch["tags_was"] as? [String] == was, "\(release)")
+        try await lib.edit("a", title: "t", description: nil, tags: nil, tagsWas: ["x"], project: nil)
+        #expect(server.patch == ["title": "t"], "\(release)")
+    }
+    let lib = Library(api: api)
+    await lib.open("a")
+    try await lib.deleteVersion("a", 2)
+    try await lib.deleteComment("a", comment: "c")
+    #expect(lib.details["a"]?.version == 1)
+    try await lib.delete("a", latest: seen(1))
+    #expect(lib.details["a"] == nil)
+}
+
 /// What the server tells a publish by, as its RequestSum: the fields but base_version and over, in their order, then
 /// the files in any order
 private func formSum(_ r: URLRequest) -> [String] {
@@ -1106,7 +1139,7 @@ private func seen(_ v: Int) -> Seen { .row(row(v)) }
         init(_ release: String, owner: Bool) { self.release = release; self.owner = owner }
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             func c(_ id: String, _ done: Int) -> String { #"{"id":"\#(id)","version":1,"text":"x","by":"o","created":"2026-12-07T00:00:00Z","done_in":\#(done)}"# }
-            var comments = [c("c0", 0), c("c1", 1), c("c2", 2), c("c3", 3)]
+            var comments = [c("c0", 0), c("c1", 1), c("c2", 2), c("c3", 3), c("c4", 3).replacing("\"done_in\"", with: "\"by_hand\":true,\"done_in\"")] // c4: marked by the owner
             let ok = { (s: String) in (Data(s.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!) }
             if r.url?.path() == "/api/ask" { return ok(#"{"on":false,"available":false,"owner":\#(owner)}"#) }
             if r.url?.path() == "/api/artifacts", r.httpMethod == "GET" { return ok(#"{"files_url":"https://f.example","artifacts":[],"version":"\#(release)"}"#) }

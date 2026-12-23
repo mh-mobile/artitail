@@ -240,6 +240,8 @@ func notResolvedWhy(m *store.Meta, not []string, may bool) map[string]string {
 			why[id] = "no comment with this id on this artifact (get_artifact lists the open ones)"
 		case m.Comments[i].DoneIn == 0: // a retry's answer (request_id) for other ids, say
 			why[id] = "not marked by this publish"
+		case m.Comments[i].ByHand:
+			why[id] = "the owner marked it done already"
 		default:
 			why[id] = fmt.Sprintf("already addressed in v%d", m.Comments[i].DoneIn)
 		}

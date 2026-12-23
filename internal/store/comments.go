@@ -31,7 +31,8 @@ type Comment struct {
 	Images  int       `json:"images,omitempty" jsonschema:"how many pictures the owner attached to it (screenshots, say); its text may be empty then"`
 	By      string    `json:"by"`
 	Created time.Time `json:"created"`
-	DoneIn  int       `json:"done_in,omitempty" jsonschema:"the version that addressed it; absent while open"`
+	DoneIn  int       `json:"done_in,omitempty" jsonschema:"the version that addressed it (with by_hand: the latest as it was marked done); absent while open"`
+	ByHand  bool      `json:"by_hand,omitempty" jsonschema:"the owner marked it done themselves, not a version that addressed it"`
 }
 
 const (
@@ -103,7 +104,8 @@ func OpenComments(m *Meta) []Comment {
 }
 
 // reconcileDone keeps comments addressed only by versions that exist: what a gone version (deleted, or left
-// out of a backup) addressed is in the next one, made from it; or the comment is open again.
+// out of a backup) addressed is in the next one, made from it; or the comment is open again. One the owner marked done
+// stays so: at the next one, or the latest left.
 func reconcileDone(m *Meta) {
 	for i, c := range m.Comments {
 		if c.DoneIn == 0 || slices.ContainsFunc(m.Versions, func(x VersionInfo) bool { return x.Version == c.DoneIn }) {
@@ -111,6 +113,9 @@ func reconcileDone(m *Meta) {
 		}
 		next := slices.IndexFunc(m.Versions, func(x VersionInfo) bool { return x.Version > c.DoneIn })
 		m.Comments[i].DoneIn = 0
+		if next < 0 && c.ByHand {
+			next = len(m.Versions) - 1
+		}
 		if next >= 0 {
 			m.Comments[i].DoneIn = m.Versions[next].Version
 		}
@@ -332,9 +337,10 @@ func (s *Store) SetCommentDone(id, cid string, done bool) (*Meta, error) {
 	return s.change(id, func(m *Meta) error {
 		for i := range m.Comments {
 			if m.Comments[i].ID == cid {
-				m.Comments[i].DoneIn = 0
-				if done {
-					m.Comments[i].DoneIn = m.Version
+				if !done {
+					m.Comments[i].DoneIn, m.Comments[i].ByHand = 0, false
+				} else if m.Comments[i].DoneIn == 0 { // done already, by a version: that one did it still
+					m.Comments[i].DoneIn, m.Comments[i].ByHand = m.Version, true
 				}
 				return nil
 			}
@@ -365,7 +371,7 @@ func (s *Store) DeleteComment(id, cid string) (*Meta, error) {
 // Resolved splits ids into those m's version v addressed and the rest (unknown, done before, or not the owner's call).
 func Resolved(m *Meta, ids []string, v int) (done, not []string) {
 	for _, id := range ids {
-		if slices.ContainsFunc(m.Comments, func(c Comment) bool { return c.ID == id && c.DoneIn == v }) {
+		if slices.ContainsFunc(m.Comments, func(c Comment) bool { return c.ID == id && c.DoneIn == v && !c.ByHand }) {
 			done = append(done, id)
 		} else {
 			not = append(not, id)

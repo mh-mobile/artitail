@@ -253,10 +253,11 @@ struct API: Sendable {
         return (o.artifact, o.version ?? o.artifact.version) // a server before v0.107 doesn't say
     }
 
-    /// Title, description, tags, project: nil ones are kept as they are (PATCH /api/artifacts/{id})
-    func edit(_ id: String, title: String? = nil, description: String? = nil, tags: [String]? = nil, project: String? = nil) async throws -> Artifact {
-        struct In: Encodable { let title: String?; let description: String?; let tags: [String]?; let project: String? }
-        return try await write("PATCH", "api/artifacts/\(id)", In(title: title, description: description, tags: tags, project: project))
+    /// Title, description, tags, project: nil ones are kept as they are (PATCH /api/artifacts/{id}). tagsWas: the tags as
+    /// they were shown: only what was added and taken off is done to those there now (nil: tags replaces them all)
+    func edit(_ id: String, title: String? = nil, description: String? = nil, tags: [String]? = nil, tagsWas: [String]? = nil, project: String? = nil) async throws -> Artifact {
+        struct In: Encodable { let title: String?; let description: String?; let tags: [String]?; let tags_was: [String]?; let project: String? }
+        return try await write("PATCH", "api/artifacts/\(id)", In(title: title, description: description, tags: tags, tags_was: tags == nil ? nil : tagsWas, project: project))
     }
 
     // MARK: deleting

@@ -1,7 +1,7 @@
 /// The newest version of an artifact its screen has shown: what 完了 and deleting all of it are up to (the server refuses
 /// them once a newer came). Made only of what is on a screen, a list's row or a page (ViewState.upTo): not of the
 /// artifact read meanwhile, whose version may be one no screen has shown
-struct Seen: Equatable {
+struct Seen: Hashable {
     let version: Int
     fileprivate init(_ v: Int) { version = v }
 

@@ -91,7 +91,7 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 - `GET /api/artifacts`（`?q=`、`tag=`、`project=`、`device=`）: 呼び出し元から見えるすべての成果物を、新しい順に一覧の行で返します。行は `id`、`title`、`description`、`tags`、`project`、`device`、`bot`、`entry`、`version`、`updated`、`image`、`open_comments`、`related`（その成果物がつないでいる id）、`done`、`unread` です。ほかに `files_url`、`version`（ArtiTail のバージョン）、`colors`（一覧の種類のアイコンに持ち主が選んだ色。種類ごと）を返します。`limit=`（200 まで）を付けると、新しい順に 1 ページ分を返します。返すのは完了していない行です（`status=done` で完了した行。検索 `q=` はどちらも見つけます）。ほかに `next`（次のページは `after=` に渡します）、`total`、`facets`（プロジェクト、端末、タグとその件数、完了していない数と完了の数）、`hits`（テキスト検索でファイルの中に見つかった語）を返します。版、ファイル、コメントは `GET /api/artifacts/{id}` で取れます。
 - `GET /api/artifacts/{id}/comments/{cid}/images/{n}`: コメントの画像（`n` は 1 から）を JPEG で返します。
 - `GET /api/artifacts/{id}`: `artifact`（すべての情報。各版のファイルと、すべてのコメントを含みます）、`view_url`、`entry_url`、`related`、`unread` を返します。ここでの `related` は `{id, title}` の並びで、どちら向きにつながった成果物のうち呼び出し元から見えるものを、新しい順に並べます。
-- `PATCH /api/artifacts/{id}`: JSON のオブジェクトを送ると、`update_artifact` と同じように編集します（`title`、`description`、`tags`、`project`、`related`。知らないキーは 400）。結果は `GET /api/artifacts/{id}` と同じです。
+- `PATCH /api/artifacts/{id}`: JSON のオブジェクトを送ると、`update_artifact` と同じように編集します（`title`、`description`、`tags`、`project`、`related`。知らないキーは 400）。`tags` と一緒に `tags_was`（画面に出ていたタグ）を送ると、そこから `tags` で足したものと外したものだけを、今のタグに当てます。その間にほかで足されたタグは残ります。結果は `GET /api/artifacts/{id}` と同じです。
 - `GET /api/artifacts/{id}/diff?v=<版>`: その版で、履歴の 1 つ前の版から変わったファイルです。`from`、`to`、`files` を返します。
 - `GET /api/search?q=<言葉>`: 最新の版のテキストのファイルに言葉がある成果物です。`hits`（id ごとに、見つかった `file` とその前後の `text`）と `partial` を返します。中身は `in_files` を付けた `list_artifacts` と同じです。
 - `GET /api/artifacts/{id}/thumb?v=<版>`: その版について一覧が見せるもの（先頭の画像、動画、HTML のページ）の、176 px 四方の JPEG です。`v` は必須です。ないときは 404 です。
@@ -116,6 +116,7 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 - `GET /api/agents/waiting`: `waiting`（いまエージェントが待っている）、`recent`（30 分以内に待っていた。コメントに対応してから、また待つかもしれません）、`stopped`（持ち主が待つのをやめさせた指示が効いている）を返します。
 - `POST /api/agents/stop`（ページかアプリから）: 待っているエージェントと、あとで `start` を付けずにまた呼んだエージェントに、待つのをやめさせます。アプリの設定とページのコメントから送ります。結果は 204 です。
 - `POST /api/artifacts/{id}/comments`（ページかアプリから）: `{"version": 3, "text": "…", "images": ["<base64 の JPEG>"]}` を送ると、コメントを追加します。`images` は省けます。4 枚まで、1 枚 1.5 MB、一辺 4096 ピクセルまでです。画像があれば `text` は空でもかまいません。`id` も省けます。クライアントが決めるコメントの id で、`0-9a-f` の 8 文字です。同じコメント（`version`、`text`、`at`、`node` か `edge`、`images`）でもう一度送ると、同じ結果を返し、何も足しません。中身が違えば 409 です。`0-9a-f` の 8 文字でなければ 400 です。
+- `PATCH /api/artifacts/{id}/comments/{cid}`（ページかアプリから）: `{"done": true}` を送ると、コメントを手で対応済みにします（`false` で未対応に戻します）。`done_in`（そのときの最新の版）の隣に `by_hand` が付き、その版を削除しても、上書きして保存しても、対応済みのままです。版がすでに対応済みにしたコメントは、そのままです。
 - `GET /api/events`: サーバー送信イベントの流れです。開いたときと、だれかが版を公開するたびに、`data:` の行を 1 つ送ります。何が変わったかは書かないので、いつもどおり読み直します。15 秒ごとにコメント行を送り、5 分で終わります（また開きます）。同時に開けるのは 32 本までで、それを超えると 503 です。ページは表示されている間、アプリは開いている間これを読みます。
 - `GET /api/artifacts/{id}/delivery`: 直近の送信の状況です（下記）。
 - `GET /api/trash`: `trash` に、削除した成果物を新しく削除した順に返します。それぞれ `key`、`id`、`title`、`version`、`deleted`、`until`（完全に消える日時）、`size`（バイト）です。
@@ -130,6 +131,8 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 ### 公開リンク
 
 [公開リンク](sharing.md)の API です。共有のオンとオフ（`POST /api/share`）とリンクの作成（`POST /api/artifacts/{id}/shares`）は、持ち主だけがページかアプリから行います。
+
+リンクの作成には `{"version": 3, "days": 7, "note": "…"}` を送ります（`version` が 0 なら今の最新。`days` は 0、1、7、30 で、0 は無期限）。同じ `Idempotency-Key` と同じ中身でもう一度送ると、前に作ったリンクが取り消しも期限切れもしていなければ、それを返し、新しくは作りません。
 
 - `GET /api/share`: 共有用ノードの状態です。`on`、`state`（`off`、`starting`、`login`、`approve`、`on`、`error`、`unreadable`）、`url`、`error` を返します。ボット以外の tailnet のだれでも読めます。共有用ノードのログイン用のリンク `auth_url` は、持ち主にだけ返します。
 - `GET /api/shares`（持ち主だけ。`?id=<成果物の id>` で 1 つの成果物のリンクだけ）: `shares`（新しい順）と `status`（`GET /api/share` と同じ）を返します。それぞれのリンクは `token`、`id`、`version`、`created`、`expires`（ないときは無期限）、`created_by`、`note`、`page_title`、`url`（共有がオフの間はありません）、`title`（成果物の今のタイトル）、`expired`、`gone`（成果物か版が削除された）です。

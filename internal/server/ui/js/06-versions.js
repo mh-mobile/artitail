@@ -37,15 +37,17 @@ $("#rm-go").addEventListener("click", async () => {
     load();
     return;
   }
-  if (!r?.ok) {
+  const gone = r?.status === 404; // there no more: deleted before, its answer lost, or elsewhere
+  if (!r?.ok && !gone) {
     $("#rm-err").textContent = t("削除できませんでした：") + (r ? (await r.text()).trim() || r.status : t("接続できません"));
     $("#rm-go").disabled = false;
     return;
   }
   $("#rm").close();
-  const m = one && (await r.json()).artifact;
+  const m = one && !gone && (await r.json()).artifact;
   location.hash = one ? rt.id : ""; // after one version: the latest that is left
   if (m) put(m);
+  else if (one) fetchOne(rt.id);
   else { all = all.filter(x => x.id !== rt.id); apply(); }
   load();
 });

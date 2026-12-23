@@ -8,7 +8,7 @@ const $ = s => els[s] ||= node();
 const win = {}; let ids = 0;
 const ctx = vm.createContext({ console, $, el: node, t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), addEventListener: (k, f) => { win[k] = f; },
   onEsc: (d, f) => { win.esc = f; }, bdNewID: () => 'key' + ++ids, confirm: () => true,
-  FormData: class { parts = []; append(...p) { this.parts.push(p); } }, location: { hash: '' }, proj: '', facets: null, canPut: false, bdCanPut: () => ctx.canPut, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
+  FormData: class { parts = []; append(...p) { this.parts.push(p); } }, location: { hash: '' }, proj: '', facets: null, viewNow: a => ({ upTo: a.version }), canPut: false, bdCanPut: () => ctx.canPut, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
 const kind = fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const kind = .*$/m)[0];
 vm.runInContext(kind + ';var cur = null; function parseHash() { return { id: location.hash.slice(1).split("/")[0] }; }', ctx);
 const upListeners = {}, upEl = node();
@@ -95,6 +95,25 @@ els['#up-title'].value = 'Another'; const [k2] = go(); assert.notEqual(k2, k1, '
 Object.assign(xhrs.at(-1), { status: 413, responseText: 'too large' }); xhrs.at(-1).onload(); assert.notEqual(go()[0], k2, 'refused: another'); xhrs.at(-1).onerror();
 ctx.canPut = true; ask(board, '#b'); els['#up-put'].checked = true; xhrs.length = 0; ctx.send(); const putKey = xhrs[0]['Idempotency-Key']; xhrs[0].onerror();
 ctx.canPut = false; ctx.send(); assert.equal(xhrs.at(-1)['Idempotency-Key'], putKey, 'a put sent again as it was, though the board moved on (it may be what moved it)');
+// A new version goes with the latest its screen was up to as the dialog (or the menu) opened; a newer one come since
+// (409): told of it, and the next 追加 goes after that one, as another request
+let latest = null; ctx.fetch = async () => ({ ok: true, json: async () => ({ artifact: { version: latest } }) }); ctx.encodeURIComponent = encodeURIComponent;
+const baseOf = () => sent.parts.find(p => p[0] === 'base_version')?.[1];
+const newerCame = (async () => {
+  ctx.viewNow = () => ({ upTo: 2 }); ask({ ...board, version: 3 }, '#b'); ctx.viewNow = a => ({ upTo: a.version });
+  const [k] = go(); assert.equal(baseOf(), '2', 'what the screen was up to');
+  latest = 5; const x = xhrs.at(-1); Object.assign(x, { status: 409, responseText: 'stale' }); x.onload();
+  assert.match(els['#up-err'].textContent, /追加していません/); assert.equal(fetched, 'b'); await new Promise(r => setImmediate(r));
+  const [k2] = go(); assert.equal(baseOf(), '5', 'then the one there now'); assert.notEqual(k2, k); xhrs.at(-1).onerror();
+  assert.deepEqual([go()[0], baseOf()], [k2, '5'], 'no answer: the same'); xhrs.at(-1).onerror();
+  // From a menu: as it was at the tap, though the page went on under the file chooser; one added from it (a text kept
+  // for after it), after that one. A drop: as it is
+  const menu = a => vm.runInContext('addMenu', ctx)(a), from = v => { ctx.ask([{ file: {}, name: 'a.pdf' }], '', v); els['#up-new'].checked = false; ctx.send(); return baseOf(); };
+  const of3 = { ...board, version: 3 }, on4 = { ...board, version: 4 }; ctx.location.hash = '#b'; ctx.put = ctx.follow = ctx.load = () => {}; els['#up'].close = () => {};
+  ctx.cur = of3; menu(null); ctx.cur = on4; assert.equal(from(null), '3', 'the list\'s +'); xhrs.at(-1).onerror(); assert.equal(from(undefined), '4', 'a drop'); xhrs.at(-1).onerror();
+  ctx.cur = of3; menu(of3); ctx.cur = on4; const it = vm.runInContext('addFor', ctx); assert.equal(from(it), '3', 'the viewer\'s');
+  Object.assign(xhrs.at(-1), { status: 200, responseText: '{"artifact":{"id":"b","version":9},"version":7}' }); xhrs.at(-1).onload(); assert.equal(from(it), '7', 'after its own'); xhrs.at(-1).onerror();
+});
 // Under way, it is stopped only if the owner says so: やめる, Esc, the page closed
 let leaving = false; ctx.confirm = () => leaving; els['#up'].close = () => { closed = true; };
 closed = false; win.esc(); assert.equal(closed, false, 'asked, and kept on');
@@ -125,6 +144,7 @@ for (const [status, want, keep] of [[0, 1], [200, 0], [200, 1, true]]) { // keep
   Object.assign(ctx, { File, Uint8Array, DataView, TextDecoder, RangeError });
   const bare = vm.runInContext('withoutPlace', ctx), of = async b => Buffer.from(await (await bare(new File([b], 'a.heic', { type: 'image/heic' }))).arrayBuffer());
   const gps = photo(1), other = photo(32), want = Buffer.from(gps); want.fill(0, 30, 44);
+  await newerCame();
   assert.deepEqual(await of(gps), want, 'its place blanked'); assert.deepEqual(await of(other), other, 'not a place: as it is');
 })().catch(e => { console.error(e); process.exit(1); });
 // A sound's script: found among its files, its lines split by who says them (as the app's, ArtiTailTests scripts())

@@ -294,6 +294,9 @@ func newSite(t *testing.T) *site {
 	a, _, _ := newTestApp(t)
 	a.Owner = theOwner
 	a.Settings = &store.SettingsFile{Path: filepath.Join(t.TempDir(), "settings.json")}
+	a.Shares, _ = LoadShares(filepath.Join(t.TempDir(), "shares.json"))
+	a.Store.Deleted = a.Shares.Forget
+	a.Share = &ShareNode{st: ShareStatus{On: true, State: "on", URL: shareBase}}
 	a.Ask = &asker{} // its status says who the owner is: comments, 完了, the events
 	app, files := httptest.NewUnstartedServer(nil), httptest.NewUnstartedServer(nil)
 	s := &site{App: a, url: "http://" + app.Listener.Addr().String()}
@@ -725,6 +728,99 @@ func TestPageInBrowser(t *testing.T) {
 		p.waitFor(`!$("#cm-q").value && document.querySelectorAll("#cm-log .cmt").length === 1`)
 		if got, _ := s.Store.Get(m.ID); len(got.Comments) != 1 || got.Comments[0].Images != 1 {
 			t.Errorf("comments: %+v", got.Comments)
+		}
+	})
+
+	// A link made, or a part deleted, its answer lost, then asked for again: one link; and what is gone isn't an error
+	t.Run("LinkAndDeletesAnswerLost", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "page"}, map[string]string{"index.html": "<p>1</p>"})
+		pub(t, s.curl, map[string]string{"id": m.ID}, map[string]string{"index.html": "<p>2</p>"})
+		c, _ := s.Store.AddComment(m.ID, "", 2, store.Spot{}, "one", "me")
+		at := "/api/artifacts/" + m.ID
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(`cur?.version === 2 && aiSt?.owner`)
+		twice := func(what, click, failed, done string) {
+			t.Helper()
+			before := s.losing(what)
+			p.eval(click)
+			p.waitFor(failed)
+			if s.losing("") == before {
+				t.Fatalf("%s: no answer was lost", what)
+			}
+			p.eval(click)
+			p.waitFor(done)
+		}
+		p.eval(`$("#share").click()`)
+		p.waitFor(`$("#shm").open`)
+		p.eval(`$("#shm-link").click()`)
+		p.waitFor(`$("#sh").open && !$("#sh-make").disabled`)
+		twice("POST "+at+"/shares", `$("#sh-make").click()`, `$("#sh-err").textContent && !$("#sh-make").disabled`, `!$("#sh-err").textContent && !$("#sh-make").disabled`)
+		links := s.Shares.List(m.ID)
+		if len(links) != 1 {
+			t.Fatalf("%d links", len(links))
+		}
+		p.eval(`$("#sh-make").click()`) // answered: another now is another
+		p.waitFor(`document.querySelectorAll("#sh-list li").length === 2`)
+		s.losing("POST " + at + "/shares")
+		p.eval(`$("#sh-make").click()`)
+		p.waitFor(`$("#sh-err").textContent && !$("#sh-make").disabled && document.querySelectorAll("#sh-list li").length === 3`)
+		s.losing("")
+		once := func(answer string) string { // the next request is answered so, not by the server
+			return `window.asked = fetch; window.fetch = () => (window.fetch = asked, ` + answer + `); `
+		}
+		p.eval(once(`Promise.resolve(new Response("not ready", { status: 409 }))`) + `$("#sh-err").textContent = ""; $("#sh-make").click()`) // refused: tells nothing of the one before
+		p.waitFor(`$("#sh-err").textContent.includes("not ready") && !$("#sh-make").disabled`)
+		p.eval(`$("#sh").close(); $("#share").click(); ` + once(`Promise.reject(new Error("offline"))`) + `$("#shm-link").click()`) // opened again, its list not read
+		p.waitFor(`$("#sh").open && $("#sh-err").textContent`)
+		p.eval(`$("#sh-make").disabled = false; $("#sh-make").click()`)
+		p.waitFor(`!$("#sh-err").textContent && document.querySelectorAll("#sh-list li").length === 3`)
+		s.losing("POST " + at + "/shares")
+		p.eval(`$("#sh-make").click()`)
+		p.waitFor(`$("#sh-err").textContent && !$("#sh-make").disabled && document.querySelectorAll("#sh-list li").length === 4`)
+		s.losing("")
+		p.eval(`$("#sh").close(); $("#share").click(); $("#shm-link").click()`) // opened again, with what was made in its list: another
+		p.waitFor(`$("#sh").open && document.querySelectorAll("#sh-list li").length === 4`)
+		p.eval(`$("#sh-make").click()`)
+		p.waitFor(`document.querySelectorAll("#sh-list li").length === 5`)
+		p.eval(`window.revoke = [...document.querySelectorAll("#sh-list button")].at(-1)`) // its row, kept: a list read meanwhile has none
+		twice("DELETE /api/shares/"+links[0].Token, `revoke.click()`, `$("#sh-err").textContent`, `!$("#sh-err").textContent && document.querySelectorAll("#sh-list li").length === 4`)
+		p.eval(`$("#sh").close()`)
+
+		p.eval(`$("#cmt").click()`)
+		p.waitFor(`document.querySelectorAll("#cm-log .cmt").length === 1`)
+		gone := `cmAct({ id: "` + c.Comments[0].ID + `" }, "DELETE")`
+		twice("DELETE "+at+"/comments/"+c.Comments[0].ID, gone, `$("#ai-st").textContent && !cmBusy.size`, `!$("#ai-st").textContent && !cmBusy.size && !cur.comments?.length`)
+		p.eval(`$("#ai").close()`)
+
+		rm := `$("#rm-go").click()`
+		p.eval(`$("#del").click()`)
+		twice("DELETE "+at+"/versions/2", rm, `$("#rm-err").textContent && !$("#rm-go").disabled`, `!$("#rm").open && cur?.version === 1`)
+		p.eval(`$("#del").click()`)
+		twice("DELETE "+at, rm, `$("#rm-err").textContent && !$("#rm-go").disabled`, `!$("#rm").open && !all.length`)
+
+		p.eval(`$("#gear").click()`)
+		p.eval(`$("#trash").open = true; trashRead()`)
+		p.waitFor(`document.querySelectorAll("#trash-list button.danger").length === 1`)
+		tr, _ := s.Store.Trash()
+		p.eval(`window.drop = document.querySelector("#trash-list button.danger")`)
+		twice("DELETE /api/trash/"+tr[0].Key, `window.over = false; drop.onclick().then(() => { over = true })`, `over && $("#trash-err").textContent`, `over && !$("#trash-err").textContent && !document.querySelectorAll("#trash-list li").length`)
+	})
+
+	// Tags edited as an agent added one meanwhile: it stays
+	t.Run("TagsEditedMeanwhile", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "page", "tags": "a,b"}, map[string]string{"index.html": "<p>1</p>"})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(`cur`)
+		p.eval(`$("#edit").click()`)
+		p.waitFor(`$("#ed").open`)
+		tags := []string{"a", "b", "bot"}
+		s.Store.Edit(m.ID, store.Device{}, nil, nil, &tags, nil, nil)
+		p.eval(`edTags.set(["b", "c"]); $("#ed-go").click()`)
+		p.waitFor(`!$("#ed").open`)
+		if got, _ := s.Store.Get(m.ID); strings.Join(got.Tags, ",") != "b,bot,c" {
+			t.Errorf("tags %q", got.Tags)
 		}
 	})
 

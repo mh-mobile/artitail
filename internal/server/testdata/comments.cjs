@@ -176,6 +176,9 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  type('#cm-q','短く');assert.equal($('#ai-long').hidden,true);
  const page=fs.readFileSync('ui/index.html','utf8');for(const [q,n] of [['ai-q',2000],['cm-q',1000]]){const tag=page.match(new RegExp('<textarea id="'+q+'"[^>]*>'))[0];assert.ok(tag.includes('data-max="'+n+'"')&&!tag.includes('maxlength'),q);}
  ctx.localStorage=null;type('#cm-q','x');assert.equal(evalJS('drafted("k","#cm-q")'),'x','a browser that keeps nothing: till the page goes');
+ // Done by a version: which, and what it changed; marked done by the owner: only that
+ ctx.cur={id:'h',version:2,versions:[{version:1},{version:2,change_note:'bigger'}],comments:[{id:'v',version:1,text:'v',created:'2',done_in:2},{id:'h',version:1,text:'h',created:'1',done_in:2,by_hand:true}]};evalJS('renderCm()');
+ {const [v,h]=$('#cm-log').children.map(flat);assert.match(v,/v2 で対応.*bigger/);assert.match(h,/対応済み/);assert.doesNotMatch(h,/v2 で対応|bigger/);}
  process.exitCode=0;
  console.log('Comment UI: sent-comment labels, stale responses, literal version notes and artifact switching passed.');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -374,15 +374,18 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 		http.ServeFile(w, r, p)
 	})
 	mux.HandleFunc("POST /api/artifacts", a.upload)
-	// JSON {title?, description?, tags?}: an absent field is kept. A cross-site page can't send this
+	// JSON {title?, description?, tags?, tags_was?}: an absent field is kept. tags_was: the tags as they were shown (Edit). A cross-site page can't send this
 	// (PATCH with JSON needs CORS), and csrfGuard refuses other origins anyway.
 	mux.HandleFunc("PATCH /api/artifacts/{id}", func(w http.ResponseWriter, r *http.Request) {
-		var in EditIn
+		var in struct {
+			EditIn
+			TagsWas []string `json:"tags_was"`
+		}
 		if !decodeBody(w, r, &in) {
 			return
 		}
 		node, bot := a.device(r)
-		m, err := a.Store.Edit(r.PathValue("id"), store.Device{Node: node, Bot: bot}, in.Title, in.Description, in.Tags, in.Project, in.Related)
+		m, err := a.Store.Edit(r.PathValue("id"), store.Device{Node: node, Bot: bot}, in.Title, in.Description, in.Tags, in.Project, in.Related, in.TagsWas...)
 		if err != nil {
 			a.httpErr(w, r, err)
 			return

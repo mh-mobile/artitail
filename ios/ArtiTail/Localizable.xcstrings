@@ -499,7 +499,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Addressed"
+            "value": "Done"
           }
         }
       }
@@ -3718,6 +3718,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "It was all sent: it may be added even if you close this."
+          }
+        }
+      }
+    },
+    "最新の版が変わったので、追加していません。もう一度「追加」を押すと、最新の版の次に追加します。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not added: the latest version has changed. Press Add again to add it after the latest."
           }
         }
       }

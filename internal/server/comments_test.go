@@ -402,6 +402,63 @@ func TestCommentClientID(t *testing.T) {
 	}
 }
 
+// Marked done by the owner, not by a version: it stays done when the version it was marked at is deleted or saved
+// over, no version says it addressed it, and an agent told to address it is told the owner did
+func TestCommentDoneByHand(t *testing.T) {
+	a, app := commentApp(t)
+	m := publish(t, app, "", map[string]string{"a.html": "1"})
+	publish(t, app, m.ID, map[string]string{"a.html": "2"})
+	c, _ := a.Store.AddComment(m.ID, "", 1, store.Spot{}, "by hand", "local")
+	c, _ = a.Store.AddComment(m.ID, "", 1, store.Spot{}, "by v3", "local")
+	hand, agent := c.Comments[0].ID, c.Comments[1].ID
+	mark := func(id, done string) {
+		t.Helper()
+		if rec := do(app, "PATCH", "/api/artifacts/"+m.ID+"/comments/"+id, `{"done":`+done+`}`, page...); rec.Code != 200 {
+			t.Fatal(rec.Body)
+		}
+	}
+	is := func(when string, i, in int, hand bool) {
+		t.Helper()
+		if c := comments(t, a, m.ID)[i]; c.DoneIn != in || c.ByHand != hand {
+			t.Errorf("%s: done in v%d, by hand %v", when, c.DoneIn, c.ByHand)
+		}
+	}
+	mark(hand, "true")
+	is("marked", 0, 2, true)
+	b, ct := multipartBody(t, map[string]string{"id": m.ID, "resolves": hand + "," + agent}, map[string]string{"a.html": "3"})
+	rec := post(app, b, ct)
+	var out struct {
+		Resolved []string
+		Why      map[string]string `json:"not_resolved_why"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	if len(out.Resolved) != 1 || out.Resolved[0] != agent {
+		t.Errorf("addressed by v3: %s", rec.Body)
+	}
+	if got, _ := a.Store.Get(m.ID); true {
+		if done, not := store.Resolved(got, []string{hand}, 2); len(done) != 0 || !strings.Contains(notResolvedWhy(got, not, true)[hand], "owner") {
+			t.Errorf("said of v2: %v %v", done, notResolvedWhy(got, not, true))
+		}
+	}
+	mark(agent, "true") // done already, by v3: still v3's
+	is("v3's, marked", 1, 3, false)
+	a.Store.DeleteVersion(m.ID, 2)
+	is("v2 deleted", 0, 3, true)
+	a.Store.DeleteVersion(m.ID, 3) // the latest: v1 is left
+	is("v3 deleted", 0, 1, true)
+	is("v3 deleted, what it addressed", 1, 0, false)
+	mark(hand, "false")
+	is("opened again", 0, 0, false)
+	// Saved over: what the versions after it addressed opens; not what the owner marked meanwhile
+	publish(t, app, m.ID, map[string]string{"a.html": "4"})
+	mark(hand, "true")
+	b, ct = multipartBody(t, map[string]string{"id": m.ID, "base_version": "4", "over": "1"}, map[string]string{"a.html": "5"})
+	if rec := post(app, b, ct, "Sec-Fetch-Site", "same-origin"); rec.Code != 200 {
+		t.Fatal(rec.Body)
+	}
+	is("saved over", 0, 4, true)
+}
+
 // The owner's board saved over others' versions (over: the version it was made from) opens again, in the same
 // write, the comments those versions addressed, not those done before it; v0.106's reopening one by one after it
 // stays harmless. over is the owner's page's or app's, and needs base_version past it.

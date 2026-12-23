@@ -143,6 +143,47 @@ func TestShareLinks(t *testing.T) {
 	}
 }
 
+// A link asked for again as its answer was lost (its Idempotency-Key) is the one made; asked for with another key,
+// otherwise, or once that one was revoked, another. The key isn't sent.
+func TestShareMadeOnce(t *testing.T) {
+	a, app, _ := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"a.md": "# hi"})
+	ask := func(key, body string) string {
+		t.Helper()
+		rec := do(app, "POST", "/api/artifacts/"+m.ID+"/shares", body, append([]string{"Idempotency-Key", key}, page...)...)
+		var o shareOut
+		if json.Unmarshal(rec.Body.Bytes(), &o); rec.Code != 200 || o.Key != "" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		return o.Token
+	}
+	const body = `{"version":0,"days":7,"note":"n"}`
+	one := ask("k1", body)
+	publish(t, app, m.ID, map[string]string{"a.md": "# v2"}) // the latest asked for, another by now: still the one made
+	if ask("k1", body) != one {
+		t.Error("sent again: another link")
+	}
+	if ask("k2", body) == one || ask("k1", `{"version":0,"days":1,"note":"n"}`) == one || len(a.Shares.List(m.ID)) != 3 {
+		t.Errorf("asked for otherwise: %d links", len(a.Shares.List(m.ID)))
+	}
+	if rec := do(app, "GET", "/api/shares", ""); strings.Contains(rec.Body.String(), `"key"`) {
+		t.Errorf("the key is sent: %s", rec.Body)
+	}
+	a.Shares.Remove(one)
+	two := ask("k1", body)
+	if two == one {
+		t.Error("a revoked link given")
+	}
+	for i, x := range a.Shares.list {
+		if x.Token == two {
+			a.Shares.list[i].Expires = time.Now().Add(-time.Hour)
+		}
+	}
+	if ask("k1", body) == two {
+		t.Error("an expired link given")
+	}
+}
+
 func TestShareRefuses(t *testing.T) {
 	a, app, sh := newShareApp(t)
 	m := publish(t, app, "", map[string]string{"a.md": "# hi"})

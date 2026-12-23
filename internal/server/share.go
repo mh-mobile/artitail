@@ -2,9 +2,11 @@ package server
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
@@ -32,6 +34,9 @@ type Share struct {
 	// PageTitle: the artifact's title as the link was made, which its page shows: a title edited later (for the
 	// tailnet) doesn't reach those holding the link. Links from before it show the entry's name instead.
 	PageTitle string `json:"page_title,omitempty"`
+	// Key: of the request that made it (its Idempotency-Key, and what it asked for): sent again, its answer lost, it
+	// gets this link, not another. Kept in the file only
+	Key string `json:"key,omitempty"`
 }
 
 func (s Share) Expired() bool { return !s.Expires.IsZero() && time.Now().After(s.Expires) }
@@ -76,12 +81,16 @@ func LoadShares(file string) (*Shares, error) {
 	return s, nil
 }
 
+// Add makes a link; one the same request made (Key), still there, is its answer.
 func (s *Shares) Add(sh Share) (Share, error) {
 	b := make([]byte, 16)
 	rand.Read(b)
 	sh.Token = base64.RawURLEncoding.EncodeToString(b)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if i := slices.IndexFunc(s.list, func(x Share) bool { return sh.Key != "" && x.Key == sh.Key && !x.Expired() }); i >= 0 {
+		return s.list[i], nil
+	}
 	if err := s.save(append(slices.Clip(s.list), sh)); err != nil {
 		return Share{}, err
 	}
@@ -201,7 +210,7 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]any{"shares": out, "status": a.shareStatus(r)})
 	}))
-	// JSON {version (0: latest, pinned now), days (0: never, 1, 7, 30), note?}
+	// JSON {version (0: latest, pinned now), days (0: never, 1, 7, 30), note?}. Idempotency-Key: once, though sent again
 	mux.HandleFunc("POST /api/artifacts/{id}/shares", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Version int    `json:"version"`
@@ -234,6 +243,9 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		}
 		now := time.Now()
 		sh := Share{ID: m.ID, Version: v.Version, Created: now, CreatedBy: a.whoami(r), Note: cleanNote(in.Note), PageTitle: m.Title}
+		if k := r.Header.Get("Idempotency-Key"); k != "" {
+			sh.Key = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q %q %d %d %q", k, sh.ID, in.Version, in.Days, sh.Note)))
+		}
 		if in.Days > 0 {
 			sh.Expires = now.AddDate(0, 0, in.Days)
 		}
@@ -294,6 +306,7 @@ type shareOut struct {
 }
 
 func (a *App) describeShare(sh Share) shareOut {
+	sh.Key = ""
 	o := shareOut{Share: sh, Expired: sh.Expired(), Gone: true}
 	if m, err := a.Store.Get(sh.ID); err == nil {
 		_, ok := m.At(sh.Version)

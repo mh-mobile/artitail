@@ -116,7 +116,7 @@ async function trashRead() {
           load();
         }),
         b(t("完全に削除"), t("「{0}」を完全に削除", o.title), "danger", async () => {
-          if (confirm(t("「{0}」を完全に削除しますか？ 元に戻せません。", o.title))) await say(await trashDrop(o.key));
+          if (confirm(t("「{0}」を完全に削除しますか？ 元に戻せません。", o.title))) { const r = await trashDrop(o.key); if (r?.status !== 404) await say(r); } // 404: gone already, as asked
         })));
   }));
 }

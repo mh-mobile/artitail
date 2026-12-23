@@ -64,6 +64,20 @@ func TestEdit(t *testing.T) {
 	if m.Title != "New" || m.Description != "d" || strings.Join(m.Tags, ",") != "x,y" || m.Version != 1 || !m.Updated.Equal(before.Updated) {
 		t.Fatalf("after edit: %+v", m)
 	}
+	// With the tags as they were shown (tags_was): what was added and taken off, done to those there now
+	for _, c := range []struct{ now, was, tags, want string }{
+		{`["x","y","bot"]`, `["x","y"]`, `["y","z"]`, "y,bot,z"}, // another added meanwhile stays
+		{`["x"]`, `["x","y"]`, `["x","y","z"]`, "x,z"},           // and one taken off isn't put back
+		{`["bot"]`, `[]`, `["z"]`, "bot,z"},                      // shown with none
+		{`["x","bot"]`, `["x"]`, `[]`, "bot"},
+		{`["x","y"]`, `["x","y"]`, `["y","x"]`, "y,x"}, // nothing changed meanwhile: in the order sent
+	} {
+		patch(id, `{"tags":`+c.now+`}`)
+		rec := patch(id, `{"tags":`+c.tags+`,"tags_was":`+c.was+`}`)
+		if m, _ = a.Store.Get(id); rec.Code != 200 || strings.Join(m.Tags, ",") != c.want {
+			t.Errorf("%+v: %d %q", c, rec.Code, m.Tags)
+		}
+	}
 	// Empty clears description and tags; an empty title is refused and changes nothing
 	patch(id, `{"description":"","tags":[]}`)
 	if m, _ = a.Store.Get(id); m.Description != "" || len(m.Tags) != 0 || m.Title != "New" {

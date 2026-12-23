@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct VersionTarget: Hashable {
     let id: String
     let title: String
+    let latest: Seen // what its page was up to: a version come after it is told of first
 }
 
 /// The files picked, before they're sent: a sheet asks what they become
@@ -57,6 +58,8 @@ private struct AddFlow: ViewModifier {
 
     @State private var photos: [PhotosPickerItem] = []
     @State private var adding: Adding?
+    @State private var target: VersionTarget? // versionOf as 新しい版 was tapped: the page goes on under the picker
+    @State private var again = false // the paste sheet back by itself: no tap
     @State private var error: String?
     @State private var added: Artifact? // another artifact, opened once its sheet is gone: this page goes then
     @State private var backToPaste = false // what came of the paste sheet (次へ, an image pasted over it) done with: back to its text (library.pasted)
@@ -89,6 +92,10 @@ private struct AddFlow: ViewModifier {
                 }
             }
             .onChange(of: source) { _, s in
+                if s != nil {
+                    if !again || target == nil { target = versionOf }
+                    again = false
+                }
                 if s == .board {
                     source = nil
                     Task { await take(title: String(localized: "新しいボード")) { [try Picked.text(#"{"edges":[],"nodes":[]}"# + "\n", name: "board.canvas")] } }
@@ -98,7 +105,8 @@ private struct AddFlow: ViewModifier {
                 }
             }
             .sheet(item: $adding, onDismiss: dismissed) { a in
-                UploadSheet(files: a.files, title: a.title, versionOf: versionOf, project: project ?? "", left: a.left) { made in
+                UploadSheet(files: a.files, title: a.title, versionOf: target ?? versionOf, project: project ?? "", left: a.left) { made in
+                    target = nil // another added after it: after this one
                     if a.ofText { library.pasted = "" }
                     if versionOf.map({ $0.id == made.id }) ?? true { onAdded(made) } else { added = made } // another's page: once this sheet is gone
                 }
@@ -120,7 +128,7 @@ private struct AddFlow: ViewModifier {
     private func back() {
         guard backToPaste else { return }
         backToPaste = false
-        if !library.pasted.isEmpty { source = .paste }
+        if !library.pasted.isEmpty { (again, source) = (true, .paste) }
     }
 
     /// The upload sheet gone: back to the paste sheet; or, an artifact's page that added another, that one opened,
@@ -326,6 +334,7 @@ private struct UploadSheet: View {
     let versionOf: VersionTarget?
     let onAdded: (Artifact) -> Void
     @State private var asVersion: Bool
+    @State private var base: Int? // as it opened (the page goes on under it); told of a newer one, that
     @State private var title: String
     @State private var tags = ""
     @State private var project: String
@@ -345,6 +354,7 @@ private struct UploadSheet: View {
         given = (title, project)
         _error = State(initialValue: left) // what of those picked couldn't be read
         _asVersion = State(initialValue: versionOf != nil)
+        _base = State(initialValue: versionOf?.latest.version)
         _title = State(initialValue: title)
         _project = State(initialValue: project)
     }
@@ -418,7 +428,7 @@ private struct UploadSheet: View {
 
     private func send() {
         let target: UploadTarget = asVersion && versionOf != nil
-            ? .version(of: versionOf!.id)
+            ? .version(of: versionOf!.id, base: base)
             : .new(title: title.trimmingCharacters(in: .whitespaces), tags: tags.split { $0 == "," || $0 == "、" }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
                    project: project.trimmingCharacters(in: .whitespaces))
         error = nil
@@ -437,6 +447,11 @@ private struct UploadSheet: View {
                 refused.insert(e.file)
                 progress = nil
                 self.error = e.localizedDescription
+            } catch let e as APIError where e.status == 409 && asVersion { // another version came: told of it, the next goes after that one
+                await library.open(versionOf!.id)
+                base = library.details[versionOf!.id]?.version ?? base
+                progress = nil
+                self.error = String(localized: "最新の版が変わったので、追加していません。もう一度「追加」を押すと、最新の版の次に追加します。")
             } catch {
                 key.failed(error)
                 progress = nil
@@ -521,7 +536,7 @@ struct EditSheet: View {
             defer { saving = false }
             do {
                 try await library.edit(a.id, title: t == a.title ? nil : t, description: d == (a.description ?? "") ? nil : d,
-                                       tags: tg, project: p == (a.project ?? "") ? nil : p)
+                                       tags: tg, tagsWas: a.tags ?? [], project: p == (a.project ?? "") ? nil : p)
                 dismiss()
             } catch {
                 self.error = Library.say(error)

@@ -315,7 +315,7 @@ import UserNotifications
     func stopAgents() async throws { try await api.stopAgents() }
 
     func deleteComment(_ id: String, comment: String) async throws {
-        try await change(id) { try await api.deleteComment(id, comment: comment) }
+        try await change(id) { try await left(id) { try await api.deleteComment(id, comment: comment) } }
     }
 
     /// Sends the files; the artifact made (or given a version), read into the list. key: as API.upload's
@@ -424,11 +424,11 @@ import UserNotifications
 
     static func commentID() -> String { String(format: "%08x", UInt32.random(in: .min ... .max)) }
 
-    /// The server takes a comment's own id and a board's over (v0.107 on, and a dev build); an older one refuses them.
+    /// The server takes a comment's own id and a board's over (v0.107 on, and a dev build), and since's what it takes; an older one refuses them.
     /// The list read first if it wasn't (the app just opened); unknown (not read): as an older one, or as said
-    private func current(unknown: Bool = false) async -> Bool {
+    private func current(_ since: String = "0.107.0", unknown: Bool = false) async -> Bool {
         if filesURL == nil { await refresh() }
-        return release.map { String($0.trimmingPrefix("v")).compare("0.107.0", options: .numeric) != .orderedAscending } ?? unknown
+        return release.map { String($0.trimmingPrefix("v")).compare(since, options: .numeric) != .orderedAscending } ?? unknown
     }
 
     /// The draft as it is now (a move: many times a second). Written to the phone a second after the last change
@@ -551,7 +551,7 @@ import UserNotifications
     private func reopenDone(_ a: Artifact, _ s: SentBoard) async -> Artifact {
         var a = a
         guard let over = s.over else { return a }
-        for c in a.comments ?? [] where (c.doneIn ?? 0) > max(s.draft.base, s.draft.top ?? 0) && (c.doneIn ?? 0) <= over {
+        for c in a.comments ?? [] where c.byHand != true && (c.doneIn ?? 0) > max(s.draft.base, s.draft.top ?? 0) && (c.doneIn ?? 0) <= over {
             if let b = try? await api.setDone(a.id, comment: c.id, done: false) { a = b }
         }
         return a
@@ -679,18 +679,24 @@ import UserNotifications
         return try await save(review.request.artifact, d, over: review.latestVersion)
     }
 
-    func edit(_ id: String, title: String?, description: String?, tags: [String]?, project: String?) async throws {
-        try await change(id) { try await api.edit(id, title: title, description: description, tags: tags, project: project) }
+    func edit(_ id: String, title: String?, description: String?, tags: [String]?, tagsWas: [String], project: String?) async throws {
+        let merged = tags != nil ? await current("0.107.4") : false // an older server refuses tags_was
+        try await change(id) { try await api.edit(id, title: title, description: description, tags: tags, tagsWas: merged ? tagsWas : nil, project: project) }
         await refresh()
     }
 
     func deleteVersion(_ id: String, _ v: Int) async throws {
-        try await change(id) { try await api.deleteVersion(id, v) }
+        try await change(id) { try await left(id) { try await api.deleteVersion(id, v) } }
         await refresh()
     }
 
+    /// What a delete of a part leaves. The part there no more (404: deleted before, its answer lost, or elsewhere): as it is
+    private func left(_ id: String, _ f: () async throws -> Artifact) async throws -> Artifact {
+        do { return try await f() } catch let e as APIError where e.status == 404 { return try await api.artifact(id).artifact }
+    }
+
     func delete(_ id: String, latest: Seen) async throws {
-        try await api.delete(id, latest: latest.version)
+        do { try await api.delete(id, latest: latest.version) } catch let e as APIError where e.status == 404 {} // gone already: as asked
         turn[id, default: 0] += 1
         details[id] = nil
         rows.removeAll { $0.id == id }

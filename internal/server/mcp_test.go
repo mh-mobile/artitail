@@ -623,7 +623,7 @@ func TestPublishOverMCPChecksDisk(t *testing.T) {
 	defer func(d, m int64) { store.DiskSpare, mcpSpare = d, m }(store.DiskSpare, mcpSpare)
 	a, _, _ := newTestApp(t)
 	cs := mcpClient(t, a)
-	files := map[string]any{"title": "x", "project": "", "files": []map[string]any{{"path": "a.html", "content": "x"}}}
+	files := map[string]any{"title": "x", "project": "", "request_id": "r1", "files": []map[string]any{{"path": "a.html", "content": "x"}}}
 	store.DiskSpare = 1 << 62 // an upload would be refused
 	if free, _ := store.FreeSpace(a.Store.Dir()); free < 2*mcpSpare {
 		t.Skipf("%d MB free", free>>20)
@@ -632,6 +632,10 @@ func TestPublishOverMCPChecksDisk(t *testing.T) {
 		t.Errorf("refused with room for it: %s", text)
 	}
 	mcpSpare = 1 << 62
+	if text, isErr := call(t, cs, "publish_artifact", files); isErr { // made already: its retry writes nothing
+		t.Errorf("a retry: %s", text)
+	}
+	files["request_id"] = "r2"
 	text, isErr := call(t, cs, "publish_artifact", files)
 	if l, _ := a.Store.List("", "", ""); !isErr || text != errDiskFull.Error() || len(l) != 1 {
 		t.Errorf("%v %s, %d published", isErr, text, len(l))

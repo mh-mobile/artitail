@@ -885,7 +885,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	}
 	if id != "" {
 		for i, c := range m.Comments { // Over < BaseVersion, the latest: what the versions saved over addressed
-			if in.Over != 0 && c.DoneIn > in.Over {
+			if in.Over != 0 && c.DoneIn > in.Over && !c.ByHand {
 				m.Comments[i].DoneIn = 0
 			}
 		}
@@ -1320,8 +1320,10 @@ func (s *Store) forget(id string, v int) error {
 
 // Edit changes an artifact's title, description and tags; nil keeps one. Files and versions stay, and so does
 // Updated (the list's order is by new versions, not by edits).
+// tagsWas: the tags as the person saw them (given, may be none): what tags adds to and takes from those is done to the
+// ones there now, which another may have changed meanwhile. Not given: tags replaces them all.
 // d: who edits; checked here, under the lock, on the artifact written (a bot only edits what it made).
-func (s *Store) Edit(id string, d Device, title, description *string, tags *[]string, project *string, related *[]string) (*Meta, error) {
+func (s *Store) Edit(id string, d Device, title, description *string, tags *[]string, project *string, related *[]string, tagsWas ...string) (*Meta, error) {
 	var p string
 	if project != nil {
 		var err error
@@ -1350,7 +1352,12 @@ func (s *Store) Edit(id string, d Device, title, description *string, tags *[]st
 		m.Project = s.projectSpelling(p, id, d)
 	}
 	if tags != nil {
-		m.Tags = cleanTags(*tags)
+		to, was := cleanTags(*tags), cleanTags(tagsWas)
+		if tagsWas != nil && !slices.Equal(m.Tags, was) { // changed meanwhile; else as sent, in its order
+			now := slices.DeleteFunc(slices.Clone(m.Tags), func(t string) bool { return slices.Contains(was, t) && !slices.Contains(to, t) })
+			to = cleanTags(append(now, slices.DeleteFunc(to, func(t string) bool { return slices.Contains(was, t) })...))
+		}
+		m.Tags = to
 	}
 	if related != nil {
 		if m.Related, err = s.related(id, *related, d, Device{m.Creator, m.CreatorBot}); err != nil {

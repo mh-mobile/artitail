@@ -28,7 +28,7 @@ struct ArtifactView: View {
     var body: some View {
         Group {
             if let a = library.details[id], let files = library.filesURL, case let s = shown(a), let ver = a.at(s.version) {
-                dialogs(sheets(bars(content(a, ver, s, files), a, ver, s), a, ver), a)
+                dialogs(sheets(bars(content(a, ver, s, files), a, ver, s), a, ver, s), a)
             } else if let i = library.saved.items.first(where: { $0.artifact == id }), library.detailErrors[id] != nil,
                       let url = library.saved.local(id, i.version) { // away from the Mac: the one saved here
                 if Kind(of: i.entry) == .audio { SoundView(url: url, title: i.title, playhead: playhead).id(i.id) } else {
@@ -106,7 +106,7 @@ struct ArtifactView: View {
             }
     }
 
-    private func sheets(_ page: some View, _ a: Artifact, _ ver: VersionInfo) -> some View {
+    private func sheets(_ page: some View, _ a: Artifact, _ ver: VersionInfo, _ s: (version: Int, why: ViewState.Why)) -> some View {
         page
             .sheet(isPresented: $showComments) {
                 let board = Kind(of: ver.entry) == .board
@@ -118,7 +118,7 @@ struct ArtifactView: View {
             }
             .sheet(isPresented: $editing) { EditSheet(artifact: a) }
             .sheet(isPresented: $diffing) { DiffView(id: a.id, version: ver.version) }
-            .adding($add, versionOf: VersionTarget(id: a.id, title: a.title), project: a.project) { added in
+            .adding($add, versionOf: VersionTarget(id: a.id, title: a.title, latest: view.upTo(s, latest: a.version)), project: a.project) { added in
                 if added.id == a.id { view.pick(added.version, by: .menu, home: home(added), latest: added.version) } else { select(added.id) } // its new version (pinned: a page over a draft's board), or a new one
             }
     }

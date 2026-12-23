@@ -98,6 +98,7 @@ struct Comment: Identifiable, Hashable, Sendable, Codable {
     let by: String
     let created: Date
     var doneIn: Int?
+    var byHand: Bool? // the owner marked it done, not a version that addressed it
     var images: Int? // its pictures: how many
 
     var isOpen: Bool { (doneIn ?? 0) == 0 }

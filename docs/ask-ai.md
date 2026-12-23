@@ -33,4 +33,4 @@ The comments panel shows the last send as Queued or Dispatched, with its time. D
 
 Status refreshes about every five seconds while the panel is visible. Restarting loses the queue and status, but keeps the comments so they can be sent again. Dispatched records last up to 24 hours and are hidden when all their comments are addressed or deleted. An unrelated new version does not clear them.
 
-If a version has a change note, the viewer and its addressed comments show it. Comments can also be marked addressed by hand: read the note as a description of the version, not a guarantee that the agent addressed that comment.
+If a version has a change note, the viewer and the comments it addressed show it. A comment you marked done yourself shows only "Done", with no version and no note, and stays done when a version is deleted. (Comments marked done by hand before v0.107.4 still show the latest version at the time.)

@@ -778,7 +778,8 @@ func (a *App) mcpPublish(req *mcp.CallToolRequest, in PublishIn, size int64, add
 	if in.BaseVersion < 0 {
 		return PublishOut{}, errors.New("base_version: a version number")
 	}
-	if free, ok := store.FreeSpace(a.Store.Dir()); ok && free-size < mcpSpare {
+	node, _ := caller(req)
+	if free, ok := store.FreeSpace(a.Store.Dir()); ok && free-size < mcpSpare && !a.Store.Known(node, in.RequestID) { // not a retry of one made, which writes nothing
 		return PublishOut{}, errDiskFull
 	}
 	meta := &store.Meta{ChangeNote: in.ChangeNote, ID: in.ID, Title: in.Title, Description: in.Description, Tags: in.Tags, Project: in.Project, Entry: in.Entry, CreatedBy: "unknown", KeepFiles: in.KeepFiles, BaseVersion: in.BaseVersion, RequestID: in.RequestID, RequestSum: argsSum(req), Related: in.Related}

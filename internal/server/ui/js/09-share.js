@@ -5,6 +5,7 @@ const shareRow = (o, withTitle) => {
   const when = o.gone ? t("削除した版") : o.expired ? t("期限切れ") : o.expires ? t("{0} まで", new Date(o.expires).toLocaleDateString(LANG)) : t("無期限");
   const live = o.url && !o.gone && !o.expired;
   const btn = (textContent, onclick) => el("button", { type: "button", textContent, onclick });
+  const say = why => withTitle ? (why || !importing && !exportState) && impSay(why) : $("#sh-err").textContent = why; // "": done, what was said before goes
   return el("li", {},
     el("div", { textContent: (withTitle ? `${o.title || o.id} ` : "") + `v${o.version} · ${when}` + (o.note ? ` · ${o.note}` : "") }),
     live ? el("div", { className: "u", textContent: o.url })
@@ -16,16 +17,15 @@ const shareRow = (o, withTitle) => {
         const note = prompt(t("メモ（だれに渡すか など。相手には見えません）"), o.note || "");
         if (note === null) return;
         const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }).catch(() => null);
-        const why = t("メモを保存できませんでした：") + (r ? (await r.text()).trim() : t("接続できません"));
-        if (!r?.ok) withTitle ? impSay(why) : $("#sh-err").textContent = why;
+        say(r?.ok ? "" : t("メモを保存できませんでした：") + (r ? (await r.text()).trim() : t("接続できません")));
         refreshShares();
       }),
       btn(t("取り消す"), async () => {
         if (!confirm(t("このリンクを取り消しますか？ もう開けなくなります。"))) return;
         const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "DELETE" }).catch(() => null);
         // 500: revoked, but not saved (the server's text says what that means), so not "couldn't"
-        const why = r?.status === 500 ? (await r.text()).trim() : t("取り消せませんでした：") + (r ? (await r.text()).trim() : t("接続できません"));
-        if (!r?.ok) withTitle ? impSay(why) : $("#sh-err").textContent = why;
+        say(r?.ok || r?.status === 404 ? "" // 404: revoked before, its answer lost
+          : r?.status === 500 ? (await r.text()).trim() : t("取り消せませんでした：") + (r ? (await r.text()).trim() : t("接続できません")));
         refreshShares();
       })));
 };
@@ -58,6 +58,7 @@ async function refreshShares() {
   const j = await r.json(), st = j.status;
   if (inDlg && $("#sh").open) {
     $("#sh-list").replaceChildren(...j.shares.map(o => shareRow(o)));
+    if (shMade?.seen) shMade = null;
     $("#sh-off").hidden = st.state === "on";
     $("#sh-make").disabled = st.state !== "on"; // none made till it serves (share.go): off, starting, a login or approval waited for, failed
     $("#sh-off-t").textContent = t(st.on ? "公開リンクの準備ができていません（設定で状態を確認）。" : "公開リンクがオフです。");
@@ -172,17 +173,21 @@ $("#shm-link").addEventListener("click", () => {
       : "リンクから開けるのは、この版の画像 {0} 枚です。", reach.length);
   $("#sh-err").textContent = "";
   $("#sh-note").value = "";
+  if (shMade) shMade.seen = true; // till its list is read, which shows what was made: another asked for then is another
   $("#sh-list").replaceChildren();
   $("#sh").showModal();
   $("#sh").focus(); // the dialog, not the note field (on iPhone that would open the keyboard)
   refreshShares();
 });
+let shMade = null; // one asked for, no answer heard: { sig, key }, sent again as it was while it asks the same
 $("#sh-make").addEventListener("click", async () => {
   const b = $("#sh-make");
   if (b.disabled || !shareFor) return;
   b.disabled = true;
-  const r = await fetch(`/api/artifacts/${shareFor.id}/shares`, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ version: shareFor.v, days: +$("#sh-days").value, note: $("#sh-note").value }) }).catch(() => null);
+  const url = `/api/artifacts/${shareFor.id}/shares`, body = JSON.stringify({ version: shareFor.v, days: +$("#sh-days").value, note: $("#sh-note").value });
+  if (shMade?.sig !== url + body) shMade = { sig: url + body, key: bdNewID() };
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": shMade.key }, body }).catch(() => null);
+  if (r?.ok) shMade = null; // refused (not ready, say) tells nothing of one sent before it: kept
   b.disabled = false;
   if (r?.ok) $("#sh-note").value = "";
   $("#sh-err").textContent = r?.ok ? "" : t("作れませんでした：") + (r ? (await r.text()).trim() : t("接続できません"));

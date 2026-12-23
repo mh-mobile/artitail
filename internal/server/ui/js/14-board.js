@@ -1148,7 +1148,7 @@ async function bdLegacy(art, d) {
   const get = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) throw new Error(t("エラー {0}", r.status)); return r; };
   let m = (await (await get("/api/artifacts/" + encodeURIComponent(art))).json()).artifact;
   for (const v of m.versions || []) if (v.version > (d.over || d.base) && v.entry === d.name && canon(boardRead(await (await get(fileURL(art, v.version, v.entry))).text())) === d.sent) {
-    for (const c of d.over && m.comments || []) if (c.done_in > Math.max(d.base, d.top || 0) && c.done_in <= d.over) {
+    for (const c of d.over && m.comments || []) if (!c.by_hand && c.done_in > Math.max(d.base, d.top || 0) && c.done_in <= d.over) {
       const x = await fetch(`/api/artifacts/${encodeURIComponent(art)}/comments/${encodeURIComponent(c.id)}`,
         { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: false }) }).catch(() => null);
       m = (x?.ok && (await x.json().catch(() => null))?.artifact) || m;

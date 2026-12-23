@@ -22,11 +22,11 @@ function renderCm() {
       ...(c.node || c.edge ? [el("button", { type: "button", className: "pill at", textContent: bdSpot(c), title: t("ボードで見る"),
         onclick: () => { if (!bdFocus(c)) $("#ai-st").textContent = t("いまのボードにはありません"); } })] : []),
       el("span", { id: "cm-delivery-" + c.id, className: "pill", hidden: true }),
-      ...(c.done_in ? [el("span", { className: "pill ok", textContent: t("v{0} で対応", c.done_in) })] : []),
+      ...(c.done_in ? [el("span", { className: "pill ok", textContent: c.by_hand ? t("対応済み") : t("v{0} で対応", c.done_in) })] : []),
       cmWhen(c.created)),
     ...(c.text ? [el("p", { className: "cm-t", textContent: c.text })] : []),
     ...(c.images ? [cmThumbs(a.id, c)] : []),
-    ...(a.versions.find(v => v.version === c.done_in)?.change_note ? [el("p", { className: "cm-note", textContent: t("v{0} の変更説明：{1}", c.done_in, a.versions.find(v => v.version === c.done_in).change_note) })] : []),
+    ...(!c.by_hand && a.versions.find(v => v.version === c.done_in)?.change_note ? [el("p", { className: "cm-note", textContent: t("v{0} の変更説明：{1}", c.done_in, a.versions.find(v => v.version === c.done_in).change_note) })] : []),
     el("div", { className: "cm-a" },
       el("button", { type: "button", disabled: cmBusy.has(c.id), textContent: t(c.done_in ? "未対応に戻す" : "対応済みにする"), onclick: () => cmAct(c, "PATCH", { done: !c.done_in }) }),
       el("button", { type: "button", className: "danger", disabled: cmBusy.has(c.id), textContent: t("削除"), onclick: () => cmAct(c, "DELETE") }))))
@@ -111,7 +111,7 @@ async function cmSend(method, path, body, id = cur?.id) { // id: the artifact's
     r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/comments${path}`, { method, headers: { "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
     if (r.ok) a = (await r.json()).artifact;
     // Deleted meanwhile (elsewhere, or by an agent): the reload below shows what is left
-    else if (r.status === 404) why = t(path ? "このコメントはもうありません" : "この版はもうありません");
+    else if (r.status === 404) why = method === "DELETE" ? "" : t(path ? "このコメントはもうありません" : "この版はもうありません");
     else why = (await r.text()).trim() || t("エラー {0}", r.status);
   } catch {
     // Cut off after the server answered OK: it may have done it, so the reload below shows what is there

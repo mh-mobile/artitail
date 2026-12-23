@@ -121,14 +121,17 @@ async function withoutPlace(f) {
 }
 let upWas = ""; const upNow = () => JSON.stringify([$("#up-title").value, upTags.get(), $("#up-proj").value]); // as the dialog opened, and now
 let upReading = false; // photos being read: sent once they are
-// forV: the artifact the viewer's 新しい版 was for (the new version is then the choice made)
+// A new version of a, sent only if none newer came than what the screen was up to (base: 完了's, viewOf's upTo)
+const upOf = a => ({ id: a.id, title: a.title, base: viewNow(a).upTo });
+// forV: the artifact the viewer's 新しい版 was for (the new version is then the choice made); null: from the list's "+",
+// the artifact then open as it was at the tap (addAt); left out (a drop): as it is now
 function ask(list, title, forV) {
   const n = list.length;
   list = unique(list.filter(visible));
   if (!list.length) bdDropAt = null; // no dialog: a later + isn't a drop on the board
   if (!list.length) return void (n && alert(t("追加できるファイルがありません（. で始まる名前は送りません）"))); // else nothing at all would happen
   upFiles = list; upBack = null; upSent = null;
-  upTarget = forV || (cur && parseHash().id === cur.id ? { id: cur.id, title: cur.title } : null);
+  upTarget = forV || (cur && parseHash().id === cur.id ? forV === null && addAt?.id === cur.id ? addAt : upOf(cur) : null);
   $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
   upTags.set([]);
   upProj(proj === NONE ? "" : proj);
@@ -162,7 +165,7 @@ function send() {
   const key = again ? again.key : bdNewID(), p = again ? again.p : putting && bdPutForm(upFiles), fd = again ? again.fd : p ? p.fd : new FormData(); // put: the board, its draft and the files
   upSent = null;
   if (!again && !p) {
-    if (old) fd.append("id", upTarget.id);
+    if (old) { fd.append("id", upTarget.id); fd.append("base_version", String(upTarget.base)); }
     else { fd.append("title", $("#up-title").value.trim()); fd.append("tags", upTags.get().join(",")); fd.append("project", $("#up-proj").value.trim()); }
     for (const { file, name } of upFiles) fd.append("file", file, name);
   }
@@ -174,14 +177,21 @@ function send() {
   x.upload.onprogress = e => { if (e.lengthComputable) { $("#up-bar").hidden = false; $("#up-bar").value = e.loaded / e.total; } };
   const failed = (why, unknown) => { xhr = null; if (unknown) upSent = { sig, key, fd, p }; $("#up-err").textContent = why; $("#up-go").disabled = false; $("#up-bar").hidden = true; };
   x.onload = () => {
-    const ok = x.status >= 200 && x.status < 300, why = !ok && (p && x.status === 409 ? t("ほかの版が先に保存されたので、置いていません。最新の版でもう一度置いてください。") : t("追加できませんでした：") + (x.responseText.trim() || x.status));
+    const ok = x.status >= 200 && x.status < 300, why = !ok && (p && x.status === 409 ? t("ほかの版が先に保存されたので、置いていません。最新の版でもう一度置いてください。")
+      : old && x.status === 409 ? t("最新の版が変わったので、追加していません。もう一度「追加」を押すと、最新の版の次に追加します。") : t("追加できませんでした：") + (x.responseText.trim() || x.status));
     if (x.closed) return void (ok && bdPutUnchanged(art, p) ? bdPutDone(art, JSON.parse(x.responseText), p) : (fetchOne(art), why && alert(why))); // refused once closed: said
     if (p && x.status === 409) fetchOne(art);
+    if (!p && old && x.status === 409) { // told of it: the next goes after the one there now
+      const to = upTarget;
+      fetch("/api/artifacts/" + encodeURIComponent(art)).then(async r => { if (r.ok) to.base = (await r.json()).artifact.version; }).catch(() => {});
+      fetchOne(art);
+    }
     if (!ok) return failed(why, x.status >= 500 || x.status === 408); // 408: its body cut short on the way, not answered
     xhr = null; if (!upBack?.keep) upBack = null; // keep: a text not added with it
     $("#up").close();
     const j = JSON.parse(x.responseText), m = j.artifact;
     if (p) return bdPutDone(art, j, p);
+    if (old) upTarget.base = j.version; // the menu it came from may add another (a text not added with it): after this one
     location.hash = m.id;
     put(m);
     follow(m);
@@ -212,9 +222,10 @@ $("#up").addEventListener("close", () => {
 });
 // "+": a file, or text copied from Claude or ChatGPT (an HTML page, an SVG, notes), pasted. No file app in between.
 // The viewer's 新しい版: the same menu, for the artifact open when it was tapped (on a phone "+" is in the list).
-let addFor = null;
+let addFor = null, addAt = null; // addAt: the one open as "+" was tapped
 const addMenu = a => {
-  addFor = a && { id: a.id, title: a.title };
+  addFor = a && upOf(a);
+  addAt = !a && cur && upOf(cur);
   $("#addm-h").textContent = addFor ? t("「{0}」の新しい版", addFor.title) : t("追加");
   $("#addm-board").hidden = $("#addm-ink").hidden = !!addFor; // an empty board in place of one's files: not a version of it
   $("#addm").showModal();

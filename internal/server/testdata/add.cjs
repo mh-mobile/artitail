@@ -16,7 +16,7 @@ const ctx = vm.createContext({ console, $, el: (tag, props) => node(props), t: (
 const run = s => vm.runInContext(s, ctx), flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
 run(fs.readFileSync('ui/js/10-add.js', 'utf8'));
 run(fs.readFileSync('ui/js/08-settings.js', 'utf8'));
-run(fs.readFileSync('ui/js/09-share.js', 'utf8').match(/^let shareSeq[^]*?^async function refreshShares[^]*?^}$/m)[0] + ';var shareTimer = 0, shareFor = { id: "a" }, shareRow = () => node();');
+run(fs.readFileSync('ui/js/09-share.js', 'utf8').match(/^let shareSeq[^]*?^async function refreshShares[^]*?^}$/m)[0] + ';var shareTimer = 0, shMade = null, shareFor = { id: "a" }, shareRow = () => node();');
 
 (async () => {
   // A code block copied keeps its fence: the page is what is inside. Markdown that begins and ends with blocks of

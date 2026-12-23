@@ -164,13 +164,13 @@ struct CommentsView: View {
                         .buttonStyle(.borderless)
                         .accessibilityHint(Text("ボードで見る"))
                     }
-                    if let d = c.doneIn { chip(String(localized: "v\(d) で対応")) }
+                    if let d = c.doneIn { chip(c.byHand == true ? String(localized: "対応済み") : String(localized: "v\(d) で対応")) }
                     if let delivery, delivery.includes(c) { chip(String(localized: delivery.queued ? "待機中" : "配信済み")) }
                     Spacer(minLength: 0)
                     Text(c.created, format: .relative(presentation: .named, unitsStyle: .narrow)).monospacedDigit()
                 }
                 .font(.caption).foregroundStyle(.secondary)
-                if let v = c.doneIn, let note = library.details[id]?.at(v)?.changeNote, !note.isEmpty {
+                if c.byHand != true, let v = c.doneIn, let note = library.details[id]?.at(v)?.changeNote, !note.isEmpty {
                     Text("v\(v) の変更説明：\(note)").font(.caption).foregroundStyle(.secondary)
                 }
             }

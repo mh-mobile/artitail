@@ -345,11 +345,14 @@ func TestRestoredCommentsNameVersionsThatExist(t *testing.T) {
 		t.Errorf("restored: %+v", m.Comments)
 	}
 
-	// Export leaves out a version whose files are gone: what it addressed isn't addressed in the backup
+	// Export leaves out a version whose files are gone: what it addressed isn't addressed in the backup;
+	// one the owner marked done still is
 	m := publish(t, s, "", map[string]string{"a.html": "1"})
 	publish(t, s, m.ID, map[string]string{"a.html": "2"})
 	c, _ := s.AddComment(m.ID, "", 1, Spot{}, "fix", "me")
 	s.SetCommentDone(m.ID, c.Comments[0].ID, true)
+	c, _ = s.AddComment(m.ID, "", 1, Spot{}, "fix", "me")
+	s.change(m.ID, func(m *Meta) error { m.Comments[1].DoneIn = 2; return nil }) // v2 addressed it
 	os.RemoveAll(filepath.Join(s.dir, m.ID, "v2"))
 	var buf bytes.Buffer
 	s.Export(&buf)
@@ -360,7 +363,7 @@ func TestRestoredCommentsNameVersionsThatExist(t *testing.T) {
 			readJSON(f, &out)
 		}
 	}
-	if len(out.Comments) != 1 || out.Comments[0].DoneIn != 0 {
+	if len(out.Comments) != 2 || out.Comments[0].DoneIn != 1 || !out.Comments[0].ByHand || out.Comments[1].DoneIn != 0 {
 		t.Errorf("exported: %+v", out.Comments)
 	}
 }

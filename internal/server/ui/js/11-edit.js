@@ -19,6 +19,7 @@ async function save() {
   if ($("#ed-go").disabled || !edId) return;
   const body = Object.fromEntries(Object.entries(edNow()).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(edWas[k])));
   if (!Object.keys(body).length) return $("#ed").close();
+  if (body.tags) body.tags_was = edWas.tags; // what was added and taken off, not the list: an agent may have added one meanwhile
   $("#ed-go").disabled = true;
   const r = await fetch("/api/artifacts/" + edId, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   if (!r?.ok) {
