@@ -255,7 +255,9 @@ func (p *tab) waitFor(js string) {
 	p.t.Helper()
 	for end := time.Now().Add(10 * time.Second); !p.is(js); time.Sleep(30 * time.Millisecond) {
 		if time.Now().After(end) {
-			p.t.Fatalf("still not so: %s", js)
+			p.t.Fatalf("still not so: %s\n%v", js, p.eval(`JSON.stringify({ open: [...document.querySelectorAll("dialog[open]")].map(d => d.id + ": " + d.innerText.slice(0, 300)),
+				hash: location.hash, cur: cur && cur.id + "/v" + cur.version, all: typeof all === "undefined" ? null : all.map(a => a.id + "/v" + a.version), offline: !document.querySelector("#offline").hidden,
+				asked: performance.getEntriesByType("resource").slice(-12).map(e => Math.round(e.startTime) + "+" + Math.round(e.duration) + " " + e.responseStatus + " " + e.name) })`))
 		}
 	}
 }
@@ -766,8 +768,8 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`$("#sh-make").click()`)
 		p.waitFor(`$("#sh-err").textContent && !$("#sh-make").disabled && document.querySelectorAll("#sh-list li").length === 3`)
 		s.losing("")
-		once := func(answer string) string { // the next request is answered so, not by the server
-			return `window.asked = fetch; window.fetch = () => (window.fetch = asked, ` + answer + `); `
+		once := func(answer string) string { // the next request about links is answered so, not by the server
+			return `window.asked = fetch; window.fetch = (u, o) => /shares/.test(u) ? (window.fetch = asked, ` + answer + `) : asked(u, o); `
 		}
 		p.eval(once(`Promise.resolve(new Response("not ready", { status: 409 }))`) + `$("#sh-err").textContent = ""; $("#sh-make").click()`) // refused: tells nothing of the one before
 		p.waitFor(`$("#sh-err").textContent.includes("not ready") && !$("#sh-make").disabled`)

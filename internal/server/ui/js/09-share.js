@@ -56,6 +56,7 @@ async function refreshShares() {
   const say = inDlg ? s => $("#sh-err").textContent = s : impSay;
   if (!r?.ok) return say(t("公開リンクの状態を読めませんでした：") + (r ? (await r.text()).trim() : t("接続できません")));
   const j = await r.json(), st = j.status;
+  if (seq !== shareSeq) return; // asked again while this one was still coming
   if (inDlg && $("#sh").open) {
     $("#sh-list").replaceChildren(...j.shares.map(o => shareRow(o)));
     if (shMade?.seen) shMade = null;

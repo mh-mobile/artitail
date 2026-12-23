@@ -65,6 +65,13 @@ run(fs.readFileSync('ui/js/09-share.js', 'utf8').match(/^let shareSeq[^]*?^async
     await p;
     assert.equal($('#sh-make').disabled, off, state);
   }
+  // Asked again while an answer was still coming in: the later one's stays
+  const first = run('refreshShares()'); await flush();
+  let late; fetches.shift().res({ ok: true, json: () => new Promise(r => { late = r; }) }); await flush();
+  const second = run('refreshShares()'); await flush();
+  fetches.shift().res({ ok: true, json: async () => ({ status: { on: true, state: 'on' }, shares: [] }) }); await second;
+  late({ status: { on: true, state: 'starting' }, shares: [] }); await first;
+  assert.equal($('#sh-make').disabled, false, 'an older answer, late');
   process.exitCode = 0;
   console.log('Add: a pasted code block, a kind picked by hand, a backup too big or refused, the trash unread passed.');
 })().catch(e => { console.error(e); process.exit(1); });
