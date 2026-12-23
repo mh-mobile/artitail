@@ -12,7 +12,7 @@ $("#del").addEventListener("click", () => {
   const a = cur;
   if (!a) return;
   const vs = viewNow(a), v = a.versions.length > 1 ? vs.on : 0;
-  rmTarget = { id: a.id, v, latest: viewUpTo(a, vs) }; // the server refuses deleting it all if a newer version came (than the one shown)
+  rmTarget = { id: a.id, v, latest: vs.upTo }; // the server refuses deleting it all if a newer version came (than the one shown)
   $("#rm-what").textContent = t("「{0}」", a.title);
   $("#rm-mode").hidden = !v;
   $("#rm-one-t").textContent = t("この版（v{0}）だけ", v);
@@ -33,7 +33,7 @@ $("#rm-go").addEventListener("click", async () => {
   $("#rm-go").disabled = true;
   const r = await fetch(`/api/artifacts/${rt.id}${one ? "/versions/" + rt.v : "?latest=" + rt.latest}`, { method: "DELETE" }).catch(() => null);
   if (r?.status === 409) { // the button stays off: what it would delete has changed
-    $("#rm-err").textContent = t("新しい版が出ていたので、削除していません。表示を更新しました。確かめてから、もう一度削除してください。");
+    $("#rm-err").textContent = t("新しい版が出ていたので、削除していません。最新の版を確かめてから、もう一度削除してください。");
     load();
     return;
   }

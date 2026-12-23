@@ -6,6 +6,7 @@
 // storage) and a second tab writing the draft. After each step:
 // I1 the board the user last made is the draft kept in this browser, or the latest of their versions (never neither)
 // I2 no agent's version is saved over, its change lost, without the conflict review of it (answered 上書きして保存)
+//    (and then the comments done in the versions lost to it, and only those, are open again: over)
 // I3 a save is made once: no key makes two versions, none is refused as another body, a save whose answer was lost is
 //    never made again with a new key, and the review is never asked over one's own save
 // BOARD_SEED=<n> runs that seed alone (printed on a failure, with its steps); BOARD_RUNS=<n> runs n from 1.
@@ -45,7 +46,7 @@ const scripts = [['01-shared.js', shared.match(/^const KINDS = .*$/m)[0] + '\n' 
 const canon = v => JSON.stringify(v, (_, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, x[k]])) : x, 2);
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const marker = b => +(b.nodes || []).find(n => n.id === 'm')?.text.slice(1); // the node only agents write: the version that wrote it last
-const seen = {replayed: 0, overwritten: 0, gone: 0, cut: 0, failed: 0, stale: 0, redoBehind: 0, reloaded: 0};
+const seen = {replayed: 0, overwritten: 0, gone: 0, cut: 0, failed: 0, stale: 0, redoBehind: 0, reloaded: 0, reopened: 0};
 
 async function runOnce(seed) {
   const rnd = mulberry(seed), idRnd = mulberry(seed ^ 0x5bd1e995), pick = l => l[Math.floor(rnd() * l.length)];
@@ -62,7 +63,7 @@ async function runOnce(seed) {
   async function post(o, f) {
     const fd = o.body, key = o.headers['Idempotency-Key'], base = +fd.get('base_version'), over = fd.get('over'), files = fd.getAll('file');
     const text = await files[0].text(), board = JSON.parse(text);
-    const sum = JSON.stringify([fd.get('id'), fd.get('entry'), fd.get('keep_files'), base, over, files.map(x => x.name), text]);
+    const sum = JSON.stringify([fd.get('id'), fd.get('entry'), fd.get('keep_files'), files.map(x => x.name), text]); // not base_version nor over: the store leaves them out (aside, mcp.go)
     if (f === 'offline') throw Error('offline'); // never reached it
     if (f === '408') return seen.cut++, reply(408, 'body cut short');
     if (f === '5xx') return seen.failed++, reply(503, 'unavailable');
@@ -84,7 +85,11 @@ async function runOnce(seed) {
     if (reviewed.has(B.version)) seen.overwritten++;
     vs.push({version: v, by: 'user', key, board, base});
     reqs.set(key, {sum, v});
+    const did = comments.filter(c => find(c.done_in)).map(c => [c, c.done_in]); // (one whose version is deleted: nothing to tell it by)
     for (const c of comments) if (over != null && c.done_in > +over) c.done_in = 0;
+    // (needlessly: only a draft redone over a newer version, then undone to it: that one's board, still on the draft's base)
+    for (const [c, by] of did) if (c.done_in ? by > marker(board) : by <= marker(board) && +over !== draft()?.base) bad.push(`over ${over}: ${c.id}, done in v${by}, is ${c.done_in ? 'done still' : 'open again'}, the board saved having v${marker(board)}'s change`);
+    seen.reopened += did.filter(([c]) => !c.done_in).length;
     steps.push(`  → v${v} made (key ${key.slice(0, 4)}, base ${base}${over != null ? ', over ' + over : ''})${f === 'lost' || f === 'bad' ? ', answer ' + f : ''}`);
     if (f === 'lost') throw Error('offline');
     if (f === 'bad') return reply(502, 'bad gateway');

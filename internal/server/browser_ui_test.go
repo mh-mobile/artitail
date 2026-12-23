@@ -524,6 +524,94 @@ func TestPageInBrowser(t *testing.T) {
 		}
 	})
 
+	// The other saves, each made again by the page as it is sent again: the real server takes them for the same request
+	// (its answer lost, then answered), and makes one version. The stand-in server of testdata/*.cjs can't tell that
+	png := `atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")`
+	pngFile := `new File([Uint8Array.from(` + png + `, c => c.charCodeAt(0))], "p.png", { type: "image/png" })`
+	lost := func(t *testing.T, s *site, id string, versions int) {
+		t.Helper()
+		if s.losing("") == 0 {
+			t.Fatal("no answer was lost")
+		}
+		if got, _ := s.Store.Get(id); got == nil || len(got.Versions) != versions {
+			t.Fatalf("after the answer lost: %+v", got)
+		}
+	}
+	t.Run("BoardWithAPictureAnswerLost", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "board"}, map[string]string{"board.canvas": board})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(boardReady)
+		p.eval(`bdPaste(` + pngFile + `, [300, 300])`)
+		p.waitFor(`bd.draft?.files`)
+		s.losing("POST /api/artifacts")
+		p.eval(`bdSave()`)
+		p.waitFor(`!bd.busy`)
+		lost(t, s, m.ID, 2)
+		p.eval(`bdSave()`)
+		p.waitFor(`!bd.busy && !bd.draft && bd.saved === 2`)
+		if got, _ := s.Store.Get(m.ID); len(got.Versions) != 2 || len(got.Files) != 2 || len(p.said()) != 1 {
+			t.Errorf("%d versions, files %q, said %q", len(got.Versions), got.Files, p.said())
+		}
+	})
+	t.Run("WhiteboardAnswerLost", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "ink"}, map[string]string{"w.ink": `{"ink":1,"strokes":[]}`})
+		p := b.open(t, s.url+"/#"+m.ID)
+		draw := func(y int) {
+			t.Helper()
+			p.eval(`(() => { const r = document.querySelector(".inkstage").getBoundingClientRect(); window.at = [r.x + r.width / 2, r.y + r.height / 2]; })()`)
+			at := p.eval(`window.at`).([]any)
+			for i, typ := range []string{"mousePressed", "mouseMoved", "mouseMoved", "mouseReleased"} {
+				p.do("Input.dispatchMouseEvent", map[string]any{"type": typ, "x": at[0].(float64) + float64(20*i), "y": at[1].(float64) + float64(y), "button": "left", "buttons": 1, "clickCount": 1})
+			}
+		}
+		p.waitFor(`inkOn?.save && cur`)
+		draw(0)
+		p.waitFor(`!inkOn.save.disabled`)
+		s.losing("POST /api/artifacts")
+		p.eval(`inkOn.save.click()`)
+		p.waitFor(`!inkOn.busy && localStorage.getItem(inkRecKey(cur.id))`)
+		lost(t, s, m.ID, 2)
+		// Loaded again, the version is there: the save sent again by itself, nothing left to save
+		p.eval(`window.before = true`)
+		p.do("Page.reload", nil)
+		p.waitFor(`!window.before && typeof inkOn !== "undefined" && inkOn?.save && cur && !localStorage.getItem(inkRecKey(cur.id)) && !inkOn.busy && inkOn.save.disabled`)
+		if got, _ := s.Store.Get(m.ID); len(got.Versions) != 2 || len(p.said()) != 1 || p.is(`localStorage.getItem("artitail.ink." + cur.id)`) {
+			t.Errorf("%d versions, said %q", len(got.Versions), p.said())
+		}
+		// Another, its answer lost, drawn on since: both saved, the second on the first
+		draw(40)
+		s.losing("POST /api/artifacts")
+		p.eval(`inkOn.save.click()`)
+		p.waitFor(`!inkOn.busy && localStorage.getItem(inkRecKey(cur.id))`)
+		lost(t, s, m.ID, 3)
+		draw(80)
+		p.eval(`inkOn.save.click()`)
+		p.waitFor(`!inkOn.busy && inkOn.save.disabled && !localStorage.getItem(inkRecKey(cur.id))`)
+		got, _ := s.Store.Get(m.ID)
+		if n := strings.Count(readFile(filepath.Join(s.Store.Dir(), m.ID, "v4", "w.ink")), `"id"`); len(got.Versions) != 4 || n != 3 || len(p.said()) != 2 {
+			t.Errorf("%d versions, %d strokes in v4, said %q", len(got.Versions), n, p.said())
+		}
+	})
+	t.Run("AddedAnswerLost", func(t *testing.T) {
+		s := newSite(t)
+		p := b.open(t, s.url)
+		p.waitFor(`loaded`)
+		p.eval(`ask([{ file: ` + pngFile + `, name: "p.png" }, { file: new File(["b"], "b.txt"), name: "b.txt" }], "two")`)
+		s.losing("POST /api/artifacts")
+		p.eval(`$("#up-go").click()`)
+		p.waitFor(`$("#up-err").textContent && !$("#up-go").disabled`)
+		if s.losing("") == 0 {
+			t.Fatal("no answer was lost")
+		}
+		p.eval(`$("#up-go").click()`)
+		p.waitFor(`cur?.title === "two" && !$("#up").open`)
+		if all, _ := s.Store.List("", "", ""); len(all) != 1 || len(all[0].Files) != 2 {
+			t.Errorf("%d artifacts", len(all))
+		}
+	})
+
 	// A comment sent, its answer lost, sent again: one comment
 	t.Run("CommentAnswerLost", func(t *testing.T) {
 		s := newSite(t)
@@ -534,6 +622,8 @@ func TestPageInBrowser(t *testing.T) {
 		p.waitFor(`$("#ai").open && $("#ai").dataset.mode === "cm"`)
 		p.eval(`$("#cm-q").focus()`)
 		p.typeText("a larger title")
+		p.eval(`cmPicAdd([` + pngFile + `])`)
+		p.waitFor(`cmPics.get(cur.id)?.length === 1`)
 		s.losing("POST /api/artifacts/" + m.ID + "/comments")
 		p.eval(`$("#cm-go").click()`)
 		p.waitFor(`$("#ai-st").textContent === t("送れませんでした") && !$("#cm-go").disabled`)
@@ -542,8 +632,8 @@ func TestPageInBrowser(t *testing.T) {
 		}
 		p.eval(`$("#cm-go").click()`)
 		p.waitFor(`!$("#cm-q").value && document.querySelectorAll("#cm-log .cmt").length === 1`)
-		if got, _ := s.Store.Get(m.ID); len(got.Comments) != 1 {
-			t.Errorf("%d comments", len(got.Comments))
+		if got, _ := s.Store.Get(m.ID); len(got.Comments) != 1 || got.Comments[0].Images != 1 {
+			t.Errorf("comments: %+v", got.Comments)
 		}
 	})
 

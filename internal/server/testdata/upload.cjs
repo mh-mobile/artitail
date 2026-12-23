@@ -8,7 +8,7 @@ const $ = s => els[s] ||= node();
 const win = {}; let ids = 0;
 const ctx = vm.createContext({ console, $, el: node, t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), addEventListener: (k, f) => { win[k] = f; },
   onEsc: (d, f) => { win.esc = f; }, bdNewID: () => 'key' + ++ids, confirm: () => true,
-  FormData: class { append() {} }, location: { hash: '' }, proj: '', facets: null, canPut: false, bdCanPut: () => ctx.canPut, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
+  FormData: class { parts = []; append(...p) { this.parts.push(p); } }, location: { hash: '' }, proj: '', facets: null, canPut: false, bdCanPut: () => ctx.canPut, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
 const kind = fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const kind = .*$/m)[0];
 vm.runInContext(kind + ';var cur = null; function parseHash() { return { id: location.hash.slice(1).split("/")[0] }; }', ctx);
 const upListeners = {}, upEl = node();
@@ -102,6 +102,14 @@ let held = false; win.beforeunload({ preventDefault() { held = true; } }); asser
 leaving = true; win.esc(); assert.equal(closed, true, 'said to stop');
 xhrs.at(-1).onerror(); leaving = false; closed = false; win.esc(); assert.equal(closed, true, 'nothing under way: closed at once');
 held = false; win.beforeunload({ preventDefault() { held = true; } }); assert.equal(held, false); ctx.confirm = () => true;
+// Not sent yet: asked with several files picked, or something typed; not one file as it was picked
+let asked = []; ctx.confirm = m => (asked.push(m), false); ctx.canPut = false;
+const files = n => Array.from({ length: n }, (_, i) => ({ file: {}, name: i + '.pdf' })), openWith = n => { ctx.cur = null; els['#up'] = node(); closed = false; els['#up'].close = () => { closed = true; }; ctx.ask(files(n), ''); };
+openWith(1); win.esc(); assert.deepEqual([closed, asked], [true, []], 'one file: closed at once');
+openWith(12); win.esc(); assert.deepEqual([closed, asked.length], [false, 1], 'twelve: asked');
+openWith(1); els['#up-title'].value = 'typed'; win.esc(); assert.deepEqual([closed, asked.length], [false, 2], 'a title typed: asked');
+// All sent, the server still at work on it: said that it may be added all the same
+openWith(1); ctx.send(); win.esc(); xhrs.at(-1).upload.onload(); win.esc(); assert.match(asked[2], /途中/); assert.match(asked[3], /送り終えて/); xhrs.at(-1).onerror(); ctx.confirm = () => true;
 // A text pasted, then the dialog left without adding it: back where it was pasted. Added: not
 let back = 0;
 for (const [status, want, keep] of [[0, 1], [200, 0], [200, 1, true]]) { // keep: a file was added, not the text

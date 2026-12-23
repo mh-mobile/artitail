@@ -1,0 +1,10 @@
+[
+  {"what": "opened", "picked": null, "drawn": 0, "home": 3, "latest": 3, "versions": [1, 2, 3], "holding": false, "shown": 3, "upTo": 3},
+  {"what": "a newer one comes as the one drawn plays: it plays on, done up to it", "picked": null, "drawn": 3, "home": 4, "latest": 4, "versions": [1, 2, 3, 4], "holding": true, "shown": 3, "upTo": 3},
+  {"what": "playing, its version deleted meanwhile: the latest", "picked": null, "drawn": 3, "home": 4, "latest": 4, "versions": [1, 2, 4], "holding": true, "shown": 4, "upTo": 4},
+  {"what": "an older one opened", "picked": [2, 3], "drawn": 2, "home": 3, "latest": 3, "versions": [1, 2, 3], "holding": false, "shown": 2, "upTo": 3},
+  {"what": "an older one opened, a newer one come since: unseen, not done with it", "picked": [2, 3], "drawn": 2, "home": 4, "latest": 4, "versions": [1, 2, 3, 4], "holding": false, "shown": 2, "upTo": 3},
+  {"what": "the same, playing", "picked": [2, 3], "drawn": 2, "home": 4, "latest": 4, "versions": [1, 2, 3, 4], "holding": true, "shown": 2, "upTo": 3},
+  {"what": "the one playing opened by its link as it was the latest, a newer one come since", "picked": [3, 3], "drawn": 3, "home": 4, "latest": 4, "versions": [1, 2, 3, 4], "holding": true, "shown": 3, "upTo": 3},
+  {"what": "a draft's board under a page: as the latest", "picked": null, "drawn": 2, "home": 2, "latest": 3, "versions": [1, 2, 3], "holding": false, "shown": 2, "upTo": 3}
+]

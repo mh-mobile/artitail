@@ -119,6 +119,7 @@ async function withoutPlace(f) {
   }
   return hi ? new File([f.slice(0, lo), b.slice(lo, hi), f.slice(hi)], f.name, { type: f.type, lastModified: f.lastModified }) : f;
 }
+let upWas = ""; const upNow = () => JSON.stringify([$("#up-title").value, upTags.get(), $("#up-proj").value]); // as the dialog opened, and now
 let upReading = false; // photos being read: sent once they are
 // forV: the artifact the viewer's 新しい版 was for (the new version is then the choice made)
 function ask(list, title, forV) {
@@ -131,6 +132,7 @@ function ask(list, title, forV) {
   $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
   upTags.set([]);
   upProj(proj === NONE ? "" : proj);
+  upWas = upNow();
   $("#up-files").textContent = list.length === 1 ? list[0].name : t("{0} 個のファイル：", list.length) + list.slice(0, 3).map(x => x.name).join(t("、")) + (list.length > 3 ? t(" ほか") : "");
   $("#up-mode").hidden = !upTarget;
   // A board replaced too: said so (a drop on a board that isn't all pictures comes here)
@@ -191,8 +193,13 @@ function send() {
   x.send(fd);
 }
 $("#up-go").addEventListener("click", send);
-// One under way stops only if the owner says so (the server may have most of it): やめる, Esc, or the page closed
-const upLeave = () => { if (!xhr || confirm(t("送っている途中です。やめますか？"))) $("#up").close(); };
+// One under way stops only if the owner says so (the server may have most of it, or all): やめる, Esc, or the page
+// closed. Not sent yet: asked with something typed, or several files picked
+const upLeave = () => {
+  const lost = xhr ? xhr.sent ? t("もう送り終えています。閉じても、追加されることがあります。閉じますか？") : t("送っている途中です。やめますか？")
+    : (upFiles.length > 1 || upNow() !== upWas) && t("入力したものを捨てますか？");
+  if (!lost || confirm(lost)) $("#up").close();
+};
 $("#up-no").addEventListener("click", upLeave);
 onEsc($("#up"), upLeave);
 addEventListener("beforeunload", e => { if (xhr) { e.preventDefault(); e.returnValue = ""; } });

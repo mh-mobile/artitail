@@ -13,7 +13,7 @@ const $ = s => els[s] ||= node();
 $('#q').value = '';
 $('#items').replaceChildren = (...rows) => { $('#items').rows = rows; $('#items').lastElementChild = rows.at(-1); };
 const fetches = [], timers = new Map(), observed = [];
-let tid = 0, inSight = false, sources = [];
+let clock = '1', day = 'g', tid = 0, inSight = false, sources = [];
 // The list's end in sight: observing it says so at once, as a browser does
 class IntersectionObserver {
   constructor(f) { this.f = f; }
@@ -31,7 +31,7 @@ const ctx = vm.createContext({ console, $, el: (tag, props, ...kids) => node(pro
     fetches.push({ url, o, res });
     o?.signal?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')));
   }),
-  paintKinds() {}, fetchOne() {}, aiStatus() {}, show() {}, parseHash: () => ({}), group: () => 'g', ago: () => '', capsule: () => node(), icon: () => node(),
+  paintKinds() {}, fetchOne() {}, aiStatus() {}, show() {}, parseHash: () => ({}), group: at => day + at.slice(8, 10), ago: () => clock, capsule: () => node(), icon: () => node(),
   kind: f => /\.canvas$/.test(f) ? 'ボード' : /\.png$/i.test(f) ? '画像' : 'HTML', bd: null, gone: '', aiSt: { owner: true }, filesURL: '', kindColors: {}, rtfNarrow: null, cur: null });
 const run = s => vm.runInContext(s, ctx), flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
 run('var items = [];');
@@ -115,6 +115,12 @@ const flat = e => [e.textContent || '', ...(e.kids || []).flatMap(flat)].join(' 
   run('dev = "mac"; all = []; items = []; next = ""; render()');
   assert.match(flat($('#items').rows[0]), /この端末の成果物はありません/);
   run('dev = ""');
+
+  // The page left on the screen: the times go on in place, and the days once one has gone by
+  run('items = [{ id: "a", title: "a", version: 1, entry: "i.html", updated: "2026-12-01T00:00:00Z" }]; render()');
+  const rows = $('#items').rows; clock = '2'; run('listTimes')();
+  assert.match(flat(rows[1]), /2/, 'its time'); assert.equal($('#items').rows, rows, 'in place: what is unfolded or focused stays');
+  day = 'h'; run('listTimes')(); assert.notEqual($('#items').rows, rows); assert.match(flat($('#items').rows[0]), /h01/, 'its day');
 
   // Thumbnails kept as rows are drawn, the oldest let go past what the list holds (500 at least)
   run('items = []; leads.clear(); leadTries.set("r0/1", 1)');

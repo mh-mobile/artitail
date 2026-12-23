@@ -519,11 +519,12 @@ async function whiteboard(a, ver) {
   const { p, keys, btn, bars } = inkTools(body, kept?.strokes || strokes, keep, on?.p.P);
   me.p = p;
   const over = el("span", { textContent: t("最新の版 v{0} は別のファイルです", a.version), hidden: home === a.version });
-  const save = me.save = btn(t("保存"), async () => {
+  const save = me.save = btn(t("保存"), () => saveBy(() => inkSave(a.id, ver.entry, from, p.P.strokes)), "go");
+  async function saveBy(send, auto) { // auto: only the save sent before
     if (me.busy || !drafted) return;
     if (!inkRead(inkText(p.P.strokes))) return alert(t("線か点が多すぎて保存できません（線は 20000 本、点は 50 万個まで）"));
     me.busy = body.inert = true; save.textContent = t("保存中…"); // nothing drawn while it is sent
-    const sent = inkText(p.P.strokes), saved = await inkSave(a.id, ver.entry, from, p.P.strokes).catch(e => { alert(t("保存できませんでした：{0}", e.message)); return null; });
+    const sent = inkText(p.P.strokes), saved = await send().catch(e => { if (!auto || !inkKept(inkRecKey(a.id))) alert(t("保存できませんでした：{0}", e.message)); return null; }); // auto, not heard: kept still
     const dropped = saved && inkKept(key)?.text === sent; // not one drawn meanwhile (a version came, and it was drawn on again)
     if (dropped) inkStore(key, null);
     const here = box.isConnected && parseHash().id === a.id && (parseHash().v || 0) === hv;
@@ -542,7 +543,7 @@ async function whiteboard(a, ver) {
     app?.postMessage("saved"); // the app (its web view) reads the new version
     if (here && hv) { hv = 0; location.hash = a.id; app?.postMessage("latest"); } // saved from #id/vN: the one saved. Not from another looked at now
     put(saved.artifact); // shown once, as the latest (show())
-  }, "go");
+  }
   const toss = btn(t("変更を捨てる"), () => {
     if (me.busy || !confirm(t("書いたものを捨てますか？"))) return;
     inkStore(inkRecKey(a.id), null);
@@ -565,21 +566,34 @@ async function whiteboard(a, ver) {
   addEventListener("keydown", down);
   addEventListener("keyup", up);
   me.off = () => { removeEventListener("keydown", down); removeEventListener("keyup", up); };
+  // A save whose answer wasn't heard, and a version newer than its base: that one, maybe. Sent again as it was, as a
+  // board's is (bdAgain): made, it is the draft, saved. Drawn on since: left for 保存, which goes on from it
+  const rec = inkKept(inkRecKey(a.id));
+  if (rec && kept && a.version > rec.base && kept.text === (rec.mine || rec.text) && !bdStale.has(a.id)) await saveBy(() => inkSend(a.id, ver.entry, rec), true);
+}
+// rec (inkRecKey's) sent, or sent again as it was: the artifact, the version it made and its strokes; null (409): it
+// never was made, and another came. Refused otherwise, thrown. Answered, it is kept no more (408: its body cut short on
+// the way, not answered; the server's error neither)
+async function inkSend(id, name, rec) {
+  const rk = inkRecKey(id), fd = new FormData();
+  for (const [k, x] of [["id", id], ["entry", name], ["keep_files", "true"], ["base_version", String(rec.base)], ...rec.over ? [["over", String(rec.over)]] : []]) fd.append(k, x);
+  fd.append("file", new Blob([rec.text], { type: "application/json" }), name);
+  const r = await fetch("/api/artifacts", { method: "POST", headers: { "Idempotency-Key": rec.key }, body: fd }), j = r.ok ? await r.json() : null; // cut off: sent again
+  if (r.status < 500 && r.status !== 408 && inkKept(rk)?.key === rec.key) inkStore(rk, null);
+  if (j) return { artifact: j.artifact, version: j.version, strokes: inkRead(rec.text) };
+  if (r.status === 409) return null;
+  throw new Error((await r.text()).trim() || r.status);
 }
 // Saved as a new version of from.base; one saved meanwhile (409) is merged with when nothing is touched by both
 // (from.strokes: base's, read here when not given), else the owner says (overwrite it, or keep editing). Each save is
 // kept (inkRecKey) till it is answered, and sent again as it was: a lost answer is answered then with the version it
 // made, merged with as another's is when drawn on since. The artifact, the version saved and its strokes, else null.
 async function inkSave(id, name, from, mine) {
-  const rk = inkRecKey(id), send = async rec => {
-    const fd = new FormData();
-    for (const [k, x] of [["id", id], ["entry", name], ["keep_files", "true"], ["base_version", String(rec.base)], ...rec.over ? [["over", String(rec.over)]] : []]) fd.append(k, x);
-    fd.append("file", new Blob([rec.text], { type: "application/json" }), name);
-    const r = await fetch("/api/artifacts", { method: "POST", headers: { "Idempotency-Key": rec.key }, body: fd }), j = r.ok ? await r.json() : null; // cut off: sent again
-    if (r.status < 500 && r.status !== 408 && inkKept(rk)?.key === rec.key) inkStore(rk, null); // answered: kept no more (408: its body cut short, not)
-    if (j) return { artifact: j.artifact, version: j.version, strokes: inkRead(rec.text) };
-    if (r.status === 409) return null;
-    throw new Error((await r.text()).trim() || r.status);
+  const rk = inkRecKey(id), send = rec => inkSend(id, name, rec);
+  const read = async (u, gone) => { // read whole, or it isn't known what they changed: said, saved again later. gone: null once deleted
+    const r = await fetch(u);
+    if (!r.ok && !(gone && r.status === 404)) throw new Error(t("読み込めませんでした") + ` (HTTP ${r.status})`);
+    return r.ok ? r : null;
   };
   const post = (base, ss, over) => { // mine: the draft, when what is sent is it merged
     const rec = { key: bdNewID(), base, text: inkText(ss), ...over ? { over } : {}, ...ss !== mine ? { mine: inkText(mine) } : {} };
@@ -592,9 +606,9 @@ async function inkSave(id, name, from, mine) {
   if (!rec && (made = await post(from.base, mine))) return made;
   // Another's came (409); or mine was made, and drawn on since: the latest has it, merged with from the draft it was sent from
   if (made) inkStore(rk, rec); // till what goes on from it is sent: the latest not read, it is sent again
-  const m = (await fetch("/api/artifacts/" + encodeURIComponent(id)).then(x => x.json()))?.artifact, v = m?.version, top = m?.versions?.find(x => x.version === v);
-  const theirs = top?.entry === name ? inkRead(await fetch(fileURL(id, v, name)).then(x => x.ok ? x.text() : "")) : null;
-  const base = theirs && (made ? inkRead(rec.mine || rec.text) : from.strokes || inkRead(await fetch(fileURL(id, from.base, name)).then(x => x.ok ? x.text() : "").catch(() => "")));
+  const m = (await (await read("/api/artifacts/" + encodeURIComponent(id))).json()).artifact, v = m?.version, top = m?.versions?.find(x => x.version === v);
+  const theirs = top?.entry === name ? inkRead(await (await read(fileURL(id, v, name))).text()) : null;
+  const base = theirs && (made ? inkRead(rec.mine || rec.text) : from.strokes || inkRead(await (await read(fileURL(id, from.base, name), true))?.text() ?? ""));
   let ss = base && inkMerge(base, mine, theirs), over = 0;
   if (ss && inkText(ss) === inkText(theirs)) { // the latest has all of mine: saved before (v0.106's save, its answer lost), nothing to save again
     if (made) inkStore(rk, null);

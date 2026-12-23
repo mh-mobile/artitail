@@ -22,7 +22,7 @@ function emptyViewer(text) {
 }
 
 // The viewer's versions of a (viewOf, 03-view.js) as the page is now: its address, what is on the screen, its player
-const viewNow = (a, moved) => viewOf(a, { want: parseHash().v, home: bdHome(a), drawn: viewDrawn(a, shown, bd), inHand: viewInHand(player()), moved });
+const viewNow = (a, moved) => viewOf(a, { want: parseHash().v, home: bdHome(a), drawn: viewDrawn(a, shown, bd), inHand: viewInHand(player()), moved, known: viewKnown(a, location.hash) });
 let wentTo = ""; // the address show() last ran at
 // Version p of the artifact open: by its address, or (the address it is at already) drawn anew, a held one let go of
 function viewGo(a, p) {
@@ -39,6 +39,7 @@ function show() {
   mark();
   if (cur && cur.id !== id) cur = null; // another artifact's: never acted on from this one
   const a = cur;
+  viewKnown(a, location.hash);
   if (id && !a && gone !== id) fetchOne(id);
   // A newer version came while one plays: that one plays on, the newer said beside it. Not when the address moved
   // (from /v1 to the latest, another artifact): not a refresh
@@ -53,7 +54,7 @@ function show() {
   wentTo = location.hash;
   // The latest, shown to someone for 3 s: a tab left open on a screen, not looked at, doesn't make it read, nor one
   // passed on the way (j/k, the next after ⌥E / ⌥U)
-  if (a?.unread && ver?.version === a.version && document.visibilityState === "visible" && document.hasFocus()) {
+  if (viewRead(a, ver?.version, document)) {
     const k = a.id + "/" + a.version;
     if (seenAt.k !== k) { seenAt = { k, t: Date.now() }; setTimeout(show, 3000); }
     else if (Date.now() - seenAt.t >= 2900) markSeen(a);

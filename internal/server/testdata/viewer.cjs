@@ -3,8 +3,8 @@
 const assert = require('assert'), fs = require('fs'), vm = require('vm');
 const src = f => fs.readFileSync('ui/js/' + f, 'utf8'), fn = (f, name) => src(f).match(new RegExp('^function ' + name + '\\([\\s\\S]*?\\n}', 'm'))[0];
 const ctx = vm.createContext({});
-vm.runInContext(src('03-view.js') + fn('15-ink.js', 'inkSelAt') + ';globalThis.f = { viewOf, viewInHand, viewDrawn, viewUpTo, viewTo, inkSelAt }', ctx);
-const { viewOf, viewInHand, viewDrawn, viewUpTo, viewTo, inkSelAt } = ctx.f, a = v => ({ id: 'a', version: v, versions: [1, 2, 3].filter(x => x <= v).map(version => ({ version })) });
+vm.runInContext(src('03-view.js') + fn('15-ink.js', 'inkSelAt') + ';globalThis.f = { viewOf, viewInHand, viewDrawn, viewKnown, viewRead, viewTo, inkSelAt }', ctx);
+const { viewOf, viewInHand, viewDrawn, viewKnown, viewRead, viewTo, inkSelAt } = ctx.f, a = v => ({ id: 'a', version: v, versions: [1, 2, 3].filter(x => x <= v).map(version => ({ version })) });
 
 // [the page now → the version shown, held, kept there, on the screen]
 for (const [what, art, now, want] of [
@@ -24,16 +24,20 @@ for (const [what, m, want] of [['playing', { paused: false, ended: false, curren
 // What show() built: a version (its source, a whiteboard by its latest), a board as read, another's, nothing
 assert.deepEqual(['a/2', 'a/2/src', 'a/2/3', 'b/2', ''].map(s => viewDrawn(a(3), s, null)), [2, 2, 2, 0, 0]);
 assert.deepEqual([viewDrawn(a(3), 'a/board', { art: 'a', v: 2 }), viewDrawn(a(3), 'a/board', { art: 'b', v: 2 })], [2, 0]);
-// Done (完了, e), or all deleted, up to the version on the screen: one held as a newer came (playing, or played to its
-// end) doesn't take the newer, unseen one with it; opened by its address, or shown as the latest (bdHome), the latest
-const upTo = (art, now) => viewUpTo(art, viewOf(art, now));
-assert.equal(upTo(a(3), { home: 3, drawn: 2, inHand: true }), 2, 'v2 on the screen as v3 came');
-assert.equal(upTo(a(3), { home: 3, drawn: 2 }), 2, 'and played to its end');
-assert.equal(upTo(a(3), { home: 3, drawn: 3 }), 3, 'the latest itself');
-assert.equal(upTo(a(3), { want: 2, home: 3, drawn: 2 }), 3, 'opened by its address');
-assert.equal(upTo(a(3), { home: 2, drawn: 2 }), 3, 'a whiteboard\'s draft under a page: as the latest');
-assert.equal(upTo(a(3), { home: 3, drawn: viewDrawn(a(3), 'a/board', { art: 'a', v: 2 }) }), 2, 'a board: as read');
-assert.equal(upTo(a(3), { home: 3, drawn: 0 }), 3, 'another\'s on the screen');
+// Done (完了, e), or all deleted, up to the version on the screen, or, one opened by its address, the latest known then:
+// one come since, unseen, isn't taken with it. The app's too (ios viewStates), from the same table: picked: [the version, the
+// latest then]
+for (const r of JSON.parse(fs.readFileSync('testdata/views.json', 'utf8'))) {
+  const s = viewOf({ id: 'a', version: r.latest, versions: r.versions.map(version => ({ version })) }, { want: r.picked?.[0], known: r.picked?.[1], home: r.home, drawn: r.drawn, inHand: r.holding });
+  assert.deepEqual([s.v, s.upTo], [r.shown, r.upTo], r.what);
+}
+assert.equal(viewOf(a(3), { home: 3, drawn: 2 }).upTo, 2, 'played to its end, the new one not built yet');
+assert.equal(viewOf(a(3), { home: 3, drawn: viewDrawn(a(3), 'a/board', { art: 'a', v: 2 }) }).upTo, 2, 'a board: as read');
+// Known: as the page went to the address, till it goes to another, or to none
+assert.deepEqual([[a(2), '#a/v1'], [a(3), '#a/v1'], [a(3), '#a'], [a(3), '#a/v1'], [null, ''], [a(2), '#a/v1'], [null, '#a/v1'], [a(3), '#a/v1']].map(x => viewKnown(...x)), [2, 2, 3, 3, 0, 2, 0, 3]);
+// Read: the latest, unread, on a page seen and in use
+const seen = (over = {}, v = 3) => viewRead({ ...a(3), unread: true, ...over }, v, { visibilityState: over.state || 'visible', hasFocus: () => over.focus ?? true });
+assert.deepEqual([seen(), seen({}, 2), seen({ unread: false }), seen({ state: 'hidden' }), seen({ focus: false }), viewRead(null, undefined, {})], [true, false, false, false, false, false]);
 // Where a version picked goes (the menu, the notice's 開く, a comment's moment): its address, or "" when the page is at it
 // already (picking the latest as an older one is held there did nothing): what is on the screen is drawn anew
 assert.deepEqual([viewTo(a(3), 3, 3, '#a'), viewTo(a(3), 1, 3, '#a'), viewTo(a(3), 3, 3, '#a/v1'), viewTo(a(3), 2, 2, '#a/v3'), viewTo(a(3), 3, 2, '#a')],
@@ -42,14 +46,18 @@ assert.deepEqual([viewTo(a(3), 3, 3, '#a'), viewTo(a(3), 1, 3, '#a'), viewTo(a(3
 // On the page (03-viewer.js viewNow and viewGo, 06-versions.js's menu and delete, 13-comments.js's moment): v1 held as
 // v2 came, its video played to its end, not built anew yet
 const on = {}, els = {}, $ = k => els[k] ||= new Proxy({}, { get: (t, p) => p in t ? t[p] : p === 'addEventListener' ? (e, f) => { on[k + ' ' + e] = f; } : () => {}, set: (t, p, v) => (t[p] = v, true) });
-let film, built;
-const px = vm.createContext({ $, t: s => s, location: { hash: '#a' }, bd: null, cur: a(2), parseHash: () => ({ id: 'a', v: +(px.location.hash.split('/v')[1] || 0) }), bdHome: x => x.version,
+let film, built, sent = [];
+const px = vm.createContext({ encodeURIComponent, JSON, aiSt: { owner: true }, items: [], markUnread() {}, put() {}, load() {}, alert() {}, fetch: async (u, o) => (sent.push([u, JSON.parse(o.body).latest]), { ok: true, json: async () => ({}) }), $, t: s => s, location: { hash: '#a' }, bd: null, cur: a(2), parseHash: () => ({ id: 'a', v: +(px.location.hash.split('/v')[1] || 0) }), bdHome: x => x.version,
   player: () => film, entryPlayer: () => film, setTimeout: f => f(), openDiff() {}, show() { built.push(px.shown); px.shown = 'a/2'; film = { readyState: 1, currentTime: 0 }; } });
 const viewer = src('03-viewer.js');
 vm.runInContext(src('03-view.js') + viewer.match(/^const viewNow = .*$/m)[0] + viewer.match(/^function viewGo[^]*?^}$/m)[0] + src('06-versions.js') +
-  src('13-comments.js').match(/^function seekTo[^]*?^}$/m)[0] + ';globalThis.rm = () => rmTarget', px);
+  src('13-comments.js').match(/^function seekTo[^]*?^}$/m)[0] + src('05-keys.js').match(/^function doneKey[^]*?^}$/m)[0] + src('13-comments.js').match(/^\$\("#vdone"\)[^]*?^async function setDoneOf[^]*?^}$/m)[0] + ';globalThis.rm = () => rmTarget', px);
 const held = () => { px.shown = 'a/1'; px.location.hash = '#a'; film = { ended: true, paused: true, currentTime: 60, readyState: 1 }; built = []; return film; };
 held(); on['#del click'](); assert.deepEqual([px.rm().v, px.rm().latest], [1, 1], 'delete: v1, the one on the screen, and all only up to it');
+// 完了 (the button, e) too; and at /v1, opened as v2 was the latest: v3 come since isn't done with it, nor deleted
+held(); on['#vdone click'](); held(); px.doneKey('e');
+held(); px.location.hash = '#a/v1'; px.viewKnown(a(2), '#a/v1'); px.cur = a(3); on['#vdone click'](); px.doneKey('e'); px.location.hash = '#a/v1'; on['#del click']();
+assert.deepEqual([sent.map(x => x[1]), px.rm().latest], [[1, 1, 2, 2], 2]); px.cur = a(2);
 held(); $('#ver').value = '2'; on['#ver change']({ target: $('#ver') });
 assert.deepEqual([px.location.hash, built], ['#a', ['']], 'the latest picked, its address the page\'s already: drawn anew, v1 let go of');
 held(); $('#ver').value = 'diff'; on['#ver change']({ target: $('#ver') }); assert.equal($('#ver').value, '1', 'the diff asked: the menu back on the one on the screen');

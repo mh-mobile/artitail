@@ -47,14 +47,14 @@ async function listChanged() {
 listen();
 document.addEventListener("visibilitychange", listen);
 // And now and then without it (one small GET), as before it was there
-setInterval(() => { if (aiSt === false) aiStatus(); else listen(); const id = parseHash().id; if (id && id !== gone && document.visibilityState === "visible") fetchOne(id); }, 30000);
+setInterval(() => { if (document.visibilityState === "visible") listTimes(); if (aiSt === false) aiStatus(); else listen(); const id = parseHash().id; if (id && id !== gone && document.visibilityState === "visible") fetchOne(id); }, 30000);
 addEventListener("hashchange", show);
 addEventListener("focus", () => { if (cur?.unread) show(); }); // looked at again: read (markSeen)
 // e 完了 (or back) / u 未読に戻す (あとで), on the one open, as the owner: then the next in the list (or none), so it
 // isn't read again. False: not now
 function doneKey(key) {
   if (cur?.id !== parseHash().id || !aiSt?.owner) return false;
-  const a = cur, i = items.findIndex(x => x.id === a.id), on = key === "u" || !a.done, seen = viewUpTo(a, viewNow(a)); // before the address moves
+  const a = cur, i = items.findIndex(x => x.id === a.id), on = key === "u" || !a.done, seen = viewNow(a).upTo; // before the address moves
   if (on) location.hash = (i < 0 ? null : items[i + 1] ?? items[i - 1])?.id ?? "";
   key === "e" ? setDoneOf(a, seen) : markUnread(a);
   return true;

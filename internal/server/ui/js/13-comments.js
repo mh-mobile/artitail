@@ -327,9 +327,9 @@ $("#cm-stop").addEventListener("click", async () => {
 });
 
 // Done: off the owner's list (until a new version), or back on it. latest: the server refuses it if a newer version
-// came than the one on the screen (viewUpTo)
+// came than the one on the screen (viewOf's upTo)
 $("#vdone").addEventListener("click", () => cur && setDoneOf(cur));
-async function setDoneOf(a, latest = viewUpTo(a, viewNow(a))) {
+async function setDoneOf(a, latest = viewNow(a).upTo) {
   const r = await fetch(`/api/artifacts/${encodeURIComponent(a.id)}/done`, { method: "PATCH", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ done: !a.done, latest }) }).catch(() => null);
   if (r?.ok) put((await r.json()).artifact);

@@ -342,9 +342,16 @@ function fitTags() {
 let itemsW = 0;
 new ResizeObserver(([e]) => { if (e.contentRect.width !== itemsW) { itemsW = e.contentRect.width; fitTags(); } }).observe($("#items"));
 
+// The rows' times, said anew in place as the page stays shown (05-keys.js); a day gone by, the list drawn again under its days
+let rowTimes = []; // [its place, the time, the day it is under]
+function listTimes() {
+  if (rowTimes.some(([, at, g]) => group(at) !== g)) return render();
+  for (const [w, at] of rowTimes) { const s = ago(at, rtfNarrow); if (w.textContent !== s) w.textContent = s; }
+}
 // Rebuilt only on load (not on selection) so video thumbnails aren't refetched.
 function render() {
   const rows = [];
+  rowTimes = [];
   if (sugs.length) rows.push(el("li", { className: "group", textContent: t(sugs[0][2] === "@" ? "端末" : "タグ") }),
     ...sugs.map(sg => el("li", { className: "sug" }, el("button", { onclick: () => pickSug(sg) },
       el("span", { className: "h", textContent: sg[2] }), el("span", { textContent: sg[0] }), el("span", { className: "n", textContent: sg[1] })))));
@@ -352,12 +359,14 @@ function render() {
   const hq = hitQ === folded($("#q").value) ? hitQ : "";
   for (const a of items) { // server sorts newest first, so groups come out in order
     if (group(a.updated) !== g) rows.push(el("li", { className: "group", textContent: g = group(a.updated) }));
+    const when = el("span", { className: "when", textContent: ago(a.updated, rtfNarrow) });
+    rowTimes.push([when, a.updated, g]);
     rows.push(el("li", {}, el("a", { href: "#" + a.id },
       lead(a),
       el("div", { className: "info" },
         // the time beside the title only: the line under it is all the row's width
         el("div", { className: "tl" }, ...(a.unread ? [el("span", { className: "unread", role: "img", ariaLabel: t("未読"), title: t("未読") })] : []),
-          el("div", { className: "t", textContent: a.title }), el("span", { className: "when", textContent: ago(a.updated, rtfNarrow) })),
+          el("div", { className: "t", textContent: a.title }), when),
         el("div", { className: "m" }, // the open comments first: a long row cuts off its end
           ...((n => n ? [el("span", { className: "cmn", title: t("未対応のコメント {0}", n) }, icon("comment"), String(n))] : [])(a.open_comments)),
           ...(!proj && a.project ? [projBadge(spelled(a.project)), el("span", { className: "pn", textContent: spelled(a.project) })] : []),
