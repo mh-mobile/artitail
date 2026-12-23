@@ -35,9 +35,10 @@ $("#addm-ink").addEventListener("click", () => {
 const fences = /^```[^]*?^```/gm;
 const unfence = t => { const m = (t = t.trim()).match(/^```[\w-]*\n([\s\S]*?)\n```$/), f = m?.[1].match(fences)?.[0]; return m && !/^\W+\n/.test(f ?? "") ? m[1] : t; };
 // Tags in Markdown's code blocks are text shown, not the page's. A page's piece may have none of the usual tags: it is
-// one if it begins and ends with a tag. The app has the same (ios Pasted): testdata/pasted.json tests both
-const isSVG = /^(<\?xml[^>]*>\s*)?(<!--[^]*?-->\s*|<!doctype svg[^>[]*(\[[^\]]*\]\s*)?>\s*)*<svg[\s>]/i;
-const isPage = /<!doctype html|<html[\s>]|<body[\s>]|<\/(div|p|script|style)>|^(<!--[^]*?-->\s*)*<[a-z][\w-]*[\s>][^]*>$/i;
+// one if it begins and ends with a tag, with no Markdown heading between. (?=(…))\n: a comment is tried one way only,
+// or many take forever. The app has the same (ios Pasted): testdata/pasted.json tests both
+const isSVG = /^(<\?xml[^>]*>\s*)?(?:(?=(<!--[^]*?-->\s*|<!doctype svg[^>[]*(?:\[[^\]]*\]\s*)?>\s*))\2)*<svg[\s>]/i;
+const isPage = /<!doctype html|<html[\s>]|<body[\s>]|<\/(div|p|script|style)>|^(?![^]*\n#{1,6} )(?:(?=(<!--[^]*?-->\s*))\2)*<[a-z][\w-]*[\s>][^]*>$/i;
 const kindOf = t => isSVG.test(t) ? "svg" : isPage.test(t.replace(fences, "").trim()) ? "html" : "md";
 // An image (or another file) pasted is added as it is, not as text; text with an image of itself (Excel, Word
 // copy both) stays text: lines of it (a file's name, copied in Finder, is one)

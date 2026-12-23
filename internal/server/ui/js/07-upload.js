@@ -98,26 +98,26 @@ async function dropped(dt) {
 const isPhoto = f => /^image\/(jpeg|hei[cf]|webp)$/.test(f.type) || /\.(jpe?g|hei[cf]|webp)$/i.test(f.name || "");
 async function withoutPlace(f) {
   const b = new Uint8Array(await f.arrayBuffer()), d = new DataView(b.buffer), s = new TextDecoder("latin1").decode(b); // a character a byte
-  let placed = false;
-  for (const m of s.matchAll(/(?:Exif\0\0|EXIF[^]{4})(?=II\*\0|MM\0\*)/g)) try {
+  let lo = b.length, hi = 0; // what is blanked is between: only that is kept in memory
+  const blank = (from, to, by) => { b.fill(by, from, to); lo = Math.min(lo, from); hi = Math.max(hi, to); };
+  for (const m of s.matchAll(/(?:Exif\0\0|EXIF[^]{4}|\0{4})(?=II\*\0|MM\0\*)/g)) try {
     const t = m.index + m[0].length, le = s[t] === "I", at = t + d.getUint32(t + 4, le); // TIFF: its first directory
     for (let i = 0; i < d.getUint16(at, le); i++) {
       if (d.getUint16(at + 2 + i * 12, le) !== 0x8825) continue; // the GPS one's place
       const g = t + d.getUint32(at + 10 + i * 12, le), n = d.getUint16(g, le);
-      if (!n || n > 64) continue;
+      if (!n || n > 64 || d.getUint16(g + 2, le) > 31) continue; // not that directory (a broken file's): its tags are 0 to 31
       for (let x = g + 2; x < g + 2 + n * 12; x += 12) { // values longer than 4 bytes are elsewhere
         const len = ([, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8][d.getUint16(x + 2, le)] || 1) * d.getUint32(x + 4, le), v = t + d.getUint32(x + 8, le);
-        if (len > 4 && len < 4096) b.fill(0, v, v + len);
+        if (len > 4 && len < 4096) blank(v, v + len, 0);
       }
-      b.fill(0, g, g + 2 + n * 12); // no entries
-      placed = true;
+      blank(g, g + 2 + n * 12, 0); // no entries
     }
   } catch (e) { if (!(e instanceof RangeError)) throw e; } // not a directory after all: past its end
-  for (const m of s.matchAll(/exif:GPS\w+(?:="([^"<]*)"|>([^<]*)<)/g)) {
-    const v = m[1] ?? m[2], at = m.index + m[0].length - 1 - v.length;
-    if (v.trim()) { b.fill(32, at, at + v.length); placed = true; }
+  for (const m of s.matchAll(/(?:exif:GPS|drone-dji:Gps)\w+(?:=(["'])([^"'<]{0,256})\1|>([^<]{0,256})<)/g)) {
+    const v = m[2] ?? m[3], at = m.index + m[0].length - 1 - v.length;
+    if (v.trim()) blank(at, at + v.length, 32);
   }
-  return placed ? new File([b], f.name, { type: f.type, lastModified: f.lastModified }) : f;
+  return hi ? new File([f.slice(0, lo), b.slice(lo, hi), f.slice(hi)], f.name, { type: f.type, lastModified: f.lastModified }) : f;
 }
 let upReading = false; // photos being read: sent once they are
 // forV: the artifact the viewer's 新しい版 was for (the new version is then the choice made)

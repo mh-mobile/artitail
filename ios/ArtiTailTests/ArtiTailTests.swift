@@ -206,6 +206,7 @@ private func formSum(_ r: URLRequest) -> [String] {
         let p = Pasted(c.in)
         #expect(p.text == c.text && p.kind.rawValue == c.kind, "\(c.why)")
     }
+    #expect(Pasted("```html\r\n<p>x</p>\r\n```").text == "<p>x</p>")
 }
 
 /// A long video is copied into the request a piece at a time: the share extension has 120 MB, and is ended over it

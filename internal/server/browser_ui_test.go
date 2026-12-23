@@ -412,7 +412,7 @@ func TestPageInBrowser(t *testing.T) {
 		app1 := func(s string) string {
 			return "\xff\xe1" + string([]byte{byte((len(s) + 2) >> 8), byte(len(s) + 2)}) + s
 		}
-		photo := "\xff\xd8" + app1("Exif\x00\x00"+tiff) + app1(`http://ns.adobe.com/xap/1.0/`+"\x00"+`<x exif:GPSLatitude="35,41.1N" a="kept"/>`) + "\xff\xd9"
+		photo := "\xff\xd8" + app1("Exif\x00\x00"+tiff) + app1(`http://ns.adobe.com/xap/1.0/`+"\x00"+`<x exif:GPSLatitude="35,41.1N" drone-dji:GpsLongitude='139.76' a="kept"/>`) + "\xff\xd9"
 		p := b.open(t, s.url)
 		p.eval(`ask([{ file: new File([Uint8Array.from(atob("` + base64.StdEncoding.EncodeToString([]byte(photo)) + `"), c => c.charCodeAt(0))], "a.jpg", { type: "image/jpeg" }), name: "a.jpg" }], "")`)
 		p.waitFor(`!$("#up-go").disabled`)
@@ -420,7 +420,7 @@ func TestPageInBrowser(t *testing.T) {
 		p.waitFor(`cur`)
 		id := p.eval(`cur.id`).(string)
 		got := readFile(filepath.Join(s.Store.Dir(), id, "v1", "a.jpg"))
-		want := strings.NewReplacer("LATITUDE-24-BYTES-of-it.", strings.Repeat("\x00", 24), "35,41.1N", strings.Repeat(" ", 8)).Replace(photo)
+		want := strings.NewReplacer("LATITUDE-24-BYTES-of-it.", strings.Repeat("\x00", 24), "35,41.1N", strings.Repeat(" ", 8), "139.76", strings.Repeat(" ", 6)).Replace(photo)
 		gps := strings.Index(want, tiff[:8]) + 38
 		want = want[:gps] + strings.Repeat("\x00", 26) + want[gps+26:]
 		if got != want {
@@ -428,10 +428,11 @@ func TestPageInBrowser(t *testing.T) {
 		}
 	})
 
-	// A board whose name has a quote, saved from the page: the board, not another file beside it
+	// A board whose name has a quote, a line break and a space first, saved from the page: the board, not another file
+	// beside it; and a file added keeps its name
 	t.Run("BoardNameWithAQuote", func(t *testing.T) {
 		s := newSite(t)
-		name := `a "b" .canvas`
+		name, pic := " a \"b\"\n.canvas", `my "pic".png`
 		m, err := s.Store.Publish(&store.Meta{Title: "board"}, func(put func(string, io.Reader) error) error { return put(name, strings.NewReader(board)) })
 		if err != nil {
 			t.Fatal(err)
@@ -444,6 +445,12 @@ func TestPageInBrowser(t *testing.T) {
 		got, _ := s.Store.Get(m.ID)
 		if got.Version != 2 || !slices.Equal(got.Files, []string{name}) || !strings.Contains(readFile(filepath.Join(s.Store.Dir(), m.ID, "v2", name)), "two") {
 			t.Errorf("v%d %q", got.Version, got.Files)
+		}
+		p.eval(`ask([{ file: new File(["x"], "a.png"), name: ` + jsString(pic) + ` }], "pic")`)
+		p.eval(`$("#up-go").click()`)
+		p.waitFor(`cur?.title === "pic"`)
+		if got := p.eval(`cur.entry`); got != pic {
+			t.Errorf("added as %q", got)
 		}
 	})
 

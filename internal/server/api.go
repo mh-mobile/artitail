@@ -97,9 +97,9 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 			_, params, _ := mime.ParseMediaType(p.Header.Get("Content-Disposition"))
 			if fn := params["filename"]; fn != "" {
 				// A form's file name has its quotes and line breaks as %22, %0D, %0A (browsers', the app's), its fields don't:
-				// the file entry names is by that name, not another beside the one it was
-				if in.Entry != "" && fn == formEscaper.Replace(in.Entry) {
-					fn = in.Entry
+				// by its own name, or a board is saved beside itself and a page misses its picture
+				if ui && fn != in.Entry {
+					fn = formUnescaper.Replace(fn)
 				}
 				file := sha256.New()
 				if err := put(fn, io.TeeReader(p, file)); err != nil {
@@ -129,7 +129,7 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 				in.ChangeNote = s
 			case "entry":
 				if in.Entry = s; ui { // the file's own name, spaces and all
-					in.Entry = string(v)
+					in.Entry = strings.ReplaceAll(string(v), "\r\n", "\n") // a form's field has every line break so
 				}
 			case "tags":
 				in.Tags = splitTags(s)
@@ -203,7 +203,7 @@ func turn(sem chan struct{}, busy words, w http.ResponseWriter, r *http.Request)
 	return false
 }
 
-var formEscaper = strings.NewReplacer(`"`, "%22", "\r", "%0D", "\n", "%0A")
+var formUnescaper = strings.NewReplacer("%22", `"`, "%0D", "\r", "%0A", "\n")
 
 func splitTags(s string) []string {
 	var out []string

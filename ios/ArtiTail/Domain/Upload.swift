@@ -117,22 +117,24 @@ struct Pasted: Equatable, Sendable {
 
     // The page's rules (10-add.js fences, unfence, kindOf), tested by the same cases (testdata/pasted.json)
 
+    // (?>…): a comment is tried one way only, or many take forever
+
     /// Each block, from its fence to the next
     private static let fences = #"(?m)^```[\s\S]*?^```"#
 
     /// A copied code block may keep its ``` fence; the page is what is inside. Not Markdown that begins and ends with
     /// blocks of its own: inside, the first fence is bare (the first block's end)
     static func unfence(_ s: String) -> String {
-        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = s.replacing("\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines) // a browser's text field does it
         guard let inside = first(#"^```[\w-]*\n([\s\S]*?)\n```$"#, in: t) else { return t }
         if let f = first("(" + fences + ")", in: inside), first(#"^(\W+\n)"#, in: f) != nil { return t }
         return inside
     }
 
     static func kind(of t: String) -> Kind {
-        if first(#"(?i)^((<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*|<!doctype svg[^>\[]*(\[[^\]]*\]\s*)?>\s*)*<svg[\s>])"#, in: t) != nil { return .svg }
+        if first(#"(?i)^((<\?xml[^>]*>\s*)?(?><!--[\s\S]*?-->\s*|<!doctype svg[^>\[]*(\[[^\]]*\]\s*)?>\s*)*<svg[\s>])"#, in: t) != nil { return .svg }
         let shown = t.replacingOccurrences(of: fences, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
-        if first(#"(?i)(<!doctype html|<html[\s>]|<body[\s>]|</(?:div|p|script|style)>|^(?:<!--[\s\S]*?-->\s*)*<[a-z][\w-]*[\s>][\s\S]*>$)"#, in: shown) != nil { return .html }
+        if first(#"(?i)(<!doctype html|<html[\s>]|<body[\s>]|</(?:div|p|script|style)>|^(?![\s\S]*\n#{1,6} )(?><!--[\s\S]*?-->\s*)*<[a-z][\w-]*[\s>][\s\S]*>$)"#, in: shown) != nil { return .html }
         return .md
     }
 
