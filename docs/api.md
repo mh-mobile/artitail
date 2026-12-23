@@ -97,6 +97,7 @@ Anyone on the tailnet may call these. A bot may call only `GET /api/artifacts`, 
 - `GET /api/artifacts/{id}/thumb?v=<version>`: a 176 px square JPEG of what the list shows for that version (its lead image, its video or its HTML page). `v` is required. 404 when there is none.
 - `GET /api/artifacts/{id}/cover?v=<version>&f=<path>`: the cover a board shows for that version's file: a PDF's first page (Quick Look, macOS only) or a frame from a video's start (ffmpeg), 640 px at most on a side, uncut. 404 for a file not in the version, another kind, or one that can't be drawn.
 - `GET /api/artifacts/{id}/versions/{v}/zip`: one version as a zip of plain files in a folder named after the title, for sending to someone (not the backup layout, and no device names).
+- `GET /api/export`: every artifact and version as one zip, made as it is asked for (`curl -fo artitail.zip https://artitail.<tailnet>.ts.net/api/export`, for a backup every night, say). Anyone on the tailnet but a bot may. One that fails is an error, not a zip cut short.
 - `DELETE /api/artifacts/{id}/versions/{v}`: deletes one version, as `delete_version` does (400 for the only one). It answers as `GET /api/artifacts/{id}`.
 - `DELETE /api/artifacts/{id}?latest=<n>`: moves the artifact with all its versions to the [trash](usage.md#trash) (its share links are revoked). `latest` is the newest version the caller saw. Without it, the answer is 400. If a newer version was published since, it is 409. Otherwise it is 204.
 - `GET /api/ask`: whether Ask AI is turned on (`on`), whether `claude` was found (`available`) and whether the caller is the owner (`owner`). The owner also gets `claude`, its path with the home folder hidden.
@@ -120,7 +121,6 @@ Only the owner may call these. Another caller gets 403, and a request gets 503 w
 - `GET /api/trash`: the deleted artifacts in `trash`, the last deleted first, each with `key`, `id`, `title`, `version`, `deleted`, `until` (when it is removed for good) and `size` (bytes).
 - `POST /api/trash/{key}/restore` (page or app): puts the artifact back in the list. It answers 204, 409 if one with the same id is in the list already, or 404 if it isn't in the trash.
 - `DELETE /api/trash/{key}` (page or app): removes it for good. It answers 204.
-- `GET /api/export`: every artifact and version as one zip, made as it is asked for (`curl -fo artitail.zip https://artitail.<tailnet>.ts.net/api/export`, for a backup every night, say). Anyone on the tailnet but a bot may. One that fails is an error, not a zip cut short.
 - `POST /api/import` with a backup zip as the body (`Content-Type: application/zip`, 8 GB at most): adds the artifacts that aren't here, with their comments, and answers `added`, `skipped` and `failed`. One import runs at a time. Another waits up to 10 s, then gets 503. When the disk would keep less than 2 GB, it gets 507. [Backup](usage.md#backup) says more.
 
 ### Comment delivery status

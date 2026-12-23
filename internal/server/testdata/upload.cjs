@@ -118,6 +118,15 @@ for (const [status, want, keep] of [[0, 1], [200, 0], [200, 1, true]]) { // keep
   if (status) { ctx.send(); Object.assign(xhrs.at(-1), { status, responseText: '{"artifact":{"id":"n","version":1}}' }); xhrs.at(-1).onload(); } else upClose();
   assert.equal(back, want, 'status ' + status + (keep ? ' keep' : ''));
 }
+// A photo's place, in an Exif block as libheif writes it (four zeros before it): blanked. What only looks like one (a tag past
+// a GPS directory's 31) isn't touched
+(async () => {
+  const photo = tag => Buffer.concat([Buffer.from('\0\0\0\0MM\0*\0\0\0\x08\0\x01\x88\x25\0\x04\0\0\0\x01\0\0\0\x1a\0\0\0\0', 'latin1'), Buffer.from([0, 1, 0, tag, 0, 2, 0, 0, 0, 2, 0x4e, 0, 0, 0, 0, 0, 0, 0]), Buffer.from('after')]);
+  Object.assign(ctx, { File, Uint8Array, DataView, TextDecoder, RangeError });
+  const bare = vm.runInContext('withoutPlace', ctx), of = async b => Buffer.from(await (await bare(new File([b], 'a.heic', { type: 'image/heic' }))).arrayBuffer());
+  const gps = photo(1), other = photo(32), want = Buffer.from(gps); want.fill(0, 30, 44);
+  assert.deepEqual(await of(gps), want, 'its place blanked'); assert.deepEqual(await of(other), other, 'not a place: as it is');
+})().catch(e => { console.error(e); process.exit(1); });
 // A sound's script: found among its files, its lines split by who says them (as the app's, ArtiTailTests scripts())
 const { scriptFile, scriptLines } = vm.runInNewContext(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const scriptFile = [\s\S]*?^const scriptLines = [\s\S]*?^\}\);$/m)[0] + '({ scriptFile, scriptLines })');
 for (const [files, want] of [[['README.md', 'script.txt'], 'script.txt'], [['script.txt', 'text/News.md'], 'text/News.md'], [['cover.webp', 'notes.md'], 'notes.md'], [['description.md', 'script.md'], 'script.md'], [['description.md', 'ニュース台本.md'], 'ニュース台本.md'], [['a.md', 'news_script-ja.md'], 'news_script-ja.md'], [['a.md', 'b.md'], null], [[], null]])

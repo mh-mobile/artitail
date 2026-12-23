@@ -282,6 +282,33 @@ private func formSum(_ r: URLRequest) -> [String] {
     #expect(!FileManager.default.fileExists(atPath: out.appendingPathExtension("photo").path(percentEncoded: false)))
 }
 
+/// A drone's photo says where it was in its own words too (drone-dji:GpsLatitude): taken out, the rest as it was
+@Test func dronePhotosGoWithoutTheirPlace() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let plain = try #require(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 30)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 40, height: 30)) }.jpegData(compressionQuality: 0.9))
+    for exif in ["", #"exif:GPSLatitude="35,41.1N""#] {
+        let xmp = Data(("http://ns.adobe.com/xap/1.0/\0" + #"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:exif="http://ns.adobe.com/exif/1.0/" xmlns:drone-dji="http://www.dji.com/drone-dji/1.0/" \#(exif) drone-dji:GpsLatitude="35.681236" drone-dji:GpsLongitude="139.76" drone-dji:FlightYawDegree="12.5"/></rdf:RDF></x:xmpmeta>"#).utf8)
+        let photo = plain.prefix(2) + Data([0xff, 0xe1, UInt8((xmp.count + 2) >> 8), UInt8((xmp.count + 2) & 0xff)]) + xmp + plain.dropFirst(2)
+        let from = dir.appending(path: "a.jpg"), to = dir.appending(path: UUID().uuidString)
+        try photo.write(to: from)
+        let sent = try #require(try withoutPlace(UploadFile(url: from, name: "a.jpg"), to: to), "it says where it was")
+        let bytes = try Data(contentsOf: sent.url)
+        #expect(sent.name == "a.jpg" && bytes.range(of: Data("35.681236".utf8)) == nil && bytes.range(of: Data("139.76".utf8)) == nil && bytes.range(of: Data("35,41".utf8)) == nil)
+        #expect(bytes.range(of: Data("FlightYawDegree".utf8)) != nil, "the rest stays")
+        #expect(bytes.suffix(200) == photo.suffix(200), "its pixels as they were")
+    }
+}
+
+/// What closing the add sheet (or the share sheet) asks, as the page's upLeave
+@Test func closingAsks() {
+    #expect(askedToClose(sent: nil, changed: false) == nil)
+    #expect(askedToClose(sent: nil, changed: true) == String(localized: "入力したものを捨てますか？"))
+    #expect(askedToClose(sent: 0.4, changed: false) == String(localized: "送っている途中です。やめますか？"))
+    #expect(askedToClose(sent: 1, changed: true) == String(localized: "もう送り終えています。閉じても、追加されることがあります。"))
+}
+
 /// A WebP (which ImageIO doesn't write) 1×1, turned (6), where it was taken in its EXIF chunk
 private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAAAAAAAAVlA4TA4AAAAvAAAAEAcQERGIiP4HAEVYSUa4AAAATU0AKgAAAAgAAwESAAMAAAABAAYAAIdpAAQAAAABAAAAMoglAAQAAAABAAAAUAAAAAAAAqACAAQAAAABAAAABKADAAQAAAABAAAAAwAAAAAABAABAAIAAAACTgAAAAACAAUAAAADAAAAhgADAAIAAAACRQAAAAAEAAUAAAADAAAAngAAAAAAAAAjAAAAAQAAACgAAAABAAASwAAAAGQAAACLAAAAAQAAAC0AAAABAAAOEAAAAGT/7Q==")!
 
@@ -1468,7 +1495,7 @@ private func seen(_ v: Int) -> Seen { .row(row(v)) }
     func move(_ x: CGFloat) { // as BoardView's move and put
         var d = moving
         d.board.move(["n"], by: CGSize(width: x, height: 0))
-        lib.edited("a", BoardDraft(d.board, name: d.name, files: [:], on: lib.drafts["a"], shown: d.base, before: moving.board), stored: stored.board, underPage: false)
+        lib.edited("a", BoardDraft(d, files: [:], on: lib.drafts["a"], before: moving.board), stored: stored.board, underPage: false)
     }
     move(20)
     #expect(lib.drafts["a"]?.base == 3)
@@ -1741,17 +1768,17 @@ private func seen(_ v: Int) -> Seen { .row(row(v)) }
     do { // all of it undone, then an agent's version came: a redo goes on the draft's own version, so its save is
         // refused (and reviewed), not put over the new one. A change made on the new one goes on it
         let (s, lib, d) = start(), empty = try Board(Data(#"{"nodes":[]}"#.utf8))
-        lib.edited("a", BoardDraft(empty, name: d.name, files: [:], on: d, shown: 1, before: nil), stored: empty, underPage: false)
+        lib.edited("a", BoardDraft(BoardDraft(base: 1, name: d.name, board: empty), files: [:], on: d, before: nil), stored: empty, underPage: false)
         #expect(lib.drafts["a"] == nil)
         s.boards.append(String(decoding: try board("agent's").data(), as: UTF8.self))
-        let theirs = try board("agent's"), redone = BoardDraft(d.board, name: d.name, files: [:], on: d, shown: 2, before: theirs)
+        let theirs = try board("agent's"), onNew = BoardDraft(base: 2, name: d.name, board: d.board), redone = BoardDraft(onNew, files: [:], on: d, before: theirs)
         #expect(redone.base == 1 && redone.was == d.was)
         lib.edited("a", redone, stored: theirs, underPage: false)
         await #expect { try await lib.send("a", try #require(lib.drafts["a"])) } throws: { ($0 as? APIError)?.status == 409 }
         #expect(s.version == 2 && lib.drafts["a"] == redone && lib.unheard.isEmpty)
-        let fresh = BoardDraft(d.board, name: d.name, files: [:], on: nil, shown: 2, before: theirs)
+        let fresh = BoardDraft(onNew, files: [:], on: nil, before: theirs)
         #expect(fresh.base == 2 && fresh.was == theirs)
-        #expect(BoardDraft(theirs, name: d.name, files: [:], on: redone, shown: 2, before: d.board).base == 1, "a change on a draft: on its version")
+        #expect(BoardDraft(BoardDraft(base: 2, name: d.name, board: theirs), files: [:], on: redone, before: d.board).base == 1, "a change on a draft: on its version")
     }
     do { // said to have failed, so all of it undone: that takes the version back once it is heard
         let (s, lib, d) = start(), base = try Board(Data(#"{"nodes":[]}"#.utf8))

@@ -44,11 +44,11 @@ struct ViewState: Equatable {
     mutating func drew(_ v: Int) { drawn = v }
 
     /// What 完了 and deleting all of it are up to (the server refuses them once a newer version came): one held as a
-    /// newer came, itself; one picked, the latest as it was picked; else the latest. The page has the same (ui/js/03-view.js viewOf): testdata/views.json tests both
+    /// newer came, itself; one picked, the latest as it was picked (deleted since: the one left); else the latest. The page has the same (ui/js/03-view.js viewOf): testdata/views.json tests both
     func upTo(_ shown: (version: Int, why: Why), latest: Int) -> Seen {
         switch shown.why {
         case .playing: Seen(shown.version)
-        case .link, .menu: Seen(known)
+        case .link, .menu: Seen(min(max(known, shown.version), latest)) // a link's may be newer than what was read then
         case .latest: Seen(latest)
         }
     }

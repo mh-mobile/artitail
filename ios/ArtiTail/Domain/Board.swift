@@ -77,9 +77,10 @@ extension BoardDraft: Codable {
 extension BoardDraft {
     /// The draft a change to board b makes: on from (the draft; for a redo with none left, all undone, the draft it
     /// undid: on the version that was made from, not on a newer one come since, whose save would put the old board
-    /// over it unasked), else on the version shown, from the board before
-    init(_ b: Board, name: String, files: [String: Data], on from: BoardDraft?, shown: Int, before: Board?) {
-        self.init(base: from?.base ?? shown, name: name, board: b, files: files, was: from == nil ? before : from?.was, top: from?.top, restored: from?.restored)
+    /// over it unasked), else on the version d was made from (under a finger,
+    /// maybe not the one shown now), from the board before
+    init(_ d: BoardDraft, files: [String: Data], on from: BoardDraft?, before: Board?) {
+        self.init(base: from?.base ?? d.base, name: d.name, board: d.board, files: files, was: from == nil ? before : from?.was, top: from?.top, restored: from?.restored)
     }
 
     /// The board a move or a resize under the finger began on, once c was saved: it goes on from the version saved, if

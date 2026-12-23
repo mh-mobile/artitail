@@ -6,5 +6,7 @@
   {"what": "an older one opened, a newer one come since: unseen, not done with it", "picked": [2, 3], "drawn": 2, "home": 4, "latest": 4, "versions": [1, 2, 3, 4], "holding": false, "shown": 2, "upTo": 3},
   {"what": "the same, playing", "picked": [2, 3], "drawn": 2, "home": 4, "latest": 4, "versions": [1, 2, 3, 4], "holding": true, "shown": 2, "upTo": 3},
   {"what": "the one playing opened by its link as it was the latest, a newer one come since", "picked": [3, 3], "drawn": 3, "home": 4, "latest": 4, "versions": [1, 2, 3, 4], "holding": true, "shown": 3, "upTo": 3},
+  {"what": "an older one opened, the latest deleted since: done with what is left", "picked": [1, 3], "drawn": 1, "home": 2, "latest": 2, "versions": [1, 2], "holding": false, "shown": 1, "upTo": 2},
+  {"what": "one opened by its link before the page had heard of it", "picked": [4, 3], "drawn": 4, "home": 4, "latest": 4, "versions": [1, 2, 3, 4], "holding": false, "shown": 4, "upTo": 4},
   {"what": "a draft's board under a page: as the latest", "picked": null, "drawn": 2, "home": 2, "latest": 3, "versions": [1, 2, 3], "holding": false, "shown": 2, "upTo": 3}
 ]

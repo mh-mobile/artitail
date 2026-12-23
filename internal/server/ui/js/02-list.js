@@ -345,7 +345,7 @@ new ResizeObserver(([e]) => { if (e.contentRect.width !== itemsW) { itemsW = e.c
 // The rows' times, said anew in place as the page stays shown (05-keys.js); a day gone by, the list drawn again under its days
 let rowTimes = []; // [its place, the time, the day it is under]
 function listTimes() {
-  if (rowTimes.some(([, at, g]) => group(at) !== g)) return render();
+  if (rowTimes.some(([, at, g]) => group(at) !== g)) return void (render(), mark());
   for (const [w, at] of rowTimes) { const s = ago(at, rtfNarrow); if (w.textContent !== s) w.textContent = s; }
 }
 // Rebuilt only on load (not on selection) so video thumbnails aren't refetched.

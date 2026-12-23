@@ -213,10 +213,10 @@ struct CommentsView: View {
     }
 
     /// What the comment is about: the node or edge selected, or the version, the moment, the node it was begun on. A node
-    /// the board drawn no longer has is let go
+    /// the board drawn no longer has is let go, but not one's sent already (as it was, or it is another comment)
     private func about(_ u: Unsent) -> CommentAbout {
         var to = u.about(shown: shown, versions: library.details[id]?.versions.map(\.version) ?? [], now: playhead?.seconds, selected: dropped ? nil : target)
-        if to.version == shown, let s = to.spot, let b = pick?.board, b.name(s) == nil { to.spot = nil }
+        if u.cid == nil, to.version == shown, let s = to.spot, let b = pick?.board, b.name(s) == nil { to.spot = nil }
         return to
     }
     private var about: CommentAbout { about(library.unsent[id] ?? Unsent()) }

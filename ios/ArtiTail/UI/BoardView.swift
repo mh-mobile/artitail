@@ -719,7 +719,7 @@ struct BoardView: View {
     /// d was made from: under a finger, maybe not the one shown now (came: the version saved, for a move begun before)
     private func put(_ d: BoardDraft, was before: Board? = nil, undone: BoardDraft? = nil) {
         let files = d.files.merging(pics.filter { d.board.shows($0.key) }) { a, _ in a }
-        let next = BoardDraft(d.board, name: d.name, files: files, on: draft ?? undone, shown: d.base, before: before)
+        let next = BoardDraft(d, files: files, on: draft ?? undone, before: before)
         library.edited(id, next, stored: stored?.board, underPage: (library.details[id]?.version ?? latest) > latest)
         saved = nil
     }

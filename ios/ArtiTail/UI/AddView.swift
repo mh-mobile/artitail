@@ -333,6 +333,7 @@ private struct UploadSheet: View {
     @State private var sending: Task<Void, Never>?
     @State private var error: String?
     @State private var leaving = false
+    @State private var asked = "" // what it asks, as it was asked: the send may end meanwhile
     @State private var key = UploadKey()
     @State private var refused: Set<UploadFile> = [] // whose place can't be taken out: the rest go
     private let given: (title: String, project: String) // as it opened: what is typed since is asked about before it goes
@@ -348,11 +349,9 @@ private struct UploadSheet: View {
         _project = State(initialValue: project)
     }
 
-    /// Asked before it is closed: one being sent (all of it sent, the server may add it all the same), something typed, or
-    /// several files picked. As the page's upLeave (07-upload.js)
-    private var losing: LocalizedStringKey? {
-        if sending != nil { return progress ?? 0 >= 1 ? "もう送り終えています。閉じても、追加されることがあります。" : "送っている途中です。やめますか？" }
-        return title != given.title || project != given.project || !tags.isEmpty || files.count > 1 ? "入力したものを捨てますか？" : nil
+    /// What closing it now asks: with something typed, or several files picked, or on its way
+    private var losing: String? {
+        askedToClose(sent: sending == nil ? nil : progress ?? 0, changed: title != given.title || project != given.project || !tags.isEmpty || files.count > 1)
     }
 
     var body: some View {
@@ -399,8 +398,8 @@ private struct UploadSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("やめる") { if losing != nil { leaving = true } else { dismiss() } }
-                        .confirmationDialog(losing ?? "", isPresented: $leaving, titleVisibility: .visible) {
+                    Button("やめる") { if let l = losing { (asked, leaving) = (l, true) } else { dismiss() } }
+                        .confirmationDialog(asked, isPresented: $leaving, titleVisibility: .visible) {
                             Button(sending == nil ? "捨てる" : "閉じる", role: .destructive) { sending?.cancel(); dismiss() }
                         }
                 }

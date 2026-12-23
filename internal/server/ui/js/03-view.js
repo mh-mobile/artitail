@@ -10,12 +10,13 @@
 // - v: the version show() shows: the one asked for, else the one kept, else the latest's
 // - on: the one on the screen: the diff is of it, a comment's moment in it is seen in place
 // - upTo: what 完了 and delete (all of it) are up to, the server refusing them if one newer came: the one held; one asked
-//   for by its address, the latest known then (one come since is unseen); else the latest. The app has the same
+//   for by its address, the latest known then (one come since is unseen; it may be deleted since, or the page's reading
+//   older than the one asked for); else the latest. The app has the same
 //   (ios ViewState): testdata/views.json tests both
 function viewOf(a, { want = 0, home = a.version, drawn = 0, inHand = false, moved = false, known } = {}) {
   const held = !want && drawn && drawn !== home && a.versions.some(x => x.version === drawn) ? drawn : 0;
   const kept = !!held && inHand && !moved && drawn < a.version, v = want || kept && held || home;
-  return { v, held, kept, on: drawn || v, upTo: held || (want ? known : a.version) };
+  return { v, held, kept, on: drawn || v, upTo: held || (want ? Math.min(Math.max(known, want), a.version) : a.version) };
 }
 // A video or sound in hand: begun (playing, or paused past its first second), and not at its end
 const viewInHand = m => !!m && (!m.paused || m.currentTime > 1) && !m.ended;

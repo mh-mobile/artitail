@@ -221,6 +221,13 @@ func defaultTitle(_ files: [UploadFile], pasted: String = "") -> String {
     !pasted.isEmpty ? pasted : files.count == 1 ? (files[0].name as NSString).deletingPathExtension : ""
 }
 
+/// Asked before what is added is let go of: one being sent (sent: how much; all of it, the server may add it all the same),
+/// or something typed or picked. nil: closed at once. The page's is upLeave (07-upload.js)
+func askedToClose(sent: Double?, changed: Bool) -> String? {
+    if let sent { return sent >= 1 ? String(localized: "もう送り終えています。閉じても、追加されることがあります。") : String(localized: "送っている途中です。やめますか？") }
+    return changed ? String(localized: "入力したものを捨てますか？") : nil
+}
+
 /// A photo whose place can't be taken out, not even as a JPEG: left out of what is sent, said by name
 struct PlaceStays: LocalizedError {
     let file: UploadFile
@@ -231,11 +238,14 @@ struct PlaceStays: LocalizedError {
 /// and the rest of its metadata as they were (the orientation turns it upright): the file to send. nil: it says
 /// nowhere, or it isn't an image, and goes as it is. ponytail: videos keep theirs
 func withoutPlace(_ f: UploadFile, to: URL, renaming: Bool = true) throws -> UploadFile? {
+    // Its place, in the EXIF's words or a drone's (drone-dji:GpsLatitude)
+    func place(_ m: CGImageMetadata?) -> [CGImageMetadataTag] {
+        (m.flatMap { CGImageMetadataCopyTags($0) as? [CGImageMetadataTag] } ?? []).filter { (CGImageMetadataTagCopyName($0) as String?)?.uppercased().hasPrefix("GPS") == true }
+    }
     func placed(_ s: CGImageSource) -> Bool {
         (0..<CGImageSourceGetCount(s)).contains { i in
             (CGImageSourceCopyPropertiesAtIndex(s, i, nil) as? [CFString: Any])?[kCGImagePropertyGPSDictionary] != nil
-                || CGImageSourceCopyMetadataAtIndex(s, i, nil).flatMap { CGImageMetadataCopyTags($0) as? [CGImageMetadataTag] }?
-                    .contains { CGImageMetadataTagCopyName($0).map { ($0 as String).hasPrefix("GPS") } == true } == true
+                || !place(CGImageSourceCopyMetadataAtIndex(s, i, nil)).isEmpty
         }
     }
     func done() -> Bool { CGImageSourceCreateWithURL(to as CFURL, nil).map { !placed($0) } ?? false }
@@ -244,7 +254,10 @@ func withoutPlace(_ f: UploadFile, to: URL, renaming: Bool = true) throws -> Upl
     let n = CGImageSourceGetCount(src), sent = UploadFile(url: to, name: f.name)
     // Copied as it is but its place (JPEG, HEIC); where that leaves it (PNG), encoded again without it
     var keep: [CFString: Any] = [kCGImageMetadataShouldExcludeGPS: true] // and with no metadata given, none is kept
-    keep[kCGImageDestinationMetadata] = CGImageSourceCopyMetadataAtIndex(src, 0, nil)
+    if let m = CGImageSourceCopyMetadataAtIndex(src, 0, nil).flatMap(CGImageMetadataCreateMutableCopy) {
+        for t in place(m) { if let p = CGImageMetadataTagCopyPrefix(t), let n = CGImageMetadataTagCopyName(t) { CGImageMetadataRemoveTagWithPath(m, nil, "\(p):\(n)" as CFString) } }
+        keep[kCGImageDestinationMetadata] = m
+    }
     if let d = CGImageDestinationCreateWithURL(to as CFURL, type, n, nil), CGImageDestinationCopyImageSource(d, src, keep as CFDictionary, nil), done() { return sent }
     if let d = CGImageDestinationCreateWithURL(to as CFURL, type, n, nil) {
         for i in 0..<n { CGImageDestinationAddImageFromSource(d, src, i, [kCGImagePropertyGPSDictionary: kCFNull] as CFDictionary) }

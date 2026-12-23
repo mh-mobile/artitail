@@ -120,7 +120,9 @@ const flat = e => [e.textContent || '', ...(e.kids || []).flatMap(flat)].join(' 
   run('items = [{ id: "a", title: "a", version: 1, entry: "i.html", updated: "2026-12-01T00:00:00Z" }]; render()');
   const rows = $('#items').rows; clock = '2'; run('listTimes')();
   assert.match(flat(rows[1]), /2/, 'its time'); assert.equal($('#items').rows, rows, 'in place: what is unfolded or focused stays');
-  day = 'h'; run('listTimes')(); assert.notEqual($('#items').rows, rows); assert.match(flat($('#items').rows[0]), /h01/, 'its day');
+  let marked = 0, tick; Object.assign(ctx, { mark: () => { marked++; }, setInterval: f => { tick = f; }, aiSt: false, aiStatus() {}, parseHash: () => ({ id: '' }) });
+  run(keys.match(/^setInterval\(.*listTimes.*$/m)[0]); day = 'h'; ctx.document.visibilityState = 'hidden'; tick(); assert.equal($('#items').rows, rows, 'not looked at: left');
+  ctx.document.visibilityState = 'visible'; tick(); assert.notEqual($('#items').rows, rows); assert.match(flat($('#items').rows[0]), /h01/, 'its day'); assert.equal(marked, 1, 'the one open marked again');
 
   // Thumbnails kept as rows are drawn, the oldest let go past what the list holds (500 at least)
   run('items = []; leads.clear(); leadTries.set("r0/1", 1)');

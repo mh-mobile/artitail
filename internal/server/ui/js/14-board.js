@@ -1270,6 +1270,7 @@ function bdBars() {
 addEventListener("keydown", e => {
   if (!bd?.box.isConnected || e.defaultPrevented || e.altKey || $("dialog[open]:modal") || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
   if (bd.rewire) { e.preventDefault(); if (e.key === "Escape") bdCancelReconnect(); return; }
+  if (bd.drag?.moved) return void e.preventDefault(); // one under the finger: saved, undone or deleted now, it would be drawn where it was
   const mid = [bd.box.clientWidth / 2, bd.box.clientHeight / 2], mod = e.metaKey || e.ctrlKey;
   const at = document.activeElement, here = at === document.body || bd.box.contains(at); // not a button elsewhere (AI に聞く)
   if (bd.search.panel.contains(at)) return; // search buttons keep their normal keyboard behavior

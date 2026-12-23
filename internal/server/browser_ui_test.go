@@ -494,6 +494,88 @@ func TestPageInBrowser(t *testing.T) {
 		drag("n2")
 	})
 
+	// ⌘S with a note under the pointer: not saved now (its answer would put the note back where it was)
+	t.Run("SaveKeyWhileDragging", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "board"}, map[string]string{"board.canvas": board})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(boardReady)
+		addNote(p, "two")
+		id := p.eval(`bd.data.nodes.at(-1).id`).(string)
+		at := p.eval(`(() => { const r = bd.els.get(` + jsString(id) + `).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, bd.at.get(` + jsString(id) + `).x]; })()`).([]any)
+		mouse := func(typ string, dx float64, buttons int) {
+			p.do("Input.dispatchMouseEvent", map[string]any{"type": typ, "x": at[0].(float64) + dx, "y": at[1], "button": "left", "buttons": buttons, "clickCount": 1})
+		}
+		save := func() {
+			p.do("Input.dispatchKeyEvent", map[string]any{"type": "rawKeyDown", "key": "s", "code": "KeyS", "windowsVirtualKeyCode": 83, "modifiers": 4})
+		}
+		mouse("mousePressed", 0, 1)
+		mouse("mouseMoved", 30, 1)
+		mouse("mouseMoved", 60, 1)
+		p.waitFor(`bd.drag?.moved`)
+		save()
+		if p.is(`bd.busy || !bd.draft`) {
+			t.Error("saved with the note under the pointer")
+		}
+		mouse("mouseReleased", 60, 0)
+		p.waitFor(`!bd.drag`)
+		if x := p.eval(`bd.at.get(` + jsString(id) + `).x`).(float64); x <= at[2].(float64) {
+			t.Errorf("the note went back: %v, from %v", x, at[2])
+		}
+		save()
+		p.waitFor(`!bd.busy && !bd.draft`)
+		if got, _ := s.Store.Get(m.ID); got.Version != 2 {
+			t.Errorf("v%d", got.Version)
+		}
+	})
+
+	// A version opened by its address: 完了 is up to the latest there was as it was gone to. One published since is unseen
+	// (refused); gone to again, it is known; and with the latest deleted, up to the one left
+	t.Run("DoneAtAnAddress", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "page"}, map[string]string{"index.html": "<p>1</p>"})
+		next := func() {
+			pub(t, s.curl, map[string]string{"id": m.ID}, map[string]string{"index.html": "<p>more</p>"})
+		}
+		next()
+		p := b.open(t, s.url+"/#"+m.ID+"/v1")
+		p.waitFor(`cur?.version === 2`)
+		done := func() bool {
+			p.eval(`setDoneOf(cur)`)
+			got, err := s.Store.Get(m.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got.Done
+		}
+		next()
+		p.eval(`fetchOne(cur.id)`)
+		p.waitFor(`cur.version === 3`)
+		if done() || len(p.said()) != 1 {
+			t.Error("done with v3 unseen")
+		}
+		p.eval(`location.hash = ""`)
+		p.waitFor(`!document.body.classList.contains("open")`)
+		p.eval(`location.hash = "#` + m.ID + `/v1"`)
+		p.waitFor(`cur?.version === 3 && location.hash.endsWith("/v1") && document.body.classList.contains("open")`)
+		if !done() {
+			t.Errorf("not done, v3 known: %q", p.said())
+		}
+		p.waitFor(`cur.done`)
+		if done() {
+			t.Error("done still")
+		}
+		p.waitFor(`!cur.done`)
+		if _, err := s.Store.DeleteVersion(m.ID, 3); err != nil {
+			t.Fatal(err)
+		}
+		p.eval(`fetchOne(cur.id)`)
+		p.waitFor(`cur.version === 2`)
+		if !done() {
+			t.Errorf("not done, v3 deleted: %q", p.said())
+		}
+	})
+
 	// A board saved, its answer lost: the page said so; opened again, the save is known as its own (one version, no
 	// conflict asked, the draft gone)
 	t.Run("BoardSaveAnswerLost", func(t *testing.T) {

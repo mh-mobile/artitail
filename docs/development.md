@@ -69,6 +69,6 @@ cp -cR ../artitail-backups/data-v0.107.0-20261223-065432 data   # the copy you w
 brew services start artitail
 ```
 
-What you delete for good, or share links you revoke, stay in the copies made before that until five more releases have replaced them, and so does the disk they take. To be rid of them now, delete those copies. When the data folder is left out of Time Machine, the script leaves the copies out too.
+What you delete for good, or share links you revoke, stay in the copies made before that until five more releases have replaced them, and so does the disk they take. To be rid of them now, delete those copies. When the data folder is left out of Time Machine, the script leaves the copies out too; the folder put back needs it again (`tmutil addexclusion data`).
 
 A new route goes in the `*Routes` function of its part; a check for every request goes in `internal/server/http.go`, and a route bots may use also in `botRoutes` (`http.go`).

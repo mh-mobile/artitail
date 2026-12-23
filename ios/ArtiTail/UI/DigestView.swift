@@ -109,6 +109,7 @@ struct DigestView: View {
     private func load() async {
         deck = nil
         failed = nil
+        pages = [:] // read anew: what is on the cards now
         do {
             // ponytail: the 200 newest of the list's project and device, as the list's page holds at most: the
             // unread are new versions, so newest

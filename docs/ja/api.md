@@ -97,6 +97,7 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 - `GET /api/artifacts/{id}/thumb?v=<版>`: その版について一覧が見せるもの（先頭の画像、動画、HTML のページ）の、176 px 四方の JPEG です。`v` は必須です。ないときは 404 です。
 - `GET /api/artifacts/{id}/cover?v=<版>&f=<パス>`: ボードがその版のファイルに出す表紙です。PDF は 1 ページ目（Quick Look、macOS のみ）、動画は始まってすぐのコマ（ffmpeg）で、長辺 640 px まで、切り抜きません。版にないファイル、ほかの種類、描けないものは 404 です。
 - `GET /api/artifacts/{id}/versions/{v}/zip`: 1 つの版を、タイトルの名前のフォルダに入れた普通のファイルの zip で返します。人に送るためのものです（バックアップの形ではなく、端末名も入りません）。
+- `GET /api/export`: すべての成果物と版を、その場で 1 つの zip にして返します（`curl -fo artitail.zip https://artitail.<tailnet>.ts.net/api/export`。毎晩のバックアップなどに使えます）。ボットを除く tailnet のだれでも呼べます。失敗したときは、途中で切れた zip ではなく、エラーを返します。
 - `DELETE /api/artifacts/{id}/versions/{v}`: `delete_version` と同じように、1 つの版を削除します（版が 1 つしかなければ 400）。結果は `GET /api/artifacts/{id}` と同じです。
 - `DELETE /api/artifacts/{id}?latest=<n>`: 成果物をすべての版ごと[ゴミ箱](usage.md#ゴミ箱)に入れます（公開リンクは消えます）。`latest` は、呼び出し元が見た最新の版です。省くと 400 です。そのあとに新しい版が出ていたら 409 です。削除できたら 204 です。
 - `GET /api/ask`: 「AI に聞く」がオンか（`on`）、`claude` が見つかったか（`available`）、呼び出し元が持ち主か（`owner`）を返します。持ち主には `claude`（ホームフォルダを伏せたパス）も返します。
@@ -120,7 +121,6 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 - `GET /api/trash`: `trash` に、削除した成果物を新しく削除した順に返します。それぞれ `key`、`id`、`title`、`version`、`deleted`、`until`（完全に消える日時）、`size`（バイト）です。
 - `POST /api/trash/{key}/restore`（ページかアプリから）: 成果物を一覧に戻します。結果は 204 です。同じ id の成果物がもう一覧にあれば 409、ゴミ箱になければ 404 です。
 - `DELETE /api/trash/{key}`（ページかアプリから）: 完全に削除します。結果は 204 です。
-- `GET /api/export`: すべての成果物と版を、その場で 1 つの zip にして返します（`curl -fo artitail.zip https://artitail.<tailnet>.ts.net/api/export`。毎晩のバックアップなどに使えます）。ボットを除く tailnet のだれでも呼べます。失敗したときは、途中で切れた zip ではなく、エラーを返します。
 - `POST /api/import`: バックアップの zip を本文で送ります（`Content-Type: application/zip`、8 GB まで）。ここにない成果物をコメントごと足し、`added`、`skipped`、`failed` を返します。読み込みは一度に 1 つです。ほかの読み込みは最大 10 秒待ち、そのあと 503 になります。ディスクの空きが 2 GB を切るときは 507 です。くわしくは[バックアップ](usage.md#バックアップ)にあります。
 
 ### コメントの配信状況

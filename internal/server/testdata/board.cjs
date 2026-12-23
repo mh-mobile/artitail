@@ -1094,10 +1094,11 @@ async function inkTests() {
   const draw = n => { const pl = page.querySelector('.inkplane'); pl.listeners.pointerdown({button:0, pointerId:1, clientX:n, clientY:n, preventDefault(){}, target:pl});
     pl.listeners.pointermove({pointerId:1, clientX:n + 30, clientY:n, preventDefault(){}}); pl.listeners.pointerup({pointerId:1, clientX:n + 30, clientY:n, preventDefault(){}}); };
   // Its answer lost, then read again with that version: sent again by itself, it is saved, nothing left to save. Not made,
-  // and another's came (409): a draft as it was, nothing merged nor asked. Drawn on since: not sent till 保存
-  for (const [what, status, text, want] of [['made', 200, 'n', [1, true, 1]], ['another\'s', 409, 'n', [1, false, 0]], ['drawn on since', 200, 'o', [0, false, 0]], ['no answer still', 0, 'n', [1, false, 0]]]) {
+  // and another's came (409): a draft as it was, nothing merged nor asked. Drawn on since, or nothing newer there (it never
+  // arrived): not sent till 保存
+  for (const [what, status, text, want, base = 2] of [['made', 200, 'n', [1, true, 1]], ['another\'s', 409, 'n', [1, false, 0]], ['drawn on since', 200, 'o', [0, false, 0]], ['no answer still', 0, 'n', [1, false, 0]], ['never arrived', 200, 'n', [0, false, 0], 3]]) {
     const T = id => run('inkText')([S('a'), S(id)]), art = {id:'w', version:3, versions:[...W.versions, {version:3, entry:'wb.ink'}]}, posts = [], put = [], alerts = [];
-    saved.set('artitail.ink.w', JSON.stringify({base:2, entry:'wb.ink', text:T(text)})); saved.set('artitail.ink.w.save', JSON.stringify({key:'k', base:2, text:T('n')}));
+    saved.set('artitail.ink.w', JSON.stringify({base, entry:'wb.ink', text:T(text)})); saved.set('artitail.ink.w.save', JSON.stringify({key:'k', base, text:T('n')}));
     Object.assign(ctx, {shown:'w/3/3', put:x => put.push(x), alert:m => alerts.push(m), confirm:() => { throw Error('asked'); }, fetch:async (u, o) => {
       if (o?.method !== 'POST') return {ok:true, status:200, text:async () => T('n')};
       posts.push(o.headers['Idempotency-Key']); if (!status) throw Error('offline');

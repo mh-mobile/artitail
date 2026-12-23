@@ -24,16 +24,19 @@ func TestCopyData(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("aa/meta.json", `{"versions":[{"version":1},{"version":2}]}`)
+	write("aa/meta.json", `{"versions":[{"version":1},{"version":2}],"comments":[{"id":"c1","images":1}]}`)
+	write("aa/comments/c1-1.jpg", "p")
 	write("aa/v1/a.txt", "1")
 	write("aa/v2/a.txt", "2")
 	write("bb/meta.json", `{"versions":[{"version":1}]}`)
 	write(".shares.json", "{}")
 	write(".tmp/up-1/x", "x")
+	path := os.Getenv("PATH")
 	run := func(cp string) (string, error) {
 		copyTo := filepath.Join(dir, "copy")
+		os.RemoveAll(copyTo)
 		c := exec.Command("scripts/copy-data.sh", data, copyTo)
-		c.Env = append(os.Environ(), "CP="+cp)
+		c.Env = append(os.Environ(), "CP="+cp, "PATH="+path)
 		out, err := c.CombinedOutput()
 		var got []string
 		filepath.WalkDir(copyTo, func(p string, d os.DirEntry, err error) error {
@@ -45,20 +48,36 @@ func TestCopyData(t *testing.T) {
 		})
 		return fmt.Sprint(got, " ", strings.TrimSpace(string(out))), err
 	}
-	// a cp that misses v2, the first times it is run on aa
-	racing := func(times int) string {
+	// a cp that misses a part of aa, the first times it is run on it
+	racing := func(times int, part string) string {
 		p, n := filepath.Join(t.TempDir(), "cp"), filepath.Join(t.TempDir(), "n")
-		os.WriteFile(p, fmt.Appendf(nil, "#!/bin/bash\n/bin/cp \"$@\"\ncase $2 in */aa) echo x >>%q; [ $(wc -l <%q) -gt %d ] || rm -r \"$3/aa/v2\";; esac\n", n, n, times), 0o700)
+		os.WriteFile(p, fmt.Appendf(nil, "#!/bin/bash\n/bin/cp \"$@\"\ncase $2 in */aa) echo x >>%q; [ $(wc -l <%q) -gt %d ] || rm -r \"$3/aa/%s\";; esac\n", n, n, times, part), 0o700)
 		return p
 	}
-	want := "[.shares.json aa/meta.json aa/v1/a.txt aa/v2/a.txt bb/meta.json] warning: bb v1 has no files, in " + data + " either"
+	want := "[.shares.json aa/comments/c1-1.jpg aa/meta.json aa/v1/a.txt aa/v2/a.txt bb/meta.json] warning: bb has no v1, in " + data + " either"
 	for _, times := range []int{0, 1, 2} {
-		if got, err := run(racing(times)); err != nil || got != want {
-			t.Errorf("missed %d times: %v\n%s\n%s", times, err, got, want)
+		for _, part := range []string{"v2", "comments/c1-1.jpg"} {
+			if got, err := run(racing(times, part)); err != nil || got != want {
+				t.Errorf("%s missed %d times: %v\n%s\n%s", part, times, err, got, want)
+			}
 		}
 	}
-	if got, err := run(racing(100)); err == nil || !strings.HasPrefix(got, "[]") || !strings.Contains(got, "kept missing") {
+	if got, err := run(racing(100, "v2")); err == nil || !strings.HasPrefix(got, "[]") || !strings.Contains(got, "kept missing") {
 		t.Errorf("missed always: %v %s", err, got)
+	}
+	// Not checked, not a copy; and one that is there isn't written over
+	broken := t.TempDir()
+	os.WriteFile(filepath.Join(broken, "python3"), []byte("#!/bin/bash\nexit 1\n"), 0o700)
+	path = broken + ":" + path
+	if got, err := run("/bin/cp"); err == nil || !strings.HasPrefix(got, "[]") {
+		t.Errorf("not checked: %v %s", err, got)
+	}
+	path = os.Getenv("PATH")
+	there := t.TempDir()
+	os.WriteFile(filepath.Join(there, "kept"), nil, 0o600)
+	out, err := exec.Command("scripts/copy-data.sh", data, there).CombinedOutput()
+	if _, gone := os.Stat(filepath.Join(there, "kept")); err == nil || gone != nil {
+		t.Errorf("written over: %v %v %s", err, gone, out)
 	}
 	data = t.TempDir()
 	if got, err := run("/bin/cp"); err == nil || !strings.HasPrefix(got, "[]") {

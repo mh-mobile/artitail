@@ -3,6 +3,8 @@ import SwiftUI
 /// One screen: what goes, its title, 登録
 struct ShareView: View {
     @Bindable var share: Share
+    @State private var leaving = false
+    @State private var asked = "" // as the app's add sheet
 
     var body: some View {
         NavigationStack {
@@ -29,7 +31,12 @@ struct ShareView: View {
             .navigationTitle("ArtiTail に登録")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("やめる") { share.cancel() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("やめる") {
+                        if case .sending(let p) = share.phase, let l = askedToClose(sent: p, changed: false) { (asked, leaving) = (l, true) } else { share.cancel() }
+                    }
+                    .confirmationDialog(asked, isPresented: $leaving, titleVisibility: .visible) { Button("閉じる", role: .destructive) { share.cancel() } }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("登録") { share.send() }.disabled(!share.canSend) }
             }
         }
