@@ -225,7 +225,7 @@ enum Picked {
     }
 
     /// A photo picked, as browsers show it: PNG, GIF, WebP and JPEG as they are, named for their type (withoutPlace
-    /// knows an image by its name); another (HEIC) a JPEG, as the share sheet sends it
+    /// knows an image by its name); another (HEIC, RAW, TIFF) a JPEG
     static func image(_ from: URL) throws -> UploadFile {
         guard let src = CGImageSourceCreateWithURL(from as CFURL, nil), let t = CGImageSourceGetType(src).flatMap({ UTType($0 as String) }) else {
             throw CocoaError(.fileReadCorruptFile)
@@ -238,9 +238,7 @@ enum Picked {
             return UploadFile(url: to, name: to.lastPathComponent)
         }
         let to = d.appending(path: "\(stem).jpg")
-        guard let dst = CGImageDestinationCreateWithURL(to as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { throw CocoaError(.fileWriteUnknown) }
-        CGImageDestinationAddImageFromSource(dst, src, 0, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
-        guard CGImageDestinationFinalize(dst) else { throw CocoaError(.fileWriteUnknown) }
+        try asJPEG(from, to: to)
         return UploadFile(url: to, name: to.lastPathComponent)
     }
 
@@ -350,7 +348,12 @@ private struct UploadSheet: View {
         _project = State(initialValue: project)
     }
 
-    private var changed: Bool { title != given.title || project != given.project || !tags.isEmpty }
+    /// Asked before it is closed: one being sent (all of it sent, the server may add it all the same), something typed, or
+    /// several files picked. As the page's upLeave (07-upload.js)
+    private var losing: LocalizedStringKey? {
+        if sending != nil { return progress ?? 0 >= 1 ? "もう送り終えています。閉じても、追加されることがあります。" : "送っている途中です。やめますか？" }
+        return title != given.title || project != given.project || !tags.isEmpty || files.count > 1 ? "入力したものを捨てますか？" : nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -396,9 +399,9 @@ private struct UploadSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("やめる") { if changed { leaving = true } else { sending?.cancel(); dismiss() } }
-                        .confirmationDialog("変更を捨てますか？", isPresented: $leaving, titleVisibility: .visible) {
-                            Button("変更を捨てる", role: .destructive) { sending?.cancel(); dismiss() }
+                    Button("やめる") { if losing != nil { leaving = true } else { dismiss() } }
+                        .confirmationDialog(losing ?? "", isPresented: $leaving, titleVisibility: .visible) {
+                            Button(sending == nil ? "捨てる" : "閉じる", role: .destructive) { sending?.cancel(); dismiss() }
                         }
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("追加", action: send).disabled(sending != nil || refused.count == files.count) }

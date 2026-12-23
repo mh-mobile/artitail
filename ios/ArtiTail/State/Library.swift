@@ -303,9 +303,9 @@ import UserNotifications
 
     /// Done: off the list shown at once (a search keeps it, marked), until a new version; or back again.
     /// refresh false: the list read again later, by the caller (the cards, when closed)
-    func markDone(_ id: String, latest: Int, done: Bool, refresh: Bool = true) async throws {
-        try await change(id) { try await api.markDone(id, latest: latest, done: done) }
-        if done { await unnotify([id: latest]) }
+    func markDone(_ id: String, latest: Seen, done: Bool, refresh: Bool = true) async throws {
+        try await change(id) { try await api.markDone(id, latest: latest.version, done: done) }
+        if done { await unnotify([id: latest.version]) }
         if refresh { await self.refresh() }
     }
 
@@ -406,6 +406,11 @@ import UserNotifications
                 break
             } catch let e as APIError where e.status == 409 && ids && !again {
                 cid = Self.commentID()
+            } catch let e as APIError where e.status < 500 && e.status != 408 { // refused: it isn't there, so nothing to send again
+                write(id) { $0.cid = nil; $0.tried = nil }
+                keepUnsent()
+                if e.status == 404 { Task { await open(id) } } // its version deleted: 送る again is about the one shown then
+                throw e
             }
         }
         write(id) {
@@ -428,11 +433,14 @@ import UserNotifications
 
     /// The draft as it is now (a move: many times a second). Written to the phone a second after the last change
     /// (an app ended without going to the background, a crash or an update, keeps it), and as the app goes to the
-    /// background (keepDrafts); one saved or thrown away, at once, so it doesn't come back.
+    /// background (keepDrafts); one saved or thrown away, at once, so it doesn't come back; one with a file more
+    /// (handwriting: its editor lets its own copy go then), at once too
     func keep(_ id: String, draft: BoardDraft?) {
+        let had = drafts[id]?.files ?? [:]
         draftRevisions[id, default: 0] += 1
         drafts[id] = draft
         draftsWrite?.cancel()
+        if let draft, draft.files.contains(where: { had[$0.key] == nil }) { return keepDrafts() }
         if draft == nil {
             if unheard[id] != nil { hear(id, nil) }
             return keepDrafts()
@@ -681,8 +689,8 @@ import UserNotifications
         await refresh()
     }
 
-    func delete(_ id: String, latest: Int) async throws {
-        try await api.delete(id, latest: latest)
+    func delete(_ id: String, latest: Seen) async throws {
+        try await api.delete(id, latest: latest.version)
         turn[id, default: 0] += 1
         details[id] = nil
         rows.removeAll { $0.id == id }

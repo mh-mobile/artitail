@@ -24,7 +24,7 @@ npx skills add mh-mobile/artitail
 - `publish_artifact`: 新しい成果物を作ります。`id` を付けると新しい版になります。1 回の呼び出しで送れるファイルは、base64 を含めて約 3 MB です（4 MB を超えるリクエストは 413 になります）。それより大きいものは HTTP で送ります（下記）。エージェントは、自分の線を足した（新しい id で、持ち主の線はそのまま）`.ink` を公開して、ホワイトボードに描けます。形式はツールの説明にあり、サーバーが読めないものは理由を添えて断ります。`handwriting/` の下は持ち主のものなので、エージェントは変えません。
   - `project`（必須）: エージェントが作業している git リポジトリ（求め方はツールの説明にあります）。リポジトリの外では空の文字列にします。新しい版では無視します。成果物を移すには `update_artifact` を使います。
   - `files`（必須）: その版のファイルで、1 つずつ `{path, content, base64}` です。`path` は成果物の一番上からの相対パスで、フォルダを含められます（`assets/app.js`）。ページから読むときは `/<id>/…` ではなく相対アドレスで指定します（Chrome と Firefox では読めないためです）。Safari では、ページが `no-referrer` を指定していると自分のファイルを読めません。`content` は UTF-8 のテキストで、`base64` が `true` のときは base64 です。
-  - `entry`: ビューアが開くファイルです。省くと、ボード（`.canvas`）、なければ `index.html`、なければページ、動画、音声、PDF、Markdown、最初の写真の順に選びます。`keep_files` を付けたときは、前の版のエントリです。
+  - `entry`: ビューアが開くファイルです。省くと、ボード（`.canvas`）、なければ `index.html`、なければホワイトボード（`.ink`）、ページ、動画、音声、PDF、Markdown、最初の写真の順に選びます。`keep_files` を付けたときは、前の版のエントリです。
   - `title`、`description`、`tags`: `id` を付けたとき、省くと今の値がそのまま残ります。持ち主が編集した値も同じです。
   - `keep_files`（HTTP では `--form-string keep_files=true`）: 新しい版に入るのは、送ったファイルだけです。`keep_files` を付けると、前の版のファイルのうち送らなかったものも残ります。
   - `base_version`（エージェントが読んだ版。HTTP では `--form-string base_version=<n>`）を付けると、その間に最新の版が変わっていた（版が公開された、または削除された）場合は公開しません（HTTP では 409）。1 つの成果物を 2 つのエージェントが同時に直しても、片方の変更が知らないうちに消えることはありません。
@@ -42,7 +42,7 @@ npx skills add mh-mobile/artitail
   - `tag`（完全一致）と `project`（大文字と小文字は区別しません）。
   - `device`: ある tailnet 端末から最初に公開された成果物だけにします（端末の名前。`versions[0].created_by` にあるもので、大文字と小文字は区別しません）。HTTP の `?device=` と同じです。
   - `limit`（最大で既定の 50）と `offset`。
-  - 結果は `artifacts` と `total` です。`in_files` を付けたときは、`in_files`（このページの成果物について、id ごとに、見つかった `file` とその前後の `text`）と `partial`（最後まで読まなかったファイルがあるとき `true`。読むのは 1 ファイル 8 MB、全部で 512 MB までです。`project` か `tag` で絞ります）も返します。ページは、読んだときの文章として探します。スクリプトとスタイルは探さず、途中から太字になる言葉も見つかります。Markdown も同じです。それぞれの成果物は、コメントの代わりに `open_comments` を持ち、版は最初と最新だけを、ファイルを省いて入れます。ファイルが 50 個を超えると `files` の一覧も省き、説明は 300 文字で切ります。読んだ版のファイルと未対応のコメントは、`get_artifact` で取れます。
+  - 結果は `artifacts` と `total` です。`in_files` を付けたときは、`in_files`（このページの成果物について、id ごとに、見つかった `file` とその前後の `text`）と `partial`（最後まで読まなかったファイルがあるとき `true`。読むのは 1 ファイル 8 MB まで、全部で 512 MB か 20 秒までです。`project` か `tag` で絞ります）も返します。ページは、読んだときの文章として探します。スクリプトとスタイルは探さず、途中から太字になる言葉も見つかります。Markdown も同じです。それぞれの成果物は、コメントの代わりに `open_comments` を持ち、版は最初と最新だけを入れ、その `files` は `null` です。ファイルが 50 個を超えると、成果物の `files` も `null` になります。説明は 300 文字で切ります。読んだ版のファイルと未対応のコメントは、`get_artifact` で取れます。
 - `wait_for_comments`: 持ち主がアプリかページから成果物の未対応のコメントを送るのを、`timeout` 秒（最大で既定の 30 秒）まで待ち、その成果物の `ids` を返します。来なければ空です（待ち続けるには、また呼びます）。
   - 1 回送ると、1 つの呼び出しに渡ります。`project` を付けた呼び出し（大文字と小文字は区別しません）は、そのプロジェクトの成果物の分を受け取ります。`project` を付けない呼び出しは、どれでも受け取ります。ただし、そのプロジェクトのエージェントが待っているものは受け取りません。プロジェクトのない成果物の分は、`project` を付けない呼び出しが待っていればそちらに、いなければどの呼び出しにも渡ります。同じプロジェクトで 2 つ待っていると、どちらか一方に渡ります。
   - ユーザーに待つよう頼まれたあとの最初の呼び出しには `start: true` を付けます。
@@ -86,12 +86,14 @@ curl では、文字は `-F` ではなく `--form-string` で送ります。`-F`
 
 ### 読む、変える、削除する
 
-tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/artifacts`、`GET /api/artifacts/{id}`、`POST /api/artifacts`、`PATCH /api/artifacts/{id}` だけで、対象は自分の成果物だけです（[ボット](security.md#ボット)）。ほかのルートは、ボットには 403 を返します。
+tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/artifacts`、`GET /api/artifacts/{id}`、`GET /api/artifacts/{id}/comments/{cid}/images/{n}`、`POST /api/artifacts`、`PATCH /api/artifacts/{id}` だけで、対象は自分の成果物だけです（[ボット](security.md#ボット)）。ほかのルートは、ボットには 403 を返します。
 
 - `GET /api/artifacts`（`?q=`、`tag=`、`project=`、`device=`）: 呼び出し元から見えるすべての成果物を、新しい順に一覧の行で返します。行は `id`、`title`、`description`、`tags`、`project`、`device`、`bot`、`entry`、`version`、`updated`、`image`、`open_comments`、`related`（その成果物がつないでいる id）、`done`、`unread` です。ほかに `files_url`、`version`（ArtiTail のバージョン）、`colors`（一覧の種類のアイコンに持ち主が選んだ色。種類ごと）を返します。`limit=`（200 まで）を付けると、新しい順に 1 ページ分を返します。返すのは完了していない行です（`status=done` で完了した行。検索 `q=` はどちらも見つけます）。ほかに `next`（次のページは `after=` に渡します）、`total`、`facets`（プロジェクト、端末、タグとその件数、完了していない数と完了の数）、`hits`（テキスト検索でファイルの中に見つかった語）を返します。版、ファイル、コメントは `GET /api/artifacts/{id}` で取れます。
 - `GET /api/artifacts/{id}/comments/{cid}/images/{n}`: コメントの画像（`n` は 1 から）を JPEG で返します。
 - `GET /api/artifacts/{id}`: `artifact`（すべての情報。各版のファイルと、すべてのコメントを含みます）、`view_url`、`entry_url`、`related`、`unread` を返します。ここでの `related` は `{id, title}` の並びで、どちら向きにつながった成果物のうち呼び出し元から見えるものを、新しい順に並べます。
 - `PATCH /api/artifacts/{id}`: JSON のオブジェクトを送ると、`update_artifact` と同じように編集します（`title`、`description`、`tags`、`project`、`related`。知らないキーは 400）。結果は `GET /api/artifacts/{id}` と同じです。
+- `GET /api/artifacts/{id}/diff?v=<版>`: その版で、履歴の 1 つ前の版から変わったファイルです。`from`、`to`、`files` を返します。
+- `GET /api/search?q=<言葉>`: 最新の版のテキストのファイルに言葉がある成果物です。`hits`（id ごとに、見つかった `file` とその前後の `text`）と `partial` を返します。中身は `in_files` を付けた `list_artifacts` と同じです。
 - `GET /api/artifacts/{id}/thumb?v=<版>`: その版について一覧が見せるもの（先頭の画像、動画、HTML のページ）の、176 px 四方の JPEG です。`v` は必須です。ないときは 404 です。
 - `GET /api/artifacts/{id}/cover?v=<版>&f=<パス>`: ボードがその版のファイルに出す表紙です。PDF は 1 ページ目（Quick Look、macOS のみ）、動画は始まってすぐのコマ（ffmpeg）で、長辺 640 px まで、切り抜きません。版にないファイル、ほかの種類、描けないものは 404 です。
 - `GET /api/artifacts/{id}/versions/{v}/zip`: 1 つの版を、タイトルの名前のフォルダに入れた普通のファイルの zip で返します。人に送るためのものです（バックアップの形ではなく、端末名も入りません）。
@@ -118,6 +120,7 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 - `GET /api/trash`: `trash` に、削除した成果物を新しく削除した順に返します。それぞれ `key`、`id`、`title`、`version`、`deleted`、`until`（完全に消える日時）、`size`（バイト）です。
 - `POST /api/trash/{key}/restore`（ページかアプリから）: 成果物を一覧に戻します。結果は 204 です。同じ id の成果物がもう一覧にあれば 409、ゴミ箱になければ 404 です。
 - `DELETE /api/trash/{key}`（ページかアプリから）: 完全に削除します。結果は 204 です。
+- `GET /api/export`: すべての成果物と版を、その場で 1 つの zip にして返します（`curl -fo artitail.zip https://artitail.<tailnet>.ts.net/api/export`。毎晩のバックアップなどに使えます）。ボットを除く tailnet のだれでも呼べます。失敗したときは、途中で切れた zip ではなく、エラーを返します。
 - `POST /api/import`: バックアップの zip を本文で送ります（`Content-Type: application/zip`、8 GB まで）。ここにない成果物をコメントごと足し、`added`、`skipped`、`failed` を返します。読み込みは一度に 1 つです。ほかの読み込みは最大 10 秒待ち、そのあと 503 になります。ディスクの空きが 2 GB を切るときは 507 です。くわしくは[バックアップ](usage.md#バックアップ)にあります。
 
 ### コメントの配信状況

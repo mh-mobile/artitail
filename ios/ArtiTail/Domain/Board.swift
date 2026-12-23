@@ -81,6 +81,12 @@ extension BoardDraft {
     init(_ b: Board, name: String, files: [String: Data], on from: BoardDraft?, shown: Int, before: Board?) {
         self.init(base: from?.base ?? shown, name: name, board: b, files: files, was: from == nil ? before : from?.was, top: from?.top, restored: from?.restored)
     }
+
+    /// The board a move or a resize under the finger began on, once c was saved: it goes on from the version saved, if
+    /// made from what was sent; else on its own version still (not a newer one come meanwhile, which it hasn't seen)
+    func after(_ c: (version: Int, sent: BoardDraft)) -> BoardDraft {
+        base == c.sent.base ? BoardDraft(base: c.version, name: name, board: board, files: files, was: was, top: nil, restored: restored) : self
+    }
 }
 
 /// A draft sent as a new version, no answer heard yet: it may be one by now. Sent again as it was (its pictures, and

@@ -1,3 +1,15 @@
+/// The newest version of an artifact its screen has shown: what 完了 and deleting all of it are up to (the server refuses
+/// them once a newer came). Made only of what is on a screen, a list's row or a page (ViewState.upTo): not of the
+/// artifact read meanwhile, whose version may be one no screen has shown
+struct Seen: Equatable {
+    let version: Int
+    fileprivate init(_ v: Int) { version = v }
+
+    static func row(_ r: Row) -> Seen { Seen(r.version) }
+    /// The digest's card: what its page was up to when it was last open, else the card's version
+    static func card(_ r: Row, page: Seen?) -> Seen { page ?? row(r) }
+}
+
 /// What one artifact's page shows, and why (ArtifactView keeps one): the version a link or the menu picked, while it is
 /// there; else the one drawn, while it plays on as a newer one comes (Playhead.holding); else the latest. What 完了 and
 /// 削除 are up to, what is read, and the digest card's version are asked of it too. Pure: each case is a row of a table
@@ -32,18 +44,15 @@ struct ViewState: Equatable {
     mutating func drew(_ v: Int) { drawn = v }
 
     /// What 完了 and deleting all of it are up to (the server refuses them once a newer version came): one held as a
-    /// newer came, itself; one picked, the latest as it was picked; else the latest
-    func upTo(_ shown: (version: Int, why: Why), latest: Int) -> Int {
+    /// newer came, itself; one picked, the latest as it was picked; else the latest. The page has the same (ui/js/03-view.js viewOf): testdata/views.json tests both
+    func upTo(_ shown: (version: Int, why: Why), latest: Int) -> Seen {
         switch shown.why {
-        case .playing: shown.version
-        case .link, .menu: known
-        case .latest: latest
+        case .playing: Seen(shown.version)
+        case .link, .menu: Seen(known)
+        case .latest: Seen(latest)
         }
     }
 
     /// The version to say read: the latest, on the screen while it is looked at (the app in use, the digest not over it)
     static func read(_ shown: Int, latest: Int, looked: Bool) -> Int? { looked && shown == latest ? shown : nil }
-
-    /// What the digest card's 完了 is up to: what its page was (upTo) when it was last open, else the card's version
-    static func card(_ row: Int, page: Int?) -> Int { page ?? row }
 }

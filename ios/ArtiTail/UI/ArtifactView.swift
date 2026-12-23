@@ -9,7 +9,7 @@ struct ArtifactView: View {
     @Binding var place: Place? // where a link led (here, once it's this one's): its version, and its file over it
     var covered = false // the digest's cards over it (the list's, beside it unfolded): not looked at
     let select: (String?) -> Void // another artifact (a related one), or none (this one deleted)
-    var upTo: (Int) -> Void = { _ in } // what 完了 here is up to, as it changes (the digest's card, under its page)
+    var upTo: (Seen) -> Void = { _ in } // what 完了 here is up to, as it changes (the digest's card, under its page)
     @State private var view = ViewState() // the version shown, and why
     @State private var showComments = false
     @State private var deleting: Deleting? // what the dialog asks about, as it was when it opened
@@ -254,7 +254,7 @@ struct ArtifactView: View {
                         Label(on ? "完了を外す" : "完了にする", systemImage: on ? "arrow.uturn.backward.circle" : "checkmark.circle")
                     }
                 }
-                Button(role: .destructive) { deleting = Deleting(id: a.id, title: a.title, version: ver.version, latest: view.upTo(s, latest: a.version), versions: a.versions.count) } label: { Label("削除", systemImage: "trash") }
+                Button(role: .destructive) { deleting = Deleting(id: a.id, title: a.title, version: ver.version, versions: a.versions.count, latest: view.upTo(s, latest: a.version)) } label: { Label("削除", systemImage: "trash") }
             } label: {
                 Label("その他", systemImage: "ellipsis")
             }
@@ -295,7 +295,8 @@ struct ArtifactView: View {
 /// The artifact and version 削除 was pressed on: a version read meanwhile doesn't change what is deleted
 private struct Deleting {
     let id, title: String
-    let version, latest, versions: Int
+    let version, versions: Int
+    let latest: Seen
 }
 
 /// An artifact shown full screen: the list beside it hides too (RootView)

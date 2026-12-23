@@ -83,6 +83,67 @@ enum SharedText: Equatable { case words(String), file }
     }
 }
 
+/// One shared item: a file (copied out: the system deletes its own when the handler returns), or text
+enum SharedItem {
+    case file(UploadFile)
+    case text(Pasted)
+
+    /// Text and links only: no file behind them
+    private static let textual: [UTType] = [.plainText, .utf8PlainText, .utf16PlainText, .text, .url]
+    /// The same text with its looks, beside the plain one
+    private static let styled: [UTType] = [.rtf, .rtfd, .flatRTFD, .html]
+
+    @MainActor static func read(_ p: NSItemProvider, into dir: URL) async throws -> SharedItem? {
+        let types = p.registeredContentTypes
+        if types.allSatisfy({ textual.contains($0) || styled.contains($0) && types.contains { $0.conforms(to: .plainText) } }) {
+            switch try await sharedText(p) {
+            case .words(let s): return .text(Pasted(s))
+            case .file: break // as the file it is, below
+            case nil:
+                if let u = try await url(p) { return .text(Pasted(u.absoluteString)) } // a link alone
+                return nil
+            }
+        }
+        guard let type = types.first(where: { $0.conforms(to: .data) && !$0.conforms(to: .url) }) else { return nil }
+        let heic = type.conforms(to: .heic) || type.conforms(to: .heif)
+        // Its own name: Files gives it on the copy it hands over, not in suggestedName; without one, by kind
+        let ext = type.preferredFilenameExtension ?? "bin"
+        let byKind = (type.conforms(to: .image) ? "image" : type.conforms(to: .audiovisualContent) ? "video" : "file") + "." + ext
+        let to = dir.appending(path: UUID().uuidString)
+        let given: String = try await withCheckedThrowingContinuation { c in
+            _ = p.loadFileRepresentation(for: type, openInPlace: false) { url, _, error in
+                guard let url else { return c.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
+                // A HEIC as JPEG, as the app's picker sends it (any browser shows it; the server makes its thumbnail).
+                // ponytail: a RAW or a TIFF as it is, where the picker makes it a JPEG: decoding one of 48 MP takes 200 MB,
+                // and this extension is ended at 120 (a HEIC: 40)
+                c.resume(with: Result { try heic ? asJPEG(url, to: to) : FileManager.default.copyItem(at: url, to: to); return url.lastPathComponent })
+            }
+        }
+        var name = p.suggestedName ?? given
+        if name.isEmpty { name = byKind }
+        if (name as NSString).pathExtension.isEmpty { name += "." + ext }
+        if heic { name = (name as NSString).deletingPathExtension + ".jpg" }
+        return .file(UploadFile(url: to, name: name))
+    }
+
+    @MainActor private static func url(_ p: NSItemProvider) async throws -> URL? {
+        try await withCheckedThrowingContinuation { c in
+            _ = p.loadObject(ofClass: URL.self) { u, error in
+                if let error { c.resume(throwing: error) } else { c.resume(returning: u) }
+            }
+        }
+    }
+}
+
+/// A photo as a JPEG in its own size, its metadata kept (the orientation turns it upright) but where it was taken
+/// (withoutPlace, as it is sent)
+func asJPEG(_ from: URL, to: URL) throws {
+    guard let src = CGImageSourceCreateWithURL(from as CFURL, nil),
+          let dst = CGImageDestinationCreateWithURL(to as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { throw CocoaError(.fileReadCorruptFile) }
+    CGImageDestinationAddImageFromSource(dst, src, 0, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+    guard CGImageDestinationFinalize(dst) else { throw CocoaError(.fileWriteUnknown) }
+}
+
 /// Text copied from a chat app, as the page's paste (ui/js/10-add.js): what it is, the name it's stored under,
 /// and a title from it (the page's <title>, the notes' first heading, the SVG's <title>).
 struct Pasted: Equatable, Sendable {

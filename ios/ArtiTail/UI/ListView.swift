@@ -90,8 +90,10 @@ struct ListView: View {
         .textInputAutocapitalization(.never)
         .task(id: f) {
             if f.query != library.filter.query {
-                try? await Task.sleep(for: .milliseconds(300)) // typing on: this one is cancelled
-                if Task.isCancelled { return }
+                repeat { // typing on: this one is cancelled. A word still being converted isn't searched, as on the page
+                    try? await Task.sleep(for: .milliseconds(300))
+                    if Task.isCancelled { return }
+                } while UIApplication.shared.converting
             }
             await library.load(f)
         }
@@ -144,7 +146,7 @@ struct ListView: View {
     private func mark(_ row: Row, done: Bool) {
         Task {
             do {
-                try await library.markDone(row.id, latest: row.version, done: done)
+                try await library.markDone(row.id, latest: .row(row), done: done)
                 feel = Feel(done ? .success : .impact(weight: .light))
             } catch { self.error = Library.say(error) }
         }
@@ -493,5 +495,14 @@ struct Lead: View {
         }
         .frame(width: 48, height: 48)
         .accessibilityHidden(true)
+    }
+}
+
+extension UIApplication {
+    /// A word is being converted (kana, not settled yet) in the field typed in
+    var converting: Bool {
+        func typedIn(_ v: UIView) -> UIView? { v.isFirstResponder ? v : v.subviews.lazy.compactMap(typedIn).first }
+        let windows = connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+        return windows.lazy.compactMap(typedIn).contains { ($0 as? any UITextInput)?.markedTextRange != nil }
     }
 }

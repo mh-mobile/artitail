@@ -12,7 +12,7 @@ struct DigestView: View {
     @State private var reading: String?
     @State private var place: Place?
     @State private var opened: Set<String> = [] // cards whose page was read here: read on the server since
-    @State private var pages: [String: Int] = [:] // what each card's page was up to (ViewState.upTo), as it was last open
+    @State private var pages: [String: Seen] = [:] // what each card's page was up to (ViewState.upTo), as it was last open
     @State private var drag = CGSize.zero
     @GestureState private var dragging = false
     @State private var busy = false
@@ -194,7 +194,7 @@ struct DigestView: View {
     /// The card on top gone by, done or kept; done, the server's told (and it's back on top if it can't be)
     private func pass(done: Bool) {
         guard !busy, let row = deck?.top else { return }
-        let seen = ViewState.card(row.version, page: pages[row.id])
+        let seen = Seen.card(row, page: pages[row.id])
         side = done ? 1 : -1 // before: the card leaves to it
         withAnimation(.snappy) {
             deck?.pass(done: done)
@@ -223,10 +223,10 @@ struct DigestView: View {
         }
     }
 
-    private func mark(_ row: Row, latest: Int? = nil, done: Bool, else undo: @escaping () -> Void) {
+    private func mark(_ row: Row, latest: Seen? = nil, done: Bool, else undo: @escaping () -> Void) {
         busy = true
         Task {
-            do { try await library.markDone(row.id, latest: latest ?? row.version, done: done, refresh: false) } catch {
+            do { try await library.markDone(row.id, latest: latest ?? .row(row), done: done, refresh: false) } catch {
                 withAnimation(.snappy) { undo() }
                 self.error = Library.say(error)
             }

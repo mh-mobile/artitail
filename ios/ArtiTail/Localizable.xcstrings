@@ -3701,6 +3701,26 @@
           }
         }
       }
+    },
+    "送っている途中です。やめますか？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It is still being sent. Stop it?"
+          }
+        }
+      }
+    },
+    "もう送り終えています。閉じても、追加されることがあります。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It was all sent: it may be added even if you close this."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

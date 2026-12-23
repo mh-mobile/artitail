@@ -434,7 +434,7 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
         let server = Server()
         let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
         await lib.load(f)
-        try await lib.markDone("a", latest: 2, done: true)
+        try await lib.markDone("a", latest: seen(2), done: true)
         let p = try #require(server.patched)
         #expect(p.url?.path() == "/api/artifacts/a/done" && p.httpMethod == "PATCH" && p.value(forHTTPHeaderField: "Artitail-App") == API.build)
         #expect(try JSONSerialization.jsonObject(with: p.httpBody ?? Data()) as? [String: AnyHashable] == ["done": true, "latest": 2])
@@ -466,14 +466,32 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
         var v = ViewState()
         r.act(&v)
         let s = v.shown(home: r.home, versions: r.versions, holding: r.holding)
-        #expect(s.version == r.shown && s.why == r.why && v.upTo(s, latest: r.latest ?? r.home) == r.upTo, "\(r.what)")
+        #expect(s.version == r.shown && s.why == r.why && v.upTo(s, latest: r.latest ?? r.home).version == r.upTo, "\(r.what)")
     }
     #expect(ViewState.read(3, latest: 3, looked: true) == 3)
     #expect(ViewState.read(3, latest: 3, looked: false) == nil, "the digest's cards over it (#217), or the app away")
     #expect(ViewState.read(2, latest: 3, looked: true) == nil, "an older one")
-    #expect(ViewState.card(2, page: nil) == 2, "its page not opened: the card's")
-    #expect(ViewState.card(2, page: 3) == 3, "its page showed a newer one (read elsewhere already, so not said seen here)")
-    #expect(ViewState.card(2, page: 2) == 2, "its page held v2 as v3 came")
+    #expect(Seen.card(row(2), page: nil).version == 2, "its page not opened: the card's")
+    #expect(Seen.card(row(2), page: seen(3)).version == 3, "its page showed a newer one (read elsewhere already, so not said seen here)")
+    #expect(Seen.card(row(2), page: seen(1)).version == 1, "its page held v1 as v2 came")
+}
+
+private func row(_ v: Int) -> Row { Row(id: "a", title: "a", entry: "i.html", version: v, updated: .now) }
+private func seen(_ v: Int) -> Seen { .row(row(v)) }
+
+/// What 完了 and deleting are up to, as the page tells it (03-view.js viewOf): the same cases, from the same file
+@Test func viewStatesAsThePage() throws {
+    struct Case: Decodable { let what: String; let picked: [Int]?; let drawn, home, latest: Int; let versions: [Int]; let holding: Bool; let shown, upTo: Int }
+    let file = URL(filePath: #filePath).appending(path: "../../../internal/server/testdata/views.json").standardized
+    let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: file))
+    #expect(cases.count > 6)
+    for c in cases {
+        var v = ViewState()
+        if c.drawn > 0 { v.drew(c.drawn) }
+        if let p = c.picked { v.pick(p[0], by: .link, home: p[1], latest: p[1]) }
+        let s = v.shown(home: c.home, versions: c.versions, holding: c.holding)
+        #expect(s.version == c.shown && v.upTo(s, latest: c.latest).version == c.upTo, "\(c.what)")
+    }
 }
 
 /// The owner's unread one, opened at its latest: said seen once, and read at once; a list read before the server
@@ -676,11 +694,11 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     let b = try #require(lib.rows.first { $0.id == "b" })
     try await lib.setRead(b, read: false)
     try await lib.setRead(b, read: true)
-    try await lib.markDone("c", latest: 4, done: false, refresh: false)
-    try await lib.markDone("c", latest: 4, done: true, refresh: false)
+    try await lib.markDone("c", latest: seen(4), done: false, refresh: false)
+    try await lib.markDone("c", latest: seen(4), done: true, refresh: false)
     #expect(off == [["b": 3], ["b": 3], ["c": 4]])
     off = []
-    try await lib.delete("d", latest: 5)
+    try await lib.delete("d", latest: seen(5))
     #expect(off.first == ["d": .max])
 }
 
@@ -1197,9 +1215,49 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     u.cid = "0123abcd"
     #expect(u.about(shown: 2, versions: [1, 2], now: nil, selected: .node("n")) == CommentAbout(version: 1, spot: .node("n")))
     #expect(u.about(shown: 2, versions: [1, 2], now: nil, selected: .node("m")) == CommentAbout(version: 2, spot: .node("m")))
+    // Its version deleted since: as it was all the same (the server may have it); not sent, about the one shown
+    #expect(u.about(shown: 2, versions: [2], now: nil) == CommentAbout(version: 1, spot: .node("n")))
     // Sent with no moment (its video not read yet), its answer lost: sent again with none, not the moment now
     var t = Unsent(); t.on = CommentAbout(version: 2); t.cid = "0123abcd"
     #expect(t.about(shown: 2, versions: [1, 2], now: 12) == CommentAbout(version: 2))
+}
+
+/// Sent, its answer lost, its version deleted then: sent again as it was, the server has it, or (never come) says 404,
+/// and the next 送る is about the version shown. Once either way
+@MainActor @Test func unsentOnceItsVersionGone() async throws {
+    final class Wire: Transport, @unchecked Sendable {
+        var comments: [(id: String, version: Int)] = [], posts: [(id: String, version: Int)] = [], lost = true, arrives = true, versions = [1, 2]
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let answer = { (s: String, code: Int) in (Data(s.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!) }
+            if r.httpMethod == "POST" { // as store.AddComment: the id looked for before the version
+                let b = try #require(JSONSerialization.jsonObject(with: r.httpBody ?? Data()) as? [String: Any]), id = b["id"] as? String ?? "", v = b["version"] as? Int ?? 0
+                posts.append((id, v))
+                if let c = comments.first(where: { $0.id == id }) { if c.version != v { return answer("other contents", 409) } }
+                else if arrives { if !versions.contains(v) { return answer("not found", 404) }; comments.append((id, v)) }
+                if lost { throw URLError(.networkConnectionLost) }
+            }
+            let vs = versions.map { #"{"version":\#($0),"entry":"i.html","files":[],"created":"2026-12-19T00:00:00Z"}"# }.joined(separator: ",")
+            if r.url?.path() == "/api/artifacts" { return answer(#"{"artifacts":[],"files_url":"https://f.example","version":"v0.107.0"}"#, 200) }
+            return answer(#"{"artifact":{"id":"a","title":"T","entry":"i.html","version":2,"files":[],"versions":[\#(vs)],"comments":[]}}"#, 200)
+        }
+    }
+    for came in [true, false] {
+        let wire = Wire(), lib = Library(api: API(base: URL(string: "https://a.example")!, transport: wire))
+        let about = { lib.unsent["a"]?.about(shown: 2, versions: lib.details["a"]?.versions.map(\.version) ?? [], now: nil) ?? CommentAbout(version: 0) }
+        await lib.open("a")
+        lib.write("a") { $0.text = "大きく"; $0.on = CommentAbout(version: 1) }
+        wire.arrives = came
+        await #expect(throws: URLError.self) { try await lib.sendComment("a", about: about()) }
+        (wire.lost, wire.arrives, wire.versions) = (false, true, [2])
+        await lib.open("a")
+        if !came {
+            await #expect(throws: APIError.self) { try await lib.sendComment("a", about: about()) }
+            #expect(lib.unsent["a"]?.text == "大きく" && lib.unsent["a"]?.cid == nil, "kept, to send about the one shown")
+        }
+        try await lib.sendComment("a", about: about())
+        #expect(wire.posts.map(\.version) == (came ? [1, 1] : [1, 1, 2]) && Set(wire.posts.prefix(2).map(\.id)).count == 1, "\(came)")
+        #expect(wire.comments.map(\.version) == [came ? 1 : 2] && lib.unsent["a"] == nil, "\(came)")
+    }
 }
 
 /// An upload's key: the same while it is the same upload, so one sent again (its answer lost: offline, 408, 5xx) is
@@ -1317,7 +1375,7 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     }
     again.write("a") { $0.text = "x" }
     again.keepUnsent()
-    try await again.delete("a", latest: 1)
+    try await again.delete("a", latest: seen(1))
     #expect(Library(api: api, drafts: file).unsent["a"]?.text == "x")
 }
 
@@ -1386,6 +1444,47 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     lib.keep("b", draft: nil)
     try await Task.sleep(for: .milliseconds(1400))
     #expect(Library(api: api, drafts: file).drafts.isEmpty)
+}
+
+/// Handwriting made is on the phone at once: its editor (the page's) lets its own copy go as it is handed over
+@MainActor @Test func handwritingDraftWrittenAtOnce() throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "drafts-\(UUID().uuidString)/a.json")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let api = API(base: URL(string: "https://a.example")!), lib = Library(api: api, drafts: file)
+    var d = BoardDraft(base: 2, name: "b.canvas", board: try Board(Data(#"{"nodes":[]}"#.utf8)))
+    lib.keep("a", draft: d)
+    #expect(Library(api: api, drafts: file).drafts.isEmpty, "a move: with the next ones, a second after")
+    d.files["handwriting/1.ink"] = Data("ink".utf8)
+    lib.keep("a", draft: d)
+    #expect(Library(api: api, drafts: file).drafts == ["a": d])
+}
+
+/// A note moved, an agent's version read meanwhile, moved back to where it was (no draft then) and on: the draft is
+/// still of the version the move began on, so its save asks first. One begun before a save ended goes on from that save
+@MainActor @Test func moveGoesOnFromWhereItBegan() throws {
+    func board(_ x: Int, _ by: String) throws -> Board { try Board(Data(#"{"nodes":[{"id":"n","type":"text","text":"\#(by)","x":\#(x),"y":0,"width":100,"height":50}],"edges":[]}"#.utf8)) }
+    let lib = Library(api: API(base: URL(string: "https://a.example")!))
+    var stored = BoardDraft(base: 3, name: "b.canvas", board: try board(0, "v3")), moving = stored
+    func move(_ x: CGFloat) { // as BoardView's move and put
+        var d = moving
+        d.board.move(["n"], by: CGSize(width: x, height: 0))
+        lib.edited("a", BoardDraft(d.board, name: d.name, files: [:], on: lib.drafts["a"], shown: d.base, before: moving.board), stored: stored.board, underPage: false)
+    }
+    move(20)
+    #expect(lib.drafts["a"]?.base == 3)
+    stored = BoardDraft(base: 4, name: "b.canvas", board: try board(0, "v4"))
+    move(0)
+    #expect(lib.drafts["a"] == nil)
+    move(30)
+    #expect(lib.drafts["a"]?.base == 3 && lib.drafts["a"]?.board.nodes[0].text == "v3")
+    // saved as v5, the finger still down
+    let sent = try #require(lib.drafts["a"])
+    lib.settle("a", sent, saved: 5)
+    moving = moving.after((5, sent))
+    stored = BoardDraft(base: 5, name: "b.canvas", board: sent.board)
+    move(40)
+    #expect(lib.drafts["a"]?.base == 5)
+    #expect(moving.after((9, BoardDraft(base: 8, name: "b.canvas", board: sent.board))).base == 5, "another draft's save")
 }
 
 /// Handwriting is a file node with its PNG in the draft: kept on the phone with it, sent with the board when the
@@ -2816,6 +2915,63 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     let f = NSItemProvider()
     f.registerFileRepresentation(forTypeIdentifier: id, fileOptions: [], visibility: .all) { done in done(txt, false, nil); return nil }
     #expect(try await sharedText(f) == .file)
+}
+
+/// What the share sheet is given, one by one, as it is sent: a photo's name and kind, text, a link, a file of text
+@Test @MainActor func sharedItemsAreRead() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), into = dir.appending(path: "in")
+    try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let image = try #require(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 30)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 40, height: 30)) }.cgImage)
+    func file(_ name: String, _ t: UTType) throws -> URL {
+        let u = dir.appending(path: name)
+        if t.conforms(to: .image), t != .svg {
+            let dst = try #require(CGImageDestinationCreateWithURL(u as CFURL, t.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(dst, image, [kCGImagePropertyOrientation: 6] as CFDictionary)
+            #expect(CGImageDestinationFinalize(dst))
+        } else { try Data("<svg xmlns='http://www.w3.org/2000/svg'/>".utf8).write(to: u) }
+        return u
+    }
+    func provider(_ u: URL, _ t: UTType, named: String?) -> NSItemProvider {
+        let p = NSItemProvider()
+        p.registerFileRepresentation(forTypeIdentifier: t.identifier, fileOptions: [], visibility: .all) { done in done(u, false, nil); return nil }
+        p.suggestedName = named
+        return p
+    }
+    // [the file, its type, the name the app sharing it says → the name sent, its type]
+    for (on, t, said, name, sent) in [("a.heic", UTType.heic, "IMG_1", "IMG_1.jpg", UTType.jpeg), ("b.heic", .heic, "IMG_1.HEIC", "IMG_1.jpg", .jpeg), ("c.jpg", .jpeg, "IMG_2", "IMG_2.jpeg", .jpeg),
+        ("d.png", .png, nil, "d.png", .png), ("e.tiff", .tiff, "scan.tiff", "scan.tiff", .tiff), ("f.svg", .svg, "f", "f.svg", .svg)] as [(String, UTType, String?, String, UTType)] {
+        let u = try file(on, t)
+        guard case .file(let f)? = try await SharedItem.read(provider(u, t, named: said), into: into) else { Issue.record("\(on): not a file"); continue }
+        #expect(f.name == name && f.url.deletingLastPathComponent().lastPathComponent == "in", "\(on): \(f.name)")
+        if sent == t { #expect(try Data(contentsOf: f.url) == Data(contentsOf: u), "\(on): as it is") } else {
+            let src = try #require(CGImageSourceCreateWithURL(f.url as CFURL, nil)), props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+            #expect(CGImageSourceGetType(src) as String? == sent.identifier && props?[kCGImagePropertyOrientation] as? Int == 6 && props?[kCGImagePropertyPixelWidth] as? Int == image.width, "\(on)")
+        }
+    }
+    guard case .text(let words)? = try await SharedItem.read(NSItemProvider(object: "# 議事録" as NSString), into: into) else { Issue.record("words"); return }
+    #expect(words.name == "note.md" && words.title == "議事録" && !words.onlyLink)
+    guard case .text(let link)? = try await SharedItem.read(NSItemProvider(object: URL(string: "https://example.com/a")! as NSURL), into: into) else { Issue.record("a link"); return }
+    #expect(link.onlyLink)
+    let txt = dir.appending(path: "notes.txt")
+    try Data("x".utf8).write(to: txt)
+    guard case .file(let notes)? = try await SharedItem.read(provider(txt, .plainText, named: nil), into: into) else { Issue.record("a file of text"); return }
+    #expect(notes.name == "notes.txt")
+}
+
+/// A word being converted (kana, not settled) in the field typed in: the list isn't searched for it
+@Test @MainActor func wordsBeingConverted() throws {
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let before = scene.keyWindow, w = UIWindow(windowScene: scene), field = UISearchTextField(frame: CGRect(x: 0, y: 0, width: 200, height: 40)), page = UIViewController()
+    w.rootViewController = page
+    page.view.addSubview(field)
+    w.makeKeyAndVisible()
+    defer { w.isHidden = true; before?.makeKey() }
+    #expect(field.becomeFirstResponder() && !UIApplication.shared.converting)
+    field.setMarkedText("ぎじろく", selectedRange: NSRange(location: 4, length: 0))
+    #expect(UIApplication.shared.converting && field.text == "ぎじろく")
+    field.unmarkText()
+    #expect(!UIApplication.shared.converting)
 }
 
 /// Only a lost connection is tried again: what can't be played would be read over and over

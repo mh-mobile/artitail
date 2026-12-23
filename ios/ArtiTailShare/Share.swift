@@ -1,7 +1,5 @@
 import Foundation
-import ImageIO
 import Observation
-import UniformTypeIdentifiers
 import WidgetKit
 
 /// What was shared, read into files this extension may send, then sent as a new artifact
@@ -37,7 +35,7 @@ import WidgetKit
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             var got: [UploadFile] = [], pastedTitle = "", links = 0
             for p in providers {
-                switch try await Item.read(p, into: dir) {
+                switch try await SharedItem.read(p, into: dir) {
                 case .file(let f): got.append(f)
                 case .text(let t) where t.onlyLink: links += 1
                 case .text(let t):
@@ -99,62 +97,4 @@ import WidgetKit
 
 extension Share.Phase {
     var isFailed: Bool { if case .failed = self { true } else { false } }
-}
-
-/// One shared item: a file (copied out: the system deletes its own when the handler returns), or text
-private enum Item {
-    case file(UploadFile)
-    case text(Pasted)
-
-    /// Text and links only: no file behind them
-    private static let textual: [UTType] = [.plainText, .utf8PlainText, .utf16PlainText, .text, .url]
-    /// The same text with its looks, beside the plain one
-    private static let styled: [UTType] = [.rtf, .rtfd, .flatRTFD, .html]
-
-    @MainActor static func read(_ p: NSItemProvider, into dir: URL) async throws -> Item? {
-        let types = p.registeredContentTypes
-        if types.allSatisfy({ textual.contains($0) || styled.contains($0) && types.contains { $0.conforms(to: .plainText) } }) {
-            switch try await sharedText(p) {
-            case .words(let s): return .text(Pasted(s))
-            case .file: break // as the file it is, below
-            case nil:
-                if let u = try await url(p) { return .text(Pasted(u.absoluteString)) } // a link alone
-                return nil
-            }
-        }
-        guard let type = types.first(where: { $0.conforms(to: .data) && !$0.conforms(to: .url) }) else { return nil }
-        let heic = type.conforms(to: .heic) || type.conforms(to: .heif)
-        // Its own name: Files gives it on the copy it hands over, not in suggestedName; without one, by kind
-        let ext = type.preferredFilenameExtension ?? "bin"
-        let byKind = (type.conforms(to: .image) ? "image" : type.conforms(to: .audiovisualContent) ? "video" : "file") + "." + ext
-        let to = dir.appending(path: UUID().uuidString)
-        let given: String = try await withCheckedThrowingContinuation { c in
-            _ = p.loadFileRepresentation(for: type, openInPlace: false) { url, _, error in
-                guard let url else { return c.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
-                // A photo as JPEG, as the app's picker sends it (any browser shows it; the server makes its thumbnail),
-                // its metadata kept (the orientation turns it upright) but where it was taken (withoutPlace, as it is sent)
-                c.resume(with: Result { try heic ? jpeg(url, to: to) : FileManager.default.copyItem(at: url, to: to); return url.lastPathComponent })
-            }
-        }
-        var name = p.suggestedName ?? given
-        if name.isEmpty { name = byKind }
-        if (name as NSString).pathExtension.isEmpty { name += "." + ext }
-        if heic { name = (name as NSString).deletingPathExtension + ".jpg" }
-        return .file(UploadFile(url: to, name: name))
-    }
-
-    private static func jpeg(_ from: URL, to: URL) throws {
-        guard let src = CGImageSourceCreateWithURL(from as CFURL, nil),
-              let dst = CGImageDestinationCreateWithURL(to as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { throw CocoaError(.fileReadCorruptFile) }
-        CGImageDestinationAddImageFromSource(dst, src, 0, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
-        guard CGImageDestinationFinalize(dst) else { throw CocoaError(.fileWriteUnknown) }
-    }
-
-    @MainActor private static func url(_ p: NSItemProvider) async throws -> URL? {
-        try await withCheckedThrowingContinuation { c in
-            _ = p.loadObject(ofClass: URL.self) { u, error in
-                if let error { c.resume(throwing: error) } else { c.resume(returning: u) }
-            }
-        }
-    }
 }

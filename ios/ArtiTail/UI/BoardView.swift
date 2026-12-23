@@ -627,6 +627,7 @@ struct BoardView: View {
     /// shown) doesn't take it (it may have deleted that note). The draft is made on the one read, and says the
     /// other is there; saving asks first
     private func written(_ w: Writing, _ text: String) {
+        defer { library.keepDrafts() } // the words written: on the phone at once
         guard draft == nil, var d = w.from, d.base != latest else { return edit(w.put(text)) } // latest: before it is read, too
         d.was = d.board
         w.put(text)(&d.board)
@@ -715,10 +716,10 @@ struct BoardView: View {
     /// The draft as it is now (before: the board before this change, when there is none); none when its board is
     /// the one it was made from again, or the version shown (one come meanwhile, too: nothing to save; images it no
     /// longer shows go too). It builds on the draft's version (a redo with none left: the one undone's), or the one
-    /// shown: a move begun before a save ended goes on from the version saved
+    /// d was made from: under a finger, maybe not the one shown now (came: the version saved, for a move begun before)
     private func put(_ d: BoardDraft, was before: Board? = nil, undone: BoardDraft? = nil) {
         let files = d.files.merging(pics.filter { d.board.shows($0.key) }) { a, _ in a }
-        let next = BoardDraft(d.board, name: d.name, files: files, on: draft ?? undone, shown: stored?.base ?? d.base, before: before)
+        let next = BoardDraft(d.board, name: d.name, files: files, on: draft ?? undone, shown: d.base, before: before)
         library.edited(id, next, stored: stored?.board, underPage: (library.details[id]?.version ?? latest) > latest)
         saved = nil
     }
@@ -816,6 +817,7 @@ struct BoardView: View {
     private func came(_ c: (version: Int, sent: BoardDraft)) {
         for f in c.sent.files.keys { pics[f] = nil } // in the version now
         if (stored?.base ?? 0) < c.version { stored = BoardDraft(base: c.version, name: c.sent.name, board: c.sent.board) }
+        moving = moving?.after(c)
         if draft == nil { past = []; next = [] } // what was undone before is of the version before: not done again over this one
         saved = c.version
         error = nil // the save said to have failed is this one
