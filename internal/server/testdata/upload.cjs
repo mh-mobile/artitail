@@ -14,7 +14,7 @@ vm.runInContext(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const errW
 const upListeners = {}, upEl = node();
 upEl.addEventListener = (k, f) => { upListeners[k] = f; };
 els['#up'] = upEl;
-const upClose = () => upListeners.close();
+const upClose = () => { els['#up'].open = false; upListeners.close(); };
 vm.runInContext(fs.readFileSync('ui/js/07-upload.js', 'utf8') + ';globalThis.ask = ask; globalThis.send = send;', ctx);
 const ask = (cur, hash, forV, title = '') => { ctx.cur = cur; ctx.location.hash = hash; els['#up'] = node(); ctx.ask([{ file: {}, name: 'a.pdf' }], title, forV); return els['#up'].shown; };
 

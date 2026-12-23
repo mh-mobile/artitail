@@ -52,5 +52,6 @@ $("#rm-go").addEventListener("click", async () => {
   load();
 });
 $("#rm-no").addEventListener("click", () => $("#rm").close());
-$("#rm").addEventListener("close", () => { rmTarget = null; });
+// A dialog's "close" comes a frame after it: opened again by then, what it holds is the new one's (here and in the others)
+$("#rm").addEventListener("close", () => { if (!$("#rm").open) rmTarget = null; });
 

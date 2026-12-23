@@ -216,6 +216,7 @@ addEventListener("beforeunload", e => { if (xhr) { e.preventDefault(); e.returnV
 for (const i of ["#up-title", "#up-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); send(); } });
 // Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
 $("#up").addEventListener("close", () => {
+  if ($("#up").open) return; // opened again already
   if (xhr?.sent && upPut && $("#up-put").checked) xhr.closed = true; // a put closed after it was sent: its answer still taken (maybe saved)
   else xhr?.abort(); xhr = null; upFiles = []; bdDropAt = null;
   upBack?.(); upBack = null;

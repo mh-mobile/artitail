@@ -809,6 +809,30 @@ func TestPageInBrowser(t *testing.T) {
 		twice("DELETE /api/trash/"+tr[0].Key, `window.over = false; drop.onclick().then(() => { over = true })`, `over && $("#trash-err").textContent`, `over && !$("#trash-err").textContent && !document.querySelectorAll("#trash-list li").length`)
 	})
 
+	// A dialog closed and opened again before the browser says it closed (a frame later): it holds what it was opened
+	// for, and its button works
+	t.Run("OpenedAgainAtOnce", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "page"}, map[string]string{"index.html": "<p>1</p>"})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(`cur && aiSt?.owner`)
+		for d, c := range map[string][2]string{
+			"#rm":  {`$("#del").click()`, `rmTarget?.id === cur.id`},
+			"#ed":  {`$("#edit").click()`, `edId === cur.id`},
+			"#shm": {`$("#share").click()`, `!job.ctl.signal.aborted`},
+			"#up":  {`ask([{ file: new File(["x"], "a.txt"), name: "a.txt" }])`, `upFiles.length === 1`},
+			"#lb":  {`viewPhotos(0, [new Image()])`, `$("#lb-s").children.length === 1`},
+		} {
+			if p.eval(c[0]+`; $("`+d+`").open`) != true {
+				t.Errorf("%s not open", d)
+			}
+			if p.eval(`(async () => { const d = $("`+d+`"); d.close(); `+c[0]+`; await new Promise(r => d.addEventListener("close", () => setTimeout(r, 30), { once: true })); return d.open && !!(`+c[1]+`); })()`) != true {
+				t.Errorf("%s, opened again at once, lost what it is for", d)
+			}
+			p.eval(`$("` + d + `").close(); new Promise(r => setTimeout(r, 50))`)
+		}
+	})
+
 	// What failed is said as it was: no answer, refused (the server's words) or not told; a proxy's page, or the
 	// browser's own words, aren't shown
 	t.Run("WhyItFailed", func(t *testing.T) {

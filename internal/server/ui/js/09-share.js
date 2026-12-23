@@ -163,7 +163,7 @@ $("#shm-send").addEventListener("click", () => {
   else fetchLink(fileURL(s.id, s.v, s.entry) + "?download", s.entry.split("/").pop());
   $("#shm").close();
 });
-$("#shm").addEventListener("close", () => job?.ctl.abort());
+$("#shm").addEventListener("close", () => { if (!$("#shm").open) job?.ctl.abort(); });
 $("#shm-no").addEventListener("click", () => $("#shm").close());
 $("#shm-link").addEventListener("click", () => {
   $("#shm").close();

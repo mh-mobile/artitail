@@ -39,4 +39,4 @@ const edLeave = () => { if (JSON.stringify(edNow()) === JSON.stringify(edWas) ||
 $("#ed-no").addEventListener("click", edLeave);
 onEsc($("#ed"), edLeave);
 for (const i of ["#ed-title", "#ed-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
-$("#ed").addEventListener("close", () => { edId = null; });
+$("#ed").addEventListener("close", () => { if (!$("#ed").open) edId = null; });

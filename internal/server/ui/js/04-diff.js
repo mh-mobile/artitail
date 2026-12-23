@@ -130,7 +130,7 @@ $("#lb").addEventListener("keydown", e => {
   e.preventDefault();
   lbGo(e.key === "ArrowRight" ? 1 : -1);
 });
-$("#lb").addEventListener("close", () => $("#lb-s").replaceChildren());
+$("#lb").addEventListener("close", () => { if (!$("#lb").open) $("#lb-s").replaceChildren(); });
 // With several photos, "open" opens the viewer on the photo in view (you can swipe from there), not a new tab
 $("#full").addEventListener("click", e => {
   const g = $("#body .gallery");
