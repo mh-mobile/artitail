@@ -125,7 +125,7 @@ struct SettingsView: View {
             .task { waiting = try? await server.library?.agentWaiting() } // another member's: 403, no row
             .onAppear { Task { trashed = try? await server.library?.trash().count } } // and back from the trash
             .task {
-                do { expiring = try await server.library?.expiring() ?? [] }
+                do { (expiring, unchecked) = (try await server.library?.expiring() ?? [], nil) }
                 catch let e as APIError where e.status != 403 && e.status != 404 { unchecked = Library.say(e) } // another member's, the dev server: none
                 catch {} // not reached: said above
             }

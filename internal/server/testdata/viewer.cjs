@@ -47,7 +47,7 @@ assert.deepEqual([viewTo(a(3), 3, 3, '#a'), viewTo(a(3), 1, 3, '#a'), viewTo(a(3
 // v2 came, its video played to its end, not built anew yet
 const on = {}, els = {}, $ = k => els[k] ||= new Proxy({}, { get: (t, p) => p in t ? t[p] : p === 'addEventListener' ? (e, f) => { on[k + ' ' + e] = f; } : () => {}, set: (t, p, v) => (t[p] = v, true) });
 let film, built, sent = [];
-const px = vm.createContext({ encodeURIComponent, JSON, aiSt: { owner: true }, items: [], markUnread() {}, put() {}, load() {}, alert() {}, fetch: async (u, o) => (sent.push([u, JSON.parse(o.body).latest]), { ok: true, json: async () => ({}) }), $, t: s => s, location: { hash: '#a' }, bd: null, cur: a(2), parseHash: () => ({ id: 'a', v: +(px.location.hash.split('/v')[1] || 0) }), bdHome: x => x.version,
+const px = vm.createContext({ encodeURIComponent, JSON, aiSt: { owner: true }, items: [], markUnread() {}, put() {}, load() {}, alert() {}, fetch: async (u, o) => (sent.push([u, JSON.parse(o.body).latest]), { ok: true, json: async () => ({ artifact: a(2) }) }), $, t: s => s, location: { hash: '#a' }, bd: null, cur: a(2), parseHash: () => ({ id: 'a', v: +(px.location.hash.split('/v')[1] || 0) }), bdHome: x => x.version,
   player: () => film, entryPlayer: () => film, setTimeout: f => f(), openDiff() {}, show() { built.push(px.shown); px.shown = 'a/2'; film = { readyState: 1, currentTime: 0 }; } });
 const viewer = src('03-viewer.js');
 vm.runInContext(src('03-view.js') + viewer.match(/^const viewNow = .*$/m)[0] + viewer.match(/^function viewGo[^]*?^}$/m)[0] + src('06-versions.js') +

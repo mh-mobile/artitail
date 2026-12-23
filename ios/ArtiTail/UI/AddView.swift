@@ -169,7 +169,7 @@ enum Picked {
     /// What can't be read is left out, said by name: a folder shown as a file (.rtfd), too, which can't be sent as one
     static func files(_ urls: [URL]) throws -> (files: [UploadFile], left: String?) {
         let d = try dir()
-        var out: [UploadFile] = [], failed: [String] = []
+        var out: [UploadFile] = [], failed: [String] = [], why: (any Error)?
         for u in urls {
             let ok = u.startAccessingSecurityScopedResource()
             defer { if ok { u.stopAccessingSecurityScopedResource() } }
@@ -179,31 +179,37 @@ enum Picked {
                 try FileManager.default.copyItem(at: u, to: to)
                 out.append(UploadFile(url: to, name: u.lastPathComponent))
             } catch {
-                if full(error) { throw error } // the phone's storage, said as that
                 failed.append(u.lastPathComponent)
+                if why.map(full) != true { why = error }
             }
         }
-        return (out, leftOut(failed))
+        return (out, leftOut(failed, why: why))
     }
 
     /// Photos in a type browsers show, as they are (PNG, GIF, WebP, JPEG; another, HEIC, a JPEG, as the share sheet
     /// sends it), and videos as the system makes them compatible (the page's own choice on iPhone). What can't be read
     /// is left out, said by its place among those picked
     static func photos(_ items: [PhotosPickerItem]) async -> (files: [UploadFile], left: String?) {
-        var out: [UploadFile] = [], failed: [Int] = []
+        var out: [UploadFile] = [], failed: [Int] = [], why: (any Error)?
         for (i, item) in items.enumerated() {
             let movie = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
-            let f = movie ? try? await item.loadTransferable(type: Movie.self)?.file : try? await item.loadTransferable(type: Photo.self)?.file
-            if let f { out.append(f) } else { failed.append(i + 1) }
+            do {
+                guard let f = movie ? try await item.loadTransferable(type: Movie.self)?.file : try await item.loadTransferable(type: Photo.self)?.file
+                else { throw CocoaError(.fileReadUnknown) }
+                out.append(f)
+            } catch {
+                failed.append(i + 1)
+                if why.map(full) != true { why = error }
+            }
         }
-        return (out, leftOut(failed))
+        return (out, leftOut(failed, why: why))
     }
 
     /// Images pasted, in a type browsers show (PNG, JPEG, GIF, WebP); another (HEIC) becomes JPEG. What can't be read is
     /// left out, said
     static func images(_ providers: [NSItemProvider]) async -> (files: [UploadFile], left: String?) {
         let d = try? dir()
-        var out: [UploadFile] = [], failed: [Int] = []
+        var out: [UploadFile] = [], failed: [Int] = [], why: (any Error)?
         for (i, p) in providers.enumerated() {
             let stem = i == 0 ? "image" : "image-\(i + 1)"
             // the first the clipboard offers (its best: a GIF's still PNG comes after it)
@@ -211,13 +217,16 @@ enum Picked {
             var got: (data: Data, ext: String)?
             if let t, let data = try? await p.data(t) { got = (data, t.preferredFilenameExtension ?? "png") }
             else if let data = try? await p.data(.image), let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.9) { got = (jpeg, "jpg") }
-            if let got, let to = d?.appending(path: "\(stem).\(got.ext)"), (try? got.data.write(to: to)) != nil {
+            do {
+                guard let got, let to = d?.appending(path: "\(stem).\(got.ext)") else { throw CocoaError(.fileReadUnknown) }
+                try got.data.write(to: to)
                 out.append(UploadFile(url: to, name: to.lastPathComponent))
-            } else {
+            } catch {
                 failed.append(i + 1)
+                if why.map(full) != true { why = error }
             }
         }
-        return (out, leftOut(failed))
+        return (out, leftOut(failed, why: why))
     }
 
     static func text(_ text: String, name: String) throws -> UploadFile {

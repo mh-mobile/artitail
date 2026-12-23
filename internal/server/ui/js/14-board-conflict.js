@@ -90,7 +90,7 @@ async function bdConflictRead(art, draft, signal) {
   if (!board || board !== latest && board.version <= draft.base) throw never(t("最新版はボードではないため比較できません"));
   const read = async v => {
     if (!v || !/\.canvas$/i.test(v.entry)) throw never(t("基準版が見つからないため比較できません"));
-    const b = boardRead(await (await get(fileURL(art, v.version, v.entry))).text());
+    const b = boardRead(await (await get(fileURL(art, v.version, v.entry))).text().catch(cut));
     if (!b) throw Error(t("ボードの変更を比較できません"));
     return b;
   };

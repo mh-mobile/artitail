@@ -27,6 +27,7 @@ const whyNot = async r => r && !r.ok ? errWords(await r.text().catch(() => ""), 
 // fetch, no answer said in the page's words (the browser's are "Load failed"); unheard: it may have been done
 const noAnswer = () => Object.assign(new Error(t("接続できません")), { unheard: true });
 const cut = e => { throw e.name === "AbortError" ? e : noAnswer(); }; // for an answer's body, too
+const halfHeard = () => t("返事が途中で切れました。表示を更新したので、届いたか確かめてください"); // a write answered OK, cut off as it was read: done, most likely
 const reach = (u, o) => fetch(u, o).catch(cut);
 
 // Static SVG strings only. Never interpolate artifact data into innerHTML (this is the privileged origin).

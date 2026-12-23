@@ -41,8 +41,8 @@ import WidgetKit
             title = defaultTitle(files, pasted: got.title)
             left = files.isEmpty ? nil : got.left
             phase = !files.isEmpty ? .ready
-                : .failed(got.links > 0 ? String(localized: "リンクだけでは登録できません。ページの中身（HTML、画像、ファイル）を共有してください。")
-                    : got.left ?? String(localized: "登録できるものがありません"))
+                : .failed(got.left ?? (got.links > 0 ? String(localized: "リンクだけでは登録できません。ページの中身（HTML、画像、ファイル）を共有してください。")
+                    : String(localized: "登録できるものがありません")))
         } catch {
             phase = .failed(say(error))
         }

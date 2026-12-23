@@ -85,12 +85,14 @@ enum SharedText: Equatable { case words(String), file }
 }
 
 /// What couldn't be read of those picked or shared (their places from 1, or names), and was left out, as said; nil: none
-func leftOut(_ places: [Int]) -> String? {
-    places.isEmpty ? nil : String(localized: "\(places.map(String.init).formatted(.list(type: .and))) 番目は読み込めなかったので、外しました")
+/// why: of the last of them, said when it is the phone's storage, full
+func leftOut(_ places: [Int], why: (any Error)? = nil) -> String? {
+    places.isEmpty ? nil : String(localized: "\(places.map(String.init).formatted(.list(type: .and))) 番目は読み込めなかったので、外しました") + storage(why)
 }
-func leftOut(_ names: [String]) -> String? {
-    names.isEmpty ? nil : String(localized: "\(names.formatted(.list(type: .and))) は読み込めなかったので、外しました")
+func leftOut(_ names: [String], why: (any Error)? = nil) -> String? {
+    names.isEmpty ? nil : String(localized: "\(names.formatted(.list(type: .and))) は読み込めなかったので、外しました") + storage(why)
 }
+private func storage(_ e: (any Error)?) -> String { e.map(full) == true ? "\n" + say(e!) : "" }
 
 /// One shared item: a file (copied out: the system deletes its own when the handler returns), or text
 enum SharedItem {
@@ -105,7 +107,7 @@ enum SharedItem {
     /// All that was shared, as files in dir. One that can't be read (in iCloud, say) is left out and said, the others go;
     /// links: how many were a link alone, which is no file
     @MainActor static func files(_ providers: [NSItemProvider], into dir: URL) async -> (files: [UploadFile], title: String, links: Int, left: String?) {
-        var got: [UploadFile] = [], title = "", links = 0, failed: [Int] = []
+        var got: [UploadFile] = [], title = "", links = 0, failed: [Int] = [], why: (any Error)?
         for (i, p) in providers.enumerated() {
             do {
                 switch try await read(p, into: dir) {
@@ -119,11 +121,11 @@ enum SharedItem {
                 case nil: failed.append(i + 1) // nothing in it to send (a folder shown as a file)
                 }
             } catch {
-                if full(error) { return (got, title, links, say(error)) } // the phone's storage: no more would fit
                 failed.append(i + 1)
+                if why.map(full) != true { why = error }
             }
         }
-        return (got, title, links, leftOut(failed))
+        return (got, title, links, leftOut(failed, why: why))
     }
 
     @MainActor static func read(_ p: NSItemProvider, into dir: URL) async throws -> SharedItem? {

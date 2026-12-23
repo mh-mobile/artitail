@@ -3034,6 +3034,11 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     gone.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier, fileOptions: [], visibility: .all) { done in done(nil, false, CocoaError(.fileReadUnknown)); return nil }
     let all = await SharedItem.files([provider(dir.appending(path: "d.png"), .png, named: nil), gone, NSItemProvider(object: "# 議事録" as NSString), NSItemProvider(object: URL(string: "https://example.com/a")! as NSURL)], into: into)
     #expect(all.files.map(\.name) == ["d.png", "note.md"] && all.title == "議事録" && all.links == 1 && all.left?.contains("2") == true)
+    // The phone's storage full at one: its place and that reason, and those after it that fit still go
+    let big = NSItemProvider()
+    big.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier, fileOptions: [], visibility: .all) { done in done(nil, false, CocoaError(.fileWriteOutOfSpace)); return nil }
+    let some = await SharedItem.files([big, gone, provider(dir.appending(path: "d.png"), .png, named: nil)], into: into)
+    #expect(some.files.map(\.name) == ["d.png"] && some.left?.contains("1") == true && some.left?.contains("2") == true && some.left?.contains(say(CocoaError(.fileWriteOutOfSpace))) == true)
 }
 
 /// A word being converted (kana, not settled) in the field typed in: the list isn't searched for it

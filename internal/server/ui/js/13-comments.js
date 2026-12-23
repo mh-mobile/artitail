@@ -115,7 +115,7 @@ async function cmSend(method, path, body, id = cur?.id) { // id: the artifact's
     else why = await whyNot(r);
   } catch {
     // Cut off after the server answered OK: it may have done it, so the reload below shows what is there
-    why = t(r?.ok ? "返事が途中で切れました。表示を更新したので、届いたか確かめてください" : "送れませんでした");
+    why = r?.ok ? halfHeard() : t("送れませんでした");
   }
   // The answer is about this artifact: the panel shows it only if that is still the one open (put → show)
   if (cur?.id === id) $("#ai-st").textContent = why;
@@ -310,7 +310,7 @@ async function cmAgents() {
   const r = await fetch("/api/agents/waiting").catch(() => null);
   $("#cm-stop").hidden = !(r?.ok && (await r.json().catch(() => ({}))).recent);
 }
-const cmSay = async (r, ok) => !r ? t("送れませんでした") : r.ok ? Promise.resolve(ok(r)).catch(() => t("返事が途中で切れました。表示を更新したので、届いたか確かめてください")) : whyNot(r);
+const cmSay = async (r, ok) => !r ? t("送れませんでした") : r.ok ? Promise.resolve(ok(r)).catch(halfHeard) : whyNot(r);
 $("#cm-send").addEventListener("click", async () => {
   const id = cur?.id;
   if (!id) return;
@@ -334,7 +334,7 @@ async function setDoneOf(a, latest = viewNow(a).upTo) {
     body: JSON.stringify({ done: !a.done, latest }) }).catch(() => null);
   const m = r?.ok && (await r.json().catch(() => null))?.artifact;
   if (m) put(m);
-  else alert(r && !r.ok ? await whyNot(r) : t("送れませんでした"));
+  else alert(!r ? t("送れませんでした") : r.ok ? halfHeard() : await whyNot(r));
   load();
 }
 // The done ones, or the rest

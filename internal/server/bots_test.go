@@ -173,6 +173,10 @@ func TestUnknownDeviceTriesAgain(t *testing.T) {
 			t.Errorf("%d %q", rec.Code, rec.Body.String())
 		}
 	}
+	// Read by the app's page, on the other host: the reason, not "no answer"
+	if rec := do(a.FilesHandler(), "GET", "/"+m.ID+"/v1/a.html", "", append(lost, "Origin", a.AppURL)...); a.AppURL == "" || rec.Code != 503 || rec.Header().Get("Access-Control-Allow-Origin") != a.AppURL {
+		t.Errorf("for the page at %q: %d %v", a.AppURL, rec.Code, rec.Header())
+	}
 	mcp := do(a.Handler(a.MCPHandler()), "POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, append(lost, "Content-Type", "application/json", "Accept", "application/json, text/event-stream")...)
 	if mcp.Code != http.StatusServiceUnavailable {
 		t.Errorf("mcp: %d", mcp.Code)

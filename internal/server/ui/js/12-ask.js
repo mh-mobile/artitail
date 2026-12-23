@@ -26,8 +26,9 @@ $("#set-ask").addEventListener("change", async e => {
   const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: e.target.checked }) }).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null;
   if (j) aiSt = j;
+  else if (r?.ok) await aiStatus(); // cut off: as the server has it
   aiSettings(); show();
-  if (!j) $("#set-ask-st").textContent = r && !r.ok ? t("切り替えられませんでした：") + await whyNot(r) : t("送れませんでした。Tailscale の接続を確認してください。");
+  if (!j) $("#set-ask-st").textContent = r?.ok ? halfHeard() : r ? t("切り替えられませんでした：") + await whyNot(r) : t("送れませんでした。Tailscale の接続を確認してください。");
 });
 // The moment of the video shown (for a question about it): never the very end, which has no frame to show.
 // Typing holds it: focusing the field pauses the video.

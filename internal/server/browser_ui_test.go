@@ -861,6 +861,13 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`document.querySelector("#body .empty button").click()`)
 		p.waitFor(boardReady + ` && bd.draft`)
 
+		// Its save answered OK, cut off as it was read: not heard, kept to be sent again as it was
+		p.eval(`{ const cutOff = () => new Response(new ReadableStream({ start(c) { c.error(new TypeError("cut")); } })); fake = [/^POST .*artifacts$/, async () => cutOff()]; } bdSave()`)
+		p.waitFor(`!bd.busy`)
+		alerted(kept, `"cut"`)
+		alerted(`t("接続できません")`, "")
+		heal()
+
 		// A whiteboard, the same; and its save not heard
 		p.eval(`localStorage.setItem("artitail.ink.` + w.ID + `", JSON.stringify({ base: 1, entry: "w.ink", text: '{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[0,0,9,9]}]}' })); 0`)
 		answer(`/\.ink/`, `return new Response("gone away", { status: 503 })`)
@@ -873,6 +880,10 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`inkOn.save.click()`)
 		p.waitFor(`!inkOn.busy && localStorage.getItem(inkRecKey(cur.id))`)
 		alerted(kept, `"Failed"`)
+		answer(`/^POST .*artifacts$/`, `return new Response(new ReadableStream({ start(c) { c.error(new TypeError("cut")); } }))`)
+		p.eval(`inkOn.save.click()`)
+		p.waitFor(`!inkOn.busy && localStorage.getItem(inkRecKey(cur.id))`)
+		alerted(`t("接続できません")`, `"cut"`)
 		heal()
 		p.eval(`location.hash = "` + m.ID + `"`)
 		p.waitFor(boardReady + ` && cur.id === "` + m.ID + `"`)
@@ -906,6 +917,14 @@ func TestPageInBrowser(t *testing.T) {
 		p.do("Emulation.setDeviceMetricsOverride", map[string]any{"width": 390, "height": 800, "deviceScaleFactor": 1, "mobile": true})
 		p.eval(`$("#cmt").click(); offline("one", "x")`)
 		p.waitFor(`(() => { const r = $("#offline").getBoundingClientRect(), a = $("#ai").getBoundingClientRect(); return $("#ai").open && r.bottom <= a.top && r.top >= $("#vh").getBoundingClientRect().bottom && $("#offline").contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()`)
+		// With a tall header on a low screen, and in full screen (no header, a ✕): nothing of theirs or the sheet's under it
+		clear := `(() => { const hit = s => { const e = document.querySelector(s), r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }, vhb = parseFloat(document.documentElement.style.getPropertyValue("--vhb")); return `
+		p.do("Emulation.setDeviceMetricsOverride", map[string]any{"width": 375, "height": 553, "deviceScaleFactor": 1, "mobile": true})
+		p.eval(`$("#vh").style.minHeight = "200px"`)
+		p.waitFor(clear + `vhb >= 200 && hit("#ai-min") && hit("#ai-x") && hit("#offline") && $("#ai").getBoundingClientRect().height > 200; })()`)
+		p.eval(`$("#vh").style.minHeight = ""; full(true)`)
+		p.waitFor(clear + `vhb === 0 && hit("#unfull") && hit("#ai-min") && hit("#offline"); })()`)
+		p.eval(`full(false)`)
 		p.do("Emulation.clearDeviceMetricsOverride", nil)
 		p.eval(`$("#ai").close(); offline("one")`)
 
@@ -955,8 +974,17 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`$("#ed").close(); $("#gear").click()`)
 		answer(`/api\/import/`, cutOff)
 		p.eval(`{ const d = new DataTransfer(); d.items.add(new File(["x"], "a.zip")); $("#imp").files = d.files; $("#imp").dispatchEvent(new Event("change")); }`)
-		has("#set-msg", `t("接続できません")`)
+		const half = `t("返事が途中で切れました。表示を更新したので、届いたか確かめてください")` // a write done, most likely
+		has("#set-msg", half)
 		p.waitFor(`!importing`)
+		answer(`/^POST .*api\/(colors|ask)$/`, cutOff)
+		p.eval(`document.querySelector("#set-colors .kreset").onclick()`)
+		has("#set-colors-st", half)
+		p.eval(`$("#set-ask").dispatchEvent(new Event("change"))`)
+		has("#set-ask-st", half)
+		answer(`/\/done$/`, cutOff)
+		p.eval(`setDoneOf(cur)`)
+		alerted(half, "")
 		// The nodes' state not told: said, and a key's end said before stays; not the owner's: nothing
 		answer(`/isolation/`, `return new Response("try later", { status: 503 })`)
 		p.eval(`isoStatus()`)

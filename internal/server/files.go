@@ -53,6 +53,11 @@ func (a *App) FilesHandler() http.Handler {
 			serveAsset(w, r)
 			return
 		}
+		// The app's page reads why, too: gone (a version deleted since a save was sent), or a device not told; not as offline
+		if o := r.Header.Get("Origin"); o == a.AppURL && o != "" {
+			w.Header().Set("Access-Control-Allow-Origin", o)
+		}
+		w.Header().Set("Vary", "Origin")
 		id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		id, key, _ := strings.Cut(id, "~")
 		own := key != "" && hmac.Equal([]byte(key), []byte(pageKey(id))) // asked for by its own page, or the page itself
@@ -92,11 +97,6 @@ func (a *App) FilesHandler() http.Handler {
 		}
 		f, err := a.Store.Open(id, n, name)
 		if err != nil {
-			// The app's page reads it as gone (a version deleted since a save was sent), not as offline
-			if o := r.Header.Get("Origin"); o == a.AppURL && o != "" {
-				w.Header().Add("Vary", "Origin")
-				w.Header().Set("Access-Control-Allow-Origin", o)
-			}
 			http.NotFound(w, r)
 			return
 		}
@@ -184,7 +184,7 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 	// "null" only from a page of the same artifact: own, or by its Referer, which same-origin sends to this host and
 	// nowhere else (Safari only: Chrome and Firefox send none from a sandboxed page). Another site's page that sandboxes itself is "null" too, as is another artifact's (a bot's, opened by
 	// the owner), and either could read any artifact whose id it learned. A shared page is public anyway.
-	w.Header().Add("Vary", "Origin")
+	w.Header().Set("Vary", "Origin")
 	w.Header().Add("Vary", "Referer")
 	id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	if o := r.Header.Get("Origin"); o == "null" && (public || own || origin != "" && id != "" && strings.HasPrefix(r.Referer(), origin+"/"+id+"/")) || o == app && app != "" {

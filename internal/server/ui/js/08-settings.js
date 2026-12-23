@@ -71,7 +71,7 @@ $("#imp").addEventListener("change", async () => {
     const r = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/zip" }, body: f }).catch(() => null);
     if (!r?.ok) return impSay(t("読み込めませんでした：") + (r ? impWhy(r.status, await whyNot(r)) : t("接続できません")));
     const j = await r.json().catch(() => null);
-    if (!j) return impSay(t("読み込めませんでした：") + await whyNot(r));
+    if (!j) return impSay(halfHeard());
     const failed = Object.entries(j.failed || {});
     impSay([
       t("{0} 件を読み込みました", j.added.length),
@@ -144,8 +144,9 @@ function colorRows(owner) {
     const back = el("button", { type: "button", className: "kreset", textContent: t("元に戻す"), hidden: !kindColors[i], disabled: !owner });
     const save = async color => {
       const r = await fetch("/api/colors", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: i, color }) }).catch(() => null);
-      if (r?.ok) kindColors = (await r.json().catch(() => ({ colors: kindColors }))).colors || {};
-      const why = r?.ok ? "" : r ? t("保存できませんでした：") + await whyNot(r) : t("送れませんでした。Tailscale の接続を確認してください。");
+      const j = r?.ok ? await r.json().catch(() => null) : null;
+      if (j) kindColors = j.colors || {}; else if (r?.ok) await load(); // cut off: as the list has them
+      const why = j ? "" : r?.ok ? halfHeard() : r ? t("保存できませんでした：") + await whyNot(r) : t("送れませんでした。Tailscale の接続を確認してください。");
       paintKinds(); colorRows(owner); // not saved: back to the saved one
       if (why) $("#set-colors-st").textContent = why; // after the rows, which clear it
     };

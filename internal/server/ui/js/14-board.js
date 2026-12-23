@@ -1151,8 +1151,8 @@ function bdSaved(art, rec, m, v) {
 // can't be told now. Delete it, and sent in bdLoad, bdKeep and bdAgain, in the release after the one that keeps keys.
 async function bdLegacy(art, d) {
   const get = async u => { const r = await reach(u, { cache: "no-store" }); if (!r.ok) throw new Error(await whyNot(r)); return r; };
-  let m = (await (await get("/api/artifacts/" + encodeURIComponent(art))).json()).artifact;
-  for (const v of m.versions || []) if (v.version > (d.over || d.base) && v.entry === d.name && canon(boardRead(await (await get(fileURL(art, v.version, v.entry))).text())) === d.sent) {
+  let m = (await (await get("/api/artifacts/" + encodeURIComponent(art))).json().catch(cut)).artifact;
+  for (const v of m.versions || []) if (v.version > (d.over || d.base) && v.entry === d.name && canon(boardRead(await (await get(fileURL(art, v.version, v.entry))).text().catch(cut))) === d.sent) {
     for (const c of d.over && m.comments || []) if (!c.by_hand && c.done_in > Math.max(d.base, d.top || 0) && c.done_in <= d.over) {
       const x = await fetch(`/api/artifacts/${encodeURIComponent(art)}/comments/${encodeURIComponent(c.id)}`,
         { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: false }) }).catch(() => null);
