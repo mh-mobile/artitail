@@ -114,6 +114,18 @@ func TestFaultsCrashBeforeMeta(t *testing.T) {
 	}
 }
 
+// Saved over an agent's versions, its answer lost: do holds what they addressed to be open again, and what the owner
+// marked done to stay so
+func TestFaultsSavedOver(t *testing.T) {
+	r := newRun(t)
+	for range 3 {
+		r.do(t, r.comment(), answered)
+	}
+	r.do(t, r.agent(), answered)
+	r.do(t, r.over(t), faultLost)
+	r.end(t)
+}
+
 // Random runs of the app's board saves, an agent's publishes over HTTP (keyed) and MCP, comments with ids, answers
 // lost, refusals, restarts and deleted versions. However they fall: a key makes one version at a time (an app's one
 // ever: deleted, it is gone), every answer to a key names it, a save made from an older version than the latest is
@@ -239,19 +251,29 @@ func boardSaying(s string) string {
 func (r *run) save() *frozen { return r.saveOver(r.seen, 0) }
 
 // over: the app's draft saved over the latest, an agent's since the version it shows (the owner said so): its
-// base_version the latest, over the one it shows. What the latest addressed (the owner marked every comment done)
-// is open again; nothing newer than the one it shows is said to address one.
+// base_version the latest, over the one it shows. Before it the owner marks every other comment done, and their agent
+// publishes a version that addresses the rest: those are open again, nothing newer than the one it shows is said to
+// address one; those the owner marked stay done (do).
 func (r *run) over(t testing.TB) *frozen {
 	vs := r.versions(t)
 	if r.seen >= vs[len(vs)-1] {
 		return r.save()
 	}
-	for _, c := range r.cids {
-		if _, err := r.f.app.Store.SetCommentDone(r.id, c, true); err != nil && !errors.Is(err, store.ErrNotFound) { // one sent and not there yet: none to mark
+	for i, c := range r.cids {
+		if _, err := r.f.app.Store.SetCommentDone(r.id, c, i%2 == 0); err != nil && !errors.Is(err, store.ErrNotFound) { // one sent and not there yet: none to mark
 			t.Fatal(err)
 		}
 	}
-	return r.saveOver(vs[len(vs)-1], r.seen)
+	r.n++
+	key := fmt.Sprintf("resolves-%d", r.n)
+	b, ct := form([]string{"id", r.id, "keep_files", "true", "resolves", strings.Join(r.cids, ",")}, "k.txt", key)
+	code, body := r.send(t, &frozen{key: key, body: b.String(), ct: ct, hdr: []string{"X-Node", "mac"}}, answered)
+	var out struct{ Version int }
+	if json.Unmarshal(body, &out); code != 200 {
+		t.Fatalf("%s: %d %s", key, code, body)
+	}
+	r.made[key] = out.Version
+	return r.saveOver(out.Version, r.seen)
 }
 
 func (r *run) saveOver(base, over int) *frozen {
@@ -352,6 +374,10 @@ func (r *run) do(t testing.TB, o *frozen, mode int) {
 			}
 		}()
 	}
+	m, err := r.f.app.Store.Get(r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	code, body := r.send(t, o, mode)
 	if mode == faultDown || code == 0 { // not done: sent again later
 		r.pending = append(r.pending, o)
@@ -384,8 +410,13 @@ func (r *run) do(t testing.TB, o *frozen, mode int) {
 		if o.kind == "agent" && out.Artifact.Version != out.Version { // v0.106's answer: its version is the artifact's
 			t.Fatalf("%s: answered the artifact at v%d for v%d", o.key, out.Artifact.Version, out.Version)
 		}
-		if i := slices.IndexFunc(out.Artifact.Comments, func(c store.Comment) bool { return c.DoneIn > o.over }); o.over != 0 && !had && i >= 0 {
+		if i := slices.IndexFunc(out.Artifact.Comments, func(c store.Comment) bool { return c.DoneIn > o.over && !c.ByHand }); o.over != 0 && !had && i >= 0 {
 			t.Fatalf("%s saved over v%d as v%d: %+v still addressed", o.key, o.over, out.Version, out.Artifact.Comments[i])
+		}
+		for i, c := range m.Comments { // as they were before it, in the same order
+			if now := out.Artifact.Comments[i]; !had && c.ByHand && (now.DoneIn == 0 || !now.ByHand) {
+				t.Fatalf("%s as v%d: %+v, marked done by the owner, is %+v", o.key, out.Version, c, now)
+			}
 		}
 		r.made[o.key], r.ops[o.key] = out.Version, o
 		if o.kind == "save" {

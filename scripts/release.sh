@@ -29,6 +29,8 @@ git archive "$HEAD_SHA" | tar -x -C "$SRC"
     { echo "Chromium is missing (npx playwright install chromium): the page's browser tests would fail"; exit 1; }
   # ARTITAIL_STRICT: a test that needs a program not installed (ffmpeg, node, qlmanage) fails here, not skipped
   ARTITAIL_STRICT=1 go test -race -count=1 -timeout 20m ./... > "$LOG/test.log" 2>&1 || { echo "tests failed: $LOG/test.log"; exit 1; }
+  # CI's random runs, for less long: what they find is known here, not after the push
+  go test ./internal/server -run '^$' -fuzz '^FuzzFaults$' -fuzztime 20s -fuzzminimizetime 0x > "$LOG/fuzz.log" 2>&1 || { echo "FuzzFaults failed: $LOG/fuzz.log"; exit 1; }
   GOVULN=$(command -v govulncheck || echo "$(go env GOPATH)/bin/govulncheck")
   "$GOVULN" ./... > "$LOG/vuln.log" 2>&1 || { echo "govulncheck: $LOG/vuln.log"; exit 1; }
 )
