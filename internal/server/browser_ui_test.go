@@ -522,6 +522,15 @@ func TestPageInBrowser(t *testing.T) {
 		if x := p.eval(`bd.at.get(` + jsString(id) + `).x`).(float64); x <= at[2].(float64) {
 			t.Errorf("the note went back: %v, from %v", x, at[2])
 		}
+		// Pressed, let go of outside the board: nothing follows the pointer as it comes back
+		mouse("mousePressed", 60, 1)
+		p.do("Input.dispatchMouseEvent", map[string]any{"type": "mouseReleased", "x": 2, "y": 2, "button": "left", "buttons": 0, "clickCount": 1})
+		for _, dx := range []float64{90, 120} { // "none": with "left" it would be held
+			p.do("Input.dispatchMouseEvent", map[string]any{"type": "mouseMoved", "x": at[0].(float64) + dx, "y": at[1], "button": "none", "buttons": 0})
+		}
+		if p.is(`bd.drag`) {
+			t.Error("the note stuck to the pointer")
+		}
 		save()
 		p.waitFor(`!bd.busy && !bd.draft`)
 		if got, _ := s.Store.Get(m.ID); got.Version != 2 {

@@ -318,6 +318,7 @@ function bdMount() {
   });
   box.addEventListener("pointermove", e => {
     if (!down.has(e.pointerId)) return;
+    if (e.buttons === 0) return up(e); // let go of outside, not seen here: nothing sticks to the pointer
     down.set(e.pointerId, at(e));
     const [x, y] = at(e);
     if (pinch && down.size === 2) {
