@@ -51,28 +51,17 @@ gh run watch "$RUN" --exit-status --interval 15 >"$LOG/ci.log" 2>&1 ||
   { echo "CI not passed for $HEAD_SHA: $(gh run view "$RUN" --json status,conclusion,url -q '"\(.status) \(.conclusion) \(.url)"' || tail -1 "$LOG/ci.log"). main is pushed, no tag"; exit 1; }
 echo "ci: ok (run $RUN)"
 
-# The data folder as the version installed left it, whole (trash, shares, settings, what the owner has seen, request
-# ids), before anything is published or restarted: an APFS clone, made at once, sharing the files' blocks (elsewhere,
-# a copy). Without one, no release. The newest 5 of these copies are kept, by the time in their names; nothing else
-# there is touched. Uploads under way come and go meanwhile: .tmp (and a *.tmp beside it) is left out, and a copy that
-# met an artifact's (its meta.json.tmp, renamed as it was read) is made again, once
+# The data folder as the version installed left it, before anything is published or restarted (copy-data.sh). Without a
+# copy, no release. The newest 5 are kept, by the time in their names; nothing else there is touched. They hold what the
+# data folder does (share links' tokens, too): left out of Time Machine when that is
 DATA=${ARTITAIL_DATA:-$HOME/Library/Application Support/artitail/data}
-DATA=${DATA%/}
 BACKUPS=${ARTITAIL_BACKUPS:-$HOME/Library/Application Support/artitail-backups}
 BIN=$(brew --prefix)/opt/artitail/bin/artitail
 [ -x "$BIN" ] || { echo "no artitail installed at $BIN"; exit 1; }
 mkdir -p "$BACKUPS"
+if tmutil isexcluded "$DATA" 2>/dev/null | grep -q '^\[Excluded\]'; then tmutil addexclusion "$BACKUPS"; fi
 COPY="$BACKUPS/data-$("$BIN" -version | cut -d' ' -f2)-$(date +%Y%m%d-%H%M%S)"
-clone() {
-  rm -rf "$COPY" && mkdir -m 700 "$COPY" || return 1
-  for f in "$DATA"/* "$DATA"/.[!.]*; do
-    case ${f##*/} in .tmp | *.tmp) continue ;; esac
-    [ -e "$f" ] || continue # a pattern nothing matched, or gone meanwhile
-    /bin/cp -cR "$f" "$COPY/" || return 1
-  done
-}
-{ clone 2>/dev/null || clone; } && [ -n "$(find "$COPY" -mindepth 2 -maxdepth 2 -name meta.json -print -quit)" ] ||
-  { rm -rf "$COPY"; echo "no backup: $DATA not copied to $COPY (its errors above), or no artifact in it"; exit 1; }
+scripts/copy-data.sh "$DATA" "$COPY"
 ls "$BACKUPS" | { grep -E '^data-.+-[0-9]{8}-[0-9]{6}$' || true; } | sed -E 's/^(.*-([0-9]{8}-[0-9]{6}))$/\2 \1/' | sort -r | tail -n +6 | cut -d' ' -f2- |
   while IFS= read -r d; do if [ -d "$BACKUPS/$d" ]; then rm -rf -- "${BACKUPS:?}/$d"; fi; done
 echo "backup: $COPY"
