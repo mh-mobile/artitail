@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -212,8 +213,8 @@ func newRun(t testing.TB) *run {
 	r.srv = httptest.NewServer(r.f)
 	t.Cleanup(r.srv.Close)
 	r.f.start(t, r.dir, r.srv.URL)
-	r.client = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}} // a request a dropped connection ended isn't sent again by itself
-	tr := &mcp.StreamableClientTransport{Endpoint: r.srv.URL + "/mcp", HTTPClient: &http.Client{Transport: withHeaders(agentIs)}}
+	r.client = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}                                                                    // a request a dropped connection ended isn't sent again by itself
+	tr := &mcp.StreamableClientTransport{Endpoint: r.srv.URL + "/mcp", HTTPClient: &http.Client{Transport: withHeaders([]string{"X-Node", "mac"})}} // the owner's agent: it may say what it resolves
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "0"}, nil).Connect(context.Background(), tr, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -246,7 +247,9 @@ func (r *run) over(t testing.TB) *frozen {
 		return r.save()
 	}
 	for _, c := range r.cids {
-		r.f.app.Store.SetCommentDone(r.id, c, true)
+		if _, err := r.f.app.Store.SetCommentDone(r.id, c, true); err != nil && !errors.Is(err, store.ErrNotFound) { // one sent and not there yet: none to mark
+			t.Fatal(err)
+		}
 	}
 	return r.saveOver(vs[len(vs)-1], r.seen)
 }
@@ -341,6 +344,14 @@ func (r *run) send(t testing.TB, o *frozen, mode int) (int, []byte) {
 // do sends o under mode and holds the answer, heard or not, to what the server may say
 func (r *run) do(t testing.TB, o *frozen, mode int) {
 	t.Helper()
+	if v, had := r.made[o.key]; had && !r.deleted[v] { // sent again: it writes nothing, whatever was done to the comments since
+		was := r.turned(t)
+		defer func() {
+			if now := r.state(t); now != was {
+				t.Fatalf("%s sent again changed the artifact:\n%s\n%s", o.key, was, now)
+			}
+		}()
+	}
 	code, body := r.send(t, o, mode)
 	if mode == faultDown || code == 0 { // not done: sent again later
 		r.pending = append(r.pending, o)
@@ -402,13 +413,47 @@ func (r *run) do(t testing.TB, o *frozen, mode int) {
 	}
 }
 
+// state: the comments, what is unread and the versions, as they are kept
+func (r *run) state(t testing.TB) string {
+	m, err := r.f.app.Store.Get(r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%+v unseen %d %v", m.Comments, m.Unseen, r.versions(t))
+}
+
+// turned: each comment marked the other way (done, or open again), and the state then
+func (r *run) turned(t testing.TB) string {
+	m, err := r.f.app.Store.Get(r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range m.Comments {
+		if _, err := r.f.app.Store.SetCommentDone(r.id, c.ID, c.DoneIn == 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r.state(t)
+}
+
 // mcpPublish: an agent's publish_artifact with request_id, then the same again (its answer, say, lost)
 func (r *run) mcpPublish(t testing.TB) {
 	r.n++
 	key := fmt.Sprintf("mcp-%d", r.n)
 	args := map[string]any{"id": r.id, "project": "", "keep_files": true, "request_id": key, "files": []map[string]any{{"path": "k.txt", "content": key}}}
+	m, err := r.f.app.Store.Get(r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Comments) > 0 {
+		args["resolves"] = []string{m.Comments[0].ID}
+	}
 	var first, again PublishOut
-	for _, out := range []*PublishOut{&first, &again} {
+	was := ""
+	for i, out := range []*PublishOut{&first, &again} {
+		if i == 1 {
+			was = r.turned(t) // what it resolved, open again since
+		}
 		res, err := r.mcp.CallTool(context.Background(), &mcp.CallToolParams{Name: "publish_artifact", Arguments: args})
 		if err != nil || res.IsError {
 			t.Fatalf("%s: %v %+v", key, err, res)
@@ -417,6 +462,9 @@ func (r *run) mcpPublish(t testing.TB) {
 	}
 	if again.Version != first.Version {
 		t.Fatalf("%s: v%d, again v%d", key, first.Version, again.Version)
+	}
+	if now := r.state(t); now != was {
+		t.Fatalf("%s sent again changed the artifact:\n%s\n%s", key, was, now)
 	}
 	r.made[key] = first.Version
 }
