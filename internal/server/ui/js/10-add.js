@@ -11,7 +11,7 @@ $("#addm-paste").addEventListener("click", async () => {
   $("#pa-text").value = text + (now && "\n" + now);
   paPicked = !!by;
   $("#pa-kind").value = by || kindOf(unfence($("#pa-text").value));
-  if (now) paKeep();
+  paKeep(); // the two as one, or a kind picked meanwhile
 });
 // What is written there, kept in this browser till it is added or thrown away (the page closed, or dropped by iOS):
 // beside the comments' pictures, as a page may be past what localStorage holds, or take the room of the boards' drafts
@@ -27,8 +27,13 @@ function paste() {
   $("#pa").showModal();
   $("#pa-text").focus();
 }
-// Left with a text in it: asked first
-const paLeave = () => { if (!$("#pa-text").value.trim() || confirm(t("入力したものを捨てますか？"))) { paDone(); $("#pa").close(); } };
+// Left with a text in it: asked first. With none, what is kept is let be (not read yet, or another tab's)
+const paLeave = () => {
+  const some = $("#pa-text").value.trim();
+  if (some && !confirm(t("入力したものを捨てますか？"))) return;
+  if (some) paDone();
+  $("#pa").close();
+};
 $("#pa-no").addEventListener("click", paLeave);
 onEsc($("#pa"), paLeave);
 // An empty board, a new artifact (not a version of the one open), to write on at once

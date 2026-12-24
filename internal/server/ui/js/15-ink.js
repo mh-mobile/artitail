@@ -291,7 +291,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {}, at = nul
     // Space held moves the plane; let go of elsewhere (another window), its keyup never comes here
     hold: on => { space = on; if (on) addEventListener("blur", () => { space = false; }, { once: true }); },
     get drawing() { return !!act; },
-    get marking() { return ["draw", "erase", "move"].includes(act?.kind); }, // not looked around in
+    get marking() { return act?.kind === "draw" || !!(act?.changed || act?.moved); }, // not looked around in, or nothing rubbed out yet
     reset: ss => { Object.assign(P, { strokes: ss, past: [], next: [] }); P.sel.clear(); draw(); }, // others' strokes: no undo back past them
     deleteSel: () => edit(ss => ss.filter(s => !P.sel.has(s.id))),
     duplicateSel: () => {

@@ -12,13 +12,16 @@ function edKeep() {
   if (drafts.get(edId + "#ed")) $("#ed-err").textContent = unkeptWords();
 }
 for (const ev of ["input", "click", "keydown", "compositionend"]) $("#ed").addEventListener(ev, edKeep); // a tag taken off, or one there picked, is a click
-// Put back over what the artifact has now, and said: only those fields, each from what it was found as (a tag an agent
-// added meanwhile isn't one taken off here)
+// Put back over what the artifact has now, and said: only those fields. The tags from what they were found as (one an
+// agent added meanwhile isn't one taken off here); the others from what is there now, or one typed as it was before an
+// agent changed it wouldn't be sent
 function edAgain() {
   const kept = JSON.parse(drafted(edId, "#ed") || "{}"), ks = edChanged(Object.fromEntries(Object.entries(kept).map(([k, [, now]]) => [k, now])));
   const set = { title: v => $("#ed-title").value = v, description: v => $("#ed-desc").value = v, tags: v => edTags.set(v), project: edProj };
   const newer = ks.some(k => JSON.stringify(kept[k][0]) !== JSON.stringify(edWas[k]));
-  for (const k of ks) { edWas[k] = kept[k][0]; set[k](kept[k][1]); }
+  for (const k of ks) set[k](kept[k][1]);
+  if (ks.includes("tags")) edWas.tags = kept.tags[0];
+  if (!ks.length) draft(edId, "#ed", ""); // there already
   $("#ed-again").hidden = !ks.length;
   $("#ed-again").textContent = t(newer ? "書きかけの内容を戻しました。その間に、ほかで変更されています" : "書きかけの内容を戻しました");
 }
@@ -37,18 +40,21 @@ $("#edit").addEventListener("click", () => {
 });
 async function save() {
   if ($("#ed-go").disabled || !edId) return;
-  const now = edNow(), body = Object.fromEntries(edChanged(now).map(k => [k, now[k]]));
+  const was = edWas, now = edNow(), body = Object.fromEntries(edChanged(now).map(k => [k, now[k]]));
   if (!Object.keys(body).length) return $("#ed").close();
-  if (body.tags) body.tags_was = edWas.tags; // what was added and taken off, not the list: an agent may have added one meanwhile
+  if (body.tags) body.tags_was = was.tags; // what was added and taken off, not the list: an agent may have added one meanwhile
   $("#ed-go").disabled = true;
   const r = await fetch("/api/artifacts/" + edId, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   const m = r?.ok && (await r.json().catch(() => null))?.artifact;
+  const here = edWas === was; // else closed meanwhile, and maybe another's dialog by now
+  if (!m && !here) return;
   if (!m) { // cut off as it was read: as not heard, and pressed again it changes nothing more
     $("#ed-err").textContent = r && !r.ok ? t("保存できませんでした：") + await whyNot(r) : t("送れませんでした。Tailscale の接続を確認してください。");
     $("#ed-go").disabled = false;
     return;
   }
-  $("#ed").close();
+  if (here && JSON.stringify(edRead(edTags.peek())) === JSON.stringify(now)) $("#ed").close();
+  else if (here) $("#ed-go").disabled = false; // written on meanwhile: not saved yet
   put(m); // the new title and tags, without reloading the viewer
   follow(m);
   load();
@@ -59,4 +65,8 @@ const edLeave = () => { if (!edChanged(edNow()).length || confirm(t("入力し�
 $("#ed-no").addEventListener("click", edLeave);
 onEsc($("#ed"), edLeave);
 for (const i of ["#ed-title", "#ed-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
-$("#ed").addEventListener("close", () => { if (!$("#ed").open) { draft(edId, "#ed", ""); edId = null; } });
+$("#ed").addEventListener("close", () => {
+  if ($("#ed").open) return;
+  if (edChanged(edNow()).length) draft(edId, "#ed", ""); // nothing changed here: another tab's is let be
+  edId = edWas = null;
+});

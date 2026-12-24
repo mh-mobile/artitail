@@ -1221,7 +1221,9 @@ func TestPageInBrowser(t *testing.T) {
 		again()
 		p.eval(`$("#addm-paste").click()`)
 		p.waitFor(`$("#pa-text").value === "# notes\n\nwords" && $("#pa-kind").value === "html"`)
-		p.eval(`$("#pa-kind").value = "md"; $("#pa-kind").dispatchEvent(new Event("change")); $("#pa-go").click()`)
+		p.eval(`$("#pa-kind").value = "md"; $("#pa-kind").dispatchEvent(new Event("change"))`)
+		kept("# notes\n\nwords|md")
+		p.eval(`$("#pa-go").click()`)
 		p.waitFor(`$("#up").open && $("#up-title").value === "notes"`)
 		typed("#up-title", "mine")
 		typed("#up-tags", "x,")
@@ -1234,21 +1236,26 @@ func TestPageInBrowser(t *testing.T) {
 		if got := p.eval(`$("#up-title").value`); got != "notes" {
 			t.Errorf("another file got the title typed for the first: %q", got)
 		}
-		p.eval(`upBack = null; $("#up").close()`)
-		p.waitFor(`!drafted("up", "")`)
-		p.eval(`$("#addm-paste").click()`)
+		p.eval(`$("#up-no").click()`)
+		p.waitFor(`!$("#up").open && !upFiles.length`)
+		// Left before what is kept is read, or its kind picked: neither takes it away
+		p.eval(`$("#addm-paste").click(); $("#pa-no").click()`)
+		p.waitFor(`!$("#pa").open`)
+		kept("# notes\n\nwords|md")
+		p.eval(`$("#addm-paste").click(); $("#pa-kind").value = "svg"; $("#pa-kind").dispatchEvent(new Event("change"))`)
 		p.waitFor(`$("#pa-text").value`)
-		p.eval(`$("#pa-go").click()`)
-		p.waitFor(`$("#up").open`)
-		typed("#up-title", "mine")
-		typed("#up-tags", "x,")
-		again()
+		kept("# notes\n\nwords|md")
+		p.eval(`$("#pa").close()`)
 		p.eval(`$("#addm-paste").click()`)
 		p.waitFor(`$("#pa-text").value`)
 		p.eval(`$("#pa-go").click()`)
 		p.waitFor(`$("#up").open && $("#up-title").value === "mine"`)
+		typed("#up-tags", "X") // one there already, in another case: not twice
+		if got := p.eval(`JSON.parse(drafted("up", ""))[2].join()`); got != "x,half" {
+			t.Errorf("tags kept: %q", got)
+		}
 		p.eval(`$("#up-go").click()`)
-		p.waitFor(`!$("#up").open && cur?.title === "mine" && cur.tags.join() === "x"`)
+		p.waitFor(`!$("#up").open && cur?.title === "mine" && cur.tags.join() === "x,half"`)
 		kept("")
 		p.waitFor(`!drafted("up", "")`)
 		p.eval(`$("#addm-paste").click()`)
@@ -1285,6 +1292,59 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`$("#ed-no").click()`)
 		p.waitFor(`!$("#ed").open`)
 		p.waitFor(`!drafted(cur.id, "#ed")`)
+
+		// Put back, then typed as it was before an agent changed it: sent all the same
+		p.eval(`$("#edit").click()`)
+		typed("#ed-title", "other")
+		theirs := "theirs"
+		s.Store.Edit(m.ID, store.Device{}, &theirs, nil, nil, nil, nil)
+		again()
+		p.eval(`$("#edit").click()`)
+		p.waitFor(`$("#ed-title").value === "other"`)
+		typed("#ed-title", "mine")
+		p.eval(`$("#ed-go").click()`)
+		p.waitFor(`!$("#ed").open && cur.title === "mine"`)
+		if got, _ := s.Store.Get(m.ID); got.Title != "mine" {
+			t.Errorf("an edit back to what it was wasn't saved: %q", got.Title)
+		}
+		// A slow answer for one closed: another's dialog, open by now, isn't its
+		o := pub(t, s.curl, map[string]string{"title": "another"}, map[string]string{"index.html": "x"})
+		p.eval(`$("#edit").click()`)
+		typed("#ed-title", "slow")
+		hold := `(() => { const real = window.fetch; window.fetch = (u, o) => o?.method === "PATCH" ? new Promise(ok => { window.answer = async no => { window.fetch = real; ok(no ? new Response("no", { status: 500 }) : await real(u, o)); }; }) : real(u, o); })();`
+		p.eval(hold + `$("#ed-go").click(); $("#ed-no").click(); location.hash = ` + jsString(o.ID))
+		p.waitFor(`!$("#ed").open && cur?.id === ` + jsString(o.ID))
+		p.eval(`$("#edit").click()`)
+		typed("#ed-title", "words")
+		p.eval(`answer()`)
+		p.waitFor(`all.find(x => x.id === ` + jsString(m.ID) + `)?.title === "slow"`)
+		time.Sleep(100 * time.Millisecond)
+		if !p.is(`$("#ed").open && $("#ed-title").value === "words" && !!drafted(cur.id, "#ed") && !$("#ed-go").disabled`) {
+			t.Error("another's answer closed the dialog, or took what was typed in it")
+		}
+		p.eval(hold + `$("#ed-go").click(); $("#ed-no").click(); location.hash = ` + jsString(m.ID))
+		p.waitFor(`!$("#ed").open && cur?.id === ` + jsString(m.ID))
+		p.eval(`$("#edit").click(); answer(true)`)
+		time.Sleep(100 * time.Millisecond)
+		if got := p.eval(`$("#ed-err").textContent`); got != "" {
+			t.Errorf("another's failure told in the dialog: %q", got)
+		}
+		p.eval(`$("#ed-no").click(); location.hash = ` + jsString(o.ID))
+		p.waitFor(`!$("#ed").open && cur?.id === ` + jsString(o.ID))
+		p.eval(`$("#edit").click()`)
+		typed("#ed-title", "words")
+		// Written on while it was being saved: there still, to be saved
+		p.eval(hold + `$("#ed-go").click()`)
+		typed("#ed-title", "words on")
+		p.eval(`answer()`)
+		p.waitFor(`!$("#ed-go").disabled || !$("#ed").open`)
+		if !p.is(`$("#ed").open && $("#ed-title").value === "words on"`) {
+			t.Error("what was written while it was being saved is gone")
+		}
+		p.eval(`$("#ed-go").click()`)
+		p.waitFor(`!$("#ed").open && cur.title === "words on" && !drafted(cur.id, "#ed")`)
+		p.eval(`location.hash = ` + jsString(m.ID))
+		p.waitFor(`cur?.id === ` + jsString(m.ID))
 
 		link := func() {
 			p.t.Helper()

@@ -27,11 +27,16 @@ function tagBox(input) {
     }));
     hint();
   };
-  const commit = () => {
+  const withTyped = () => {
+    const out = [...tags];
     for (const s of input.value.split(/[,、]/).map(s => s.trim()).filter(Boolean)) {
       const is = x => x.toLowerCase() === s.toLowerCase(), tag = known.includes(s) ? s : known.find(is) ?? s; // one there already in another case: that one
-      if (!tags.some(is)) tags.push(tag);
+      if (!out.some(is)) out.push(tag);
     }
+    return out;
+  };
+  const commit = () => {
+    tags = withTyped();
     input.value = "";
     draw();
   };
@@ -45,7 +50,7 @@ function tagBox(input) {
   return {
     set(list) { tags = [...list]; input.value = ""; known = (facets?.tags || []).map(x => x.name).sort(); draw(); }, // known: the server's count of them all (the list holds a page)
     get() { commit(); return tags; }, // what is still typed counts too
-    peek: () => [...tags, input.value.trim()].filter(Boolean), // the same, the field let be (a word still being written)
+    peek: withTyped, // the same, the field let be (a word still being written)
   };
 }
 const upTags = tagBox($("#up-tags")), edTags = tagBox($("#ed-tags"));
@@ -249,7 +254,7 @@ for (const i of ["#up-title", "#up-proj"]) $(i).addEventListener("keydown", e =>
 // Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
 $("#up").addEventListener("close", () => {
   if ($("#up").open) return; // opened again already
-  draft("up", "", "");
+  if (upSeen !== upWas) draft("up", "", ""); // nothing typed for these files: another's is let be
   if (xhr?.sent && upPut && $("#up-put").checked) xhr.closed = true; // a put closed after it was sent: its answer still taken (maybe saved)
   else xhr?.abort(); xhr = null; upFiles = []; bdDropAt = null;
   upBack?.(); upBack = null;
