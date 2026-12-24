@@ -75,8 +75,33 @@ import UserNotifications
     /// That page's paste sheet opens again on the one opened (takePasteAgain)
     var pasteAgain = false
 
+    /// The whiteboards with a draft in the web view's storage, as its page says (WhiteboardView): shown on, as a board's
+    /// is, under a page an agent put over it. Kept beside the drafts, as the page isn't there to ask
+    private(set) var inkDrafts: [String: InkDraft] = [:]
+    @ObservationIgnored private var inkTold: [String: Int] = [:]
+    @ObservationIgnored private let inkFile: URL?
+
+    /// The page's word that whiteboard id has a draft, or none any more: saved just now, maybe, so its versions are
+    /// read before it is let go of (the version saved is shown next, not the page it was under)
+    func ink(_ id: String, draft: InkDraft?) async {
+        inkTold[id, default: 0] += 1
+        let told = inkTold[id]
+        if draft == nil {
+            guard inkDrafts[id] != nil else { return }
+            await open(id)
+            guard told == inkTold[id] else { return } // drawn on again meanwhile
+        }
+        guard inkDrafts[id] != draft else { return }
+        inkDrafts[id] = draft
+        guard !closed, let inkFile else { return }
+        // Not written: the draft is on this phone still, only not shown by itself after the app is opened again
+        if let d = try? JSONEncoder().encode(inkDrafts) { try? writeDrafts(d, to: inkFile) }
+    }
+
     init(api: API, drafts file: URL? = nil, saved dir: URL? = nil) {
         self.api = api
+        inkFile = file?.appendingPathExtension("ink")
+        inkDrafts = inkFile.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode([String: InkDraft].self, from: $0) } ?? [:]
         saved = Saved(dir: dir)
         let typed = file?.appendingPathExtension("unsent")
         let boards = file.flatMap { f in Self.kept(f) { try JSONDecoder().decode([String: Readable<BoardDraft>].self, from: $0) } }
@@ -256,19 +281,27 @@ import UserNotifications
     private func took(_ id: String, _ r: ArtifactResponse) {
         details[id] = r.artifact
         related[id] = r.related ?? []
+        forget(seen: id, r.artifact.version, unread: r.unread == true)
         if r.unread == true, (seenHere[id] ?? 0) < r.artifact.version { unread.insert(id) } else { unread.remove(id) }
         detailErrors[id] = nil
         gone.remove(id)
     }
 
     /// The owner saw version `version` of `id`, the latest: read here at once, and on the server for the other devices
-    func seen(_ id: String, version: Int) async {
-        guard unread.contains(id), details[id]?.version == version, (seenHere[id] ?? 0) < version else { return }
+    /// true: said to the server now
+    @discardableResult func seen(_ id: String, version: Int) async -> Bool {
+        guard unread.contains(id), details[id]?.version == version, (seenHere[id] ?? 0) < version else { return false }
         seenHere[id] = version
-        do { try await api.seen(id, version: version) } catch { seenHere[id] = nil; return } // tried again when shown again
+        do { try await api.seen(id, version: version) } catch { seenHere[id] = nil; return false } // tried again when shown again
         unread.remove(id)
         if let i = rows.firstIndex(where: { $0.id == id }) { rows[i] = readHere(rows[i]) }
         await unnotify([id: version])
+        return true
+    }
+
+    /// The server says the version seen here is read: unread again after that, the owner said so on another device
+    private func forget(seen id: String, _ version: Int, unread: Bool) {
+        if !unread, let v = seenHere[id], version >= v { seenHere[id] = nil }
     }
 
     /// A row read or unread, as the owner asks from the list. Unread, the artifact shown beside it stays so (it's
@@ -300,6 +333,7 @@ import UserNotifications
     }
 
     private func readHere(_ r: Row) -> Row {
+        forget(seen: r.id, r.version, unread: r.unread == true)
         guard r.unread == true, let v = seenHere[r.id], v >= r.version else { return r }
         var r = r
         r.unread = nil

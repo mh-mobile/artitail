@@ -3,8 +3,8 @@
 const assert = require('assert'), fs = require('fs'), vm = require('vm');
 const src = f => fs.readFileSync('ui/js/' + f, 'utf8'), fn = (f, name) => src(f).match(new RegExp('^function ' + name + '\\([\\s\\S]*?\\n}', 'm'))[0];
 const ctx = vm.createContext({});
-vm.runInContext(src('03-view.js') + fn('15-ink.js', 'inkSelAt') + ';globalThis.f = { viewOf, viewInHand, viewDrawn, viewKnown, viewRead, viewTo, inkSelAt }', ctx);
-const { viewOf, viewInHand, viewDrawn, viewKnown, viewRead, viewTo, inkSelAt } = ctx.f, a = v => ({ id: 'a', version: v, versions: [1, 2, 3].filter(x => x <= v).map(version => ({ version })) });
+vm.runInContext(src('03-view.js') + fn('15-ink.js', 'inkSelAt') + ';globalThis.f = { viewOf, viewInHand, viewDrawn, viewKnown, viewRead, viewUsed, viewTo, inkSelAt }', ctx);
+const { viewOf, viewInHand, viewDrawn, viewKnown, viewRead, viewUsed, viewTo, inkSelAt } = ctx.f, a = v => ({ id: 'a', version: v, versions: [1, 2, 3].filter(x => x <= v).map(version => ({ version })) });
 
 // [the page now → the version shown, held, kept there, on the screen]
 for (const [what, art, now, want] of [
@@ -21,6 +21,9 @@ for (const [what, art, now, want] of [
 // In hand: begun, and not at its end
 for (const [what, m, want] of [['playing', { paused: false, ended: false, currentTime: 0 }, true], ['paused part way: its place kept', { paused: true, currentTime: 40 }, true],
   ['not begun', { paused: true, currentTime: 0.1 }, false], ['heard to its end', { paused: true, ended: true, currentTime: 60 }, false], ['no video or sound', null, false]]) assert.equal(viewInHand(m), want, what);
+// A page in hand: written in, or said to have a newer one; or the focus in it, in a window in use
+const fr = {}, used = (f, at, focus) => viewUsed(f, { activeElement: at, hasFocus: () => focus });
+assert.deepEqual([used(fr, fr, true), used(fr, fr, false), used(fr, null, true), used({ held: true }, null, false), used(null, null, true)], [true, false, false, true, false]);
 // What show() built: a version (its source, a whiteboard by its latest), a board as read, another's, nothing
 assert.deepEqual(['a/2', 'a/2/src', 'a/2/3', 'b/2', ''].map(s => viewDrawn(a(3), s, null)), [2, 2, 2, 0, 0]);
 assert.deepEqual([viewDrawn(a(3), 'a/board', { art: 'a', v: 2 }), viewDrawn(a(3), 'a/board', { art: 'b', v: 2 })], [2, 0]);
@@ -47,7 +50,7 @@ assert.deepEqual([viewTo(a(3), 3, 3, '#a'), viewTo(a(3), 1, 3, '#a'), viewTo(a(3
 // v2 came, its video played to its end, not built anew yet
 const on = {}, els = {}, $ = k => els[k] ||= new Proxy({}, { get: (t, p) => p in t ? t[p] : p === 'addEventListener' ? (e, f) => { on[k + ' ' + e] = f; } : () => {}, set: (t, p, v) => (t[p] = v, true) });
 let film, built, sent = [];
-const px = vm.createContext({ encodeURIComponent, JSON, aiSt: { owner: true }, items: [], markUnread() {}, put() {}, load() {}, alert() {}, fetch: async (u, o) => (sent.push([u, JSON.parse(o.body).latest]), { ok: true, json: async () => ({ artifact: a(2) }) }), $, t: s => s, location: { hash: '#a' }, bd: null, cur: a(2), parseHash: () => ({ id: 'a', v: +(px.location.hash.split('/v')[1] || 0) }), bdHome: x => x.version,
+const px = vm.createContext({ encodeURIComponent, JSON, aiSt: { owner: true }, items: [], markUnread() {}, put() {}, load() {}, alert() {}, fetch: async (u, o) => (sent.push([u, JSON.parse(o.body).latest]), { ok: true, json: async () => ({ artifact: a(2) }) }), $, t: s => s, document: {}, location: { hash: '#a' }, bd: null, cur: a(2), parseHash: () => ({ id: 'a', v: +(px.location.hash.split('/v')[1] || 0) }), bdHome: x => x.version,
   player: () => film, entryPlayer: () => film, setTimeout: f => f(), openDiff() {}, show() { built.push(px.shown); px.shown = 'a/2'; film = { readyState: 1, currentTime: 0 }; } });
 const viewer = src('03-viewer.js');
 vm.runInContext(src('03-view.js') + viewer.match(/^const viewNow = .*$/m)[0] + viewer.match(/^function viewGo[^]*?^}$/m)[0] + src('06-versions.js') +
@@ -67,8 +70,21 @@ held(); vm.runInContext('seekTo("a", 1, 30)', px); assert.deepEqual([film.curren
 // The diff not read, no answer at all: the Mac not reached (not something that couldn't be sent)
 const dx = vm.createContext({ $, t: s => s, cur: a(2), viewNow: () => ({ on: 2 }), fetch: () => Promise.reject(new Error('off')) });
 vm.runInContext(src('02-list.js').match(/^const unread = .*$/m)[0], dx);
-vm.runInContext(src('04-diff.js').match(/^async function openDiff[^]*?^}$/m)[0], dx);
-dx.openDiff().then(() => assert.equal($('#df-what').textContent, 'この Mac に接続できません。Tailscale の接続を確認してください。'));
+Object.assign(dx, { el: (tag, p, ...kids) => ({ tag, ...p, kids, append(...k) { kids.push(...k); } }), byName: () => 0 });
+vm.runInContext(src('04-diff.js').match(/^const TEXTY = .*$/m)[0] + src('04-diff.js').match(/^const STATUS[^]*?^}$/m)[0], dx);
+dx.openDiff().then(async () => {
+  assert.equal($('#df-what').textContent, 'この Mac に接続できません。Tailscale の接続を確認してください。');
+  // An answer that comes after another diff was asked for isn't put in that one's dialog. A file empty before (no was_size),
+  // large now: not offered to compare
+  const wait = []; let list; dx.fetch = () => new Promise(r => wait.push(r)); $('#df-list').replaceChildren = (...x) => { list = x; };
+  const say = (i, from) => wait[i]({ ok: true, json: async () => ({ from, to: from + 1, files: [{ name: 'd.json', status: 'changed', size: 40e6 }, { name: 'e.json', status: 'changed', size: 9 }] }) });
+  const old = dx.openDiff(), now = dx.openDiff(); say(1, 7); await now; say(0, 3); await old;
+  assert.match($('#df-what').textContent, /^v7 → v8/);
+  assert.deepEqual(list.slice(0, 2).map(li => li.kids.at(-1).tag), ['span', 'button']);
+}).catch(e => { console.error(e); process.exit(1); });
+// A day says its year when it isn't this one's
+const days = vm.runInNewContext(src('01-shared.js').match(/^const dayOf = .*$/m)[0] + 'dayOf', { LANG: 'ja' }), y = new Date().getFullYear();
+assert.deepEqual([days(`${y}-03-05T12:00:00`), days(`${y - 1}-03-05T12:00:00`), days(`${y - 1}-03-05T12:00:00`, 'numeric')], ['3月5日', `${y - 1}年3月5日`, `${y - 1}/3/5`]);
 
 // A folded phone's stage: 466 × 600, 58 of it under 保存 and the zoom, the tools from 530. The buttons are 220 × 46
 const R = { W: 466, over: 58, under: 530 }, w = 220, h = 46;

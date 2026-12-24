@@ -22,7 +22,7 @@ function emptyViewer(text) {
 }
 
 // The viewer's versions of a (viewOf, 03-view.js) as the page is now: its address, what is on the screen, its player
-const viewNow = (a, moved) => viewOf(a, { want: parseHash().v, home: bdHome(a), drawn: viewDrawn(a, shown, bd), inHand: viewInHand(player()), moved, known: viewKnown(a, location.hash) });
+const viewNow = (a, moved) => viewOf(a, { want: parseHash().v, home: bdHome(a), drawn: viewDrawn(a, shown, bd), inHand: viewInHand(player()) || viewUsed($("#body iframe"), document), moved, known: viewKnown(a, location.hash) });
 let wentTo = ""; // the address show() last ran at
 // Version p of the artifact open: by its address, or (the address it is at already) drawn anew, a held one let go of
 function viewGo(a, p) {
@@ -31,6 +31,14 @@ function viewGo(a, p) {
   $("#body").replaceChildren(); // its player too: nothing in hand
   shown = "";
   show();
+}
+
+// e's children made anew only when what they say (k) changed: show() runs at every refresh, and a button made again loses
+// the keyboard's focus
+function refill(e, k, kids) {
+  if (e.said === (k = JSON.stringify(k))) return;
+  e.said = k;
+  e.replaceChildren(...kids());
 }
 
 function show() {
@@ -45,6 +53,7 @@ function show() {
   // (from /v1 to the latest, another artifact): not a refresh
   const moved = wentTo !== location.hash;
   const vs = a && viewNow(a, moved), ver = a && a.versions.find(x => x.version === vs.v);
+  if (vs?.kept && $("#body iframe")) $("#body iframe").held = true;
   // The version asked for is gone (deleted elsewhere): the latest, in place of it in the history
   if (a && want && !ver) {
     // Newer than the one read: just published, so read it again once before giving up on it
@@ -53,11 +62,14 @@ function show() {
   }
   wentTo = location.hash;
   // The latest, shown to someone for 3 s: a tab left open on a screen, not looked at, doesn't make it read, nor one
-  // passed on the way (j/k, the next after ⌥E / ⌥U)
+  // passed on the way (j/k, the next after ⌥E / ⌥U). Once a look: unread again meanwhile (未読に戻す, on another
+  // device), it stays so till it is come back to
+  if (moved) seenAt.said = "";
   if (viewRead(a, ver?.version, document)) {
     const k = a.id + "/" + a.version;
-    if (seenAt.k !== k) { seenAt = { k, t: Date.now() }; setTimeout(show, 3000); }
-    else if (Date.now() - seenAt.t >= 2900) markSeen(a);
+    if (seenAt.said === k) seenAt.k = "";
+    else if (seenAt.k !== k) { Object.assign(seenAt, { k, t: Date.now() }); setTimeout(show, 3000); }
+    else if (Date.now() - seenAt.t >= 2900) { seenAt.said = k; markSeen(a); }
   } else seenAt.k = "";
   $("#more").hidden = $("#share").hidden = !ver;
   const aiKey = ver ? `${a.id}/${ver.version}` : "";
@@ -88,14 +100,16 @@ function show() {
   // A narrow viewer (one pane, or beside the list on an unfolded phone): the menu shares its row with every button,
   // so its labels are shorter (v3（最新）, v2 · 12/5)
   const short = narrow.matches || $("#viewer").clientWidth < 640;
-  const day = x => new Date(x.created).toLocaleDateString(LANG, { month: short ? "numeric" : "short", day: "numeric" });
+  const day = x => dayOf(x.created, short ? "numeric" : "short");
   if (a) $("#ver").replaceChildren(...a.versions.slice().reverse().map(x =>
     el("option", { value: x.version, selected: x === ver, textContent: x.version !== a.version ? `v${x.version} · ${day(x)}` : t("v{0}（最新）", x.version) + (short ? "" : " · " + day(x)) })),
     // The diff of the one shown, as the menu's last item: a button of its own didn't fit the row beside two panes
     ...(ver && a.versions.indexOf(ver) > 0 ? [el("option", { value: "diff", textContent: t("前の版との差分…") })] : []));
   if (a) fitSelect($("#ver"));
-  $("#vnote").hidden = !ver?.change_note && !vs?.kept;
-  $("#vnote").replaceChildren(...vs?.kept ? [t("新しい版 v{0} が出ています", a.version), el("button", { type: "button", textContent: t("開く"), onclick: () => viewGo(a, a.version) })]
+  // The newer one said beside the one kept, and beside a whiteboard's draft shown under it (a board's says so itself)
+  const beside = vs?.kept || ver && !want && ver.version < a.version && kind(ver.entry) === "ホワイトボード";
+  $("#vnote").hidden = !ver?.change_note && !beside;
+  refill($("#vnote"), [beside && a.version, ver?.change_note], () => beside ? [t("新しい版 v{0} が出ています", a.version), el("button", { type: "button", textContent: t("開く"), onclick: () => cur && viewGo(cur, cur.version) })]
     : ver?.change_note ? [t("この版の変更：{0}", ver.change_note)] : []);
   if (!ver) {
     shown = ""; $("#vsub").textContent = ""; $("#full").removeAttribute("href"); $("#vdesc").hidden = $("#vrel").hidden = true;
@@ -111,7 +125,7 @@ function show() {
   descFit();
   // Related both ways: those it names, and those naming it (the server says which: the list holds a page of them)
   const rs = rel.id === a.id ? rel.rows : [];
-  $("#vrel").replaceChildren(...rs.map(x => el("a", { href: "#" + x.id, textContent: x.title })));
+  refill($("#vrel"), rs.map(x => [x.id, x.title]), () => rs.map(x => el("a", { href: "#" + x.id, textContent: x.title })));
   $("#vrel").hidden = !rs.length;
   $("#vdone").setAttribute("aria-pressed", String(!!a.done));
   // In words, as ソース: an icon among the others wasn't found (on a phone "完了": filled when done)
@@ -131,8 +145,8 @@ function show() {
     return void board(a, ver, fresh);
   }
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
-  // A whiteboard's: by the latest too, as it is drawn on only as the latest
-  const key = a.id + "/" + ver.version + (src ? "/src" : kind(ver.entry) === "ホワイトボード" ? "/" + a.version : "");
+  // A whiteboard's: by the latest's too (bdHome), as it is drawn on only there: a page put over its draft leaves it as it is
+  const key = a.id + "/" + ver.version + (src ? "/src" : kind(ver.entry) === "ホワイトボード" ? "/" + bdHome(a) : "");
   if (shown === key) return;
   if (src) park(a);
   else if (kind(ver.entry) === "ホワイトボード" && unpark(a) && shown === key) return void ($("#full").href = fileURL(a.id, ver.version, ver.entry) + "?render");

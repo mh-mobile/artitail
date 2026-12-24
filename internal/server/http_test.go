@@ -358,7 +358,7 @@ func TestRefusalsInJapanese(t *testing.T) {
 		}
 	}
 	a.Share.st.On = false
-	if rec := do(app, "POST", "/api/artifacts/"+m.ID+"/shares", `{"days":1}`, page...); rec.Code != 409 || !strings.Contains(rec.Body.String(), "共有がオフです") {
+	if rec := do(app, "POST", "/api/artifacts/"+m.ID+"/shares", `{"days":1}`, page...); rec.Code != 409 || !strings.Contains(rec.Body.String(), "公開リンクがオフです") {
 		t.Errorf("sharing off: %d %s", rec.Code, rec.Body)
 	}
 	a.Share.st = ShareStatus{On: true, State: "login"}

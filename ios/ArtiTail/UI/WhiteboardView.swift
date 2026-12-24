@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// A whiteboard (an artifact whose entry is .ink): the web app's own, drawn on where it is shown (one editor, on the
-/// web and here). Its draft stays in the web view's storage; 保存 there says saved (the version read again here), この版から書く
+/// web and here). Its draft stays in the web view's storage, and the page says whether there is one ({draft: id, base,
+/// entry}: Library.ink); 保存 there says saved (the version read again here), この版から書く
 /// says latest (the latest picked here).
 struct WhiteboardView: View {
     @Environment(Library.self) private var library
@@ -12,12 +13,17 @@ struct WhiteboardView: View {
 
     var body: some View {
         WebView(url: inkPage(library.api.base, ver.version == latest ? id : "\(id)/v\(ver.version)"), said: { m in
-            if m as? String == "latest" { toLatest() } else { await library.open(id) }
+            if let d = m as? [String: Any], let of = d["draft"] as? String {
+                await library.ink(of, draft: (d["base"] as? Int).flatMap { b in (d["entry"] as? String).map { InkDraft(base: b, entry: $0) } })
+            } else if m as? String == "latest" { toLatest() } else { await library.open(id) }
             return nil
         })
         .ignoresSafeArea(edges: .bottom) // the page keeps its tools above the home indicator itself
     }
 }
+
+/// A whiteboard's draft kept by its page: the version and the file it was made from
+struct InkDraft: Codable, Equatable { let base: Int; let entry: String }
 
 /// A board's handwriting drawn on: the web app's editor (inkEdit), its 完了 the strokes given to done (thrown: said
 /// there, and the editor stays open), its キャンセル closing this. Till it is open (the page not come, or the strokes

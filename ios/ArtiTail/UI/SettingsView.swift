@@ -59,7 +59,7 @@ struct SettingsView: View {
                         }
                     }
                 } footer: {
-                    Text("共有リンク、アイコンの色などは、Web のページで使えます。")
+                    Text("公開リンク、アイコンの色などは、Web のページで使えます。")
                 }
                 if let library = server.library, let trashed {
                     Section {
@@ -122,7 +122,12 @@ struct SettingsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } } }
             // Read again on coming back from the Settings app
             .task { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
-            .task { waiting = try? await server.library?.agentWaiting() } // another member's: 403, no row
+            .task { // another member's: 403, no row. While it is shown: one that went, or came, since; not read, as it was
+                while !Task.isCancelled {
+                    if let w = try? await server.library?.agentWaiting() { waiting = w }
+                    try? await Task.sleep(for: .seconds(10))
+                }
+            }
             .onAppear { Task { trashed = try? await server.library?.trash().count } } // and back from the trash
             .task {
                 do { (expiring, unchecked) = (try await server.library?.expiring() ?? [], nil) }

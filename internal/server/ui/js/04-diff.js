@@ -35,22 +35,25 @@ function diffView(ops) {
   return pre;
 }
 const STATUS = { changed: "変更", added: "新規", removed: "なくなった" };
+let diffSeq = 0; // the last asked for: an answer that comes late isn't put in another's dialog
 async function openDiff() {
   const a = cur, ver = a && a.versions.find(x => x.version === viewNow(a).on); // the one on the screen
   if (!ver) return;
   $("#df-what").textContent = t("読み込み中…");
   $("#df-list").replaceChildren();
   $("#df").showModal();
+  const seq = ++diffSeq;
   const r = await fetch(`/api/artifacts/${a.id}/diff?v=${ver.version}`).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null;
-  if (cur?.id !== a.id) return; // another artifact; cur itself is replaced by each refresh
-  if (!j) { $("#df-what").textContent = r ? t("差分を読み込めませんでした：") + await whyNot(r) : unreached(); return; }
+  const why = j ? "" : r ? t("差分を読み込めませんでした：") + await whyNot(r) : unreached();
+  if (seq !== diffSeq || cur?.id !== a.id) return; // another version's, or artifact; cur itself is replaced by each refresh
+  if (!j) return void ($("#df-what").textContent = why);
   const order = ["changed", "added", "removed", "same"], files = j.files.sort((x, y) => order.indexOf(x.status) - order.indexOf(y.status) || byName(x.name, y.name));
   const same = files.filter(f => f.status === "same").length;
   $("#df-what").textContent = `v${j.from} → v${j.to}` + " · " + (files.length === same ? t("ファイルの中身は同じです") : t("変わったファイル {0}", files.length - same));
   $("#df-list").replaceChildren(...files.filter(f => f.status !== "same").map(f => {
     const li = el("li", {}, el("span", { className: "st " + f.status, textContent: t(STATUS[f.status]) }), el("span", { className: "fn", textContent: f.was ? f.was + " → " + f.name : f.name }));
-    if (f.status === "changed" && TEXTY.test(f.name) && Math.max(f.size, f.was_size) > 1 << 20) li.append(el("span", { className: "files", textContent: t("長すぎて、ここでは比べられません") }));
+    if (f.status === "changed" && TEXTY.test(f.name) && Math.max(f.size || 0, f.was_size || 0) > 1 << 20) li.append(el("span", { className: "files", textContent: t("長すぎて、ここでは比べられません") }));
     else if (f.status === "changed" && TEXTY.test(f.name)) { // a big one fetched whole could hang a phone
       const b = el("button", { type: "button", textContent: t("行の差分") });
       b.onclick = async () => {
@@ -134,7 +137,7 @@ $("#lb").addEventListener("close", () => { if (!$("#lb").open) $("#lb-s").replac
 // With several photos, "open" opens the viewer on the photo in view (you can swipe from there), not a new tab
 $("#full").addEventListener("click", e => {
   const g = $("#body .gallery");
-  if (!g || g.querySelector("video")) return;
+  if (!g || g.querySelector("video") || e.metaKey || e.ctrlKey || e.shiftKey) return; // ⌘-click: a tab
   e.preventDefault();
   const top = g.getBoundingClientRect().top;
   const i = [...g.querySelectorAll("img")].findIndex(x => { const r = x.getBoundingClientRect(); return (r.top + r.bottom) / 2 > top; });

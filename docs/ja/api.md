@@ -135,6 +135,6 @@ tailnet のだれでも呼べます。ボットが呼べるのは `GET /api/arti
 リンクの作成には `{"version": 3, "days": 7, "note": "…"}` を送ります（`version` が 0 なら今の最新。`days` は 0、1、7、30 で、0 は無期限）。同じ `Idempotency-Key` と同じ中身でもう一度送ると、前に作ったリンクが取り消しも期限切れもしていなければ、それを返し、新しくは作りません。
 
 - `GET /api/share`: 共有用ノードの状態です。`on`、`state`（`off`、`starting`、`login`、`approve`、`on`、`error`、`unreadable`）、`url`、`error` を返します。ボット以外の tailnet のだれでも読めます。共有用ノードのログイン用のリンク `auth_url` は、持ち主にだけ返します。
-- `GET /api/shares`（持ち主だけ。`?id=<成果物の id>` で 1 つの成果物のリンクだけ）: `shares`（新しい順）と `status`（`GET /api/share` と同じ）を返します。それぞれのリンクは `token`、`id`、`version`、`created`、`expires`（ないときは無期限）、`created_by`、`note`、`page_title`、`url`（共有がオフの間はありません）、`title`（成果物の今のタイトル）、`expired`、`gone`（成果物か版が削除された）です。
+- `GET /api/shares`（持ち主だけ。`?id=<成果物の id>` で 1 つの成果物のリンクだけ）: `shares`（新しい順）と `status`（`GET /api/share` と同じ）を返します。それぞれのリンクは `token`、`id`、`version`、`created`、`expires`（ないときは無期限）、`created_by`、`note`、`page_title`、`url`（公開リンクがオフの間はありません）、`title`（成果物の今のタイトル）、`expired`、`gone`（成果物か版が削除された）です。
 - `PATCH /api/shares/{token}`（持ち主だけ）: `{"note": "…"}` を送ると、リンクのメモを変えます。リンクで変えられるのはメモだけです。200 文字を超える分は切ります。結果は `GET /api/shares` に並ぶ形のリンクです。
 - `DELETE /api/shares/{token}`（持ち主だけ）: リンクを取り消します。結果は 204 で、知らないトークンなら 404 です。

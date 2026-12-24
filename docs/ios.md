@@ -29,7 +29,7 @@ Version change notes and a comment's **Queued** or **Dispatched** status are sho
 - Ask AI about the version shown (and the scene of a video).
 - Saving a video or audio for offline (**More** (⋯) › **Save for offline**): it plays from the phone, and from **Saved videos and audio** in the list when the server can't be reached. Kept per server, not backed up; the system goes on saving it with the app in the background or closed (not after it is swiped away in the app switcher).
 - Boards (`.canvas`): the app draws them itself and edits the latest version. See [Boards](#boards).
-- Whiteboards (`.ink`): the same editor as the web, drawn on where it is shown with a finger or Apple Pencil (see [Whiteboards](usage.md#whiteboards)). **Save** saves a new version; a draft not saved stays in the app till then.
+- Whiteboards (`.ink`): the same editor as the web, drawn on where it is shown with a finger or Apple Pencil (see [Whiteboards](usage.md#whiteboards)). **Save** saves a new version; a draft not saved stays in the app till then. If the latest version became a page or the like meanwhile, the draft is shown, on the version it was made from, and the top says a new version is out: **Open** shows it, and the version menu brings you back to the draft.
 - Marking an artifact done (the owner's): swipe its row left, or **More** (⋯) › **Mark Done** in the artifact. A done artifact is off the list until it gets a new version. **Done**, the first button of the filter row, is there only when something is done. It shows the done ones, and the same swipe (**Not done**) brings one back.
 - Marking an artifact unread again, or read (the owner's): swipe its row right.
 - Going through the unread (the owner's: **Go through unread**, the stacked cards button at the top of the list): one card at a time. Swipe right or tap **Done** to mark it done. Swipe left or tap **Later** to leave it unread, even if you read it on its page. Tap the card to read it: its page has the same two buttons in the bottom bar. **Undo** (↩) takes the last one back.
@@ -59,7 +59,7 @@ The app draws boards (`.canvas`) itself and edits the latest version. Most of th
 
 ## Share sheet
 
-From other apps, the share sheet's **ArtiTail** adds what's shared (photos and videos, files from Files, HTML, SVG or Markdown text) as a new artifact: check its title and tap **Add**.
+From other apps, the share sheet's **ArtiTail** adds what's shared (photos and videos, files from Files, HTML, SVG or Markdown text) as a new artifact: check its title and tap **Add**. It takes up to 50 photos, 10 videos or 50 files at a time; with more selected, iOS doesn't list ArtiTail in the sheet.
 
 - A link alone (what a chat app's share button sends) can't be added: there is nothing behind it to fetch.
 - A HEIC or HEIF photo is converted to JPEG. Other photos (PNG, GIF, WebP, JPEG) and videos go as they are, so a video from Photos is often HEVC. A photo goes without where it was taken (its GPS data, which a share link would hand on), as it does from the app: the rest of its metadata, such as its orientation, stays. (A WebP or a RAW can't be written without it: with a location, it goes as a JPEG, 4096 pixels at most on a side.) A RAW or a TIFF without one goes as it is from here, and most browsers don't show it: iOS gives the sheet too little memory to convert it. Picked as a photo in the app's **Add**, it goes as a JPEG. A video keeps its location. A big video is sent while the sheet stays open: closing it stops the upload.

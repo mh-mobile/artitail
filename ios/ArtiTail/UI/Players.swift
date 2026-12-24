@@ -20,6 +20,8 @@ struct WebView: UIViewRepresentable {
     /// are this one's
     var leads: ((URL) -> Place?)?
     var open: (Place) -> Void = { _ in }
+    /// Something was written in the page (an artifact's), by its reader: not by a script
+    var typed: (() -> Void)?
     /// Run once the page has loaded (the app's page only)
     var then: String?
     /// The page didn't come: that is said in its place, with もう一度 (after loaded)
@@ -35,6 +37,11 @@ struct WebView: UIViewRepresentable {
             config.userContentController.addUserScript(WKUserScript(source: "var pressed = 0; addEventListener('click', e => { if (e.isTrusted) pressed = Date.now() }, true)",
                                                                     injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient))
         }
+        if typed != nil {
+            config.userContentController.addUserScript(WKUserScript(source: "addEventListener('input', e => { if (e.isTrusted) webkit.messageHandlers.typed.postMessage(0) }, true)",
+                                                                    injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+            config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .defaultClient, name: "typed")
+        }
         if said != nil { config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "artitail") }
         let v = said == nil ? WKWebView(frame: .zero, configuration: config) : AppPage(frame: .zero, configuration: config)
         if said != nil { v.isOpaque = false; v.backgroundColor = .clear; v.scrollView.backgroundColor = .clear } // no white till the page draws (dark mode)
@@ -49,6 +56,7 @@ struct WebView: UIViewRepresentable {
         context.coordinator.inPlace = inPlace
         context.coordinator.leads = leads
         context.coordinator.open = open
+        context.coordinator.typed = typed
         context.coordinator.said = said
         context.coordinator.then = then
         context.coordinator.first = then
@@ -65,6 +73,7 @@ struct WebView: UIViewRepresentable {
         inset(v)
         context.coordinator.leads = leads
         context.coordinator.open = open
+        context.coordinator.typed = typed
         context.coordinator.said = said // another artifact's (the view kept, its id another): said to the one shown
         guard context.coordinator.home != url else { return }
         context.coordinator.home = url
@@ -88,6 +97,7 @@ struct WebView: UIViewRepresentable {
         var loaded: () -> Void = {}
         var leads: ((URL) -> Place?)?
         var open: (Place) -> Void = { _ in }
+        var typed: (() -> Void)?
         var said: (@MainActor (Any) async throws -> Any?)?
         var then: String?
         var missed: () -> Void = {}
@@ -161,6 +171,7 @@ struct WebView: UIViewRepresentable {
 
         // From the app's page only: not a frame in it, nor another site it went to
         func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) async -> (Any?, String?) {
+            if m.name == "typed" { typed?(); return (nil, nil) }
             let o = m.frameInfo.securityOrigin
             guard let said, m.frameInfo.isMainFrame, sameOrigin(home, o.protocol, o.host, o.port) else { return (nil, "refused") }
             do { return (try await said(m.body), nil) } catch { return (nil, Library.say(error)) }

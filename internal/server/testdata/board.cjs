@@ -87,6 +87,27 @@ for (const type of ['wheel','gesturestart','gesturechange']) {
   run('bd.box').listeners[type]({target:run('bd.box'),clientX:600,clientY:50,ctrlKey:true,deltaY:-10,deltaX:0,deltaMode:0,scale:1.1,preventDefault(){}});
   event('pointerup',600,50); assert.deepEqual(edge(),original.edges[0],type+' cancels reconnect');
 }
+// The pencil and the hand: a palm on the glass while the pencil drags a note is let be; one that landed first gives way
+const on = (type, pointerId, x, y, target = run('bd.box'), pointerType = 'touch') => run('bd.box').listeners[type]({type,target,button:0,pointerId,pointerType,clientX:x,clientY:y,preventDefault(){}}), note = id => run('bd.els.get("' + id + '")'), xOf = id => run('bd.data.nodes.find(n => n.id === "' + id + '").x');
+setup(); on('pointerdown',1,50,50,note('a'),'pen'); on('pointermove',1,90,50,note('a'),'pen'); on('pointerdown',2,700,600); on('pointermove',2,500,400); on('pointerup',2,500,400);
+on('pointermove',1,150,50,note('a'),'pen'); on('pointerup',1,150,50,note('a'),'pen');
+assert.equal(xOf('a'),100,'a palm down: the pencil drags on'); assert.equal(run('bd.view.k'),1); assert.equal(run('bd.view.x'),0);
+setup(); on('pointerdown',1,700,600); on('pointermove',1,720,600); on('pointerdown',2,50,50,note('a'),'pen'); on('pointermove',1,800,600); on('pointermove',2,150,50,note('a'),'pen'); on('pointerup',2,150,50,note('a'),'pen'); on('pointerup',1,800,600);
+assert.equal(xOf('a'),100,'the pencil over a palm that landed first'); assert.equal(run('bd.view.k'),1);
+on('pointerdown',3,700,600); on('pointermove',3,740,600); on('pointerup',3,740,600); assert.equal(run('bd.view.x'),60,'the pencil up: a finger moves the board again');
+// A third finger starts nothing, and one of three gone, the two left go on from where they are
+setup(); on('pointerdown',1,100,300); on('pointerdown',2,200,300); on('pointerdown',3,50,50,note('a')); on('pointermove',3,450,50,note('a'));
+assert.equal(xOf('a'),0); on('pointerup',1,100,300); on('pointermove',2,201,300);
+assert.ok(Math.abs(run('bd.view.k')-1)<0.05 && Math.abs(run('bd.view.x'))<20,'no jump: '+run('JSON.stringify(bd.view)'));
+on('pointerup',2,201,300); on('pointerup',3,450,50); assert.equal(xOf('a'),0);
+// A line being drawn from a note goes with a second finger: no line and no note where the first is lifted
+setup(); run('bdSelect("a")'); const dotOf = () => run('bd.plane').querySelector('.dot'); on('pointerdown',1,100,50,dotOf()); assert.ok(run('bd.link')); on('pointerdown',2,600,500); on('pointerup',1,350,50); on('pointerup',2,600,500);
+assert.deepEqual([run('bd.link'),run('bd.data.nodes.length'),run('bd.data.edges.length'),run('bd.plane').querySelectorAll('.draft').length],[null,3,1,0]);
+// Another tab's draft while it is drawn: the board drawn anew once it ends
+ctx.document.elementFromPoint = () => null;
+setup(); run('bdSelect("a")'); on('pointerdown',1,100,50,dotOf()); let drew = 0; ctx.drewOne = () => { drew++; }; run('globalThis.realShow = bdShow; bdShow = () => { drewOne(); realShow(); }'); keys.storage({key:'artitail.board.test'});
+assert.deepEqual([drew,run('bd.later')],[0,true]); on('pointerup',1,101,50); assert.deepEqual([drew,run('bd.later'),run('bd.data.edges.length')],[1,false,1]);
+run('bdShow = realShow; bdStale.clear()');
 setup({...original,edges:[...original.edges,{id:'duplicate',fromNode:'a',toNode:'c'}]});
 event('pointerdown',300,50); event('pointerup',600,50); assert.deepEqual(edge(),original.edges[0]);
 setup(); run('bd.view = {x:50,y:60,k:0.5}; bdEdges()');
@@ -439,7 +460,12 @@ console.log('Board search: literal and Unicode matching, navigation, IME, keyboa
   await run('bdPaste')({name:'u',type:'image/png'});
   assert.deepEqual(widths,[1600,1100]); assert.equal(run('bd.data.nodes.length'),8,'the smaller one');
   widths.length=0; big=2; await run('bdPaste')({name:'v',type:'image/png'});
-  assert.deepEqual(alerts.slice(1),['画像が大きすぎます']); assert.equal(run('bd.data.nodes.length'),8); ctx.alert=()=>{};
+  assert.deepEqual(alerts.slice(1),['画像が大きすぎます']); assert.equal(run('bd.data.nodes.length'),8);
+  // A GIF goes as it is, moving; one too large for that, a still, and said
+  ctx.FileReader=class{readAsDataURL(f){this.onload({target:{result:'data:'+f.type+';base64,AAAA'}});}}; alerts.length=0;
+  await run('bdPaste')({name:'g.gif',type:'image/gif',size:1000}); const gif=run('bd.data.nodes.at(-1).file');
+  assert.match(gif,/\.gif$/); ctx.gif=gif; assert.equal(run('bd.draft.files[gif]'),'data:image/gif;base64,AAAA'); assert.ok(run('bdPicURL(bd.draft.files[gif])')); assert.deepEqual(alerts,[]);
+  await run('bdPaste')({name:'h.gif',type:'image/gif',size:2e6}); assert.match(run('bd.data.nodes.at(-1).file'),/\.webp$/); assert.match(alerts[0],/動かない/); ctx.alert=()=>{};
   console.log('Board storage: failure notice, memory fallback, latest-edit retry, cleanup and async publication passed.');
 
   // ID-based comparisons cover contents, geometry, connections, unknown fields and relative order.
@@ -817,6 +843,13 @@ async function inkTests() {
   pe('pointerdown', 3, 0, 1000); pe('pointerdown', 4, 100, 1040); pe('pointermove', 4, 200, 1050); pe('pointerup', 3, 0, 1100); pe('pointerup', 4, 200, 1100);
   assert.equal(run('ip.P.strokes.length'), 1, 'two fingers together: no line');
   assert.equal(run('ip.P.view.k'), 2, 'zoomed');
+  // One of three fingers gone: the two left go on from where they are
+  const viewWas = {...run('ip.P.view')}; run('Object.assign(ip.P.view, {x: 0, y: 0, k: 1})');
+  pe('pointerdown', 31, 0, 1200); pe('pointerdown', 32, 100, 1210); pe('pointerdown', 33, 900, 1220); pe('pointerup', 31, 0, 1300); pe('pointermove', 32, 101, 1310);
+  assert.ok(Math.abs(run('ip.P.view.k') - 1) < 0.05 && Math.abs(run('ip.P.view.x')) < 20, 'no jump: ' + JSON.stringify(run('ip.P.view')));
+  pe('pointerup', 32, 101, 1400); pe('pointerup', 33, 900, 1400); Object.assign(run('ip.P.view'), viewWas);
+  // Space held, the window left: let go of (its keyup never comes here)
+  const strokesNow = run('ip.P.strokes.length'); run('ip.hold(true)'); keys.blur(); pe('pointerdown', 34, 0, 1500); assert.equal(run('ip.drawing') && svg.parent.querySelectorAll('path').length > strokesNow, true, 'the pen draws'); svg.listeners.pointercancel({pointerId: 34});
   const pen = (type, id, x, ms, y = 0) => svg.listeners[type]({type, pointerId:id, pointerType:'pen', clientX:x, clientY:y, timeStamp:ms, button:0});
   pe('pointerdown', 5, 0, 2000); pe('pointerdown', 6, 100, 2010); pe('pointerup', 5, 0, 2100); // 6's end never comes (iOS)
   svg.listeners.touchend({touches: [{}]}); 
@@ -896,6 +929,8 @@ async function inkTests() {
   run('bdSelect("h"); realBars()');
   assert.ok(run('bd.tools').querySelectorAll('button').some(x => x.textContent === '手書きを編集'), '手書きを編集 among its tools');
   assert.ok(!run('bd.tools').querySelectorAll('button').some(x => x.textContent === '名前'), 'not 名前: it is a picture');
+  { const was = ctx.alert, said = []; ctx.alert = m => said.push(m); run('bdStale.add("test")');
+    assert.equal(await run('edited.o.done(newInk)'), false); assert.match(said[0], /別のタブ.*再読み込み/, 'another tab\'s now: not told to finish on the latest'); run('bdStale.clear()'); ctx.alert = was; }
   // A new one: in the middle, 480 across at most
   run('bdSelect(null)'); await run('bdInk(null)');
   ctx.wide = [{id:'w', tool:'pen', color:'ink', width:4, pts:[[0,0],[1968,0]]}]; // bounds 2004 wide
@@ -1137,13 +1172,12 @@ async function inkTests() {
   await new Promise(r => setTimeout(r, 150)); assert.equal(page.querySelector('.inkv'), board, 'not under the pen');
   pl.listeners.pointerup({pointerId:1, clientX:5, clientY:5, preventDefault(){}}); await theirs;
   assert.notEqual(page.querySelector('.inkv'), board); assert.equal(count(), 5); assert.ok(tb('マーカー').classList.contains('on') && zoom() === z);
-  // From #w/v2 (a link): saved, the latest; saved again, the same one still. Over a page, the notice of it goes
+  // From #w/v2 (a link): saved, the latest; saved again, the same one still
   const pinned = {id:'w', v:5}, W6 = {...V3.artifact, version:6, versions:[...V3.artifact.versions, {version:5, entry:'wb.ink'}, {version:6, entry:'index.html'}]};
   saved.set('artitail.ink.w', JSON.stringify({base:5, entry:'wb.ink', text:run('inkText')([S('a'), S('n')])}));
   ctx.parseHash = () => pinned; page.replaceChildren(); ctx.shown = 'w/5/6'; await run('whiteboard')(W6, {version:5, entry:'wb.ink'});
-  const same1 = page.querySelector('.inkv'), over = () => page.querySelector('.inksave').children.find(b => b.tag === 'span');
-  assert.ok(!over().hidden && over().textContent.includes('v6'));
-  bar()['保存'].onclick(); release({artifact:{...W6, version:7}}); await new Promise(r => setTimeout(r)); assert.ok(over().hidden, 'the latest is this one');
+  const same1 = page.querySelector('.inkv');
+  bar()['保存'].onclick(); release({artifact:{...W6, version:7}}); await new Promise(r => setTimeout(r));
   assert.equal(ctx.location.hash, 'w'); delete pinned.v; draw(90); bar()['保存'].onclick(); release({artifact:{...W6, version:8}}); await new Promise(r => setTimeout(r));
   assert.equal(ctx.shown, 'w/8/8'); assert.ok(bar()['保存'].disabled && page.querySelector('.inkv') === same1); ctx.parseHash = () => ({id:'w'});
   page.replaceChildren(); puts = []; ctx.reshown = 1;
@@ -1197,5 +1231,10 @@ async function inkTests() {
   ctx.shown = 'w/1/2'; await run('whiteboard')(W, {version:1, entry:'wb.ink'}); keys.storage({key:'artitail.ink.w'}); assert.equal(run('bdStale.size'), 0, 'only looked at: not stopped');
   page.querySelector('.inkbar').children.find(b => b.textContent === 'この版から書く').onclick(); assert.equal(JSON.parse(saved.get('artitail.ink.w')).base, 2); assert.equal(staleSaid, 0, 'nothing said');
   ctx.alert = () => {}; ctx.location = {hash:'#w'};
+  // The app told of a whiteboard's draft: as it begins and ends, not at each stroke, nor of a board's
+  { const told = []; ctx.webkit = {messageHandlers: {artitail: {postMessage: m => { told.push(typeof m === 'string' ? m : JSON.stringify(m)); }}}};
+    saved.delete('artitail.ink.w'); await run('whiteboard')(W, {version:2, entry:'wb.ink'}); draw(10); draw(30); run('inkStore("artitail.board.w", {base:1}); inkStore("artitail.ink.w.save", {base:1})');
+    run('inkStore("artitail.ink.w", null)');
+    assert.deepEqual(told, [null, 2, null].map(base => JSON.stringify({draft: 'w', base, entry: base && 'wb.ink'}))); delete ctx.webkit; saved.delete('artitail.ink.w.save'); saved.delete('artitail.board.w'); }
   console.log('Ink: read as the server reads it, bounded and drawn alike, merged by stroke, cut into pieces, handwriting edited into a new file, a whiteboard drawn on in place passed.');
 }

@@ -22,6 +22,7 @@ struct ArtifactView: View {
     @State private var add: AddSource?
     @State private var opened: OpenedFile? // the file a link led to, not the version's entry
     @State private var error: String?
+    @State private var readNow = "" // the version said read in this look: unread again meanwhile (on another device), it stays so
     @State private var full = false // the page alone on the screen: no bars, no list beside it
     @Environment(\.scenePhase) private var phase
 
@@ -59,13 +60,13 @@ struct ArtifactView: View {
 
     private func content(_ a: Artifact, _ ver: VersionInfo, _ s: (version: Int, why: ViewState.Why), _ files: URL) -> some View {
         // The description over the page, as a bar the page scrolls under
-        Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick, open: lead) { newest(a) }
+        Content(id: a.id, ver: ver, latest: home(a), files: files, title: a.title, playhead: playhead, pick: pick, open: lead, typed: { view.wrote(in: ver.version) }) { newest(a) }
             .environment(\.openURL, OpenURLAction { u in // a board's link to another artifact: as a page's
                 guard let other = Row.led(u, from: a.id, files: files, app: library.api.base) else { return .systemAction }
                 lead(other)
                 return .handled
             })
-            .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, newest: s.why == .playing ? { newest(a) } : nil, select: select) } }
+            .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, newest: view.beside(s, ver, latest: a.version) ? { view.pick(a.version, by: .menu, home: home(a), latest: a.version) } : nil, select: select) } }
             .onChange(of: ver.version, initial: true) { _, v in view.drew(v) }
             .onChange(of: view.upTo(s, latest: a.version), initial: true) { _, v in upTo(v) }
             .onChange(of: place, initial: true) { _, p in if let p, p.id == id { place = nil; go(p) } }
@@ -75,8 +76,9 @@ struct ArtifactView: View {
             // the latest, shown: read. Not while it isn't looked at (a video playing, locked, the digest over
             // it): the 30 s refresh brings a new version in
             .task(id: "\(a.id)/\(ver.version)/\(library.unread.contains(a.id))/\(looked)") {
-                if let v = ViewState.read(ver.version, latest: a.version, looked: looked) { await library.seen(a.id, version: v) }
+                if let v = ViewState.read(ver.version, latest: a.version, looked: looked), readNow != "\(a.id)/\(v)", await library.seen(a.id, version: v) { readNow = "\(a.id)/\(v)" }
             }
+            .onChange(of: looked) { readNow = "" }
     }
 
     private func bars(_ page: some View, _ a: Artifact, _ ver: VersionInfo, _ s: (version: Int, why: ViewState.Why)) -> some View {
@@ -169,17 +171,10 @@ struct ArtifactView: View {
         return view.shown(home: home(a), versions: a.versions.map(\.version), holding: plays && playhead.holding)
     }
 
-    /// The latest, from one held or picked (a board's older one restored, as its draft, too)
+    /// The one shown when none is picked (home), from one picked: a board's older one restored, as its draft; one saved
     private func newest(_ a: Artifact) { view.pick(nil, by: .menu, home: home(a), latest: a.version) }
 
-    /// The version shown when none is picked: the latest, or while the latest isn't a board (a page an agent put over
-    /// it) the board a draft was made from, so the draft can still be saved (over the page: its review says so) or
-    /// discarded; the newest board for a draft whose base is gone
-    private func home(_ a: Artifact) -> Int {
-        guard Kind(of: a.at(nil)?.entry ?? "") != .board, let d = library.drafts[a.id] else { return a.version }
-        let boards = a.versions.filter { Kind(of: $0.entry) == .board }.map(\.version)
-        return boards.contains(d.base) ? d.base : boards.max() ?? a.version
-    }
+    private func home(_ a: Artifact) -> Int { ViewState.home(a, board: library.drafts[a.id], ink: library.inkDrafts[a.id]) }
 
     @ToolbarContentBuilder
     private func toolbar(_ a: Artifact, _ ver: VersionInfo, _ s: (version: Int, why: ViewState.Why)) -> some ToolbarContent {
@@ -324,7 +319,7 @@ private struct Header: View {
     @Environment(Library.self) private var library
     let artifact: Artifact
     let ver: VersionInfo
-    let newest: (() -> Void)? // opens the latest, when one before it plays on (ViewState.shown)
+    let newest: (() -> Void)? // opens the latest, when one before it is shown unasked (ViewState.beside)
     let select: (String?) -> Void
     @State private var expanded = false
 
@@ -380,6 +375,7 @@ private struct Content: View {
     let playhead: Playhead
     let pick: BoardPick
     let open: (Place) -> Void // where a link in the page led
+    let typed: () -> Void // something was written in the page
     let toLatest: () -> Void // the latest version picked (a board's older one restored, as its draft)
     @State private var covered = EdgeInsets() // the side column and the bottom, over a page that runs under them
     @State private var drawn = false // the page loaded (or took long): its picture over it till then
@@ -432,7 +428,7 @@ extension Content {
 
     func page(_ url: URL) -> some View {
         WebView(url: url, covered: covered, loaded: { withAnimation(.easeOut(duration: 0.25)) { drawn = true } },
-                leads: { Row.led($0, from: id, files: files, app: library.api.base) }, open: open)
+                leads: { Row.led($0, from: id, files: files, app: library.api.base) }, open: open, typed: typed)
             .overlay {
                 // Not a black page while it loads: the picture the card or the list showed, the page fading in over it
                 if !drawn {

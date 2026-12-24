@@ -28,7 +28,10 @@ function tagBox(input) {
     hint();
   };
   const commit = () => {
-    for (const t of input.value.split(/[,、]/).map(s => s.trim()).filter(Boolean)) if (!tags.includes(t)) tags.push(t);
+    for (const s of input.value.split(/[,、]/).map(s => s.trim()).filter(Boolean)) {
+      const is = x => x.toLowerCase() === s.toLowerCase(), tag = known.includes(s) ? s : known.find(is) ?? s; // one there already in another case: that one
+      if (!tags.some(is)) tags.push(tag);
+    }
     input.value = "";
     draw();
   };
@@ -197,7 +200,12 @@ function send() {
     follow(m);
     load();
   };
-  x.onerror = () => x.closed ? fetchOne(art) : failed(t("送れませんでした。Tailscale の接続を確認してください。"), true);
+  const files = upFiles.map(x => x.file);
+  x.onerror = () => {
+    if (x.closed) return fetchOne(art);
+    failed(t("送れませんでした。Tailscale の接続を確認してください。"), true);
+    lostFile(files).then(name => { if (name && !xhr && upSent?.key === key) { upSent = null; $("#up-err").textContent = lostWords(name); } }); // never sent whole
+  };
   $("#up-go").disabled = true;
   $("#up-err").textContent = "";
   x.send(fd);

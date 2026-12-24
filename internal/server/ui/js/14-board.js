@@ -88,7 +88,7 @@ addEventListener("storage", e => {
   if (bdStale.has(id) || !(ink ? inkOn.stale : bd?.art === id && here(bd.box))) return; // a whiteboard only looked at: nothing to stop
   bdStale.add(id);
   if (ink) inkOn.stale();
-  else if (bd.writing || bd.drag || bd.rewire) { bd.later = true; bdBars(); } // drawn once it's done
+  else if (bd.writing || bd.drag || bd.rewire || bd.link) { bd.later = true; bdBars(); } // drawn once it's done
   else bdShow();
 });
 
@@ -105,7 +105,7 @@ async function board(a, ver, fresh) {
   const came = text != null, read = came ? boardRead(text) : null, why = came ? "" : await whyNot(r);
   if (seq !== bdSeq || shown !== a.id + "/board") return; // another was asked for meanwhile
   if (!came && same) { // not read (offline): the board as it is, its draft (a note written meanwhile, too) and one being written; read at the next show()
-    return bd.writing || bd.drag || bd.rewire ? bdBars() : bdShow();
+    return bd.writing || bd.drag || bd.rewire || bd.link ? bdBars() : bdShow();
   }
   if (!read) {
     bd?.writing?.(true);
@@ -121,7 +121,7 @@ async function board(a, ver, fresh) {
     bdMount();
   }
   Object.assign(bd, { v: ver.version, name: ver.entry, read });
-  if (bd.writing || bd.drag || bd.rewire) { bd.later = true; return bdBars(); } // drawn once it's done: it goes on what it was begun on
+  if (bd.writing || bd.drag || bd.rewire || bd.link) { bd.later = true; return bdBars(); } // drawn once it's done: it goes on what it was begun on
   bdShow();
   if (!same) { bdFit(); bdAgain(); }
   if ($("#ai").open && $("#ai").dataset.mode === "cm") renderCm(); // its comments say what they are about, from it
@@ -276,19 +276,29 @@ function bdMount() {
   // drag after 囲む) selects the nodes it goes around
   const at = e => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const down = new Map(); // pointers down: where each is
-  let pan = null, pinch = null;
+  let pan = null, pinch = null, pen = null; // pen: the pencil down (its pointer)
+  // The two fingers down move and zoom from where they are now
+  const pinched = () => { const [p, q] = [...down.values()]; pinch = { d: Math.hypot(p[0] - q[0], p[1] - q[1]), m: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] }; };
+  // What the touch in hand began, let go: a move under way is taken back, a line being drawn goes
+  const drop = () => {
+    pan?.lasso?.remove();
+    box.classList.remove("panning");
+    bdCancelReconnect();
+    const moved = bd.drag?.moved, was = moved && bd.drag.before;
+    bd.link?.path.remove();
+    pan = pinch = bd.drag = bd.link = null;
+    if (moved) bd.data = JSON.parse(was);
+    if (moved || bd.later) { bd.later = false; bdShow(); }
+  };
   box.addEventListener("pointerdown", e => {
     if (e.button !== 0 || e.target.closest(".zoom, .bar, .tools, .board-search, textarea")) return;
+    // As a whiteboard's (15-ink.js): the hand on the glass is let be while the pencil is down, and the pencil wins over
+    // a hand that landed first
+    if (pen !== null && e.pointerType !== "pen") return;
+    if (e.pointerType === "pen") { if (down.size) { drop(); down.clear(); } pen = e.pointerId; }
     down.set(e.pointerId, at(e));
-    if (down.size === 2) { // a second finger: a pinch (a move under way is taken back)
-      const [p, q] = [...down.values()];
-      pinch = { d: Math.hypot(p[0] - q[0], p[1] - q[1]), m: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] };
-      pan?.lasso?.remove();
-      bdCancelReconnect();
-      if (bd.drag?.moved) { bd.data = JSON.parse(bd.drag.before); bd.drag = null; bdShow(); }
-      pan = bd.drag = null;
-      return;
-    }
+    if (down.size === 2) { drop(); return pinched(); } // a second finger: a pinch
+    if (down.size > 2) return;
     const endpoint = e.target.closest(".endpoint");
     if (endpoint && bd.line != null && bdEditable()) {
       bd.rewire = { pointer: e.pointerId, lid: bd.line, end: endpoint.dataset.end, start: at(e), point: null };
@@ -394,7 +404,8 @@ function bdMount() {
   });
   const up = e => {
     down.delete(e.pointerId);
-    if (down.size < 2) pinch = null;
+    if (pen === e.pointerId) pen = null;
+    if (down.size < 2) pinch = null; else if (down.size === 2) pinched(); // one of three gone: from the two left
     if (bd.rewire?.pointer === e.pointerId) {
       const g = bd.rewire, [x, y] = at(e);
       const target = e.type === "pointerup" && Math.hypot(x - g.start[0], y - g.start[1]) > 3 &&
@@ -409,13 +420,16 @@ function bdMount() {
       const l = bd.link;
       bd.link = null;
       l.path.remove();
-      if (e.type !== "pointerup" || !bd.at.has(l.from)) return;
+      const later = bd.later; // a version came meanwhile: drawn now, with the line
+      bd.later = false;
+      if (e.type !== "pointerup" || !bd.at.has(l.from)) return void (later && bdShow());
       let to = bd.ids.get(document.elementFromPoint(e.clientX, e.clientY)?.closest(".n"));
       const g = bd.at.get(to);
       if (g?.type === "group" && bdInside(bd.at.get(l.from), g)) to = undefined; // room in its own group: a new note there
       const [x, y] = at(e);
       if (to !== undefined && to !== l.from) bdJoin(l.from, to, l.side);
       else if (to === undefined && Math.hypot(x - l.start[0], y - l.start[1]) > 8) bdJoinNew(l.from, l.side, (x - bd.view.x) / bd.view.k, (y - bd.view.y) / bd.view.k); // not a click on it
+      else if (later) bdShow();
       return;
     }
     if (bd.drag?.pointer === e.pointerId) {
@@ -880,6 +894,7 @@ async function bdInk(nid) {
   const was = inkBounds(strokes);
   inkEdit(strokes, { title: t("手書き"), draft: art + "/" + (n?.file || ""), closed: () => bd?.art === art && bdBars(), done: async ss => {
     if (bd?.art !== art) { alert(t("ボードが替わったため、ここには置けません。")); return false; }
+    if (bdStale.has(art)) { alert(t("別のタブでこの下書きが変わったので、このタブでは置けません。書いた線は残っています。ページを再読み込みして「続きを書く」を押してください。")); return false; }
     if (!bdEditable()) { alert(t("いまはこのボードを編集できません。最新の版で、保存が終わってから完了を押してください。")); return false; }
     const m0 = n && bdNode(bd.data, n.id), on = m0?.type === "file" && m0.file === n.file ? m0 : null;
     if (!ss.length) { if (on) bdDelete(on.id); return true; }
@@ -1386,6 +1401,7 @@ function bdPutDone(art, { artifact: m, version: v }, p) {
   bdShow();
   bdPick(p.ids);
 }
+const dataURL = b => new Promise((ok, no) => Object.assign(new FileReader(), { onload: e => ok(e.target.result), onerror: no }).readAsDataURL(b));
 // A picture made smaller, drawn anew: tries are [longest side, quality], each in turn till its data: URL has most
 // characters or fewer. WebP where webp and the browser makes it, else JPEG, on white. url "": not a picture this browser
 // reads; big: too much at every try.
@@ -1401,7 +1417,7 @@ async function shrunkPic(file, tries, most, webp) {
       g.drawImage(img, 0, 0, c.width, c.height);
       let b = webp ? await blob("image/webp") : null;
       if (b?.type !== "image/webp") { g.globalCompositeOperation = "destination-over"; g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); b = await blob("image/jpeg"); }
-      url = await new Promise((ok, no) => Object.assign(new FileReader(), { onload: e => ok(e.target.result), onerror: no }).readAsDataURL(b));
+      url = await dataURL(b);
       if (url.length <= most) break;
     }
   } catch { url = ""; }
@@ -1414,11 +1430,14 @@ async function shrunkPic(file, tries, most, webp) {
 async function bdPaste(file, at) {
   const art = bd.art;
   // ponytail: a picture's data: URL in the draft in localStorage (about 5M characters for this site): 1.5M at most,
-  // so two or three fit; IndexedDB if more are wanted before a save. A detailed photo made JPEG (Safari makes no
+  // so two or three fit (one or two in Safari, which counts two bytes a character once the board has Japanese in it); IndexedDB if more are wanted before a save. A detailed photo made JPEG (Safari makes no
   // WebP) can be more at 1600 px: once more, smaller
-  const { url, w, h, big } = await shrunkPic(file, [[1600, 0.85], [1100, 0.75]], 1.5e6, true);
+  // A GIF as it is, to keep moving; one too large for that is said to be a still
+  const gif = file.type === "image/gif", whole = gif && file.size <= 1.1e6 && await createImageBitmap(file).then(async i => ({ url: await dataURL(file), w: i.width, h: i.height })).catch(() => null);
+  const { url, w, h, big } = whole || await shrunkPic(file, [[1600, 0.85], [1100, 0.75]], 1.5e6, true);
   if (big) return alert(t("画像が大きすぎます"));
   if (!url) return alert(t("この画像は貼り付けられません"));
+  if (gif && !whole) alert(t("この GIF は大きいので、動かない画像にして置きます。"));
   // a save (and the review of its conflict), a drag or a line being joined goes on first (drawing the picture would
   // end it, or change the draft under the review); a note being written is kept
   while (bd?.art === art && (bd.busy || bd.drag || bd.rewire || bd.link || $("dialog[open]:modal"))) await new Promise(r => setTimeout(r, 100));
@@ -1426,7 +1445,7 @@ async function bdPaste(file, at) {
   bd.writing?.(true);
   if (!bdOnLatest()) return alert(bdWhere()); // an older version shown meanwhile
   if (!bdEditable()) return alert(t("この画像は貼り付けられません"));
-  const nid = bdNewID(), f = "images/" + nid + (url.startsWith("data:image/webp") ? ".webp" : ".jpg"), s = Math.min(1, 480 / Math.max(w, h));
+  const nid = bdNewID(), f = "images/" + nid + (whole ? ".gif" : url.startsWith("data:image/webp") ? ".webp" : ".jpg"), s = Math.min(1, 480 / Math.max(w, h));
   const [px, py] = at || [bd.box.clientWidth / 2, bd.box.clientHeight / 2], k = bd.view.k, cx = (px - bd.view.x) / k, cy = (py - bd.view.y) / k;
   bdEdit(b => { (b.nodes ||= []).push({ id: nid, type: "file", file: f, x: Math.round(cx - w * s / 2), y: Math.round(cy - h * s / 2), width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) }); }, false, { [f]: url });
   bdSelect(nid);

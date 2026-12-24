@@ -63,7 +63,7 @@
         }
       }
     },
-    "共有リンク、アイコンの色などは、Web のページで使えます。": {
+    "公開リンク、アイコンの色などは、Web のページで使えます。": {
       "localizations": {
         "en": {
           "stringUnit": {
@@ -114,16 +114,6 @@
     },
     "v%lld → v%lld": {
       "shouldTranslate": false
-    },
-    "v%lld へのコメント": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A comment on v%lld"
-          }
-        }
-      }
     },
     "v%lld（最新）": {
       "localizations": {
@@ -190,16 +180,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete only this version (v%lld)"
-          }
-        }
-      }
-    },
-    "すべて": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "All"
           }
         }
       }
@@ -539,7 +519,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A new artifact"
+            "value": "New artifact"
           }
         }
       }
@@ -590,16 +570,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Added"
-          }
-        }
-      }
-    },
-    "未対応": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open"
           }
         }
       }
@@ -1921,6 +1891,7 @@
       }
     },
     "新しいアーティファクト": {
+      "comment": "The loc-key of a notification from a server older than 0.107; no code here says it",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3162,52 +3133,12 @@
         }
       }
     },
-    "ほかで新しい版 v%lld が保存されています。この下書きで上書きしますか？": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A newer version (v%lld) was saved elsewhere. Overwrite it with this draft?"
-          }
-        }
-      }
-    },
     "ホワイトボード": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Whiteboard"
-          }
-        }
-      }
-    },
-    "ホワイトボードとして読めません": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Can't be read as a whiteboard"
-          }
-        }
-      }
-    },
-    "上書き": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Overwrite"
-          }
-        }
-      }
-    },
-    "全体": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fit"
           }
         }
       }
@@ -3228,16 +3159,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "New whiteboard"
-          }
-        }
-      }
-    },
-    "書いたものを捨てますか？": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Discard what you drew?"
           }
         }
       }

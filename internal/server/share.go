@@ -225,7 +225,7 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 			return
 		}
 		if st := a.Share.Status(); !st.On { // a link made now would have no URL to give
-			http.Error(w, words{"共有がオフです。設定でオンにしてから作ってください", "Share links are off. Turn them on in Settings first"}.in(r), http.StatusConflict)
+			http.Error(w, words{"公開リンクがオフです。設定でオンにしてから作ってください", "Share links are off. Turn them on in Settings first"}.in(r), http.StatusConflict)
 			return
 		} else if st.State != "on" { // on, but not serving: not yet (a login, an approval) or not any more (an error)
 			http.Error(w, words{"公開リンクの準備ができていません。設定で状態を確かめてください", "Share links aren't ready: see their state in Settings"}.in(r), http.StatusConflict)

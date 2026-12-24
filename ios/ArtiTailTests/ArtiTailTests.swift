@@ -184,6 +184,9 @@ private func formSum(_ r: URLRequest) -> [String] {
     #expect(EditSheet.tags("a,b, c、d", was: ["a,b", "c、d"]) == nil, "as it opened")
     #expect(EditSheet.tags("x, y", was: ["x", "y"]) == nil && EditSheet.tags("x,y", was: ["x", "y"]) == nil, "the same tags")
     #expect(EditSheet.tags("a,b, e", was: ["a,b"]) == ["a", "b", "e"] && EditSheet.tags("", was: ["a"]) == [])
+    // One there already in another case is that one, not a second; what it had stays as it was
+    #expect(EditSheet.tags("ai, Ai、Web, 新", was: nil, known: ["AI", "web", "Web"]) == ["AI", "Web", "新"])
+    #expect(EditSheet.tags("ai, AI, x", was: ["ai", "AI"], known: ["AI"]) == ["ai", "AI", "x"] && EditSheet.tags("ai, x", was: ["ai"], known: ["AI"]) == ["ai", "x"])
 }
 
 /// A photo picked goes in its own type when browsers show it (a PNG's transparency, a GIF's motion), named for it; another
@@ -238,6 +241,12 @@ private func formSum(_ r: URLRequest) -> [String] {
     let md = Pasted("intro\n# 議事録\n- a")
     #expect(md.kind == .md && md.name == "note.md" && md.title == "議事録")
     #expect(Pasted("just words").title == "")
+    // Its character references read, each once; the page's own title, not a picture's in it
+    for (html, want) in [("<title>Q&amp;A &#x2014; &#8220;x&#8221; &amp;lt; &nope; &#xFFFFFF;</title>", "Q&A — “x” &lt; &nope; &#xFFFFFF;"),
+                         ("<div><svg viewBox='0 0 1 1'><title>icon</title></svg></div>", ""), ("<head><title>a</title></head><body><svg><title>icon</title></svg>", "a"), ("<body><title>x</title>", "")] {
+        #expect(Pasted(html, as: .html).title == want)
+    }
+    #expect(Pasted("<svg><title>A &amp; B</title></svg>").title == "A & B")
     #expect(Pasted("just words", as: .html).name == "index.html") // picked by hand
 }
 
@@ -523,6 +532,9 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
         Case(what: "opened", home: 3, shown: 3, why: .latest, upTo: 3),
         Case(what: "a newer one comes, the one drawn not playing", act: { $0.drew(3) }, home: 4, shown: 4, why: .latest, upTo: 4),
         Case(what: "a newer one comes, the one drawn playing: it plays on", act: { $0.drew(3) }, home: 4, holding: true, shown: 3, why: .playing, upTo: 3),
+        Case(what: "a newer one comes, its page written in: it stays", act: { $0.drew(3); $0.wrote(in: 3); $0.drew(3) }, home: 4, shown: 3, why: .playing, upTo: 3),
+        Case(what: "written in, then the latest opened (開く)", act: { $0.drew(3); $0.wrote(in: 3); $0.pick(nil, by: .menu, home: 4, latest: 4) }, home: 5, shown: 5, why: .latest, upTo: 5),
+        Case(what: "written in the one before: not this one", act: { $0.drew(2); $0.wrote(in: 2); $0.drew(3); $0.wrote(in: 2) }, home: 4, shown: 4, why: .latest, upTo: 4),
         Case(what: "playing, its version deleted meanwhile", act: { $0.drew(3) }, home: 4, versions: [1, 2, 4], holding: true, shown: 4, why: .latest, upTo: 4),
         Case(what: "a link to the version drawn, playing (#184)", act: { $0.drew(3); $0.pick(3, by: .link, home: 3, latest: 3) }, home: 4, holding: true, shown: 3, why: .playing, upTo: 3),
         Case(what: "the menu's, the same", act: { $0.drew(3); $0.pick(3, by: .menu, home: 3, latest: 3) }, home: 4, holding: true, shown: 3, why: .playing, upTo: 3),
@@ -570,9 +582,9 @@ private func seen(_ v: Int) -> Seen { .row(row(v)) }
 /// heard of it (still unread there) doesn't bring the dot back
 @MainActor @Test func seenOnce() async throws {
     final class Server: Transport, @unchecked Sendable {
-        var seen: [URLRequest] = []
+        var seen: [URLRequest] = [], unread = true
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            let row = #"{"id":"a","title":"a","entry":"i.html","version":2,"updated":"2026-12-07T00:00:00Z","unread":true}"#
+            let row = #"{"id":"a","title":"a","entry":"i.html","version":2,"updated":"2026-12-07T00:00:00Z","unread":\#(unread)}"#
             var body = #"{"files_url":"https://f.example","artifacts":[\#(row)]}"#
             if r.url?.path() == "/api/artifacts/a" {
                 body = #"{"artifact":{"id":"a","title":"a","entry":"i.html","version":2,"versions":[]},"unread":true}"#
@@ -601,6 +613,16 @@ private func seen(_ v: Int) -> Seen { .row(row(v)) }
     await lib.refresh() // the server still says unread
     #expect(lib.rows.first?.unread == nil && !lib.unread.contains("a"))
 
+    // The server says it is read, then that it isn't (未読に戻す, on another device): unread here too
+    server.unread = false; await lib.refresh()
+    server.unread = true; await lib.refresh()
+    #expect(lib.rows.first?.unread == true)
+    #expect(!(await lib.seen("a", version: 2)), "read here before that: not said again by itself")
+    await lib.open("a")
+    #expect(await lib.seen("a", version: 2))
+    #expect(server.seen.count == 2)
+    server.seen.removeLast()
+
     // Unread again from the list: it stays so beside it, read again when opened again
     try await lib.setRead(try #require(lib.rows.first), read: false)
     #expect(try JSONSerialization.jsonObject(with: server.seen.last?.httpBody ?? Data()) as? [String: AnyHashable] == ["version": 2, "unread": true])
@@ -611,6 +633,44 @@ private func seen(_ v: Int) -> Seen { .row(row(v)) }
     await lib.open("a")
     await lib.seen("a", version: 2)
     #expect(server.seen.count == 3 && lib.rows.first?.unread == nil)
+}
+
+/// A page an agent put over a whiteboard or a board with a draft: the draft's version is shown, as on the page. What the
+/// whiteboard's page says of its draft is kept for the next launch, and let go of once the version it became is read
+@MainActor @Test func draftUnderAPage() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var asked = 0
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            asked += 1
+            return (Data(#"{"artifact":{"id":"a","title":"a","entry":"w.ink","version":4,"versions":[]}}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    func art(_ entries: String...) -> Artifact {
+        Artifact(id: "a", title: "a", entry: entries.last!, version: entries.count, versions: entries.enumerated().map { VersionInfo(version: $0 + 1, entry: $1, files: [$1], created: .now) })
+    }
+    let ink = { InkDraft(base: $0, entry: "w.ink") }, board = BoardDraft(base: 1, name: "b.canvas", board: Board())
+    for (a, b, i, want) in [(art("w.ink", "w.ink", "i.html"), nil, ink(1), 1), (art("w.ink", "w.ink", "i.html"), nil, ink(9), 2), (art("w.ink", "i.html"), nil, nil, 2), (art("w.ink", "w.ink"), nil, ink(1), 2),
+                            (art("i.html", "p.pdf"), nil, ink(1), 2), (art("b.canvas", "i.html"), board, nil, 1), (art("b.canvas", "b.canvas"), board, nil, 2)] as [(Artifact, BoardDraft?, InkDraft?, Int)] {
+        #expect(ViewState.home(a, board: b, ink: i) == want, "\(a.versions.map(\.entry)) \(String(describing: i))")
+    }
+    // The page over it is said beside a whiteboard's draft (not a board's: it says so itself), and opened from there
+    var v = ViewState()
+    let a = art("w.ink", "i.html"), s = v.shown(home: 1, versions: [1, 2], holding: false)
+    #expect(v.beside(s, a.versions[0], latest: 2) && !v.beside(s, art("b.canvas", "i.html").versions[0], latest: 2) && !v.beside(s, a.versions[0], latest: 1))
+    v.pick(2, by: .menu, home: 1, latest: 2)
+    #expect(v.shown(home: 1, versions: [1, 2], holding: false).version == 2)
+    v.pick(1, by: .menu, home: 1, latest: 2)
+    #expect(v.beside(v.shown(home: 1, versions: [1, 2], holding: false), a.versions[0], latest: 2)) // back on the draft
+    let dir = FileManager.default.temporaryDirectory.appending(path: "ink-\(UUID().uuidString)"), file = dir.appending(path: "a.json")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let server = Server(), api = API(base: URL(string: "https://a.example")!, transport: server)
+    let lib = Library(api: api, drafts: file)
+    await lib.ink("a", draft: nil) // none, and none known: nothing to do
+    #expect(server.asked == 0)
+    await lib.ink("a", draft: ink(1))
+    #expect(Library(api: api, drafts: file).inkDrafts == ["a": ink(1)])
+    await lib.ink("a", draft: nil)
+    #expect(server.asked == 1 && lib.details["a"]?.version == 4 && lib.inkDrafts.isEmpty && Library(api: api, drafts: file).inkDrafts.isEmpty)
 }
 
 /// An artifact on the screen is read again though the list (narrowed) doesn't have it; gone back before it came: no failure left to be shown the next time

@@ -121,8 +121,8 @@ async function prepareSend(s) {
   sendSay(t("用意しています…"));
   try {
     // Sizes first, so a long video isn't pulled into memory
-    let total = 0;
-    for (const f of s.files) total += +(await reach(fileURL(s.id, s.v, f), { method: "HEAD", signal })).headers.get("Content-Length") || 0;
+    const sizes = await Promise.all(s.files.map(async f => +(await reach(fileURL(s.id, s.v, f), { method: "HEAD", signal })).headers.get("Content-Length") || 0));
+    const total = sizes.reduce((n, x) => n + x, 0);
     if (total > SEND_MAX) {
       s.open = true;
       sendSay(t(s.many ? "大きいので（{0}）zip 1 つにして Safari でダウンロードします" : "大きいので（{0}）Safari で開きます。そこの共有ボタンから送ってください", MB(total)));

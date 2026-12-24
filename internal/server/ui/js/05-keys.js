@@ -49,7 +49,7 @@ document.addEventListener("visibilitychange", listen);
 // And now and then without it (one small GET), as before it was there
 setInterval(() => { if (document.visibilityState === "visible") listTimes(); if (aiSt === false) aiStatus(); else listen(); const id = parseHash().id; if (id && id !== gone && document.visibilityState === "visible") fetchOne(id); }, 30000);
 addEventListener("hashchange", () => { offline("one"); show(); }); // what couldn't be read is another now
-addEventListener("focus", () => { if (cur?.unread) show(); }); // looked at again: read (markSeen)
+addEventListener("focus", () => { seenAt.said = ""; if (cur?.unread) show(); }); // looked at again: read (markSeen)
 // e 完了 (or back) / u 未読に戻す (あとで), on the one open, as the owner: then the next in the list (or none), so it
 // isn't read again. False: not now
 function doneKey(key) {
@@ -64,7 +64,8 @@ $("#unr").addEventListener("click", () => { $("#morem").hidePopover(); doneKey("
 // mustn't hide itself (the server keeps done the owner's), and only just after a key or a click (in it or here).
 // ponytail: a page the owner pressed something in may send it then; a nonce per frame if that ever matters
 addEventListener("message", e => {
-  const k = e.data?.artitailKey;
+  const k = e.data?.artitailKey, f = $("#body iframe");
+  if (e.data?.artitailTyped && e.source && e.source === f?.contentWindow) f.held = true; // written in: not replaced under its writer (viewUsed)
   if ((k === "e" || k === "u") && e.source && e.source === $("#body iframe")?.contentWindow && !cur?.versions.some(v => v.bot)
     && navigator.userActivation?.isActive && !$("dialog[open]:modal")) doneKey(k);
 });
@@ -75,10 +76,11 @@ addEventListener("keydown", e => {
     || /^(VIDEO|AUDIO)$/.test(document.activeElement?.tagName) && !e.altKey) return; // a player's own keys, but ⌥E / ⌥U
   // e 完了 / u 未読に戻す (あとで), on the one open, as the owner: then the next in the list (or none), so it isn't read again.
   // ⌥ too, which Vimium leaves alone (it takes u): by the key's place, ⌥ on a Mac types ´ ¨
-  const key = e.altKey ? { KeyE: "e", KeyU: "u" }[e.code] : e.key;
+  const typed = e.key.length === 1 ? e.key.toLowerCase() : e.key; // with Caps Lock, too
+  const key = e.altKey ? { KeyE: "e", KeyU: "u" }[e.code] : typed;
   if ((key === "e" || key === "u") && !e.repeat && doneKey(key)) return e.preventDefault();
   if (e.altKey) return;
-  const d = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+  const d = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[typed];
   if (!d || !items.length || e.key.startsWith("Arrow") && (bd?.box.isConnected && (bd.sel || bd.many.size) || document.activeElement?.matches(".script"))) return; // the arrows move a board's nodes, and scroll a sound's script
   e.preventDefault();
   const i = items.findIndex(x => x.id === parseHash().id);
@@ -111,7 +113,7 @@ async function fetchOne(id) {
   if (gone === id) gone = ""; // back (a backup read in): refreshed again
   if (seen !== puts && cur?.id === id) return; // a write's answer came meanwhile: newer than this
   if (unread.list) load(); // back after a failed read: the list says whether all is well again (and hides it)
-  m.unread = !!j.unread && !(seenV.get(id) >= m.version); // the owner's alone: the server says it to them only
+  m.unread = !!readHere({ id, version: m.version, unread: j.unread }).unread; // the owner's alone: the server says it to them only
   cur = m; rel = { id, rows: j.related || [] };
   const i = all.findIndex(x => x.id === id), row = brief(m);
   if (i >= 0 && JSON.stringify(all[i]) !== JSON.stringify(row)) { all[i] = row; apply(); } // its row too (a new version)

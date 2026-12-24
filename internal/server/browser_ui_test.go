@@ -690,6 +690,28 @@ func TestPageInBrowser(t *testing.T) {
 			t.Errorf("%d versions, %d strokes in v4, said %q", len(got.Versions), n, p.said())
 		}
 	})
+	// A page an agent puts over a whiteboard with a draft: the draft stays as it is (its undo too), the page said beside it
+	t.Run("PageOverAWhiteboardsDraft", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "ink"}, map[string]string{"w.ink": `{"ink":1,"strokes":[]}`})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(`inkOn?.save && cur`)
+		at := p.eval(`(() => { const r = document.querySelector(".inkstage").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`).([]any)
+		for i, typ := range []string{"mousePressed", "mouseMoved", "mouseMoved", "mouseReleased"} {
+			p.do("Input.dispatchMouseEvent", map[string]any{"type": typ, "x": at[0].(float64) + float64(20*i), "y": at[1].(float64), "button": "left", "buttons": 1, "clickCount": 1})
+		}
+		p.waitFor(`!inkOn.save.disabled`)
+		p.eval(`window.was = inkOn; 0`)
+		pub(t, s.curl, map[string]string{"id": m.ID}, map[string]string{"index.html": "<p>2</p>"})
+		p.waitFor(`cur.version === 2 && !$("#vnote").hidden && $("#vnote").textContent.includes("v2")`)
+		if !p.is(`inkOn === was && was.box.isConnected && !inkOn.save.disabled`) {
+			t.Error("the whiteboard was built again")
+		}
+		p.eval(`$("#vnote button").click()`)
+		p.waitFor(`$("#body iframe") && $("#vnote").hidden && location.hash.endsWith("/v2")`)
+		p.eval(`location.hash = cur.id`)
+		p.waitFor(`inkOn?.save && !inkOn.save.disabled && !$("#vnote").hidden`)
+	})
 	t.Run("AddedAnswerLost", func(t *testing.T) {
 		s := newSite(t)
 		p := b.open(t, s.url)
@@ -1119,6 +1141,165 @@ func TestPageInBrowser(t *testing.T) {
 		if !p.is(`inkOn.box === was[0] && inkOn.p.P === was[1] && inkOn.p.P.tool === "eraser"`) {
 			t.Error("the whiteboard was built anew")
 		}
+	})
+
+	// A new version doesn't take away a page being written in or read (the focus in it), and says so beside it; the button
+	// keeps the keyboard's focus as the page is refreshed, and opens it
+	t.Run("PageInUseStays", func(t *testing.T) {
+		s := newSite(t)
+		page := map[string]string{"index.html": `<input id="i"><div id="w"></div><script>const r = w.attachShadow({mode:"open"}); r.innerHTML = "<input id=s>"; addEventListener("message", e => { if (e.data === "s") r.querySelector("input").focus(); if (e.data === "i") i.focus(); })</script>`}
+		m := pub(t, s.curl, map[string]string{"title": "page"}, page)
+		p := b.open(t, s.url+"/#"+m.ID)
+		say := func(what string) { // the focus put in the page
+			p.eval(`$("#body iframe").focus(); $("#body iframe").contentWindow.postMessage(` + jsString(what) + `, "*")`)
+			p.waitFor(`document.activeElement === $("#body iframe")`)
+		}
+		next := func(v int) {
+			pub(t, s.curl, map[string]string{"id": m.ID}, page)
+			p.eval(`fetchOne(cur.id)`)
+			p.waitFor(fmt.Sprintf(`cur?.version === %d`, v))
+		}
+		p.waitFor(`shown === cur?.id + "/1"`)
+		time.Sleep(300 * time.Millisecond) // the page's script
+		next(2)
+		p.waitFor(`shown === cur.id + "/2" && $("#vnote").hidden`) // not in use: the new one, as ever
+		time.Sleep(300 * time.Millisecond)
+		say("i")
+		p.do("Input.dispatchKeyEvent", map[string]any{"type": "char", "text": "x"})
+		p.waitFor(`$("#body iframe").held`)
+		p.eval(`window.f = $("#body iframe"); $("#q").focus()`) // the focus gone from it
+		next(3)
+		p.waitFor(`!$("#vnote").hidden && $("#vnote button")`)
+		if !p.is(`$("#body iframe") === f && shown === cur.id + "/2"`) {
+			t.Fatal("the page written in was taken away")
+		}
+		p.eval(`$("#vnote button").focus()`)
+		p.eval(`fetchOne(cur.id); show()`)
+		if !p.is(`document.activeElement === $("#vnote button")`) {
+			t.Error("the button lost the focus as the page was refreshed")
+		}
+		next(4)
+		p.eval(`$("#vnote button").click()`)
+		p.waitFor(`shown === cur.id + "/4" && $("#vnote").hidden && $("#body iframe") !== f`)
+		// Read (a click in it): kept, and once it is said so, not taken away as the focus goes
+		time.Sleep(300 * time.Millisecond)
+		say("s")
+		next(5)
+		p.waitFor(`!$("#vnote").hidden`)
+		p.eval(`$("#q").focus(); show()`)
+		if !p.is(`shown === cur.id + "/4" && !$("#vnote").hidden`) {
+			t.Error("taken away though a newer one was said to be there")
+		}
+		// ⌥E in a field in a component of the page's: an accent being typed, not 完了
+		p.eval(`window.keys = 0; addEventListener("message", e => { if (e.data?.artitailKey) keys++; })`)
+		say("s")
+		p.do("Input.dispatchKeyEvent", map[string]any{"type": "rawKeyDown", "key": "Dead", "code": "KeyE", "windowsVirtualKeyCode": 69, "modifiers": 1})
+		time.Sleep(300 * time.Millisecond)
+		if p.is(`keys`) {
+			t.Error("done by an accent typed in a component's field")
+		}
+	})
+
+	// The letters with Caps Lock on, or ⇧; ⌘-click on 全画面 with several photos: a tab, not the photo viewer
+	t.Run("CapsLockAndCommandClick", func(t *testing.T) {
+		s := newSite(t)
+		raw, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+		png := string(raw)
+		m1 := pub(t, s.curl, map[string]string{"title": "one"}, map[string]string{"a.png": png, "b.png": png})
+		m2 := pub(t, s.curl, map[string]string{"title": "two"}, map[string]string{"index.html": "x"})
+		p := b.open(t, s.url+"/#"+m2.ID)
+		p.waitFor(`cur && items.length === 2 && aiSt?.owner`)
+		press := func(key string, code int) {
+			p.do("Input.dispatchKeyEvent", map[string]any{"type": "keyDown", "key": key, "code": "Key" + key, "windowsVirtualKeyCode": code, "modifiers": 8, "text": key})
+		}
+		press("J", 'J')
+		p.waitFor(`cur?.id === ` + jsString(m1.ID) + ` && $("#body .gallery")`)
+		p.eval(`addEventListener("click", e => { window.left = e.defaultPrevented; e.preventDefault(); }, { once: true })`)
+		p.eval(`$("#full").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }))`)
+		if p.is(`left || $("#lb").open`) {
+			t.Error("⌘-click opened the photo viewer")
+		}
+		p.eval(`$("#full").click()`)
+		p.waitFor(`$("#lb").open`)
+		p.eval(`$("#lb").close()`)
+		press("E", 'E')
+		p.waitFor(`cur?.id !== ` + jsString(m1.ID))
+		p.waitFor(`!items.some(x => x.id === ` + jsString(m1.ID) + `)`)
+		if got, _ := s.Store.Get(m1.ID); !got.Done {
+			t.Error("E with ⇧ didn't mark it done")
+		}
+	})
+
+	// A backup being read in: the page left or loaded again asks first. One that was deleted since it was picked: said so
+	t.Run("ImportUnderWay", func(t *testing.T) {
+		p := b.open(t, newSite(t).url+"/")
+		p.waitFor(`loaded`)
+		asks := `(() => { const e = new Event("beforeunload", { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; })()`
+		got := p.eval(`(async () => {
+			const real = window.fetch, out = [` + asks + `]; let fail;
+			window.fetch = u => u === "/api/import" ? new Promise((_, no) => { fail = no; }) : real(u);
+			const f = Object.assign(new File(["x"], "back.zip"), { slice: () => ({ arrayBuffer: () => Promise.reject(new Error("gone")) }) });
+			Object.defineProperty($("#imp"), "files", { value: [f] });
+			$("#imp").dispatchEvent(new Event("change"));
+			out.push(` + asks + `);
+			fail(new TypeError("Load failed"));
+			while (importing) await new Promise(r => setTimeout(r, 10));
+			window.fetch = real;
+			return [...out, ` + asks + `, $("#set-msg").textContent].join(" ");
+		})()`).(string)
+		if !strings.HasPrefix(got, "false true false ") || !strings.Contains(got, "back.zip") {
+			t.Errorf("%q", got)
+		}
+	})
+
+	// Read here, then put back as unread on another device: it stays unread on this page left open on it, till looked at again
+	t.Run("UnreadElsewhere", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "page"}, map[string]string{"index.html": "x"})
+		unread := func() bool { got, _ := s.Store.Get(m.ID); return got.Unread() }
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(`cur && !cur.unread && seenAt.said`)
+		if unread() {
+			t.Fatal("not read after 3 s")
+		}
+		p.eval(`load()`)
+		p.waitFor(`seenV.size === 0`)
+		if err := s.Store.SetUnread(m.ID); err != nil {
+			t.Fatal(err)
+		}
+		p.eval(`load()`)
+		p.waitFor(`cur.unread && all[0].unread`)
+		time.Sleep(3500 * time.Millisecond)
+		p.eval(`show()`)
+		time.Sleep(300 * time.Millisecond)
+		if !unread() {
+			t.Error("read again by the page left open")
+		}
+		p.eval(`dispatchEvent(new Event("focus"))`)
+		p.waitFor(`!cur.unread`)
+	})
+
+	// A version that comes while a line is being drawn from a note: the line goes on, the version drawn once it ends
+	t.Run("VersionWhileALineIsDrawn", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "board"}, map[string]string{"board.canvas": board})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(boardReady)
+		p.eval(`bdSelect("n1")`)
+		at := p.eval(`(() => { const r = $("#body .dot").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`).([]any)
+		mouse := func(typ string, d float64, buttons int) {
+			p.do("Input.dispatchMouseEvent", map[string]any{"type": typ, "x": at[0].(float64), "y": at[1].(float64) - d, "button": "left", "buttons": buttons, "clickCount": 1})
+		}
+		mouse("mousePressed", 0, 1)
+		mouse("mouseMoved", 3, 1)
+		pub(t, s.curl, map[string]string{"id": m.ID}, map[string]string{"board.canvas": strings.Replace(board, "one", "uno", 1)})
+		p.eval(`fetchOne(cur.id)`)
+		p.waitFor(`bd.v === 2`)
+		if !p.is(`bd.link?.path.isConnected && bd.data.nodes[0].text === "one"`) {
+			t.Error("drawn anew under the line")
+		}
+		mouse("mouseReleased", 60, 0) // a new note there, joined: on the version it was begun on, whose draft it makes
+		p.waitFor(`!bd.link && !bd.later && bd.draft?.base === 1 && bd.data.edges.length === 1 && bd.latest === 2`)
 	})
 
 	// iOS drops a page in the background without telling it: a note being written is in the draft by then, and as it is

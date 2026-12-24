@@ -445,7 +445,7 @@ private struct UploadSheet: View {
     private func send() {
         let target: UploadTarget = asVersion && versionOf != nil
             ? .version(of: versionOf!.id, base: base)
-            : .new(title: title.trimmingCharacters(in: .whitespaces), tags: tags.split { $0 == "," || $0 == "、" }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
+            : .new(title: title.trimmingCharacters(in: .whitespaces), tags: EditSheet.tags(tags, was: nil, known: library.facets.tags.map(\.name)) ?? [],
                    project: project.trimmingCharacters(in: .whitespaces))
         error = nil
         progress = 0
@@ -535,17 +535,22 @@ struct EditSheet: View {
     }
 
     /// The tags to send, typed in the field: none when it is as it opened (split again, a tag with a comma in it would be
-    /// two), or says the same tags
-    nonisolated static func tags(_ text: String, was: [String]?) -> [String]? {
+    /// two), or says the same tags. One there already in another case is that one, not a second, as on the page (known: all there are)
+    nonisolated static func tags(_ text: String, was: [String]?, known: [String] = []) -> [String]? {
         guard text != (was ?? []).joined(separator: ", ") else { return nil }
-        let t = text.split { $0 == "," || $0 == "、" }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        var t: [String] = []
+        for s in text.split(whereSeparator: { $0 == "," || $0 == "、" }).map({ $0.trimmingCharacters(in: .whitespaces) }) where !s.isEmpty {
+            let same = { (x: String) in x.lowercased() == s.lowercased() }
+            let tag = was?.contains(s) == true || known.contains(s) ? s : known.first(where: same) ?? s
+            if !t.contains(tag), was?.contains(tag) == true || !t.contains(where: same) { t.append(tag) } // two it had already stay two
+        }
         return t == was ?? [] ? nil : t
     }
 
     private func save() {
         let a = artifact
         let t = title.trimmingCharacters(in: .whitespaces), p = project.trimmingCharacters(in: .whitespaces)
-        let tg = Self.tags(tags, was: a.tags), d = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tg = Self.tags(tags, was: a.tags, known: library.facets.tags.map(\.name)), d = description.trimmingCharacters(in: .whitespacesAndNewlines)
         saving = true
         error = nil
         Task {

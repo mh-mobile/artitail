@@ -147,6 +147,24 @@ const flat = e => [e.textContent || '', ...(e.kids || []).flatMap(flat)].join(' 
   ctx.bd = null; run('all = [{ id: "bo", version: 2, image: "a.png" }]');
   assert.equal(leadOf(m), 'a.png', 'as the row read of this version says');
   assert.equal(leadOf({ id: 'p', version: 1, entry: 'index.html', files: ['index.html', 'b.png'] }), 'b.png', 'a page: its first image');
+  // A row written here is the server's, key for key and in its order: another, and the whole list is drawn again at each read
+  const go = f => fs.readFileSync(f, 'utf8'), order = [...go('api.go').match(/^type listRow struct[^]*?^}/m)[0].matchAll(/json:"(\w+)/g)].map(x => x[1]);
+  const whole = { id: 'w', title: 'w', description: 'd', tags: ['t'], project: 'p', entry: 'index.html', version: 1, updated: 'u', files: ['a.png'], comments: [{}], related: ['x'], done: true, unread: true, versions: [{ created_by: 'mac', bot: true }] };
+  assert.deepEqual(Object.keys(run('brief')(whole)), order);
+  // Found by its kind's word (動画, video), as the server finds it: the search stays as the artifact is edited
+  run(go('ui/js/01-shared.js').match(/^const KINDS = .*\n^const kind = .*$/m)[0].replace('const kind =', 'kind =')); run(go('ui/en.js').replace('const EN', 'EN'));
+  const words = [...go('list.go').match(/^func kindWords[^]*?^}/m)[0].matchAll(/return "(.*)"/g)].map(x => x[1]), kinds = ['a.html', 'a.mp4', 'a.mp3', 'a.pdf', 'a.md', 'a.canvas', 'a.ink', 'a.png', 'a.bin'];
+  assert.equal(words.length, kinds.length);
+  kinds.forEach((entry, i) => words[i].split(' ').forEach(w => {
+    $('#q').value = w; run('follow')({ ...whole, entry, title: 't', versions: [{}] }); assert.equal($('#q').value, w, entry + ' is found by ' + w);
+    $('#q').value = w + 'x'; run('follow')({ ...whole, entry, title: 't', versions: [{}] }); assert.equal($('#q').value, '', 'not by another word');
+  }));
+  // Read here, and the server said so: unread again (on another device), it is unread here too. Not by a list read before
+  run('seenV.set("s", 3)'); const unreadAt = (version, unread) => run('readHere')({ id: 's', version, unread }).unread;
+  assert.deepEqual([unreadAt(3, true), unreadAt(2, undefined), unreadAt(3, true), unreadAt(3, undefined), unreadAt(3, true)], [undefined, undefined, undefined, undefined, true]);
+  // A page's thumbnail that didn't come (no answer, or none): the icon, and asked for again after the next list, twice at most
+  const page1 = { ...row('h1'), entry: 'index.html' }; run('failedLeads.clear()');
+  for (const again of [true, true, false]) { run('leads.delete("h1/1")'); let img; ctx.el = (tag, props, ...kids) => { const e = node(props, kids); if (tag === 'img') img = e; return e; }; run('lead')(page1); img.onerror(); assert.equal(run('failedLeads.delete("h1/1")'), again); }
   process.exitCode = 0;
   console.log('List: reads stopped and asked again, pages after a failure or a read anew, search once converted, the stream on opening, a device\'s empty list and the thumbnails kept passed.');
 })().catch(e => { console.error(e); process.exit(1); });

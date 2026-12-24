@@ -38,9 +38,12 @@ func (a *App) ShareHandler(base string) http.Handler {
 	var mu sync.Mutex
 	per := map[string]int{}
 	guarded := hostGuard(base, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		// A shared page's own fetch comes from "null" (its sandbox). Public anyway; a file it doesn't have is read as a 404
+		w.Header().Set("Vary", "Origin")
+		if r.Header.Get("Origin") == "null" {
+			w.Header().Set("Access-Control-Allow-Origin", "null")
+		}
+		if !reads(w, r) {
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/_/") { // mermaid, for shared Markdown: bounded like the links
@@ -134,7 +137,7 @@ func (a *App) ShareHandler(base string) http.Handler {
 		if name != v.Entry { // a page made of the version's entry has the link's title
 			title = ""
 		}
-		serveStored(lw, r, f, name, title, base, "", "no-store", false, true) // only the shared pages read files here
+		serveStored(lw, r, f, name, title, base, "no-store", true)
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()                                       // on every answer, the host guard's too

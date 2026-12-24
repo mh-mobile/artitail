@@ -69,7 +69,10 @@ $("#imp").addEventListener("change", async () => {
   impSay(t("読み込んでいます…"), true);
   try {
     const r = await fetch("/api/import", { method: "POST", headers: { "Content-Type": "application/zip" }, body: f }).catch(() => null);
-    if (!r?.ok) return impSay(t("読み込めませんでした：") + (r ? impWhy(r.status, await whyNot(r)) : t("接続できません")));
+    if (!r?.ok) {
+      const lost = !r && await lostFile([f]);
+      return impSay(lost ? lostWords(lost) : t("読み込めませんでした：") + (r ? impWhy(r.status, await whyNot(r)) : t("接続できません")));
+    }
     const j = await r.json().catch(() => null);
     if (!j) return impSay(halfHeard());
     const failed = Object.entries(j.failed || {});
@@ -84,6 +87,7 @@ $("#imp").addEventListener("change", async () => {
     load(); // what went in before a failure shows too
   }
 });
+addEventListener("beforeunload", e => { if (importing) { e.preventDefault(); e.returnValue = ""; } });
 // What backup.go says in English alone, in the page's words (the rest it says in them itself)
 const impWhy = (status, s) => status === 413 ? t("8 GB を超えています。Mac でサービスを止めて、artitail -import で読み込んでください")
   : status === 415 ? t("zip として送れませんでした") : s === "upload cut short" ? t("途中で切れました。もう一度選んでください") : s;

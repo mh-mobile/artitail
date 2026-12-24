@@ -72,11 +72,32 @@ func TestFilesCORS(t *testing.T) {
 			t.Errorf("%s from %q (%q): %d, allowed %q, Vary %q", c.path, c.origin, c.referer, rec.Code, got, rec.Header().Get("Vary"))
 		}
 	}
-	// A file of a version not there (deleted since a save was sent): the app's page reads the 404, others nothing
-	for origin, want := range map[string]string{a.AppURL: a.AppURL, "null": "", "http://evil.example": ""} {
-		rec := do(files, "GET", "/"+m.ID+"/v9/data.json", "", "Origin", origin)
-		if got := rec.Header().Get("Access-Control-Allow-Origin"); rec.Code != 404 || got != want {
-			t.Errorf("v9 from %q: %d, allowed %q", origin, rec.Code, got)
+	// A file not there (a version deleted since a save was sent, one a page may do without): the app's page and the
+	// artifact's own read the 404, others nothing. A page's fetch with a header of its own asks first; what isn't a read is refused
+	own, bare := "/"+m.ID+"~"+pageKey(m.ID), "/"+m.ID
+	for _, c := range []struct {
+		h                                   http.Handler
+		method, path, origin, referer, want string
+		code                                int
+	}{
+		{files, "GET", bare + "/v9/data.json", a.AppURL, "", a.AppURL, 404},
+		{files, "GET", bare + "/v9/data.json", "null", "", "", 404},
+		{files, "GET", bare + "/v9/data.json", "http://evil.example", "", "", 404},
+		{files, "GET", own + "/v1/optional.json", "null", "", "null", 404},
+		{files, "GET", bare + "/v1/optional.json", "null", a.FilesURL + bare + "/v1/index.html", "null", 404},
+		{files, "GET", bare + "/v1/optional.json", "null", a.FilesURL + "/" + other.ID + "/v1/index.html", "", 404},
+		{sh, "GET", link + "x", "null", "", "null", 404},
+		{files, "OPTIONS", own + "/v1/data.json", "null", "", "null", 204},
+		{files, "OPTIONS", bare + "/v1/data.json", "null", "", "", 204},
+		{sh, "OPTIONS", link, "null", "", "null", 204},
+		{files, "POST", own + "/v1/data.json", "null", "", "null", 405},
+		{files, "DELETE", own + "/v1/data.json", "null", "", "null", 405},
+		{sh, "PUT", link, "null", "", "null", 405},
+	} {
+		rec := do(c.h, c.method, c.path, "", "Origin", c.origin, "Referer", c.referer, "Access-Control-Request-Headers", "content-type")
+		got, asked := rec.Header().Get("Access-Control-Allow-Origin"), rec.Header().Get("Access-Control-Allow-Headers")
+		if rec.Code != c.code || got != c.want || (asked == "content-type") != (c.method == "OPTIONS" && c.want != "") || c.method != "GET" && rec.Body.String() == "{}" {
+			t.Errorf("%s %s from %q (%q): %d, allowed %q, headers %q: %s", c.method, c.path, c.origin, c.referer, rec.Code, got, asked, rec.Body)
 		}
 	}
 }

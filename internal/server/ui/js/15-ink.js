@@ -180,6 +180,11 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {}, at = nul
     const next = P.erase === "part" ? P.strokes.flatMap(s => inkHits(s, w, r) ? inkCut(s, w, r) : [s]) : P.strokes.filter(s => !inkHits(s, w, r));
     if (next.length !== P.strokes.length || next.some((s, i) => s !== P.strokes[i])) { P.strokes = next; act.changed = true; draw(); }
   };
+  // The two fingers down move and zoom from where they are now
+  const pinch = () => {
+    const [a, b] = [...down.values()];
+    act = { kind: "pinch", d: Math.hypot(a[0] - b[0], a[1] - b[1]), c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+  };
   let began = 0;
   svg.addEventListener("pointerdown", e => {
     if (e.button > 1) return; // a right click (its menu may keep its end)
@@ -191,12 +196,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {}, at = nul
     if (!down.size) began = e.timeStamp;
     svg.setPointerCapture(e.pointerId);
     down.set(e.pointerId, [e.clientX, e.clientY]);
-    if (down.size === 2) { // two fingers: move and zoom; a line the first began is let go
-      drop();
-      const [a, b] = [...down.values()];
-      act = { kind: "pinch", d: Math.hypot(a[0] - b[0], a[1] - b[1]), c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
-      return;
-    }
+    if (down.size === 2) { drop(); return pinch(); } // two fingers: move and zoom; a line the first began is let go
     if (down.size > 2) return;
     const w = toPlane(e.clientX, e.clientY), tool = readOnly || space || e.button === 1 ? "hand" : P.tool;
     if (tool === "hand") act = { kind: "pan", last: [e.clientX, e.clientY] };
@@ -252,7 +252,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {}, at = nul
   });
   const up = e => {
     if (!down.delete(e.pointerId) || !act) return; // a touch let be ends nothing
-    if (act.kind === "pinch") { if (!down.size) act = null; return; }
+    if (act.kind === "pinch") { if (!down.size) act = null; else if (down.size === 2) pinch(); return; } // one of three gone: from the two left
     const a = act;
     act = null;
     if (a.kind === "draw") { a.el.remove(); a.s.pts = inkSimplify(a.s.pts, 0.35 / P.view.k).map(inkRP); const before = P.strokes; P.strokes = [...P.strokes, a.s]; commit(before); }
@@ -288,7 +288,8 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {}, at = nul
   return {
     P, fit, undo, redo, draw, zoom, edit,
     set tool(t0) { P.tool = t0; P.sel.clear(); ring.hidden = true; marks(); svg.dataset.tool = t0; },
-    hold: on => { space = on; },
+    // Space held moves the plane; let go of elsewhere (another window), its keyup never comes here
+    hold: on => { space = on; if (on) addEventListener("blur", () => { space = false; }, { once: true }); },
     get drawing() { return !!act; },
     reset: ss => { Object.assign(P, { strokes: ss, past: [], next: [] }); P.sel.clear(); draw(); }, // others' strokes: no undo back past them
     deleteSel: () => edit(ss => ss.filter(s => !P.sel.has(s.id))),
@@ -432,7 +433,18 @@ const inkUnstored = new Map();
 function inkStore(key, d) { // d null: removed. False: only held here, or not at all (another tab's now: bdStale)
   if (bdStale.has(bdOf(key))) return false;
   inkUnstored.set(key, d);
+  inkTell(key, d);
   try { if (d) localStorage.setItem(key, JSON.stringify(d)); else localStorage.removeItem(key); inkUnstored.delete(key); return true; } catch { return false; }
+}
+// The app (its web view) told whether a whiteboard has a draft, and of what: an agent's page over it, the app shows the
+// draft (as bdHome does), with no page of ours open to ask. Once for each change, not for each stroke
+let inkTold = "";
+function inkTell(key, d) {
+  const id = /^artitail\.ink\.([^.]+)$/.exec(key)?.[1], app = globalThis.webkit?.messageHandlers?.artitail;
+  const what = { draft: id, base: d?.base ?? null, entry: d?.entry ?? null }, now = JSON.stringify(what);
+  if (!id || !app || now === inkTold) return;
+  inkTold = now;
+  app.postMessage(what);
 }
 const inkHas = key => { if (inkUnstored.has(key)) return !!inkUnstored.get(key); try { return !!localStorage.getItem(key); } catch { return false; } };
 function inkKept(key) {
@@ -481,6 +493,7 @@ async function whiteboard(a, ver) {
   const strokes = inkRead(text);
   if (!strokes) return $("#body").replaceChildren(fileLink(url(ver) + "?source", ver.entry, "ホワイトボード"));
   const box = el("div", { className: "inkv" }), home = bdHome(a), kept = inkDraft(a.id);
+  inkTell(key, kept);
   const again = () => { shown = ""; show(); };
   const only = (...bar) => { // looked at, not drawn on
     const stage = el("div", { className: "inkstage" }), p = inkPlane(stage, strokes, { readOnly: true });
@@ -519,7 +532,6 @@ async function whiteboard(a, ver) {
   };
   const { p, keys, btn, bars } = inkTools(body, kept?.strokes || strokes, keep, on?.p.P);
   me.p = p;
-  const over = el("span", { textContent: t("最新の版 v{0} は別のファイルです", a.version), hidden: home === a.version });
   const save = me.save = btn(t("保存"), () => saveBy(() => inkSave(a.id, ver.entry, from, p.P.strokes)), "go");
   async function saveBy(send, auto) { // auto: only the save sent before
     if (me.busy || !drafted) return;
@@ -532,7 +544,7 @@ async function whiteboard(a, ver) {
     if (dropped && here) { // drawn on still, as the version saved: its tools, view and undo as they were
       const v = saved.version;
       Object.assign(from, { base: v, strokes: saved.strokes });
-      orig = inkText(saved.strokes); me.v = v; drafted = false; over.hidden = true;
+      orig = inkText(saved.strokes); me.v = v; drafted = false;
       if (orig !== sent) p.reset(saved.strokes); // merged with another's
       shown = `${a.id}/${v}/${v}`; // what show() calls it (03-viewer.js): not built again
       $("#full").href = url({ version: v, entry: ver.entry }) + "?render";
@@ -558,7 +570,7 @@ async function whiteboard(a, ver) {
       el("button", { type: "button", textContent: t("再読み込み"), onclick: () => location.reload() })));
   };
   state();
-  body.append(el("div", { className: "inksave" }, toss, save, over));
+  body.append(el("div", { className: "inksave" }, toss, save));
   box.append(body);
   $("#body").replaceChildren(box);
   if (bdStale.has(a.id)) me.stale(); // built again (a version came): still another tab's

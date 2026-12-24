@@ -37,7 +37,7 @@ const follow = a => {
   if (!r) return;
   if ([...picked].some(tag => !(r.tags || []).includes(tag))) picked.clear();
   const raw = folded($("#q").value), by = raw[0], q = raw.replace(/^[#@] ?/, ""); // as list.go's matches
-  const fields = by === "#" ? r.tags || [] : by === "@" ? [r.device] : [r.title, r.description, ...(r.tags || []), r.project, r.entry];
+  const fields = by === "#" ? r.tags || [] : by === "@" ? [r.device] : [r.title, r.description, ...(r.tags || []), kind(r.entry), EN[kind(r.entry)], r.project, r.entry];
   if (q && !fields.some(f => folded(f || "").includes(q))) $("#q").value = "";
   if (!inDev(r)) { dev = r.device || ""; try { localStorage.setItem("artitail.device", dev); } catch {} }
   if (!inProj(r)) { proj = r.project || NONE; try { localStorage.setItem("artitail.project", proj); } catch {} }
@@ -203,10 +203,10 @@ function offline(what, why = "") {
   if (unread.list) retry = setTimeout(load, 5000);
 }
 addEventListener("online", () => { if (!$("#offline").hidden) load(); });
-// A whole artifact as a list row (what listRowOf in api.go makes of it: the image it leads with is leadImage's)
+// A whole artifact as a list row, its keys in the server's order (05-keys.js compares the two as text) (what listRowOf in api.go makes of it: the image it leads with is leadImage's)
 const brief = m => ({ id: m.id, title: m.title, description: m.description || undefined, tags: m.tags, project: m.project || undefined,
   device: m.versions[0].created_by || undefined, bot: m.versions[0].bot || undefined, entry: m.entry,
-  version: m.version, updated: m.updated, image: leadOf(m), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined, done: m.done || undefined,
+  version: m.version, updated: m.updated, image: leadOf(m), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined, related: m.related, done: m.done || undefined,
   unread: m.unread || undefined });
 // The image a row leads with, as store.LeadImage picks it. A board's: the first picture it shows (its nodes in order: a
 // file's, a group's background), as the row read of this version says, or the board just saved here
@@ -219,14 +219,18 @@ function leadOf(m) {
 }
 // Unread: the owner hasn't seen the latest version. Seen here (markSeen), it stays read even in a list read before
 // the server heard (seenV: id → the version seen)
+// Till the server says it is read: unread again after that, the owner said so (未読に戻す, on another device)
 const seenV = new Map();
-const readHere = row => (row.unread && seenV.get(row.id) >= row.version ? { ...row, unread: undefined } : row);
+const readHere = row => {
+  if (!row.unread) { if (row.version >= seenV.get(row.id)) seenV.delete(row.id); return row; }
+  return seenV.get(row.id) >= row.version ? { ...row, unread: undefined } : row;
+};
 async function markSeen(a) {
   if (seenV.get(a.id) >= a.version) return;
   seenV.set(a.id, a.version);
   const r = await fetch(`/api/artifacts/${encodeURIComponent(a.id)}/seen`, { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ version: a.version }) }).catch(() => null);
-  if (!r?.ok) { seenV.delete(a.id); return; } // tried again on the next look
+  if (!r?.ok) { seenV.delete(a.id); seenAt.said = ""; return; } // tried again on the next look
   if (cur?.id === a.id && cur.version === a.version) cur.unread = false;
   const i = all.findIndex(x => x.id === a.id);
   if (i >= 0 && all[i].unread) { all[i] = readHere(all[i]); apply(); }
@@ -300,7 +304,8 @@ function makeLead(a) {
   }
   if (kind(a.entry) === "HTML") {
     const box = el("div", { className: "lead" }), img = el("img", { src: `/api/artifacts/${a.id}/thumb?v=${a.version}&k=4`, alt: "", loading: "lazy" });
-    img.onerror = () => { const c = capsule("HTML"); leads.set(leadKey(a), c); box.replaceWith(c); }; // none (no qlmanage on the server, a page it couldn't draw): the icon, also when the list is drawn again
+    // None (no qlmanage on the server, a page it couldn't draw, or no answer): the icon, also when the list is drawn again
+    img.onerror = () => { const c = capsule("HTML"); leads.set(leadKey(a), c); box.replaceWith(c); forget(); };
     box.append(img);
     return box;
   }

@@ -6,17 +6,18 @@ const node = () => { const o = function () { return node(); }; o.showModal = () 
   return new Proxy(o, { get: (t, k) => k in t ? t[k] : k === Symbol.toPrimitive ? () => '' : (t[k] = node()) }); };
 const $ = s => els[s] ||= node();
 const win = {}; let ids = 0;
+const here = { slice: () => ({ arrayBuffer: async () => 0 }) }; // a picked file, there still
 const ctx = vm.createContext({ console, $, el: node, t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), addEventListener: (k, f) => { win[k] = f; },
   onEsc: (d, f) => { win.esc = f; }, bdNewID: () => 'key' + ++ids, confirm: () => true,
   FormData: class { parts = []; append(...p) { this.parts.push(p); } }, location: { hash: '' }, proj: '', facets: null, viewNow: a => ({ upTo: a.version }), canPut: false, bdCanPut: () => ctx.canPut, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
 const kind = fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const kind = .*$/m)[0];
-vm.runInContext(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const errWords[^]*?^const reach.*$/m)[0] + '\n' + kind + ';var cur = null; function parseHash() { return { id: location.hash.slice(1).split("/")[0] }; }', ctx);
+vm.runInContext(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const errWords[^]*?^const lostWords.*$/m)[0] + '\n' + kind + ';var cur = null; function parseHash() { return { id: location.hash.slice(1).split("/")[0] }; }', ctx);
 const upListeners = {}, upEl = node();
 upEl.addEventListener = (k, f) => { upListeners[k] = f; };
 els['#up'] = upEl;
 const upClose = () => { els['#up'].open = false; upListeners.close(); };
 vm.runInContext(fs.readFileSync('ui/js/07-upload.js', 'utf8') + ';globalThis.ask = ask; globalThis.send = send;', ctx);
-const ask = (cur, hash, forV, title = '') => { ctx.cur = cur; ctx.location.hash = hash; els['#up'] = node(); ctx.ask([{ file: {}, name: 'a.pdf' }], title, forV); return els['#up'].shown; };
+const ask = (cur, hash, forV, title = '') => { ctx.cur = cur; ctx.location.hash = hash; els['#up'] = node(); ctx.ask([{ file: here, name: 'a.pdf' }], title, forV); return els['#up'].shown; };
 
 assert.equal(ask(null, ''), true, 'nothing open: the dialog opens');
 assert.equal(els['#up-mode'].hidden, true, 'as a new artifact only');
@@ -106,9 +107,13 @@ const newerCame = (async () => {
   assert.match(els['#up-err'].textContent, /追加していません/); assert.equal(fetched, 'b'); await new Promise(r => setImmediate(r));
   const [k2] = go(); assert.equal(baseOf(), '5', 'then the one there now'); assert.notEqual(k2, k); xhrs.at(-1).onerror();
   assert.deepEqual([go()[0], baseOf()], [k2, '5'], 'no answer: the same'); xhrs.at(-1).onerror();
+  // A picked file deleted since: said by its name, not as a line cut; and what is sent next isn't taken for it again
+  const cutOff = async file => { ctx.ask([{ file, name: 'a.pdf' }], ''); const [k] = go(); xhrs.at(-1).onerror(); await new Promise(r => setImmediate(r)); const why = els['#up-err'].textContent; return [k === go()[0], why, xhrs.at(-1).onerror()]; };
+  const cut = await cutOff(here), lost = await cutOff({ name: 'gone.pdf', slice: () => ({ arrayBuffer: () => Promise.reject(Error('NotFoundError')) }) });
+  assert.deepEqual([cut[0], lost[0]], [true, false]); assert.match(cut[1], /Tailscale/); assert.match(lost[1], /gone\.pdf.*選び直して/);
   // From a menu: as it was at the tap, though the page went on under the file chooser; one added from it (a text kept
   // for after it), after that one. A drop: as it is
-  const menu = a => vm.runInContext('addMenu', ctx)(a), from = v => { ctx.ask([{ file: {}, name: 'a.pdf' }], '', v); els['#up-new'].checked = false; ctx.send(); return baseOf(); };
+  const menu = a => vm.runInContext('addMenu', ctx)(a), from = v => { ctx.ask([{ file: here, name: 'a.pdf' }], '', v); els['#up-new'].checked = false; ctx.send(); return baseOf(); };
   const of3 = { ...board, version: 3 }, on4 = { ...board, version: 4 }; ctx.location.hash = '#b'; ctx.put = ctx.follow = ctx.load = () => {}; els['#up'].close = () => {};
   ctx.cur = of3; menu(null); ctx.cur = on4; assert.equal(from(null), '3', 'the list\'s +'); xhrs.at(-1).onerror(); assert.equal(from(undefined), '4', 'a drop'); xhrs.at(-1).onerror();
   ctx.cur = of3; menu(of3); ctx.cur = on4; const it = vm.runInContext('addFor', ctx); assert.equal(from(it), '3', 'the viewer\'s');
@@ -123,7 +128,7 @@ xhrs.at(-1).onerror(); leaving = false; closed = false; win.esc(); assert.equal(
 held = false; win.beforeunload({ preventDefault() { held = true; } }); assert.equal(held, false); ctx.confirm = () => true;
 // Not sent yet: asked with several files picked, or something typed; not one file as it was picked
 let asked = []; ctx.confirm = m => (asked.push(m), false); ctx.canPut = false;
-const files = n => Array.from({ length: n }, (_, i) => ({ file: {}, name: i + '.pdf' })), openWith = n => { ctx.cur = null; els['#up'] = node(); closed = false; els['#up'].close = () => { closed = true; }; ctx.ask(files(n), ''); };
+const files = n => Array.from({ length: n }, (_, i) => ({ file: here, name: i + '.pdf' })), openWith = n => { ctx.cur = null; els['#up'] = node(); closed = false; els['#up'].close = () => { closed = true; }; ctx.ask(files(n), ''); };
 openWith(1); win.esc(); assert.deepEqual([closed, asked], [true, []], 'one file: closed at once');
 openWith(12); win.esc(); assert.deepEqual([closed, asked.length], [false, 1], 'twelve: asked');
 openWith(1); els['#up-title'].value = 'typed'; win.esc(); assert.deepEqual([closed, asked.length], [false, 2], 'a title typed: asked');
@@ -169,3 +174,7 @@ assert.equal(tagIn.value, '', 'settled: a tag');
 tagIn.value = 'b,';
 tagOn.input({});
 assert.equal([...ctx.box.get()].join(), '設計,b');
+// One there already in another case is that one, not a second; spelt as it is there, itself
+ctx.facets = { tags: [{ name: 'AI' }, { name: 'web' }, { name: 'Web' }] };
+const typedTags = (was, words) => { ctx.box.set(was); tagIn.value = words; return [...ctx.box.get()].join(); };
+assert.deepEqual([typedTags([], 'ai'), typedTags(['AI'], 'Ai'), typedTags(['ai'], 'new, AI'), typedTags([], 'web'), typedTags([], 'ぶ')], ['AI', 'AI', 'ai,new', 'web', 'ぶ']);

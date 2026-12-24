@@ -64,6 +64,19 @@ func (a *App) FilesHandler() http.Handler {
 		if own {
 			w.Header().Set("Referrer-Policy", "no-referrer") // not to another artifact's page, for its key
 		}
+		// Artifacts run in an opaque origin (sandbox without allow-same-origin): their module scripts, fonts and
+		// fetch() of sibling files come from "null". Not *, and "null" only from a page of the same artifact: own, or by
+		// its Referer, which same-origin sends to this host and nowhere else (Safari only: Chrome and Firefox send none from
+		// a sandboxed page). Another site's page that sandboxes itself is "null" too, as is another artifact's (a bot's,
+		// opened by the owner), and either could read any artifact whose id it learned. On every answer: a page that asks
+		// for a file it may not have reads the 404, not a network error.
+		w.Header().Add("Vary", "Referer")
+		if r.Header.Get("Origin") == "null" && (own || a.FilesURL != "" && id != "" && strings.HasPrefix(r.Referer(), a.FilesURL+"/"+id+"/")) {
+			w.Header().Set("Access-Control-Allow-Origin", "null")
+		}
+		if !reads(w, r) {
+			return
+		}
 		ver, name, _ := strings.Cut(rest, "/")
 		// A bot reads only what it made, here as on the app host: not found, as of an id not in use
 		if a.FilesNode != nil {
@@ -124,16 +137,37 @@ func (a *App) FilesHandler() http.Handler {
 			http.Redirect(w, r, to, http.StatusFound)
 			return
 		}
-		serveStored(w, r, f, name, title, a.FilesURL, a.AppURL, cache, own, false)
+		serveStored(w, r, f, name, title, a.FilesURL, cache, false)
 	}))
+}
+
+// reads: whether r asks for a file. A page's fetch with a header of its own (Content-Type, say, as made code has it) asks
+// first if it may (a preflight): answered here, by the origin already allowed. Its POST is refused, not answered with the
+// file as if what it sent were kept.
+func reads(w http.ResponseWriter, r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		return true
+	case http.MethodOptions:
+		if h := w.Header(); h.Get("Access-Control-Allow-Origin") != "" {
+			h.Add("Vary", "Access-Control-Request-Headers")
+			h.Set("Access-Control-Allow-Methods", "GET, HEAD")
+			h.Set("Access-Control-Allow-Headers", r.Header.Get("Access-Control-Request-Headers"))
+		}
+		w.Header().Set("Allow", "GET, HEAD, OPTIONS")
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		w.Header().Set("Allow", "GET, HEAD, OPTIONS")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+	return false
 }
 
 // serveStored sends one stored file, from the files origin or a share link (origin: where /_/ assets are).
 // title is a page's made of it (Markdown rendered, a source view); "": the file's name.
-// app is the one site that may read it besides the artifacts ("": none).
 // cache is the file's Cache-Control; pages made from it are no-cache (they change between releases), unless no-store.
-// own: asked for by the artifact's own page (pageKey). public: a share link's (the internet reads it).
-func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title, origin, app, cache string, own, public bool) {
+// public: a share link's (the internet reads it). Which origin may read it, the handler has said.
+func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title, origin, cache string, public bool) {
 	st, err := f.Stat()
 	if err != nil {
 		serverErr(w, r, "files", err)
@@ -178,17 +212,6 @@ func serveStored(w http.ResponseWriter, r *http.Request, f *os.File, name, title
 	if source {
 		serveSource(w, f, title)
 		return
-	}
-	// Artifacts run in an opaque origin (sandbox without allow-same-origin): their module scripts, fonts and
-	// fetch() of sibling files come from "null". The app reads files to send them (the share sheet). Not *.
-	// "null" only from a page of the same artifact: own, or by its Referer, which same-origin sends to this host and
-	// nowhere else (Safari only: Chrome and Firefox send none from a sandboxed page). Another site's page that sandboxes itself is "null" too, as is another artifact's (a bot's, opened by
-	// the owner), and either could read any artifact whose id it learned. A shared page is public anyway.
-	w.Header().Set("Vary", "Origin")
-	w.Header().Add("Vary", "Referer")
-	id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	if o := r.Header.Get("Origin"); o == "null" && (public || own || origin != "" && id != "" && strings.HasPrefix(r.Referer(), origin+"/"+id+"/")) || o == app && app != "" {
-		w.Header().Set("Access-Control-Allow-Origin", o)
 	}
 	// Type by extension only (no sniffing), so HTML can't slip past the sandbox header.
 	ct := mime.TypeByExtension(path.Ext(name))

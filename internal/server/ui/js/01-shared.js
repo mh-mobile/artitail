@@ -29,6 +29,13 @@ const noAnswer = () => Object.assign(new Error(t("接続できません")), { un
 const cut = e => { throw e.name === "AbortError" ? e : noAnswer(); }; // for an answer's body, too
 const halfHeard = () => t("返事が途中で切れました。表示を更新したので、届いたか確かめてください"); // a write answered OK, cut off as it was read: done, most likely
 const reach = (u, o) => fetch(u, o).catch(cut);
+// The first of files that can't be read any more (deleted, moved or changed since it was picked), by name: a browser
+// says no more of it than of a line cut. "": they all can
+async function lostFile(files) {
+  for (const f of files) try { await f.slice(0, 1).arrayBuffer(); } catch { return f.name; }
+  return "";
+}
+const lostWords = name => t("「{0}」を読めません。選んだあとに、消えたか変わったようです。選び直してください。", name);
 
 // Static SVG strings only. Never interpolate artifact data into innerHTML (this is the privileged origin).
 const P = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"';
@@ -108,8 +115,10 @@ function ago(iso, f = rtf) {
   if (s < 3600) return f.format(-Math.floor(s / 60), "minute");
   if (s < 86400) return f.format(-Math.floor(s / 3600), "hour");
   if (s < 7 * 86400) return f.format(-Math.floor(s / 86400), "day");
-  return new Date(iso).toLocaleDateString(LANG, { month: "short", day: "numeric" });
+  return dayOf(iso);
 }
+// A day, its year said when it isn't this one's
+const dayOf = (iso, month = "short") => { const d = new Date(iso); return d.toLocaleDateString(LANG, { month, day: "numeric", ...d.getFullYear() !== new Date().getFullYear() && { year: "numeric" } }); };
 function group(iso) {
   const day = d => new Date(d).setHours(0, 0, 0, 0);
   const n = Math.round((day(Date.now()) - day(iso)) / 86400000);
@@ -118,7 +127,7 @@ function group(iso) {
 
 let filesURL = "", items = [], shown = "", srcFor = "", pinTried = "";
 let rel = { id: "", rows: [] }; // the open artifact's related ones, as the server said (fetchOne)
-let seenAt = { k: "", t: 0 }; // the unread one being looked at (id/version), since when
+let seenAt = { k: "", t: 0, said: "" }; // the unread one being looked at (id/version), since when; said: read already, in this look
 // The artifact being viewed, whole (versions, files, comments: fetchOne). The list holds only rows of them.
 let cur = null;
 // AI に聞く (see aiAsk): status from the server (null: not known yet, false: asking failed), the version the talk

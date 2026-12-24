@@ -204,11 +204,20 @@ struct Pasted: Equatable, Sendable {
 
     var title: String {
         let found: String? = switch kind {
-        case .html: Pasted.first(#"(?is)<title[^>]*>(.*?)</title>"#, in: text)
+        case .html: Pasted.first(#"(?is)^(?:(?!<body[\s>]|<svg[\s>]).)*?<title[^>]*>(.*?)</title>"#, in: text).map(Pasted.plain) // the page's, not a picture's in it
         case .md: Pasted.first(#"(?m)^#\s+(.+)$"#, in: text)
-        case .svg: Pasted.first(#"(?is)<title[^>]*>(.*?)</title>"#, in: text)
+        case .svg: Pasted.first(#"(?is)<title[^>]*>(.*?)</title>"#, in: text).map(Pasted.plain)
         }
         return (found ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A title's words, its character references read (each once: &amp;lt; is &lt;)
+    static func plain(_ s: String) -> String {
+        s.replacing(/&(?:(amp|lt|gt|quot|apos|nbsp)|#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6}));/) { m in
+            if let n = m.1 { return ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " "][String(n)]! }
+            let code = m.2.flatMap { UInt32($0) } ?? m.3.flatMap { UInt32($0, radix: 16) }
+            return code.flatMap(Unicode.Scalar.init).map { String(Character($0)) } ?? String(m.0)
+        }
     }
 
     // The page's rules (10-add.js fences, unfence, kindOf), tested by the same cases (testdata/pasted.json)

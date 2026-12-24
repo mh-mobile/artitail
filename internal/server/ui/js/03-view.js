@@ -2,7 +2,7 @@
 // What the viewer shows of artifact a (viewNow, 03-viewer.js, says what is known now). want: the version the address
 // asks for (0: the latest's); home: the latest's (bdHome: under a page put over a board or whiteboard, its draft's);
 // drawn: the version of a on the screen (0: none of a's; a board's as read, a newer one maybe on its way); inHand: its
-// video or sound is in hand; moved: the address changed since show() last ran; known: the latest there was as the page
+// video or sound is in hand, or its page (viewUsed); moved: the address changed since show() last ran; known: the latest there was as the page
 // went to its address (viewKnown).
 // - held: drawn, at the latest's address, while it isn't the latest's: kept as a newer came (playing, played to its
 //   end, a board not read again yet). 完了 and delete go up to it
@@ -20,6 +20,9 @@ function viewOf(a, { want = 0, home = a.version, drawn = 0, inHand = false, move
 }
 // A video or sound in hand: begun (playing, or paused past its first second), and not at its end
 const viewInHand = m => !!m && (!m.paused || m.currentTime > 1) && !m.ended;
+// A page in a frame in hand (d: document): written in (keys.js says so), read just now (a click in it gives it the focus,
+// till this window loses it), or said already to have a newer one beside it (its owner opens that)
+const viewUsed = (f, d) => !!f && (!!f.held || d.activeElement === f && d.hasFocus());
 // The version of a that what show() built (shown: id/version…; id/board, the board as read) has on the screen
 const viewDrawn = (a, shown, bd) => { const [id, v] = shown.split("/"); return id !== a.id ? 0 : v === "board" ? bd?.art === a.id && bd.v || 0 : +v || 0; };
 // The latest of a (null: none on the page) as the page went to hash, kept till it goes to another
