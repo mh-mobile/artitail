@@ -793,8 +793,7 @@ func TestPageInBrowser(t *testing.T) {
 			}
 			p.do("Input.dispatchTouchEvent", map[string]any{"type": typ, "touchPoints": pts})
 		}
-		touch("touchStart", 0)
-		touch("touchStart", 0, 60)
+		touch("touchStart", 0, 60) // both at once: the second later than 150 ms, on a slow machine, is a hand let be
 		touch("touchMove", 0, 90)
 		touch("touchEnd")
 		tells("pinched", "[]")
