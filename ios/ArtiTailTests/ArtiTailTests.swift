@@ -972,31 +972,36 @@ private final class LateAnswer: Transport, @unchecked Sendable {
 
 /// Handwriting edited inside its box is drawn as it is now at once (its paths are kept from one drawing to the next)
 @MainActor @Test func inkEditedIsDrawnAgain() async throws {
-    let box = InkStroke(id: "a", tool: "pen", color: "ink", width: 2, points: [0, 0, 100, 0, 100, 100, 0, 100])
+    let box = InkStroke(id: "a", tool: "pen", color: "5", width: 2, points: [0, 0, 100, 0, 100, 100, 0, 100]) // (not "ink": white in the dark look)
     let line = InkStroke(id: "b", tool: "pen", color: "1", width: 40, points: [30, 50, 70, 50])
     let lib = Library(api: API(base: URL(string: "https://a.example")!))
     func face(_ ss: [InkStroke]) -> some View { InkFace(source: .strokes(ss), name: "w").frame(width: 100, height: 100).background(.white).environment(lib) }
     let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene), w = UIWindow(windowScene: scene)
     let host = UIHostingController(rootView: face([box]))
+    host.safeAreaRegions = [] // at the window's corner, under the status bar
     w.rootViewController = host
     w.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
     w.isHidden = false
     defer { w.isHidden = true }
-    func middle() async throws -> [UInt8] { // the color there
-        try await Task.sleep(for: .milliseconds(300))
+    func color(_ x: CGFloat, _ y: CGFloat) throws -> [UInt8] {
         let img = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
         var px = [UInt8](repeating: 0, count: 4)
         let c = try #require(CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        c.draw(try #require(img.cgImage), in: CGRect(x: -50, y: -50, width: 100, height: 100))
+        c.draw(try #require(img.cgImage), in: CGRect(x: -x, y: y - 100, width: 100, height: 100))
         return Array(px.prefix(3))
     }
+    func comes(_ what: () throws -> Bool) async throws -> Bool { // a slow machine (CI's) takes over a second to draw the first
+        for _ in 0..<100 { if try what() { return true }; try await Task.sleep(for: .milliseconds(100)) }
+        return false
+    }
     #expect(Ink.bounds([box]) == Ink.bounds([box, line]))
-    let empty = try await middle()
+    let white: [UInt8] = [255, 255, 255]
+    #expect(try await comes { try color(87, 50) != white }, "drawn: its right side (a curve)")
+    #expect(try color(50, 50) == white)
     host.rootView = face([box, line])
-    let drawn = try await middle()
-    #expect(drawn != empty, "a stroke added: \(drawn)")
+    #expect(try await comes { try color(50, 50) != white }, "a stroke added")
     host.rootView = face([box])
-    #expect(try await middle() == empty, "and taken off")
+    #expect(try await comes { try color(50, 50) == white }, "and taken off")
 }
 
 /// A search that didn't read all the files is told, by the page after too, till one that did
