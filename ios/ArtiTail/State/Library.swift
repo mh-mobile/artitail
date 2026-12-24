@@ -52,6 +52,7 @@ import UserNotifications
     /// Where this server's drafts are kept on the phone (nil: not kept), and what is written and not sent
     @ObservationIgnored private let draftsFile: URL?
     @ObservationIgnored private let unsentFile: URL?
+    @ObservationIgnored private let addFile: URL?
     @ObservationIgnored private let sentFile: URL?
 
     @ObservationIgnored let api: API
@@ -70,9 +71,11 @@ import UserNotifications
 
     /// Videos kept on this phone to watch away from the Mac
     let saved: Saved
-    /// The paste sheet's text (AddFlow), till it is added or thrown away: here, as an image pasted over it and added
-    /// as a new artifact opens that one's page, and the page it was typed on goes
-    var pasted = ""
+    /// What is typed in the add sheets (AddFlow), till it is added or thrown away: here, as an image pasted over the
+    /// paste sheet's text and added as a new artifact opens that one's page, and the page it was typed on goes; and on the
+    /// phone, as what isn't sent is
+    private(set) var add = AddDraft()
+    var pasted: String { get { add.pasted } set { write { $0.pasted = newValue } } }
     /// That page's paste sheet opens again on the one opened (takePasteAgain)
     var pasteAgain = false
 
@@ -109,6 +112,10 @@ import UserNotifications
         let texts = typed.flatMap { f in Self.kept(f) { try PropertyListDecoder().decode([String: Readable<Unsent>].self, from: $0) } }
         draftsFile = boards?.good == nil ? nil : file
         unsentFile = texts?.good == nil ? nil : typed
+        let adding = file?.appendingPathExtension("add")
+        let words = adding.flatMap { f in Self.kept(f) { try JSONDecoder().decode([String: Readable<AddDraft>].self, from: $0) } }
+        addFile = words?.good == nil ? nil : adding
+        add = words?.good["add"] ?? AddDraft()
         drafts = boards?.good ?? [:]
         unsent = texts?.good ?? [:]
         // Not read while the drafts can't be: settled, the draft on the phone would keep its old base
@@ -117,7 +124,7 @@ import UserNotifications
         sentFile = sent?.good == nil ? nil : to
         unheard = sent?.good ?? [:]
         unheardUnsaved = to != nil && sentFile == nil
-        unsentSaveFailed = typed != nil && unsentFile == nil
+        unsentSaveFailed = typed != nil && (unsentFile == nil || addFile == nil)
         draftsUnsaved = file != nil && draftsFile == nil // said: what is drawn now won't be kept
         // Asked, and the app closed before a word of the answer: to ask again
         for (id, u) in unsent { if let q = u.asked { unsent[id]?.asked = nil; if u.question.isEmpty { unsent[id]?.question = q } } }
@@ -404,6 +411,20 @@ import UserNotifications
         f(&u)
         if u.text.isEmpty && u.pics.isEmpty { u.on = nil; u.cid = nil; u.tried = nil } // no comment: about nothing
         unsent[id] = u.isEmpty ? nil : u
+        keepSoon()
+    }
+
+    /// What is typed in the add sheets, the same
+    func write(_ f: (inout AddDraft) -> Void) {
+        var d = add
+        f(&d)
+        if d.pasted.isEmpty { d.kind = nil }
+        guard d != add else { return }
+        add = d
+        keepSoon()
+    }
+
+    private func keepSoon() {
         unsentWrite?.cancel()
         unsentWrite = Task {
             try? await Task.sleep(for: .seconds(1))
@@ -414,16 +435,22 @@ import UserNotifications
     func keepUnsent() {
         unsentWrite?.cancel()
         unsentWrite = nil
-        guard !closed, let file = unsentFile else { return }
+        guard !closed, unsentFile != nil || addFile != nil else { return }
         // ponytail: one file, written whole (4 pictures: up to 4 MB); a file per artifact if many are left unsent
-        do {
-            if unsent.isEmpty { try remove(file) } else {
-                let e = PropertyListEncoder()
-                e.outputFormat = .binary
-                try writeDrafts(try e.encode(unsent), to: file)
-            }
-            unsentSaveFailed = false
-        } catch { unsentSaveFailed = true } // said (DraftWarning); written again with the next change
+        var failed = unsentFile == nil || addFile == nil // (one not read as the app opened: let be)
+        if let file = unsentFile {
+            do {
+                if unsent.isEmpty { try remove(file) } else {
+                    let e = PropertyListEncoder()
+                    e.outputFormat = .binary
+                    try writeDrafts(try e.encode(unsent), to: file)
+                }
+            } catch { failed = true }
+        }
+        if let file = addFile {
+            do { if add == AddDraft() { try remove(file) } else { try writeDrafts(try JSONEncoder().encode(["add": add]), to: file) } } catch { failed = true }
+        }
+        unsentSaveFailed = failed // said (DraftWarning); written again with the next change
     }
 
     private func remove(_ file: URL) throws {

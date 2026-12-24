@@ -1,6 +1,26 @@
 {
   "sourceLanguage": "ja",
   "strings": {
+    "書きかけの内容を戻しました": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What you were writing is back"
+          }
+        }
+      }
+    },
+    "書きかけの内容を戻しました。その間に、ほかで変更されています": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What you were writing is back. It was changed elsewhere meanwhile"
+          }
+        }
+      }
+    },
     "種類": {
       "localizations": {
         "en": {

@@ -82,7 +82,7 @@ private struct AddFlow: ViewModifier {
                 }
             }
             .sheet(isPresented: shown(.paste)) {
-                PasteSheet(text: Bindable(library).pasted) { p in
+                PasteSheet { p in
                     backToPaste = true // not added after all: written still
                     Task { await take(title: p.title, ofText: true) { [try Picked.text(p.text, name: p.name)] } }
                 } images: { providers in
@@ -108,9 +108,10 @@ private struct AddFlow: ViewModifier {
                 }
             }
             .sheet(item: $adding, onDismiss: dismissed) { a in
-                UploadSheet(files: a.files, title: a.title, versionOf: target ?? versionOf, project: project ?? "", left: a.left) { made in
+                UploadSheet(files: a.files, title: a.title, versionOf: target ?? versionOf, project: project ?? "", typed: library.add.typed(for: a.files), left: a.left) { made in
                     target = nil // another added after it: after this one
                     if a.ofText { library.pasted = "" }
+                    library.keepUnsent() // at once: not there to be added again
                     if versionOf.map({ $0.id == made.id }) ?? true { onAdded(made) } else { added = made } // another's page: once this sheet is gone
                 }
             }
@@ -277,16 +278,17 @@ enum Picked {
 /// Text copied from Claude or ChatGPT (a page, an SVG, notes), or an image: pasted here, no file app in between
 private struct PasteSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Binding var text: String // AddFlow's: back to it after an image pasted over it, or the upload sheet cancelled
+    @Environment(Library.self) private var library // the text is its (add): back to it after an image pasted over it, the upload sheet cancelled, or the app closed
     let done: (Pasted) -> Void
     let images: ([NSItemProvider]) -> Void
     @State private var leaving = false
-    @State private var picked: Pasted.Kind? // by hand; else the text tells
+
+    private var text: String { get { library.pasted } nonmutating set { library.pasted = newValue } }
 
     var body: some View {
-        let p = Pasted(text, as: picked)
+        let p = Pasted(text, as: library.add.kind) // by hand; else the text tells
         NavigationStack {
-            TextEditor(text: $text)
+            TextEditor(text: Bindable(library).pasted)
                 .font(.system(.footnote, design: .monospaced))
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -296,6 +298,7 @@ private struct PasteSheet: View {
                         Text("ここに貼り付け（HTML、SVG、Markdown、画像）").foregroundStyle(.tertiary).padding(.horizontal, 13).padding(.vertical, 8).allowsHitTesting(false)
                     }
                 }
+                .safeAreaInset(edge: .top, spacing: 0) { if library.unsentSaveFailed { DraftWarning() } }
                 .safeAreaInset(edge: .bottom) {
                     HStack {
                         // The system's paste: what was copied, without iOS asking to allow it
@@ -314,7 +317,7 @@ private struct PasteSheet: View {
                         .labelStyle(.titleAndIcon)
                         Spacer()
                         if !p.text.isEmpty {
-                            Picker("種類", selection: Binding(get: { p.kind }, set: { picked = $0 })) {
+                            Picker("種類", selection: Binding(get: { p.kind }, set: { k in library.write { $0.kind = k } })) {
                                 Text(verbatim: "HTML").tag(Pasted.Kind.html)
                                 Text(verbatim: "SVG").tag(Pasted.Kind.svg)
                                 Text(verbatim: "Markdown").tag(Pasted.Kind.md)
@@ -329,7 +332,7 @@ private struct PasteSheet: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("やめる") { if text.isEmpty { dismiss() } else { leaving = true } }
                             .confirmationDialog("入力したものを捨てますか？", isPresented: $leaving, titleVisibility: .visible) {
-                                Button("捨てる", role: .destructive) { text = ""; dismiss() }
+                                Button("捨てる", role: .destructive) { text = ""; library.keepUnsent(); dismiss() }
                             }
                     }
                     ToolbarItem(placement: .confirmationAction) {
@@ -363,7 +366,8 @@ private struct UploadSheet: View {
     @State private var refused: Set<UploadFile> = [] // whose place can't be taken out: the rest go
     private let given: (title: String, project: String) // as it opened: what is typed since is asked about before it goes
 
-    init(files: [UploadFile], title: String, versionOf: VersionTarget?, project: String, left: String? = nil, onAdded: @escaping (Artifact) -> Void) {
+    /// typed: what was typed for these files before, and not added (the app closed)
+    init(files: [UploadFile], title: String, versionOf: VersionTarget?, project: String, typed: AddDraft.Typed? = nil, left: String? = nil, onAdded: @escaping (Artifact) -> Void) {
         self.files = files
         self.versionOf = versionOf
         self.onAdded = onAdded
@@ -371,8 +375,14 @@ private struct UploadSheet: View {
         _error = State(initialValue: left) // what of those picked couldn't be read
         _asVersion = State(initialValue: versionOf != nil)
         _base = State(initialValue: versionOf?.latest.version)
-        _title = State(initialValue: title)
-        _project = State(initialValue: project)
+        _title = State(initialValue: typed?.title ?? title)
+        _tags = State(initialValue: typed?.tags ?? "")
+        _project = State(initialValue: typed?.project ?? project)
+    }
+
+    /// What is typed here, to be kept till it is added or thrown away
+    private var typed: AddDraft.Typed? {
+        title == given.title && project == given.project && tags.isEmpty ? nil : AddDraft.Typed(files: AddDraft.names(files), title: title, tags: tags, project: project)
     }
 
     /// What closing it now asks: with something typed, or several files picked, or on its way
@@ -422,6 +432,7 @@ private struct UploadSheet: View {
                     ProgressView(value: progress) { Text("送っています…") }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
+                if library.unsentSaveFailed { DraftWarning() }
             }
             .navigationTitle(asVersion ? "新しい版" : "追加")
             .navigationBarTitleDisplayMode(.inline)
@@ -429,12 +440,13 @@ private struct UploadSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("やめる") { if let l = losing { (asked, leaving) = (l, true) } else { dismiss() } }
                         .confirmationDialog(asked, isPresented: $leaving, titleVisibility: .visible) {
-                            Button(sending == nil ? "捨てる" : "閉じる", role: .destructive) { sending?.cancel(); dismiss() }
+                            Button(sending == nil ? "捨てる" : "閉じる", role: .destructive) { sending?.cancel(); library.write { $0.typed = nil }; library.keepUnsent(); dismiss() }
                         }
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("追加", action: send).disabled(sending != nil || refused.count == files.count) }
             }
             .interactiveDismissDisabled() // a swipe down lost the files picked, and what was typed
+            .onChange(of: typed) { _, t in library.write { $0.typed = t } }
         }
         .onDisappear {
             sending?.cancel()
@@ -458,6 +470,7 @@ private struct UploadSheet: View {
             do {
                 let a = try await library.upload(files.filter { !refused.contains($0) }, as: target, key: k) { p in Task { @MainActor in progress = p } }
                 UINotificationFeedbackGenerator().notificationOccurred(.success) // the sheet goes: felt now
+                library.write { $0.typed = nil }
                 dismiss()
                 onAdded(a)
             } catch is CancellationError {
@@ -480,6 +493,58 @@ private struct UploadSheet: View {
     }
 }
 
+/// What is typed in the add sheets and not added yet
+struct AddDraft: Codable, Equatable {
+    /// The upload sheet's, for the files it was typed for: the files themselves aren't kept, and the same picked again have it
+    struct Typed: Codable, Equatable { let files: [String]; let title: String; let tags: String; let project: String }
+    var pasted = ""
+    var kind: Pasted.Kind? // of the text, picked by hand
+    var typed: Typed?
+
+    func typed(for files: [UploadFile]) -> Typed? { typed.flatMap { $0.files == Self.names(files) ? $0 : nil } }
+
+    /// Files as they are told apart: by name and size
+    static func names(_ files: [UploadFile]) -> [String] {
+        files.map { "\($0.name) \((try? FileManager.default.attributesOfItem(atPath: $0.url.path(percentEncoded: false))[.size] as? Int) ?? 0)" }
+    }
+}
+
+/// What is changed in an artifact's edit sheet and not saved yet: each field as it was found and as it is now (none: not changed)
+struct EditDraft: Codable, Equatable {
+    struct Field<Was: Codable & Equatable>: Codable, Equatable { let was: Was; let now: String }
+    var title, description, project: Field<String>?
+    var tags: Field<[String]>?
+
+    /// nil: nothing is changed. a: as it was found
+    init?(_ a: Artifact, title: String, description: String, tags: String, project: String) {
+        let field = { (was: String, now: String) in was == now ? nil : Field(was: was, now: now) }
+        self.title = field(a.title, title)
+        self.description = field(a.description ?? "", description)
+        self.project = field(a.project ?? "", project)
+        self.tags = (a.tags ?? []).joined(separator: ", ") == tags ? nil : Field(was: a.tags ?? [], now: tags)
+        if self.title == nil, self.description == nil, self.project == nil, self.tags == nil { return nil }
+    }
+
+    /// The sheet opened again on a, as it is now: a with the fields changed as they were found (so a tag an agent added
+    /// meanwhile isn't one taken off here), what to show, and whether one of them was changed elsewhere meanwhile. nil:
+    /// a has it all already
+    func on(_ a: Artifact) -> (found: Artifact, draft: EditDraft, newer: Bool)? {
+        var f = a, newer = false
+        func put<W: Equatable>(_ x: Field<W>?, now: W, same: Bool, _ set: (W) -> Void) {
+            guard let x, !same else { return }
+            if x.was != now { newer = true }
+            set(x.was)
+        }
+        let tagsNow = a.tags ?? []
+        put(title, now: a.title, same: title?.now == a.title) { f.title = $0 }
+        put(description, now: a.description ?? "", same: description?.now == a.description ?? "") { f.description = $0 }
+        put(project, now: a.project ?? "", same: project?.now == a.project ?? "") { f.project = $0 }
+        put(tags, now: tagsNow, same: tags?.now == tagsNow.joined(separator: ", ")) { f.tags = $0 }
+        return EditDraft(f, title: title?.now ?? a.title, description: description?.now ?? a.description ?? "", tags: tags?.now ?? tagsNow.joined(separator: ", "),
+                         project: project?.now ?? a.project ?? "").map { (f, $0, newer) }
+    }
+}
+
 /// Title, description, tags and project; only what changed is sent (an agent may change the rest meanwhile)
 struct EditSheet: View {
     @Environment(Library.self) private var library
@@ -493,17 +558,32 @@ struct EditSheet: View {
     @State private var asking = false
     @State private var error: String?
 
-    init(artifact: Artifact) {
-        _artifact = State(initialValue: artifact)
-        _title = State(initialValue: artifact.title)
-        _description = State(initialValue: artifact.description ?? "")
-        _tags = State(initialValue: (artifact.tags ?? []).joined(separator: ", "))
-        _project = State(initialValue: artifact.project ?? "")
+    @State private var again: String? // what was changed before is back
+
+    /// draft: what was changed here before, and not saved (the app closed)
+    init(artifact: Artifact, draft: EditDraft? = nil) {
+        let k = draft?.on(artifact), a = k?.found ?? artifact, d = k?.draft
+        _artifact = State(initialValue: a)
+        _title = State(initialValue: d?.title?.now ?? a.title)
+        _description = State(initialValue: d?.description?.now ?? a.description ?? "")
+        _tags = State(initialValue: d?.tags?.now ?? (a.tags ?? []).joined(separator: ", "))
+        _project = State(initialValue: d?.project?.now ?? a.project ?? "")
+        _again = State(initialValue: k.map { $0.newer ? String(localized: "書きかけの内容を戻しました。その間に、ほかで変更されています") : String(localized: "書きかけの内容を戻しました") })
+    }
+
+    private var draft: EditDraft? { EditDraft(artifact, title: title, description: description, tags: tags, project: project) }
+
+    /// Saved or thrown away: gone from the phone at once
+    private func leave() {
+        library.write(artifact.id) { $0.edit = nil }
+        library.keepUnsent()
+        dismiss()
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                if let again { Text(again).font(.footnote).foregroundStyle(.secondary) }
                 TextField("タイトル", text: $title)
                 TextField("説明", text: $description, axis: .vertical).lineLimit(2...8)
                 TextField("タグ（カンマ区切り）", text: $tags).textInputAutocapitalization(.never)
@@ -517,6 +597,7 @@ struct EditSheet: View {
                     }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
+                if library.unsentSaveFailed { DraftWarning() }
             }
             .navigationTitle("編集")
             .navigationBarTitleDisplayMode(.inline)
@@ -524,18 +605,17 @@ struct EditSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("やめる") { if changed { asking = true } else { dismiss() } }
                         .confirmationDialog("変更を捨てますか？", isPresented: $asking, titleVisibility: .visible) {
-                            Button("変更を捨てる", role: .destructive) { dismiss() }
+                            Button("変更を捨てる", role: .destructive) { leave() }
                         }
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("保存", action: save).disabled(saving) }
             }
             .interactiveDismissDisabled(changed) // a swipe down lost what was written
+            .onChange(of: draft, initial: true) { _, d in library.write(artifact.id) { $0.edit = d } } // (at first: what it has all of already goes)
         }
     }
 
-    private var changed: Bool {
-        title != artifact.title || description != artifact.description ?? "" || project != artifact.project ?? "" || tags != (artifact.tags ?? []).joined(separator: ", ")
-    }
+    private var changed: Bool { draft != nil }
 
     /// The tags to send, typed in the field: none when it is as it opened (split again, a tag with a comma in it would be
     /// two), or says the same tags. One there already in another case is that one, not a second, as on the page (known: all there are)
@@ -561,7 +641,7 @@ struct EditSheet: View {
             do {
                 try await library.edit(a.id, title: t == a.title ? nil : t, description: d == (a.description ?? "") ? nil : d,
                                        tags: tg, tagsWas: a.tags ?? [], project: p == (a.project ?? "") ? nil : p)
-                dismiss()
+                leave()
             } catch {
                 self.error = Library.say(error)
             }

@@ -182,7 +182,7 @@ func asJPEG(_ from: URL, to: URL) throws {
 /// Text copied from a chat app, as the page's paste (ui/js/10-add.js): what it is, the name it's stored under,
 /// and a title from it (the page's <title>, the notes' first heading, the SVG's <title>).
 struct Pasted: Equatable, Sendable {
-    enum Kind: String, Sendable, CaseIterable { case html, svg, md }
+    enum Kind: String, Sendable, CaseIterable, Codable { case html, svg, md }
 
     let text: String
     let kind: Kind

@@ -10,6 +10,15 @@ struct Seen: Hashable {
     static func card(_ r: Row, page: Seen?) -> Seen { page ?? row(r) }
 }
 
+/// An artifact as its page has it while something on its board is in hand (a line being drawn, a note being written): a
+/// version come meanwhile would put its own board, or a page, in the board's place, and what is in hand would go with it.
+/// Let go, it is made the board's draft, which stays under what came
+struct Held {
+    private var was: Artifact?
+    mutating func set(_ on: Bool, _ now: Artifact?) { was = on ? was ?? now : nil }
+    func of(_ now: Artifact?) -> Artifact? { was ?? now }
+}
+
 /// What one artifact's page shows, and why (ArtifactView keeps one): the version a link or the menu picked, while it is
 /// there; else the one drawn, while it plays on as a newer one comes (Playhead.holding), or its page was written in
 /// (typed); else the latest. What 完了 and

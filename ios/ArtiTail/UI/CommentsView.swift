@@ -356,7 +356,7 @@ struct CommentAbout: Codable, Equatable {
     }
 }
 
-/// What is written on an artifact and not sent: a comment, its pictures, a question to AI
+/// What is written on an artifact and not sent: a comment, its pictures, a question to AI, what is changed in its edit sheet
 struct Unsent: Codable {
     var text = ""
     var pics: [Pic] = []
@@ -369,7 +369,8 @@ struct Unsent: Codable {
     var cid: String?
     /// Sent with no id (to a server before v0.107, or by v0.106), and no answer heard yet: the comments there were before it
     var tried: [String]?
-    var isEmpty: Bool { text.isEmpty && pics.isEmpty && question.isEmpty && asked == nil }
+    var edit: EditDraft?
+    var isEmpty: Bool { text.isEmpty && pics.isEmpty && question.isEmpty && asked == nil && edit == nil }
 
     init() {}
 
@@ -398,6 +399,7 @@ struct Unsent: Codable {
         }
         cid = try? c.decode(String.self, forKey: .cid)
         tried = try? c.decode([String].self, forKey: .tried)
+        edit = try? c.decode(EditDraft.self, forKey: .edit)
     }
 }
 

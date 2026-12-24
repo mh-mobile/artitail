@@ -6,6 +6,7 @@ import SwiftUI
     var spot: CommentSpot?
     var board: Board?
     var show: ((CommentSpot) -> Bool)?
+    var inHand = false // a line being drawn on it, or something being written: a version come waits (Held)
 }
 
 /// A board (.canvas), drawn here: moved with a finger, zoomed with two, a double tap to see all of it. On the
@@ -506,6 +507,8 @@ struct BoardView: View {
     /// What a comment written now is about, kept in pick as it changes (gone with the board)
     private var picking: some View {
         Color.clear
+            .onChange(of: drawing || reconnectingGesture || writing != nil || inking != nil, initial: true) { _, on in pick.inHand = on }
+            .onDisappear { if inking == nil { pick.inHand = false } } // (the handwriting's editor covers it: there still)
             // made again with each version: what it reads (current, editable) is of the struct it was made in
             .onChange(of: "\(id)/\(ver.version)/\(latest)", initial: true) { _, _ in pick.show = { show($0) } }
             .onAppear { pick.spot = commentSpot; pick.board = current?.board; pick.show = { show($0) } } // back from 手書き too

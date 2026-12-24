@@ -1471,6 +1471,83 @@ private final class LateAnswer: Transport, @unchecked Sendable {
     #expect(Library(api: api, drafts: file).unsent["a"]?.text == "" && Library(api: api, drafts: file).unsent["a"]?.question == "なぜ？")
 }
 
+/// What is typed in the add and edit sheets is there again after the app was closed, till it is added, saved or thrown
+/// away: the paste sheet's text; the title and tags of the same files, and no others; what is edited
+@MainActor @Test func typedInSheetsKept() throws {
+    struct Off: Transport { func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) } }
+    let dir = FileManager.default.temporaryDirectory.appending(path: "typed-\(UUID().uuidString)"), file = dir.appending(path: "a.json")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let api = API(base: URL(string: "https://a.example")!, transport: Off())
+    let open = { Library(api: api, drafts: file) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let picked = { (name: String, words: String, at: String) throws -> UploadFile in
+        let u = dir.appending(path: at)
+        try Data(words.utf8).write(to: u)
+        return UploadFile(url: u, name: name)
+    }
+    let one = try picked("note.md", "one", "1"), typed = AddDraft.Typed(files: AddDraft.names([one]), title: "題", tags: "x, ha", project: "p")
+    var lib = open()
+    lib.pasted = "# notes"
+    lib.write { $0.kind = .html; $0.typed = typed }
+    lib.keepUnsent()
+    lib = open()
+    #expect(lib.pasted == "# notes" && lib.add.kind == .html)
+    #expect(try lib.add.typed(for: [picked("note.md", "two", "2")]) == typed, "the same files picked again")
+    #expect(try lib.add.typed(for: [picked("note.md", "three", "3")]) == nil, "another of its name")
+    #expect(lib.add.typed(for: [one, one]) == nil)
+    lib.pasted = ""
+    #expect(lib.add.kind == nil, "the next text's own kind")
+    lib.write { $0.typed = nil }
+    lib.keepUnsent()
+    #expect(open().add == AddDraft() && !FileManager.default.fileExists(atPath: file.appendingPathExtension("add").path(percentEncoded: false)))
+    // as the other files: not read, it isn't written over, and it is said
+    try Data("{}".utf8).write(to: file.appendingPathExtension("add"))
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.appendingPathExtension("add").path(percentEncoded: false))
+    lib = open()
+    lib.pasted = "x"
+    lib.keepUnsent()
+    #expect(lib.unsentSaveFailed)
+
+    let edit = try #require(EditDraft(edited(), title: "題", description: "old", tags: "b, ha", project: ""))
+    #expect(edit.description == nil && edit.project == nil && EditDraft(edited(), title: "T", description: "old", tags: "a, b", project: "") == nil)
+    lib = Library(api: api, drafts: dir.appending(path: "b.json"))
+    lib.write("a") { $0.edit = edit }
+    lib.keepUnsent()
+    #expect(Library(api: api, drafts: dir.appending(path: "b.json")).unsent["a"]?.edit == edit)
+    lib.write("a") { $0.edit = nil }
+    #expect(lib.unsent["a"] == nil)
+}
+
+private func edited(title: String = "T", description: String? = "old", tags: [String]? = ["a", "b"]) -> Artifact {
+    Artifact(id: "a", title: title, description: description, tags: tags, project: nil, entry: "i.html", version: 1, versions: [])
+}
+
+/// An edit gone on with after the artifact was changed elsewhere: only the fields changed here are, each from what it was
+/// found as, and it is said
+@Test func editGoneOnWith() throws {
+    let edit = try #require(EditDraft(edited(), title: "題", description: "old", tags: "b, ha", project: ""))
+    let same = try #require(edit.on(edited()))
+    #expect(same.found == edited() && same.draft == edit && !same.newer)
+    let k = try #require(edit.on(edited(description: "new", tags: ["a", "b", "bot"])))
+    #expect(k.newer && k.found.description == "new" && k.draft.description == nil && k.found.tags == ["a", "b"] && k.draft == edit)
+    #expect(EditSheet.tags(k.draft.tags?.now ?? "", was: k.found.tags) == ["b", "ha"]) // sent with what they were: the server keeps "bot"
+    let half = try #require(edit.on(edited(title: "題")))
+    #expect(half.draft.title == nil && half.draft.tags != nil && !half.newer, "saved elsewhere the same")
+    #expect(edit.on(edited(title: "題", tags: ["b", "ha"])) == nil)
+}
+
+/// A page keeps the artifact it has while something on its board is in hand, and has what came once it is let go
+@Test func heldWhileInHand() {
+    let one = edited(), two = edited(title: "2")
+    var h = Held()
+    #expect(h.of(one) == one && h.of(nil) == nil)
+    h.set(true, one)
+    h.set(true, two)
+    #expect(h.of(two) == one && h.of(nil) == one)
+    h.set(false, two)
+    #expect(h.of(two) == two)
+}
+
 /// A comment is about what it was begun on: a new version that comes, or the video playing on, doesn't move it
 @Test func commentStaysWhereItWasBegun() throws {
     var u = Unsent()

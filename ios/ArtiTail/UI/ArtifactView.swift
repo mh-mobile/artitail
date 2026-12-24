@@ -19,6 +19,7 @@ struct ArtifactView: View {
     @State private var talk = AskTalk()
     @State private var playhead = Playhead()
     @State private var pick = BoardPick()
+    @State private var held = Held() // while something on its board is in hand
     @State private var add: AddSource?
     @State private var opened: OpenedFile? // the file a link led to, not the version's entry
     @State private var error: String?
@@ -28,7 +29,7 @@ struct ArtifactView: View {
 
     var body: some View {
         Group {
-            if let a = library.details[id], let files = library.filesURL, case let s = shown(a), let ver = a.at(s.version) {
+            if let a = held.of(library.details[id]), let files = library.filesURL, case let s = shown(a), let ver = a.at(s.version) {
                 dialogs(sheets(bars(content(a, ver, s, files), a, ver, s), a, ver, s), a)
             } else if let i = library.saved.items.first(where: { $0.artifact == id }), library.detailErrors[id] != nil,
                       let url = library.saved.local(id, i.version) { // away from the Mac: the one saved here
@@ -48,6 +49,7 @@ struct ArtifactView: View {
         // Read apart from this task: SwiftUI cancels it as it starts (opened from the list, with the zoom) and doesn't
         // start it again, which was a spinner for good
         .task { Task { await library.open(id) } }
+        .onChange(of: pick.inHand) { _, on in held.set(on, library.details[id]) }
         .onChange(of: library.refreshes) { Task { await library.reopen(id) } }
         .onDisappear {
             talk.stop() // another artifact, or back to the list: no one reads the answer
@@ -124,7 +126,7 @@ struct ArtifactView: View {
                 AskView(talk: talk, id: a.id, version: ver.version, playhead: Kind(of: ver.entry).plays ? playhead : nil)
                     .onAppear { talk.reset("\(a.id)/\(ver.version)") }
             }
-            .sheet(isPresented: $editing) { EditSheet(artifact: a) }
+            .sheet(isPresented: $editing) { EditSheet(artifact: a, draft: library.unsent[a.id]?.edit) }
             .sheet(isPresented: $diffing) { DiffView(id: a.id, version: ver.version) }
             .adding($add, versionOf: VersionTarget(id: a.id, title: a.title, latest: view.upTo(s, latest: a.version)), project: a.project) { added in
                 if added.id == a.id { view.pick(added.version, by: .menu, home: home(added), latest: added.version) } else { select(added.id) } // its new version (pinned: a page over a draft's board), or a new one

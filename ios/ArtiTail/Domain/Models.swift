@@ -115,7 +115,7 @@ enum CommentSpot: Hashable, Sendable, Codable {
 /// One artifact with its history (GET /api/artifacts/{id} → .artifact).
 struct Artifact: Identifiable, Hashable, Sendable, Codable {
     let id: String
-    let title: String
+    var title: String
     var description: String?
     var tags: [String]?
     var project: String?
