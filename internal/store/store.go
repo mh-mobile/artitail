@@ -529,7 +529,7 @@ func (s *Store) sweep() {
 			continue
 		}
 		s.remember(m)
-		if err := s.asideNewer(m); err != nil {
+		if err := s.asideNewer(filepath.Join(s.dir, m.ID), m); err != nil {
 			log.Printf("start: %s: %q", m.ID, err)
 			continue
 		}
@@ -559,9 +559,9 @@ func placing(id string, n int) string { return fmt.Sprintf("placing-%s-v%d", id,
 
 // asideNewer renames the folders of versions newer than any number m's artifact used, by its meta.json: an older copy
 // of it was put back by hand (from Time Machine, say). They are kept, for a person; their numbers are used (m.LastVersion, written here: m as it was read), of those
-// set aside before too, should that write have failed. A publish cut off (placing) is removed instead. Under s.mu.
-func (s *Store) asideNewer(m *Meta) error {
-	dir := filepath.Join(s.dir, m.ID)
+// set aside before too, should that write have failed. A publish cut off (placing) is removed instead, if it can be.
+// dir: the artifact's folder, in the trash maybe. Under s.mu.
+func (s *Store) asideNewer(dir string, m *Meta) error {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -580,10 +580,9 @@ func (s *Store) asideNewer(m *Meta) error {
 		}
 		if _, err := os.Lstat(filepath.Join(s.dir, ".tmp", placing(m.ID, n))); err == nil {
 			log.Printf("removing %s/%s (its publish was cut off)", m.ID, e.Name())
-			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
-				return err
+			if os.RemoveAll(filepath.Join(dir, e.Name())) == nil {
+				continue
 			}
-			continue
 		}
 		to := e.Name() + asideExt
 		for i := 2; ; i++ {
@@ -603,7 +602,10 @@ func (s *Store) asideNewer(m *Meta) error {
 	if m.LastVersion == last {
 		return nil
 	}
-	return s.writeMeta(m.ID, m)
+	if err := writeMetaSynced(filepath.Join(dir, "meta.json"), m); err != nil && !errors.Is(err, ErrUnsynced) {
+		return err
+	}
+	return nil
 }
 
 // versionOf is the version a name in an artifact's folder belongs to, exactly as the store writes it: v<N> (its
@@ -881,7 +883,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		if in.BaseVersion != 0 && in.BaseVersion != m.Version {
 			return nil, fmt.Errorf("%w (the latest is v%d)", ErrBehind, m.Version)
 		}
-		if err := s.asideNewer(m); err != nil { // an older meta.json put back since the start
+		if err := s.asideNewer(filepath.Join(s.dir, id), m); err != nil { // an older meta.json put back since the start
 			return nil, err
 		}
 		if in.KeepFiles {
@@ -983,7 +985,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 			err = s.writeMeta(m.ID, m)
 		}
 		if err != nil && os.RemoveAll(vdir) != nil { // not published: nothing lists it
-			return nil, err // mark stays, for the next publish or start to remove the folder
+			return nil, err // mark stays: the next publish or start tries again to remove the folder
 		}
 	}
 	os.Remove(mark)
@@ -1325,6 +1327,9 @@ func (s *Store) Delete(id string, latest int) error {
 	}
 	if m.Version != latest {
 		return ErrStale
+	}
+	if err := s.asideNewer(filepath.Join(s.dir, id), m); err != nil { // an older meta.json put back since the start
+		return err
 	}
 	// Its numbers stay used: a backup restored later must not serve other files under them
 	for _, d := range []string{".deleted", ".trash"} {

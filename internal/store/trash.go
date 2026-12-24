@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -120,6 +121,9 @@ func (s *Store) Restore(key string) (*Meta, error) {
 		log.Printf("restore %s: %v", key, err)
 		return nil, ErrTrashMeta
 	}
+	if err := s.asideNewer(from, m); err != nil { // an older meta.json put there by hand, as this one couldn't be read
+		return nil, err
+	}
 	if _, err := s.get(id); err == nil {
 		return nil, ErrBack
 	} else if err := s.inTheWay(id); err != nil {
@@ -210,9 +214,31 @@ func (s *Store) inTheWay(id string) error {
 		return nil
 	})
 	if files {
+		s.keepNumbers(id)
 		return ErrInTheWay(id)
 	}
 	return nil
+}
+
+// keepNumbers takes the numbers of the version folders of id, which can't be read, for used: moved out of the data folder,
+// and a backup of it read in, a new version under one of them would show the old one, from caches.
+func (s *Store) keepNumbers(id string) {
+	used, err := s.used(id)
+	top := used
+	ents, _ := os.ReadDir(filepath.Join(s.dir, id))
+	for _, e := range ents {
+		n, _ := versionOf(strings.TrimSuffix(e.Name(), asideExt))
+		top = max(top, n)
+	}
+	if err != nil || top == used {
+		return
+	}
+	if err = os.MkdirAll(filepath.Join(s.dir, ".deleted"), 0o700); err == nil {
+		err = writeJSONAtomic(filepath.Join(s.dir, ".deleted", id), top)
+	}
+	if err != nil {
+		log.Printf("%s: its version numbers not kept: %v", id, err)
+	}
 }
 
 // Purge removes a deleted artifact for good.
@@ -272,9 +298,14 @@ func (s *Store) LogDamaged() {
 		if _, err := s.get(e.Name()); err != nil && !errors.Is(err, ErrNotFound) {
 			log.Printf("%s: its meta.json can't be read, so it isn't listed (its files are still there): %v", e.Name(), err)
 		}
-		aside, _ := filepath.Glob(filepath.Join(s.dir, e.Name(), "v*"+asideExt+"*"))
-		for _, a := range aside {
-			log.Printf("%s/%s: a version its meta.json doesn't know, set aside: not listed, nor in a backup. Publish its files again, or remove that folder", e.Name(), filepath.Base(a))
+		s.mu.Lock()
+		s.inTheWay(e.Name()) // its numbers kept, before it is moved out
+		s.mu.Unlock()
+		files, _ := os.ReadDir(filepath.Join(s.dir, e.Name()))
+		for _, f := range files {
+			if strings.Contains(f.Name(), asideExt) {
+				log.Printf("%s/%s: a version its meta.json doesn't know, set aside: not listed, nor in a backup. Publish its files again, or remove that folder", e.Name(), f.Name())
+			}
 		}
 	}
 }

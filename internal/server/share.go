@@ -191,9 +191,13 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 		if !decodeBody(w, r, &in) {
 			return
 		}
-		if err := a.Share.Set(in.On); err != nil && !in.On && !errors.Is(err, store.ErrSettings) {
-			audit(a.whoami(r), "turned sharing off (not saved: on again at the next start)")
+		if err := a.Share.Set(in.On); err != nil && !in.On {
+			audit(a.whoami(r), "turned sharing off (not saved)")
 			log.Printf("share: %v", err)
+			if errors.Is(err, store.ErrSettings) { // nor on again then, as it can't be read
+				http.Error(w, words{"公開リンクは止めました。ただ、" + store.ErrSettings.Ja, "Share links are off now. " + store.ErrSettings.En}.in(r), http.StatusInternalServerError)
+				return
+			}
 			http.Error(w, words{"設定を保存できませんでした。いまは止めましたが、再起動するとまたオンになります", "Couldn't save the setting. Share links are off now, but come back on at the next restart"}.in(r), http.StatusInternalServerError)
 			return
 		} else if err != nil {

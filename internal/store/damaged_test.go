@@ -96,6 +96,51 @@ func TestSetAsideNumberStays(t *testing.T) {
 	}
 }
 
+// So it is when the older meta.json is put in the trash and the artifact back in the list, or the artifact is deleted with
+// it; and when a damaged artifact is moved out of the data folder and a backup of it read in.
+func TestOlderMetaInAndOutOfTheTrash(t *testing.T) {
+	s := newTestStore(t)
+	m := publish(t, s, "", map[string]string{"a.html": "one"})
+	dir := filepath.Join(s.dir, m.ID)
+	old := readFile(t, dir, "meta.json")
+	var z bytes.Buffer
+	s.Export(&z)
+	publish(t, s, m.ID, map[string]string{"a.html": "two"})
+	publish(t, s, m.ID, map[string]string{"a.html": "three"})
+	os.WriteFile(filepath.Join(dir, "meta.json"), []byte(old), 0o600)
+	if err := s.Delete(m.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.used(m.ID); n != 3 || err != nil {
+		t.Errorf("deleted: used %d %v", n, err)
+	}
+	tr, _ := s.Trash()
+	in := filepath.Join(s.dir, ".trash", tr[0].Key)
+	os.Rename(filepath.Join(in, "v3.unlisted"), filepath.Join(in, "v3")) // as they were, the meta.json there damaged
+	os.WriteFile(filepath.Join(in, "meta.json"), []byte(old), 0o600)
+	if _, err := s.Restore(tr[0].Key); err != nil {
+		t.Fatal(err)
+	}
+	s, _ = NewStore(s.dir)
+	if readFile(t, dir, "v3.unlisted", "a.html") != "three" || readFile(t, dir, "v2.unlisted", "a.html") != "two" {
+		t.Error("not kept")
+	}
+
+	o := publish(t, s, "", map[string]string{"a.html": "one"})
+	z.Reset()
+	s.Export(&z)
+	publish(t, s, o.ID, map[string]string{"a.html": "two"})
+	os.WriteFile(filepath.Join(s.dir, o.ID, "meta.json"), []byte("{"), 0o600)
+	s.LogDamaged()
+	os.Rename(filepath.Join(s.dir, o.ID), filepath.Join(t.TempDir(), "x"))
+	if res, err := s.Import(bytes.NewReader(z.Bytes()), int64(z.Len()), true); err != nil || len(res.Added) != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if got := publish(t, s, o.ID, map[string]string{"a.html": "three"}); got.Version != 3 {
+		t.Errorf("v%d, after v2 was used", got.Version)
+	}
+}
+
 // A publish cut off whose folder couldn't be removed: gone with the next publish, which takes its number.
 func TestCutOffPublishRemoved(t *testing.T) {
 	s := newTestStore(t)

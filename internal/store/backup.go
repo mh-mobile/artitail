@@ -362,7 +362,9 @@ func (s *Store) ImportContext(ctx context.Context, r io.ReaderAt, size int64, ke
 			res.Skipped = append(res.Skipped, id)
 			continue
 		}
+		s.mu.Lock()
 		err := s.inTheWay(id) // now, not once its files (gigabytes, maybe) are copied out
+		s.mu.Unlock()
 		if err == nil {
 			_, err = s.used(id)
 		}

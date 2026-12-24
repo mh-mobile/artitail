@@ -68,13 +68,23 @@ func TestDamagedSaidOverHTTP(t *testing.T) {
 			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
 		}
 	}
-	a.Share = testShareNode(f)
+	on := filepath.Join(t.TempDir(), "on.json")
+	a.Share = testShareNode(on)
+	if err := a.Share.Set(true); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(on, []byte("{"), 0o600)
 	a.Shares, _ = LoadShares(filepath.Join(t.TempDir(), "shares.json"))
 	app = a.Handler(nil)
-	for _, on := range []string{"true", "false"} { // off: it is off, and the file is what to mend
-		if rec := do(app, "POST", "/api/share", `{"on":`+on+`}`, "Content-Type", "application/json", "Sec-Fetch-Site", "same-origin"); rec.Code != 400 || !strings.Contains(rec.Body.String(), ".settings.json") || a.Share.Status().State != "off" {
+	for _, on := range []string{"false", "true"} { // off: it is off, and said so; on: refused
+		rec := do(app, "POST", "/api/share", `{"on":`+on+`}`, "Content-Type", "application/json", "Sec-Fetch-Site", "same-origin")
+		if want := map[string]int{"false": 500, "true": 400}[on]; rec.Code != want || !strings.Contains(rec.Body.String(), ".settings.json") || a.Share.Status().State != "off" ||
+			strings.Contains(rec.Body.String(), "止めました") != (on == "false") {
 			t.Errorf("share %s: %d %s", on, rec.Code, rec.Body)
 		}
+	}
+	if b, _ := os.ReadFile(on); string(b) != "{" {
+		t.Errorf("written: %s", b)
 	}
 	if b, _ := os.ReadFile(f); !bytes.Equal(b, []byte("{")) {
 		t.Errorf("written: %s", b)
