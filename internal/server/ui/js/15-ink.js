@@ -147,7 +147,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {}, at = nul
     const sel = P.strokes.filter(s => P.sel.has(s.id));
     if (!sel.length) return P.onsel?.(null);
     const b = inkBounds(sel), k = P.view.k;
-    over.append(svgEl("rect", { class: "selbox", x: b.x + 8, y: b.y + 8, width: b.w - 16, height: b.h - 16, fill: "none", stroke: "var(--accent)", "stroke-width": 1.5 / k, "stroke-dasharray": `${5 / k} ${4 / k}` }));
+    over.append(svgEl("rect", { class: "selbox", x: b.x + 8, y: b.y + 8, width: b.w - 16, height: b.h - 16, fill: "none", stroke: "var(--accent-fg)", "stroke-width": 1.5 / k, "stroke-dasharray": `${5 / k} ${4 / k}` }));
     P.onsel?.(b);
   }
   const commit = before => {
@@ -212,7 +212,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {}, at = nul
       else {
         const was = new Set(P.sel);
         P.sel.clear(); marks();
-        act = { kind: "lasso", was, pts: [w], el: svgEl("path", { fill: "none", stroke: "var(--accent)", "stroke-width": 1.5 / P.view.k, "stroke-dasharray": `${4 / P.view.k} ${4 / P.view.k}` }) };
+        act = { kind: "lasso", was, pts: [w], el: svgEl("path", { fill: "none", stroke: "var(--accent-fg)", "stroke-width": 1.5 / P.view.k, "stroke-dasharray": `${4 / P.view.k} ${4 / P.view.k}` }) };
         over.append(act.el);
       }
     }

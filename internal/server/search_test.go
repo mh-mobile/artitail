@@ -165,6 +165,11 @@ func TestSearchLongFilesLeaveRoom(t *testing.T) {
 	if hits, partial, _ := a.textHits(t.Context(), mustList(t, a), "medlar"); hits[old].File == "" || !partial {
 		t.Errorf("%+v partial %v", hits, partial)
 	}
+	for q, want := range map[string]bool{"medlar": true, "%23medlar": false} { // told by the list's search too (a tag's reads no file)
+		if got := strings.Contains(do(app, "GET", "/api/artifacts?limit=5&q="+q, "").Body.String(), `"partial":true`); got != want {
+			t.Errorf("the list's search for %s: partial %v", q, got)
+		}
+	}
 }
 
 // A page slow to read (each tag clears the memory of one with a million attributes) is left after a while, and said

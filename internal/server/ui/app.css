@@ -5,7 +5,7 @@
   --card-shadow:0 1px 2px rgba(0,0,0,.05), 0 12px 32px rgba(40,30,80,.08);
   --accent:#ff6b3d; --link:#5b5bd6; --danger:#c4262b;
   --go:#c2410c; --stop:#c4262b; /* under white words; the accent itself is too light for them */
-  --accent-fg:#ad3607; /* words in the accent */
+  --accent-fg:#ad3607; /* words in the accent, and marks told by it alone (the unread dot, what is selected on a board) */
   --r-card:14px; --r-row:12px; --gap:8px;
   --ease:cubic-bezier(.2,.8,.2,1);
 }
@@ -145,7 +145,7 @@ li.row:has(a[aria-current]) { background:var(--sel); box-shadow:var(--sel-shadow
 .tl { display:flex; gap:8px; align-items:baseline; }
 /* Two lines, then "…": a bot's titles often differ only at the end (… (11/30〜12/6) / … (X調査まとめ)).
    The "…" is the clamp's: with text-overflow's, the iPhone also cut a first line that filled the row to within a pixel. */
-.tl .unread { flex:none; align-self:center; width:8px; height:8px; border-radius:50%; background:var(--accent); }
+.tl .unread { flex:none; align-self:center; width:8px; height:8px; border-radius:50%; background:var(--accent-fg); }
 li.row .t { white-space:normal; text-overflow:clip; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; }
 .tl .when { align-self:auto; margin:0; }
 /* One line (rows keep one height): tags are whole, those past the end counted in "+N" (fitTags); wraps only once it is tapped. */
@@ -276,7 +276,7 @@ body.embed { padding:0; gap:0; }
 }
 /* Manual upload */
 #drop { position:fixed; inset:0; z-index:10; display:grid; place-items:center; background:color-mix(in srgb, var(--bg) 70%, transparent);
-  border:2px dashed var(--accent); border-radius:var(--r-card); font-size:16px; font-weight:600; }
+  border:2px dashed var(--accent-fg); border-radius:var(--r-card); font-size:16px; font-weight:600; }
 .dlg { width:min(420px, calc(100vw - 32px)); border:0; border-radius:var(--r-card); padding:20px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
 .dlg:focus, .inkbody:focus { outline:none; }
 /* A tap or click leaves no focus ring behind (the iPhone draws one on buttons); the keyboard still shows it. */
@@ -428,7 +428,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #cm-pics button { position:absolute; top:-6px; right:-6px; width:24px; height:24px; padding:0; border-radius:12px; background:var(--fg); color:var(--card); font-size:11px; line-height:24px; text-align:center; }
 #cm-pic { position:relative; flex:none; height:40px; cursor:pointer; }
 #cm-pic input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:0; }
-#cm-pic:focus-within { outline:2px solid var(--accent); outline-offset:1px; }
+#cm-pic:focus-within { outline:2px solid var(--accent-fg); outline-offset:1px; }
 .ptr #cm-pic:focus-within { outline:none; }
 /* A comment is often a few lines: three to start with, six at most, then it scrolls (the comments above stay in view) */
 #cm-q { min-height:88px; max-height:160px; }
@@ -475,20 +475,20 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #body .board .n a.card .meta small { color:var(--muted); font-size:12px; }
 #body .board.edit .n { cursor:default; }
 #body .board.edit .n a { pointer-events:none; } /* a click selects it (開く opens it), as in the app */
-#body .board .n.sel { outline:calc(3px / var(--k, 1)) solid var(--accent); outline-offset:calc(2px / var(--k, 1)); }
-#body .board .n.join { outline:calc(3px / var(--k, 1)) dashed var(--accent); outline-offset:calc(2px / var(--k, 1)); }
+#body .board .n.sel { outline:calc(3px / var(--k, 1)) solid var(--accent-fg); outline-offset:calc(2px / var(--k, 1)); }
+#body .board .n.join { outline:calc(3px / var(--k, 1)) dashed var(--accent-fg); outline-offset:calc(2px / var(--k, 1)); }
 #body .board .handle { position:absolute; right:0; bottom:0; width:calc(22px / var(--k, 1)); height:calc(22px / var(--k, 1)); cursor:nwse-resize;
-  background:linear-gradient(135deg, transparent 55%, var(--accent) 55%); }
+  background:linear-gradient(135deg, transparent 55%, var(--accent-fg) 55%); }
 #body .board .dot { position:absolute; z-index:1; width:calc(16px / var(--k, 1)); height:calc(16px / var(--k, 1)); margin:calc(-8px / var(--k, 1)) 0 0 calc(-8px / var(--k, 1));
-  box-sizing:border-box; border-radius:50%; background:var(--accent); border:calc(3px / var(--k, 1)) solid var(--stage); cursor:crosshair; touch-action:none; } /* drawn from: a line */
+  box-sizing:border-box; border-radius:50%; background:var(--accent-fg); border:calc(3px / var(--k, 1)) solid var(--stage); cursor:crosshair; touch-action:none; } /* drawn from: a line */
 #body .board svg.edges path.guide { stroke:#e5484d; stroke-width:calc(1px / var(--k, 1)); fill:none; }
-#body .board svg.edges path.draft { stroke:var(--accent); stroke-width:calc(2.5px / var(--k, 1)); stroke-dasharray:calc(6px / var(--k, 1)); }
+#body .board svg.edges path.draft { stroke:var(--accent-fg); stroke-width:calc(2.5px / var(--k, 1)); stroke-dasharray:calc(6px / var(--k, 1)); }
 #body .board textarea.write { position:absolute; box-sizing:border-box; z-index:2; margin:0; resize:none; font:16px/1.45 -apple-system, system-ui, sans-serif; padding:10px 12px; /* 16: under it iOS zooms the page in, for good */
-  border:2px solid var(--accent); border-radius:10px; background:var(--card); color:var(--fg); outline:none; user-select:text; -webkit-user-select:text; cursor:text; }
+  border:2px solid var(--accent-fg); border-radius:10px; background:var(--card); color:var(--fg); outline:none; user-select:text; -webkit-user-select:text; cursor:text; }
 #body .board svg.edges { position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none; }
 #body .board.edit svg.edges .hit { fill:none; stroke:transparent; stroke-width:calc(18px / var(--k, 1)); pointer-events:stroke; cursor:pointer; } /* a line, to click */
-#body .board svg.edges path.on { stroke:var(--accent) !important; stroke-width:calc(4px / var(--k, 1)); }
-#body .board .lasso { position:absolute; border:1.5px dashed var(--accent); background:color-mix(in srgb, var(--accent) 10%, transparent); pointer-events:none; } /* 囲む: the nodes it goes around are selected */
+#body .board svg.edges path.on { stroke:var(--accent-fg) !important; stroke-width:calc(4px / var(--k, 1)); }
+#body .board .lasso { position:absolute; border:1.5px dashed var(--accent-fg); background:color-mix(in srgb, var(--accent) 10%, transparent); pointer-events:none; } /* 囲む: the nodes it goes around are selected */
 #body .board svg text { font:15px -apple-system, system-ui, sans-serif; fill:var(--fg); text-anchor:middle; dominant-baseline:middle; paint-order:stroke; stroke:var(--stage); stroke-width:5px; stroke-linejoin:round; }
 #body .board .bar, #body .board .tools { position:absolute; left:50%; transform:translateX(-50%); z-index:3; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px;
   max-width:calc(100% - 120px); width:max-content; padding:6px 8px; border-radius:14px; background:var(--card); box-shadow:var(--card-shadow); font-size:13px; cursor:default; }
@@ -527,8 +527,8 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 
 /* A selected line's endpoints keep a 44px touch target at any zoom. */
 #body .board .endpoint { position:absolute; z-index:2; width:calc(44px / var(--k, 1)); height:calc(44px / var(--k, 1)); transform:translate(-50%, -50%); cursor:grab; }
-#body .board .endpoint::after { content:""; position:absolute; inset:calc(14px / var(--k, 1)); border:calc(2.5px / var(--k, 1)) solid var(--accent); border-radius:50%; background:var(--bg); }
-#body .board .n.drop { outline:calc(3px / var(--k, 1)) dashed var(--accent); }
+#body .board .endpoint::after { content:""; position:absolute; inset:calc(14px / var(--k, 1)); border:calc(2.5px / var(--k, 1)) solid var(--accent-fg); border-radius:50%; background:var(--bg); }
+#body .board .n.drop { outline:calc(3px / var(--k, 1)) dashed var(--accent-fg); }
 
 #body .board .bar .draft-warning { flex-basis:100%; display:flex; align-items:center; gap:10px; border-top:1px solid var(--line); padding-top:8px; color:var(--fg); font-size:13px; }
 #body .board .bar .draft-warning:first-child { border-top:0; padding-top:0; }

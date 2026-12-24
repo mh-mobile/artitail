@@ -155,7 +155,15 @@ function bdLoad(art) {
 // A draft's pictures (pasted here, till saved with it): by path in the version, each a data: URL of an image
 const bdPicURL = s => typeof s === "string" && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]*={0,2}$/.test(s);
 // …or of handwriting written here: its strokes (15-ink.js), as the server would read them
-const bdInkOf = s => { try { return typeof s === "string" && /^data:application\/json;base64,[A-Za-z0-9+/]*={0,2}$/.test(s) ? inkRead(new TextDecoder().decode(Uint8Array.from(atob(s.slice(29)), c => c.charCodeAt(0)))) : null; } catch { return null; } };
+const bdInkOwn = new Map(); // read once: a board is drawn again at each change
+const bdInkOf = s => {
+  if (!bdInkOwn.has(s)) {
+    if (bdInkOwn.size >= 50) bdInkOwn.delete(bdInkOwn.keys().next().value);
+    bdInkOwn.set(s, bdInkParse(s));
+  }
+  return bdInkOwn.get(s);
+};
+const bdInkParse = s => { try { return typeof s === "string" && /^data:application\/json;base64,[A-Za-z0-9+/]*={0,2}$/.test(s) ? inkRead(new TextDecoder().decode(Uint8Array.from(atob(s.slice(29)), c => c.charCodeAt(0)))) : null; } catch { return null; } };
 const bdFilesOK = f => !!f && typeof f === "object" && !Array.isArray(f) && Object.entries(f).every(([k, v]) => boardPic(k) && bdPicURL(v) || boardInk(k) && !!bdInkOf(v));
 // The pictures board b shows, of those given
 const bdShown = (b, files) => Object.fromEntries(Object.entries(files || {}).filter(([f]) => (b.nodes || []).some(n => n?.file === f || n?.background === f)));
@@ -944,14 +952,20 @@ function bdInkRead(art, v, f) {
     .then(ss => { if (!ss) bdInks.delete(k); return ss; }));
   return bdInks.get(k);
 }
+// The strokes' picture, a copy of the one made the first time (their paths are most of what drawing a board takes)
+const bdInkMade = new WeakMap();
+function bdInkDrawn(ss) {
+  if (!bdInkMade.has(ss)) bdInkMade.set(ss, inkPicture(ss));
+  return bdInkMade.get(ss).cloneNode(true);
+}
 // A handwriting node's face: its strokes drawn in the text's color (own: written here, not saved yet); one of many
 // points the server's picture of it (on paper), not as many paths on the board
 // ponytail: a cap a file, not a board's; add one if boards of many heavy handwritings come
 const BD_INK_POINTS = 5000;
 function bdInkFace(f, own) {
   const box = el("div", { className: "ink" }), ss = own && bdInkOf(own), art = bd.art, v = bdVerOf(f);
-  const face = x => x.reduce((n, s) => n + s.pts.length, 0) > BD_INK_POINTS ? el("img", { src: fileURL(art, v, f) + "?render", alt: "" }) : inkPicture(x);
-  if (ss) box.append(inkPicture(ss));
+  const face = x => x.reduce((n, s) => n + s.pts.length, 0) > BD_INK_POINTS ? el("img", { src: fileURL(art, v, f) + "?render", alt: "" }) : bdInkDrawn(x);
+  if (ss) box.append(bdInkDrawn(ss));
   else bdInkRead(art, v, f).then(x => box.replaceChildren(x ? face(x) : el("span", { textContent: bdName(f) })));
   return box;
 }

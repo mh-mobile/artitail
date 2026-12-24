@@ -286,7 +286,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 				return // the page asked again, or left
 			}
 			writeBigJSON(w, r, map[string]any{"files_url": a.FilesURL, "version": Version, "colors": a.Settings.Load().Colors,
-				"artifacts": a.ownersRows(r, p.Rows), "next": p.Next, "total": p.Total, "facets": p.Facets, "hits": p.Hits})
+				"artifacts": a.ownersRows(r, p.Rows), "next": p.Next, "total": p.Total, "facets": p.Facets, "hits": p.Hits, "partial": p.Partial})
 			return
 		}
 		list, err := a.Store.List(r.URL.Query().Get("q"), r.URL.Query().Get("tag"), r.URL.Query().Get("project"))

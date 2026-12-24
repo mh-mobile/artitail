@@ -112,7 +112,7 @@ function apply() {
 }
 // Words in the artifacts' text (pages, Markdown, code, subtitles) the server found for the search hitQ: shown under
 // their rows while that's still what's typed
-let hits = new Map(), hitQ = "";
+let hits = new Map(), hitQ = "", partial = false; // partial: not all the files were read for it
 // The list's page for these filters: from its start (after ""), limit rows
 function listURL(after, limit) {
   const p = new URLSearchParams({ limit });
@@ -143,7 +143,7 @@ async function load(fresh) {
     if (seq !== loadSeq) return; // a newer refresh started; its result wins
     listed = seq;
     filesURL = j.files_url; all = j.artifacts.map(readHere); next = j.next || ""; total = j.total; facets = j.facets;
-    hits = new Map(Object.entries(j.hits || {})); hitQ = folded(q);
+    hits = new Map(Object.entries(j.hits || {})); hitQ = folded(q); partial = !!j.partial;
     loaded = true; $("#ver-app").textContent = j.version || ""; newVersion(j.version);
     kindColors = j.colors || {}; paintKinds();
     if (all.some(x => x.id === gone)) gone = ""; // back (a backup read in): it opens again
@@ -177,6 +177,7 @@ async function more() {
   all = all.concat(j.artifacts.filter(a => !have.has(a.id)).map(readHere));
   next = j.next || "";
   for (const [k, v] of Object.entries(j.hits || {})) hits.set(k, v);
+  partial ||= !!j.partial;
   apply();
 }
 const ends = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(); }, { rootMargin: "400px" });
@@ -394,6 +395,7 @@ function render() {
       : proj && dev ? "このプロジェクトにこの端末の成果物はありません" : proj ? "このプロジェクトの成果物はありません" : dev ? "この端末の成果物はありません"
       : done ? "完了にした成果物はありません" : facets?.done ? "ほかはすべて完了です" : "エージェントに publish_artifact を頼むと、ここに並びます") })));
   if (next) rows.push(el("li", { className: "end", textContent: t("読み込み中…") })); // in sight: the next page
+  else if (partial) rows.push(el("li", { className: "end", textContent: t("ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、残りも探せます。") }));
   $("#items").replaceChildren(...rows);
   reobserve();
   fitTags();

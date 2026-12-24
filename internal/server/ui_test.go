@@ -372,10 +372,20 @@ func TestUIContrast(t *testing.T) {
 				t.Errorf("%s on %s %v: %.2f:1", c.fg, c.bg, c.tints, r)
 			}
 		}
+		// Marks (the unread dot, what is selected on a board): 3:1
+		for _, bg := range []string{"side", "sel", "card", "stage", "bg"} {
+			a, b := lum(rgb("accent-fg")), lum(rgb(bg))
+			if r := (max(a, b) + .05) / (min(a, b) + .05); r < 3 {
+				t.Errorf("a mark on %s: %.2f:1", bg, r)
+			}
+		}
 	}
 	for _, rule := range regexp.MustCompile(`[^{}]*\{[^{}]*\}`).FindAllString(appCSS, -1) {
 		if strings.Contains(rule, "color:#fff") && regexp.MustCompile(`background:var\(--(accent|danger)\)`).MatchString(rule) || regexp.MustCompile(`[^-\w]color:var\(--accent\)`).MatchString(rule) {
 			t.Errorf("words with the accent or the danger as it is: %s", strings.TrimSpace(rule))
+		}
+		if strings.Contains(rule, "var(--accent)") && !regexp.MustCompile(`--accent-fg:var\(--accent\)|srgb, var\(--accent\)`).MatchString(rule) {
+			t.Errorf("a mark in the accent as it is, too light on a light page: %s", strings.TrimSpace(rule))
 		}
 	}
 }

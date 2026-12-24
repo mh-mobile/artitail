@@ -29,6 +29,7 @@ class Element {
   querySelector(s) { return this.querySelectorAll(s)[0]; }
   setAttribute(k, v) { this.attrs[k] = v; if (k === 'class') for (const c of v.split(' ')) this.classList.add(c); }
   getAttribute(k) { return this.attrs[k]; }
+  cloneNode() { const e = new Element(this.tag, {}, ...this.children.map(c => c instanceof Element ? c.cloneNode() : c)); for (const k in this.attrs) e.setAttribute(k, this.attrs[k]); return e; }
   addEventListener(k, f) { this.listeners[k] = f; }
   getBoundingClientRect() { return {left: 0, top: 0}; }
   setPointerCapture() {}

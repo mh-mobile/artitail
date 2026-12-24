@@ -53,6 +53,8 @@ type listPage struct {
 	Total  int                `json:"total"`          // rows matching, every page
 	Facets listFacets         `json:"facets"`
 	Hits   map[string]textHit `json:"hits,omitempty"` // the files' words found, of rows on this page
+	// The search didn't read all the files (textHits): what isn't found may be there
+	Partial bool `json:"partial,omitempty"`
 }
 
 func parseListQuery(r *http.Request) listQuery {
@@ -241,6 +243,7 @@ func (a *App) listPageFor(ctx context.Context, list []*store.Meta, q listQuery) 
 		return strings.Compare(x.ID, y.ID)
 	})
 	var hits map[string]textHit
+	var partial bool
 	if q.textSearch() {
 		var in []*store.Meta
 		for _, m := range list {
@@ -249,9 +252,11 @@ func (a *App) listPageFor(ctx context.Context, list []*store.Meta, q listQuery) 
 			}
 		}
 		var err error
-		if hits, _, err = a.textHits(ctx, in, q.Q); err != nil {
+		if hits, partial, err = a.textHits(ctx, in, q.Q); err != nil {
 			return listPage{}, err
 		}
 	}
-	return pageOf(a.Store, list, q, hits), nil
+	p := pageOf(a.Store, list, q, hits)
+	p.Partial = partial
+	return p, nil
 }

@@ -15,6 +15,7 @@ class Element {
   querySelector(s) { return this.querySelectorAll(s)[0]; }
   setAttribute(k,v) { this.attrs[k] = v; if (k === 'class') { for (const c of v.split(' ')) this.classList.add(c); } }
   getAttribute(k) { return this.attrs[k]; }
+  cloneNode() { const e = new Element(this.tag, {}, ...this.children.map(c => c instanceof Element ? c.cloneNode() : c)); for (const k in this.attrs) e.setAttribute(k, this.attrs[k]); return e; }
   addEventListener(k,f) { this.listeners[k] = f; }
   getBoundingClientRect() { return {left: 0, top: 0}; }
   setPointerCapture() {}
@@ -954,6 +955,15 @@ async function inkTests() {
   run('bd.busy = false; bd.art = "other"');
   assert.equal(await run('edited.o.done(newInk)'), false, 'not on another board'); assert.equal(told, 2);
   run('bd.art = "test"');
+  // Drawn again at each move, its strokes read and their paths made once; two nodes of one file each have its picture
+  setup({nodes:[{id:'t', type:'text', text:'t', x:0, y:0, width:9, height:9}]});
+  ctx.mine = ctx.newInk;
+  run('bdEdit(b => { for (const id of ["i", "j"]) b.nodes.push({id, type:"file", file:"handwriting/m.ink", x:0, y:0, width:9, height:9}); }, false, {"handwriting/m.ink": inkDataURL(mine)}); bdSelect("t")');
+  run('globalThis.madeInks = 0; globalThis.inkPictureWas = inkPicture; inkPicture = ss => { madeInks++; return inkPictureWas(ss); }; globalThis.parses = 0; globalThis.inkReadWas = inkRead; inkRead = x => { parses++; return inkReadWas(x); }');
+  for (let i = 0; i < 5; i++) run('bdNudge(1, 0)');
+  assert.equal(run('madeInks + parses'), 0, 'a move reads and makes no handwriting again');
+  assert.deepEqual(run('bd.plane').querySelectorAll('.ink').map(x => x.children[0]?.children.length), [2, 2], 'both drawn');
+  run('inkPicture = inkPictureWas; inkRead = inkReadWas');
   // Heavy handwriting: the server's picture of it, not thousands of paths
   ctx.heavy = [{id:'k', tool:'pen', color:'ink', width:4, pts:Array.from({length:6000}, (_, i) => [i, i % 7])}];
   run('bdInkRead = async () => heavy'); const face = run('bdInkFace("handwriting/k.ink")'); await new Promise(r => setTimeout(r));
