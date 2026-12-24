@@ -99,7 +99,7 @@ struct DigestView: View {
                 Text("完了 \(done)・あとで \(deck.past.count - done)")
             } actions: {
                 if done < deck.past.count {
-                    Button("「あとで」にしたものをもう一度") { Task { await load() } }.buttonStyle(.borderedProminent)
+                    Button("「あとで」にしたものをもう一度") { Task { await load() } }.buttonStyle(.borderedProminent).tint(.filled)
                 }
                 Button("閉じる") { dismiss() }
             }
@@ -179,7 +179,7 @@ struct DigestView: View {
             Label(done ? "完了" : "あとで", systemImage: done ? "checkmark" : "clock")
                 .font(.headline).foregroundStyle(.white)
                 .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(done ? Color.green : Color.orange, in: Capsule())
+                .background(done ? Color.filledGreen : .filled, in: Capsule())
                 .padding(16)
                 .opacity(min(1, (abs(drag.width) - 40) / 70))
         }

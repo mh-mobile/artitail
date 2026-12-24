@@ -85,14 +85,27 @@ func inkPage(_ base: URL, _ hash: String?) -> URL {
     return c.url ?? base
 }
 
+/// Strokes with what drawing them takes, made once: a pinch draws them again at every step
+@MainActor final class InkShape {
+    private(set) var strokes: [InkStroke] = []
+    private(set) var paths: [CGPath?] = []
+    private(set) var bounds = Ink.bounds([])
+    private(set) var made = 0
+
+    func of(_ s: [InkStroke]) -> InkShape {
+        if made == 0 || s != strokes { (strokes, paths, bounds) = (s, s.map(Ink.path), Ink.bounds(s)); made += 1 } // the same array: told at once
+        return self
+    }
+}
+
 /// Strokes drawn (as the page's inkPath): ink in the text's color, a marker see-through; t maps their plane onto the view
-func drawInk(_ ctx: GraphicsContext, _ strokes: [InkStroke], _ t: CGAffineTransform) {
+@MainActor func drawInk(_ ctx: GraphicsContext, _ ink: InkShape, _ t: CGAffineTransform) {
     var ctx = ctx
     ctx.concatenate(t)
-    for s in strokes {
+    for (s, path) in zip(ink.strokes, ink.paths) {
         let c = Ink.hex(s.color).map { Color(hex: $0) } ?? .primary
         let shade = GraphicsContext.Shading.color(s.tool == "marker" ? c.opacity(Ink.markerAlpha) : c)
-        if let p = Ink.path(s) {
+        if let p = path {
             ctx.stroke(Path(p), with: shade, style: StrokeStyle(lineWidth: s.width, lineCap: .round, lineJoin: .round))
         } else if let q = s.pairs.first { // a dot
             ctx.fill(Path(ellipseIn: CGRect(x: q.x - s.width / 2, y: q.y - s.width / 2, width: s.width, height: s.width)), with: shade)
@@ -106,6 +119,7 @@ struct InkFace: View {
     let source: Source
     let name: String
     @Environment(Library.self) private var library
+    @State private var shape = InkShape()
     @State private var read: [InkStroke]?? // .some(nil): couldn't be read
 
     var body: some View {
@@ -113,9 +127,9 @@ struct InkFace: View {
         Group {
             switch shown {
             case .some(.some(let s)):
+                let ink = shape.of(s), b = ink.bounds
                 Canvas { ctx, size in
-                    let b = Ink.bounds(s)
-                    drawInk(ctx, s, CGAffineTransform(scaleX: size.width / b.width, y: size.height / b.height).translatedBy(x: -b.minX, y: -b.minY))
+                    drawInk(ctx, ink, CGAffineTransform(scaleX: size.width / b.width, y: size.height / b.height).translatedBy(x: -b.minX, y: -b.minY))
                 }
             case .some(.none):
                 Label(name, systemImage: "scribble").font(.caption).padding(8)

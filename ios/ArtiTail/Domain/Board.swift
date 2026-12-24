@@ -67,7 +67,7 @@ extension BoardDraft: Codable {
         try c.encode(base, forKey: .base)
         try c.encode(name, forKey: .name)
         try c.encode(board.data(), forKey: .board)
-        try c.encode(files, forKey: .files)
+        try c.encode(shown, forKey: .files) // the others are for an undo, gone with the app: each edit of handwriting leaves one
         try c.encodeIfPresent(was?.data(), forKey: .was)
         try c.encodeIfPresent(top, forKey: .top)
         try c.encodeIfPresent(restored, forKey: .restored)
@@ -75,6 +75,9 @@ extension BoardDraft: Codable {
 }
 
 extension BoardDraft {
+    /// The files its board shows: what is sent with it. The others are there for an undo
+    var shown: [String: Data] { files.filter { board.shows($0.key) } }
+
     /// The draft a change to board b makes: on from (the draft; for a redo with none left, all undone, the draft it
     /// undid: on the version that was made from, not on a newer one come since, whose save would put the old board
     /// over it unasked), else on the version d was made from (under a finger,

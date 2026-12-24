@@ -645,7 +645,7 @@ import UserNotifications
         defer { try? FileManager.default.removeItem(at: tmp) }
         var files = [UploadFile(url: tmp.appending(path: "board"), name: d.name)]
         try d.board.data().write(to: files[0].url)
-        for (name, data) in d.files.sorted(by: { $0.key < $1.key }) where d.board.shows(name) { // one drawn, then deleted: not sent
+        for (name, data) in d.shown.sorted(by: { $0.key < $1.key }) { // one drawn, then deleted: not sent
             let f = tmp.appending(path: "\(files.count)")
             try data.write(to: f)
             files.append(UploadFile(url: f, name: name))
@@ -672,7 +672,8 @@ import UserNotifications
         hear(id, nil)
         if let now = drafts[id], now.base == d.base, now.name == d.name {
             draftRevisions[id, default: 0] += 1
-            drafts[id] = now.board == d.board ? nil : BoardDraft(base: v, name: d.name, board: now.board, files: now.files.filter { d.files[$0.key] == nil || !d.board.shows($0.key) }, was: d.board, restored: now.restored ?? d.base) // what it shows again that v hasn't (handwriting taken off, then undone): from there
+            let sent = d.shown
+            drafts[id] = now.board == d.board ? nil : BoardDraft(base: v, name: d.name, board: now.board, files: now.files.filter { sent[$0.key] == nil }, was: d.board, restored: now.restored ?? d.base) // what it shows again that v hasn't (handwriting taken off, then undone): from there
         }
         keepDrafts()
     }

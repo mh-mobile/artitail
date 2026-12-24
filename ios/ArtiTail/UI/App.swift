@@ -22,7 +22,7 @@ struct ArtiTailApp: App {
                     .environment(delegate)
                     .id(server.url) // another server: nothing of the last one's kept
             } else {
-                SetupView().environment(server)
+                SetupView().environment(server).task { server.look(unlocked: UIApplication.shared.isProtectedDataAvailable) }
             }
         }
     }
@@ -170,7 +170,7 @@ struct SetupView: View {
                     }
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                 }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: 14))
+                .buttonStyle(.borderedProminent).tint(.filled).buttonBorderShape(.roundedRectangle(radius: 14))
                 .disabled(trying || text.trimmingCharacters(in: .whitespaces).isEmpty)
 
                 VStack(alignment: .leading, spacing: 14) {
@@ -205,7 +205,7 @@ private struct Step: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("\(n)").font(.footnote.bold()).foregroundStyle(.white)
-                .frame(width: circle, height: circle).background(Color.accentColor, in: .circle)
+                .frame(width: circle, height: circle).background(Color.filled, in: .circle)
             Text(text).font(.subheadline).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)

@@ -951,6 +951,47 @@ private final class LateAnswer: Transport, @unchecked Sendable {
     #expect(d.string(forKey: "filter.project") == nil && d.string(forKey: "filter.device") == nil) // another server's names
 }
 
+/// The first launch's screen: an address left in the keychain by an app deleted goes, but not while the phone is locked (the
+/// app's own can't be read then: found there once it can)
+@MainActor @Test func addressLeftBehindGoes() throws {
+    let name = "test-server-\(UUID())"
+    defer { UserDefaults().removePersistentDomain(forName: name) }
+    let d = try #require(UserDefaults(suiteName: name))
+    var shared: [URL?] = []
+    let s = Server(defaults: d) { shared.append($0) }
+    s.look(unlocked: false)
+    #expect(shared.isEmpty)
+    s.look(unlocked: true)
+    #expect(shared == [nil])
+    d.set("https://a.example", forKey: "server")
+    s.look(unlocked: true)
+    #expect(s.url?.absoluteString == "https://a.example" && s.library != nil && shared.last == URL(string: "https://a.example"))
+    s.look(unlocked: true)
+    #expect(shared.count == 2, "with a server: nothing to look for")
+}
+
+/// White on the app's own colors, and the accent as words, can be read in both looks (4.5:1)
+@MainActor @Test func accentReads() throws {
+    func light(_ c: UIColor) -> Double {
+        var r = CGFloat(0), g = r, b = r, a = r
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        func f(_ v: CGFloat) -> Double { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+    }
+    func contrast(_ a: UIColor, _ b: UIColor) -> Double {
+        let l = [light(a), light(b)].sorted()
+        return (l[1] + 0.05) / (l[0] + 0.05)
+    }
+    let accent = try #require(UIColor(named: "AccentColor"))
+    for style in [UIUserInterfaceStyle.light, .dark] {
+        let t = UITraitCollection(userInterfaceStyle: style)
+        for under in [UIColor.systemBackground, .secondarySystemBackground, .secondarySystemGroupedBackground] {
+            #expect(contrast(accent.resolvedColor(with: t), under.resolvedColor(with: t)) >= 4.5, "\(style.rawValue) \(under)")
+        }
+        for fill in [Color.filled, .filledGreen] { #expect(contrast(.white, UIColor(fill).resolvedColor(with: t)) >= 4.5) }
+    }
+}
+
 /// Two servers on one host, on other ports, keep their drafts and saved videos apart; one with a port kept by its host
 /// alone before (an older app) finds them again under its own name
 @MainActor @Test func serversOnOneHostKeptApart() throws {
@@ -997,12 +1038,17 @@ private final class LateAnswer: Transport, @unchecked Sendable {
 }
 
 /// The keychain item the extension reads: written, read back, gone
-@Test func sharedAddressRoundTrips() {
+@Test func sharedAddressRoundTrips() throws {
     defer { SharedAddress.set(nil) }
     SharedAddress.set(URL(string: "https://b.example"))
     #expect(SharedAddress.get()?.absoluteString == "https://b.example")
+    SharedAddress.set(URL(string: "https://c.example")) // another in its place
+    #expect(SharedAddress.get()?.absoluteString == "https://c.example")
     SharedAddress.set(nil)
     #expect(SharedAddress.get() == nil)
+    #expect(try SharedAddress.read() == nil)
+    #expect(try SharedAddress.address(errSecItemNotFound, nil) == nil)
+    #expect(throws: NSError.self, "locked: not taken for a server left") { try SharedAddress.address(errSecInteractionNotAllowed, nil) }
 }
 
 /// A link alone (a chat app's share) has nothing to register; text with a link in it does
@@ -1612,6 +1658,7 @@ private final class LateAnswer: Transport, @unchecked Sendable {
     var d = BoardDraft(base: 2, name: "b.canvas", board: try Board(Data(#"{"nodes":[]}"#.utf8)))
     lib.keep("a", draft: d)
     #expect(Library(api: api, drafts: file).drafts.isEmpty, "a move: with the next ones, a second after")
+    _ = d.board.putInk("handwriting/1.ink", CGRect(x: 0, y: 0, width: 40, height: 40), node: nil)
     d.files["handwriting/1.ink"] = Data("ink".utf8)
     lib.keep("a", draft: d)
     #expect(Library(api: api, drafts: file).drafts == ["a": d])
@@ -1662,7 +1709,8 @@ private final class LateAnswer: Transport, @unchecked Sendable {
     #expect(b.nodes[0].id == n && b.nodes[0].type == "file" && b.shows(shown) && !b.shows(gone))
     #expect(b.nodes[0].frame.width == Board.minSize.width && b.nodes[0].words == "手書き") // a size the server takes
     let d = BoardDraft(base: 1, name: "b.canvas", board: b, files: [shown: Data("PNG1".utf8), gone: Data("PNG2".utf8)])
-    #expect(try JSONDecoder().decode(BoardDraft.self, from: JSONEncoder().encode(d)) == d)
+    let kept = try JSONDecoder().decode(BoardDraft.self, from: JSONEncoder().encode(d))
+    #expect(kept.board == d.board && kept.files == [shown: Data("PNG1".utf8)]) // one it doesn't show is for an undo, which goes with the app
     #expect(try JSONDecoder().decode(BoardDraft.self, from: Data(#"{"base":1,"name":"b.canvas","board":"eyJub2RlcyI6W119"}"#.utf8)).files.isEmpty) // an older app's
     let server = Server()
     let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
@@ -1675,6 +1723,35 @@ private final class LateAnswer: Transport, @unchecked Sendable {
     lib.keep("a", draft: later)
     lib.settle("a", d, saved: 2)
     #expect(lib.drafts["a"]?.base == 2 && lib.drafts["a"]?.files == [gone: Data("PNG2".utf8)])
+}
+
+/// Handwriting edited over and over: the phone keeps its last file alone, the app all of them while it runs (undo), a save heard
+/// meanwhile or not
+@MainActor @Test func draftKeepsOnlyWhatItShows() throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "drafts-\(UUID().uuidString)/a.json")
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let api = API(base: URL(string: "https://a.example")!), lib = Library(api: api, drafts: file)
+    func ink(_ i: Int) -> String { Board.handwriting + "\(i).ink" }
+    func board(_ i: Int) throws -> Board { try Board(Data(#"{"nodes":[{"id":"n","type":"file","file":"\#(ink(i))","x":0,"y":0,"width":9,"height":9}]}"#.utf8)) }
+    var d = BoardDraft(base: 1, name: "b.canvas", board: try board(0)), size = 0
+    for i in 0..<20 {
+        d.files[ink(i)] = Data(repeating: UInt8(i), count: 10_000)
+        d.board = try board(i)
+        lib.keep("a", draft: d)
+        lib.keepDrafts()
+        let now = try Data(contentsOf: file).count
+        if i == 0 { size = now }
+        #expect(now < size + 100, "edit \(i): \(now) bytes, \(size) at first")
+    }
+    #expect(lib.drafts["a"]?.files.count == 20)
+    #expect(Library(api: api, drafts: file).drafts["a"]?.files == [ink(19): Data(repeating: 19, count: 10_000)])
+    // Undone while it was sent: what the saved version hasn't stays with the draft, on the phone too
+    var undone = d
+    undone.board = try board(18)
+    lib.keep("a", draft: undone)
+    lib.settle("a", d, saved: 2)
+    lib.keepDrafts()
+    #expect(Library(api: api, drafts: file).drafts["a"]?.files == [ink(18): Data(repeating: 18, count: 10_000)])
 }
 
 /// A board save whose answer was lost: sent again with its key, it is answered with the version it made, the
@@ -2848,10 +2925,14 @@ private actor PagesOverBoards: Transport {
 private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink","width":4,"points":[0,0,100,0]},{"id":"b-2_","tool":"marker","color":"5","width":18,"points":[10,10]},{"id":"c","tool":"pen","color":"#A0B1C2","width":0.5,"points":[-5,-5,5,5,9,1]}]}"##
 
 /// Read only as the server takes it: a file a backup brought back unchecked is a file, not a crash
-@Test func inkReadsAsTheServer() throws {
+@MainActor @Test func inkReadsAsTheServer() throws {
     let ss = try #require(Ink.parse(Data(inkOK.utf8)))
     #expect(ss.map(\.id) == ["a1", "b-2_", "c"] && ss[2].points == [-5, -5, 5, 5, 9, 1] && ss[1].tool == "marker" && ss[2].color == "#A0B1C2")
     #expect(Ink.bounds(ss) == CGRect(x: -21.25, y: -21.25, width: 139.25, height: 56.25), "as store.InkBounds")
+    let shape = InkShape() // drawn again at every step of a pinch: its paths made once, till the strokes change
+    for _ in 0..<50 { #expect(shape.of(ss).bounds == Ink.bounds(ss)) }
+    #expect(shape.made == 1 && shape.paths == ss.map(Ink.path))
+    #expect(shape.of(Array(ss.dropLast())).paths.count == ss.count - 1 && shape.made == 2)
     #expect(Ink.bounds([]) == CGRect(x: 0, y: 0, width: 1, height: 1))
     #expect(Ink.parse(Ink.empty) == [] && Ink.parse(Data(#"{"ink":1}"#.utf8)) == [], "a new whiteboard")
     #expect(Ink.parse(Data(#"{"ink":1.0,"strokes":[]}"#.utf8)) == [], "1.0 is 1")

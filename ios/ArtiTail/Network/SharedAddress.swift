@@ -12,18 +12,29 @@ enum SharedAddress {
     }
 
     static func set(_ u: URL?) {
-        SecItemDelete(query as CFDictionary)
-        guard let u else { return }
-        var q = query
-        q[kSecValueData as String] = Data(u.absoluteString.utf8)
+        guard let u else { SecItemDelete(query as CFDictionary); return }
+        // In its place, never gone for a moment: a widget reading meanwhile would take the server for left
+        let value: [String: Any] = [kSecValueData as String: Data(u.absoluteString.utf8)]
+        guard SecItemUpdate(query as CFDictionary, value as CFDictionary) == errSecItemNotFound else { return }
+        var q = query.merging(value) { $1 }
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock // a share while the phone is locked: no
         SecItemAdd(q as CFDictionary, nil)
     }
 
-    static func get() -> URL? {
+    static func get() -> URL? { try? read() }
+
+    /// nil: none is kept (the app left its server, or never had one). Thrown: it can't be read now (before the first unlock
+    /// after a restart)
+    static func read() throws -> URL? {
         var q = query, out: CFTypeRef?
         q[kSecReturnData as String] = true
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        let s = SecItemCopyMatching(q as CFDictionary, &out)
+        return try address(s, out as? Data)
+    }
+
+    static func address(_ status: OSStatus, _ d: Data?) throws -> URL? {
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let d else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
         return URL(string: String(decoding: d, as: UTF8.self))
     }
 }

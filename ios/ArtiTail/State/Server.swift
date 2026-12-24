@@ -21,6 +21,14 @@ import WidgetKit
         if let s = defaults.string(forKey: Server.key), let u = URL(string: s) { use(u) }
     }
 
+    /// The first launch's screen is there: with no address kept, none stays where the share sheet and the widget read it (the
+    /// keychain outlives the app deleted). Not told while the phone is locked: before its first unlock the address kept
+    /// can't be read either, and it is looked for again here
+    func look(unlocked: Bool) {
+        guard url == nil else { return }
+        if let s = defaults.string(forKey: Server.key), let u = URL(string: s) { use(u) } else if unlocked { share(nil) }
+    }
+
     /// Tries the address (the list must come), then keeps it
     func connect(_ text: String) async throws {
         guard let u = Server.address(text) else { throw APIError(status: 0, message: String(localized: "https:// から始まるアドレスを入れてください")) }

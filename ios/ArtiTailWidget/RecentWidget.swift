@@ -39,7 +39,9 @@ struct Provider: TimelineProvider {
     private static let cache = URL.cachesDirectory.appending(path: "recent.json")
 
     static func load() async -> Entry {
-        guard let server = SharedAddress.get() else {
+        let address: URL?
+        do { address = try SharedAddress.read() } catch { return Entry(date: .now, note: String(localized: "iPhone のロックを解除すると表示されます")) } // what was read last stays
+        guard let server = address else {
             try? FileManager.default.removeItem(at: cache) // the app left the server: its titles and pictures go too
             return Entry(date: .now, note: String(localized: "先に ArtiTail アプリでサーバーに接続してください"))
         }

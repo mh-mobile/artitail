@@ -1880,6 +1880,16 @@
         }
       }
     },
+    "iPhone のロックを解除すると表示されます": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shown once this iPhone is unlocked"
+          }
+        }
+      }
+    },
     "先に ArtiTail アプリでサーバーに接続してください": {
       "localizations": {
         "en": {

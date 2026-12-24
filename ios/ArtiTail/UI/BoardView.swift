@@ -817,7 +817,7 @@ struct BoardView: View {
     /// Saved as version v: at once, with the draft settled, not the version before (nor the draft with the new number
     /// beside it) while the new one is read. Not over a newer one read meanwhile
     private func came(_ c: (version: Int, sent: BoardDraft)) {
-        for f in c.sent.files.keys { pics[f] = nil } // in the version now
+        for f in c.sent.shown.keys { pics[f] = nil } // in the version now (one it doesn't show isn't: an undo may show it again)
         if (stored?.base ?? 0) < c.version { stored = BoardDraft(base: c.version, name: c.sent.name, board: c.sent.board) }
         moving = moving?.after(c)
         if draft == nil { past = []; next = [] } // what was undone before is of the version before: not done again over this one
