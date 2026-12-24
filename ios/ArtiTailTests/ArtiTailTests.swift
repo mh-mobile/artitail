@@ -1069,6 +1069,32 @@ private final class LateAnswer: Transport, @unchecked Sendable {
     #expect(!fm.fileExists(atPath: Server.drafts(a).path(percentEncoded: false)) && !fm.fileExists(atPath: Server.saved(a).path(percentEncoded: false)))
 }
 
+/// One kept by its host alone, its own name in use already: what is there under its own name isn't written over
+@MainActor @Test func serverMovedOverNothing() throws {
+    let host = "test-\(UUID().uuidString.prefix(8)).example", name = "test-server-\(UUID())"
+    defer { UserDefaults().removePersistentDomain(forName: name) }
+    let u = try #require(URL(string: "http://\(host):8080")), own = Server.drafts(u), fm = FileManager.default, dir = own.deletingLastPathComponent()
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    let old = dir.appending(path: "\(host).json"), oldSaved = Saved.root.appending(path: host)
+    defer { for f in [old, oldSaved] { try? fm.removeItem(at: f) } }
+    try Data("old".utf8).write(to: old)
+    try Data("now".utf8).write(to: own)
+    for (d, s) in [(oldSaved, "old"), (Server.saved(u), "now")] {
+        try fm.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data(s.utf8).write(to: d.appending(path: "x"))
+    }
+    let d = try #require(UserDefaults(suiteName: name))
+    d.set(u.absoluteString, forKey: "server")
+    func read(_ f: URL) -> String? { (try? Data(contentsOf: f)).map { String(decoding: $0, as: UTF8.self) } }
+    var s: Server? = Server(defaults: d) { _ in }
+    #expect(s?.url == u && read(Server.saved(u).appending(path: "x")) == "now" && read(oldSaved.appending(path: "x")) == "old")
+    // (the drafts, not JSON here, are put aside as the library reads them: whole, the old ones not in their place)
+    let kept = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix(own.lastPathComponent) }
+    #expect(kept.compactMap(read).contains("now") && !kept.compactMap(read).contains("old") && read(old) == "old")
+    s?.forget()
+    s = nil
+}
+
 /// An id from a link or a notification goes into a request's path only as the server makes them
 @Test func artifactIDs() {
     #expect(Row.isID("0123456789ab") && Row.isID("ABCDEF012345"))
