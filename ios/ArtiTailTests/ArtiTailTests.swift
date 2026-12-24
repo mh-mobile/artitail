@@ -1583,31 +1583,37 @@ private func edited(title: String = "T", description: String? = "old", tags: [St
 }
 
 /// The files to add stay while their sheet is there, though it is told it disappeared (SwiftUI does, as it comes while
-/// another sheet goes), and go with it
+/// the paste sheet goes), and go with it
 @MainActor @Test func filesStayWithTheirSheet() async throws {
     struct Off: Transport { func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) } }
     struct Page: View {
         @State private var source: AddSource?
-        var body: some View { Color.clear.adding($source) { _ in }.task { source = .whiteboard } }
+        var body: some View {
+            Color.clear.adding($source) { _ in }
+                .task { source = .paste; try? await Task.sleep(for: .seconds(2)); source = .whiteboard }
+        }
     }
     let tmp = FileManager.default.temporaryDirectory
-    func copies() throws -> Set<String> { Set(try FileManager.default.contentsOfDirectory(atPath: tmp.path(percentEncoded: false)).filter { $0.hasPrefix("add-") }) }
+    func files() throws -> [String] {
+        try FileManager.default.subpathsOfDirectory(atPath: tmp.path(percentEncoded: false)).filter { $0.hasPrefix("add-") && $0.contains("/") }
+    }
+    let before = Set(try files())
+    func now() throws -> Int { try files().filter { !before.contains($0) }.count }
     func comes(_ what: () throws -> Bool) async throws -> Bool {
         for _ in 0..<100 { if try what() { return true }; try await Task.sleep(for: .milliseconds(100)) }
         return false
     }
-    let before = try copies(), scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene), w = UIWindow(windowScene: scene)
+    let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene), w = UIWindow(windowScene: scene)
     let host = UIHostingController(rootView: Page().environment(Library(api: API(base: URL(string: "https://a.example")!, transport: Off()))))
     w.rootViewController = host
     w.isHidden = false
     defer { w.isHidden = true }
-    #expect(try await comes { host.presentedViewController?.transitionCoordinator == nil && host.presentedViewController?.viewIfLoaded?.window != nil })
-    let sheet = try #require(host.presentedViewController)
-    for on in [false, true] { sheet.beginAppearanceTransition(on, animated: false); sheet.endAppearanceTransition() }
-    try await Task.sleep(for: .milliseconds(300))
-    #expect(try copies().subtracting(before).count == 1, "gone while the sheet is there")
-    sheet.dismiss(animated: false)
-    #expect(try await comes { try copies().subtracting(before).isEmpty }, "left behind")
+    #expect(try await comes { host.presentedViewController != nil })
+    #expect(try await comes { try now() == 1 })
+    try await Task.sleep(for: .seconds(2.5)) // its sheet comes, and is told so, by then (the paste sheet's own controller, used again)
+    #expect(try now() == 1 && host.presentedViewController != nil, "gone while the sheet is there")
+    host.presentedViewController?.dismiss(animated: false)
+    #expect(try await comes { try now() == 0 }, "left behind")
 }
 
 /// A page keeps the artifact it has while something on its board is in hand, and has what came once it is let go

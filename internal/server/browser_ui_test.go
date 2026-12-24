@@ -1405,6 +1405,21 @@ func TestPageInBrowser(t *testing.T) {
 			t.Error("another tab's edit is gone")
 		}
 
+		// What is being added isn't changed while it goes: refused, it can be again
+		p.eval(`window.XHR = XMLHttpRequest; window.XMLHttpRequest = class { upload = {}; open() {} setRequestHeader() {} send() { window.sent = this; } abort() {} }`)
+		p.eval(`ask([{ file: new File(["x"], "a.md"), name: "a.md" }], "one"); $("#up-title").focus(); $("#up-go").click()`)
+		p.typeText("two")
+		if got := p.eval(`$("#up-title").value + " " + $("#up-meta").inert`); got != "one true" {
+			t.Errorf("changed while it is sent: %q", got)
+		}
+		p.eval(`sent.status = 400; sent.responseText = "no"; sent.onload(); $("#up-title").focus()`)
+		p.typeText("two")
+		if got := p.eval(`$("#up-title").value`); got != "onetwo" {
+			t.Errorf("not changed after it was refused: %q", got)
+		}
+		p.eval(`window.XMLHttpRequest = XHR; $("#up").close()`)
+		p.waitFor(`!upFiles.length`)
+
 		p.eval(`$("#edit").click(); $("#ed").close(); $("#edit").click(); $("#ed").close()`) // its two close events come after both: the second finds it done with
 		p.waitFor(`!edId`)
 

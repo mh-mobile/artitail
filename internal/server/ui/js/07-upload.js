@@ -168,6 +168,7 @@ function ask(list, title, forV) {
   upAgain();
   $("#up-files").textContent = list.length === 1 ? list[0].name : t("{0} 個のファイル：", list.length) + list.slice(0, 3).map(x => x.name).join(t("、")) + (list.length > 3 ? t(" ほか") : "");
   $("#up-mode").hidden = !upTarget;
+  $("#up-meta").inert = $("#up-mode").inert = false;
   // A board replaced too: said so (a drop on a board that isn't all pictures comes here)
   const board = !!upTarget && cur?.id === upTarget.id && kind(cur.versions?.find(v => v.version === cur.version)?.entry || "") === "ボード";
   if (upTarget) $("#up-old-t").textContent = t(board ? "「{0}」の新しい版（ボードもほかのファイルも入れ替わる。今の版は版の一覧に残る）" : "「{0}」の新しい版（ファイルは全部入れ替わる）", upTarget.title);
@@ -205,7 +206,7 @@ function send() {
   x.setRequestHeader("Idempotency-Key", key);
   x.upload.onload = () => { x.sent = true; }; // all sent: the server may have saved it, closed or not
   x.upload.onprogress = e => { if (e.lengthComputable) { $("#up-bar").hidden = false; $("#up-bar").value = e.loaded / e.total; } };
-  const failed = (why, unknown) => { xhr = null; if (unknown) upSent = { sig, key, fd, p }; $("#up-err").textContent = why; $("#up-go").disabled = false; $("#up-bar").hidden = true; };
+  const failed = (why, unknown) => { xhr = null; if (unknown) upSent = { sig, key, fd, p }; $("#up-err").textContent = why; $("#up-go").disabled = $("#up-meta").inert = $("#up-mode").inert = false; $("#up-bar").hidden = true; };
   x.onload = () => {
     const ok = x.status >= 200 && x.status < 300, why = !ok && (p && x.status === 409 ? t("ほかの版が先に保存されたので、置いていません。最新の版でもう一度置いてください。")
       : old && x.status === 409 ? t("最新の版が変わったので、追加していません。もう一度「追加」を押すと、最新の版の次に追加します。") : t("追加できませんでした：") + errWords(x.responseText, x.status));
@@ -235,7 +236,7 @@ function send() {
     failed(t("送れませんでした。Tailscale の接続を確認してください。"), true);
     lostFile(files).then(name => { if (name && !xhr && upSent?.key === key) { upSent = null; $("#up-err").textContent = lostWords(name); } }); // never sent whole
   };
-  $("#up-go").disabled = true;
+  $("#up-go").disabled = $("#up-meta").inert = $("#up-mode").inert = true; // as it was sent
   $("#up-err").textContent = "";
   x.send(fd);
 }
