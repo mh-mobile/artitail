@@ -159,22 +159,9 @@ struct CommentsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 if !c.text.isEmpty { Text(c.text).foregroundStyle(c.isOpen ? .primary : .secondary) }
                 if (c.images ?? 0) > 0 { thumbs(library.api.imageURLs(id, c)) }
-                HStack(spacing: 6) {
-                    chip("v\(c.version)")
-                    if let at = c.at { chip(Duration.seconds(at).formatted(.time(pattern: .minuteSecond))) }
-                    if let s = c.spot {
-                        Button {
-                            if pick?.show?(s) == true { dismiss() } else { error = String(localized: "いまのボードにはありません") }
-                        } label: { chip(name(s)).foregroundStyle(.tint) }
-                        .buttonStyle(.borderless).layoutPriority(-1) // a long name gives way
-                        .accessibilityHint(Text("ボードで見る"))
-                    }
-                    if let d = c.doneIn { chip(c.byHand == true ? String(localized: "対応済み") : String(localized: "v\(d) で対応")) }
-                    if let delivery, delivery.includes(c) { chip(String(localized: delivery.queued ? "待機中" : "配信済み")) }
-                    Spacer(minLength: 0)
-                    Text(c.created, format: .relative(presentation: .named, unitsStyle: .narrow)).monospacedDigit()
+                CommentFacts(c: c, spot: c.spot.map(name), sent: delivery.flatMap { $0.includes(c) ? String(localized: $0.queued ? "待機中" : "配信済み") : nil }) {
+                    if let s = c.spot, pick?.show?(s) == true { dismiss() } else { error = String(localized: "いまのボードにはありません") }
                 }
-                .font(.caption).foregroundStyle(.secondary)
                 if c.byHand != true, let v = c.doneIn, let note = library.details[id]?.at(v)?.changeNote, !note.isEmpty {
                     Text("v\(v) の変更説明：\(note)").font(.caption).foregroundStyle(.secondary)
                 }
@@ -213,9 +200,6 @@ struct CommentsView: View {
         return String(localized: "ボードの要素")
     }
 
-    private func chip(_ s: String) -> some View {
-        Text(s).lineLimit(1).padding(.horizontal, 7).padding(.vertical, 1).background(.fill.tertiary, in: Capsule())
-    }
 
     /// What the comment is about: the node or edge selected, or the version, the moment, the node it was begun on. A node
     /// the board drawn no longer has is let go, but not one's sent already (as it was, or it is another comment)
@@ -449,5 +433,40 @@ struct Pic: Identifiable, Codable {
             if jpeg.count < 1_000_000, let small = shrink(jpeg, side: 200).flatMap(UIImage.init(data:)) { return Pic(jpeg: jpeg, image: small) }
         }
         return nil
+    }
+}
+
+/// What a comment is on and where it stands, on one line; one under another where they don't fit (large text)
+struct CommentFacts: View {
+    let c: Comment
+    let spot: String? // the board's node or edge, by its name
+    let sent: String?
+    let show: () -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { chips; Spacer(minLength: 0); time }
+            VStack(alignment: .leading, spacing: 4) { chips; time }
+        }
+        .font(.caption).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var chips: some View {
+        chip("v\(c.version)")
+        if let at = c.at { chip(Duration.seconds(at).formatted(.time(pattern: .minuteSecond))) }
+        if let spot {
+            Button(action: show) { chip(spot).foregroundStyle(.tint) }
+                .buttonStyle(.borderless)
+                .frame(idealWidth: 100, alignment: .leading).layoutPriority(-1) // a long name gives way, down to this
+                .accessibilityHint(Text("ボードで見る"))
+        }
+        if let d = c.doneIn { chip(c.byHand == true ? String(localized: "対応済み") : String(localized: "v\(d) で対応")) }
+        if let sent { chip(sent) }
+    }
+
+    private var time: some View { Text(c.created, format: .relative(presentation: .named, unitsStyle: .narrow)).monospacedDigit().lineLimit(1) }
+
+    private func chip(_ s: String) -> some View {
+        Text(s).lineLimit(1).padding(.horizontal, 7).padding(.vertical, 1).background(.fill.tertiary, in: Capsule())
     }
 }

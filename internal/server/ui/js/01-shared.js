@@ -29,7 +29,8 @@ const copyFrom = (b, text) => navigator.clipboard.writeText(text).then(() => "ã‚
 const ROW_BTNS = ":is(.cm-a, .b) button";
 function rowHeld(box, acted) {
   const at = document.activeElement, i = [...box.children].findIndex(r => r.contains(at)), r = box.children[i], nth = q => Math.max(0, [...r.querySelectorAll(q)].indexOf(at));
-  if (r && !box.rowAt && !document.documentElement.classList.contains("ptr")) box.rowAt = { i, k: !acted && r.rowKey, n: nth("button"), b: nth(ROW_BTNS) };
+  if (document.documentElement.classList.contains("ptr")) box.rowAt = null;
+  else if (r && box.rowAt?.at !== at) box.rowAt = { at, i, k: !acted && r.rowKey, n: nth("button"), b: nth(ROW_BTNS) };
 }
 function rowsAnew(box, rows, none) {
   rowHeld(box);

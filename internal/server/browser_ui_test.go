@@ -1410,6 +1410,15 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`{ const b = document.querySelectorAll("#cm-log .cm-a button")[0]; b.focus(); b.click(); $("#cm-q").focus(); }`)
 		p.waitFor(`document.querySelectorAll("#cm-log .cmt.done").length === 1 && !cmBusy.size`)
 		has("written in meanwhile: left there", `document.activeElement === $("#cm-q")`)
+		// Gone on to another comment's while the answer is waited for: on that one after it
+		p.eval(`window.of = window.fetch; window.fetch = async (...a) => { const r = await of(...a); await new Promise(r => { window.go = r; }); return r; }
+			{ const b = document.querySelectorAll("#cm-log .cmt")[1].querySelector(".cm-a button"); b.focus(); b.click(); }`)
+		p.waitFor(`cmBusy.size && window.go`)
+		p.eval(`window.fetch = of; { const b = document.querySelectorAll("#cm-log .cmt")[0].querySelectorAll(".cm-a button")[1]; window.on = b.closest(".cmt").rowKey; b.focus(); } go()`)
+		p.waitFor(`!cmBusy.size`)
+		has("gone on to another's: there", `document.activeElement.closest(".cmt")?.rowKey === on && document.activeElement.classList.contains("danger")`)
+		p.eval(`{ const b = [...document.querySelectorAll("#cm-log .cm-a button")].find(b => b.closest(".cmt").rowKey !== on && !b.classList.contains("danger")); b.focus(); b.click(); }`) // as it was
+		p.waitFor(`!cmBusy.size && document.querySelectorAll("#cm-log .cmt.done").length === 1`)
 		// Clicked with the mouse: none is held for the next Space
 		p.eval(`document.documentElement.classList.add("ptr"); { const b = document.querySelectorAll("#cm-log .cm-a button")[0]; b.focus(); b.click(); }`)
 		p.waitFor(`document.querySelectorAll("#cm-log .cmt.done").length === 2 && !cmBusy.size`)
@@ -1527,7 +1536,17 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`document.querySelectorAll(".inktools .tool")[2].click()`)
 		on("the tools, another picked", ".inktools .tool:not(.clear)", "00100")
 		on("the rubber's", ".inksub button", "10")
-		// Space holds the hand, but on a button outside it, which it presses
+		// The editor of a board's handwriting has its keys from the start: Space the hand, not キャンセル
+		p.eval(`window.d = inkEdit([], { title: "x", done: async () => true }); 0`)
+		p.key(" ", 32)
+		if !p.is(`d.open && document.activeElement === d.querySelector(".inkbody")`) {
+			t.Error("the editor's Space, before a line, presses キャンセル")
+		}
+		p.eval(`d.close()`)
+		// Space holds the hand, but on a button outside it, which it presses; a link has no use for it
+		if p.eval(`(() => { const a = document.querySelector("#items a"); a.focus(); const e = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }); a.dispatchEvent(e); a.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true })); return e.defaultPrevented; })()`) != true {
+			t.Error("Space with the focus on the row the whiteboard was opened from isn't the whiteboard's")
+		}
 		p.eval(`window.hit = 0; const b = $("#reload"); b.onclick = () => { hit++; }; b.focus(); 0`)
 		if p.eval(`(() => { const e = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }); $("#reload").dispatchEvent(e); return e.defaultPrevented; })()`) != false {
 			t.Error("Space on a button of the page is the whiteboard's")

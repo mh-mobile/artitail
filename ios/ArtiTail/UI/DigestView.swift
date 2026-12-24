@@ -238,6 +238,21 @@ struct DigestView: View {
 
 /// One unread artifact: its picture over its colors, its title, what it is, and where from
 struct DigestCard: View {
+    let row: Row
+
+    var body: some View {
+        DigestCardInside(row: row)
+            .frame(maxWidth: .infinity, maxHeight: 520)
+            .background(Color(uiColor: .secondarySystemBackground)) // opaque: a card under doesn't show through
+            .clipShape(.rect(cornerRadius: 28))
+            .shadow(color: .black.opacity(0.15), radius: 16, y: 6)
+            .contentShape(.rect(cornerRadius: 28))
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(Text("タップで開く"))
+    }
+}
+
+struct DigestCardInside: View {
     @Environment(Library.self) private var library
     @Environment(\.dynamicTypeSize) private var textSize
     let row: Row
@@ -249,7 +264,7 @@ struct DigestCard: View {
         let line = tall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
         VStack(alignment: .leading, spacing: 0) {
             Cover(id: row.id, version: row.version, kind: kind, picture: row.image != nil)
-                .frame(height: 200)
+                .frame(height: tall ? 80 : 200) // the words need the room
                 .clipped()
                 .accessibilityHidden(true)
 
@@ -269,13 +284,6 @@ struct DigestCard: View {
             }
             .padding(20)
         }
-        .frame(maxWidth: .infinity, maxHeight: 520)
-        .background(Color(uiColor: .secondarySystemBackground)) // opaque: a card under doesn't show through
-        .clipShape(.rect(cornerRadius: 28))
-        .shadow(color: .black.opacity(0.15), radius: 16, y: 6)
-        .contentShape(.rect(cornerRadius: 28))
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(Text("タップで開く"))
     }
 }
 

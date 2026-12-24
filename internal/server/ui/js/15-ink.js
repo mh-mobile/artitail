@@ -370,7 +370,7 @@ function inkTools(body, strokes, change, was) {
     const k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey;
     if (mod && k === "z") { e.preventDefault(); e.shiftKey ? p.redo() : p.undo(); }
     else if (!mod && (e.key === "Backspace" || e.key === "Delete") && p.P.sel.size) { e.preventDefault(); p.deleteSel(); }
-    else if (e.key === " " && !e.repeat && (body.contains(e.target) || !e.target.closest?.("button, a"))) { e.preventDefault(); p.hold(true); } // a button's elsewhere is its own
+    else if (e.key === " " && !e.repeat && (body.contains(e.target) || !e.target.closest?.("button"))) { e.preventDefault(); p.hold(true); } // a button's elsewhere is its own (a link has none)
     else if (letters && !mod && { p: 1, m: 1, e: 1, l: 1, h: 1 }[k]) { p.tool = { p: "pen", m: "marker", e: "eraser", l: "lasso", h: "hand" }[k]; bars(); }
   };
   if (was) pct.textContent = Math.round(was.view.k * 100) + "%";
@@ -383,7 +383,7 @@ function inkTools(body, strokes, change, was) {
 // キャンセル (asked first if anything changed): a board's handwriting. draft: the key what is drawn is kept under in this
 // browser till either (the page dropped meanwhile: opened again, it goes on from there)
 function inkEdit(strokes, { title, done, draft, closed }) {
-  const d = el("dialog", { className: "inked" }), body = el("div", { className: "inkbody" });
+  const d = el("dialog", { className: "inked" }), body = el("div", { className: "inkbody", tabIndex: -1, autofocus: true }); // the keys are its own from the start, not キャンセル's
   const start = inkText(strokes), key = draft && "artitail.hand." + draft;
   let busy = false, unkept = false;
   const { p, keys, btn } = inkTools(body, key && inkRead(inkKept(key)?.text) || strokes, ss => {

@@ -278,7 +278,7 @@ body.embed { padding:0; gap:0; }
 #drop { position:fixed; inset:0; z-index:10; display:grid; place-items:center; background:color-mix(in srgb, var(--bg) 70%, transparent);
   border:2px dashed var(--accent); border-radius:var(--r-card); font-size:16px; font-weight:600; }
 .dlg { width:min(420px, calc(100vw - 32px)); border:0; border-radius:var(--r-card); padding:20px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
-.dlg:focus { outline:none; }
+.dlg:focus, .inkbody:focus { outline:none; }
 /* A tap or click leaves no focus ring behind (the iPhone draws one on buttons); the keyboard still shows it. */
 html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg::backdrop { background:rgba(0,0,0,.35); }

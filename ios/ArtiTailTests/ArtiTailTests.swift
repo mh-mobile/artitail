@@ -3145,6 +3145,30 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     }
 }
 
+/// The digest's card holds its words at every text size: more than the card is tall, they ran off its edge
+@Test @MainActor func digestCardFitsAtEveryTextSize() {
+    let library = Library(api: API(base: URL(string: "https://a.example")!))
+    var row = Row(id: "a", title: "週次レポートの長い題名がここに入ります", tags: [], project: "ArtiTail", bot: true, entry: "w.pdf", version: 12, updated: .now.addingTimeInterval(-3000), openComments: 0)
+    row.description = String(repeating: "今週の変更をまとめました。", count: 12)
+    for size in DynamicTypeSize.allCases {
+        let s = UIHostingController(rootView: DigestCardInside(row: row).environment(\.dynamicTypeSize, size).environment(library)).sizeThatFits(in: CGSize(width: 342, height: 480))
+        #expect(s.height <= 480.5 && s.width < 343, "\(size): \(s)")
+    }
+}
+
+/// What a comment is on stays readable at every text size: a chip on one line with the others, or on a line of its own
+@Test @MainActor func commentFactsFitAtEveryTextSize() {
+    let c = Comment(id: "a", version: 12, text: "x", by: "local", created: .now.addingTimeInterval(-3000), doneIn: 13)
+    func height(_ size: DynamicTypeSize, spot: String?) -> CGFloat {
+        UIHostingController(rootView: CommentFacts(c: c, spot: spot, sent: nil) {}.environment(\.dynamicTypeSize, size)).sizeThatFits(in: CGSize(width: 300, height: 2000)).height
+    }
+    #expect(height(.large, spot: String(repeating: "長い名前", count: 9)) < 24, "a long name gives way on one line")
+    #expect(height(.xSmall, spot: "ボードの要素") < 24)
+    for size in DynamicTypeSize.allCases where size >= .xxxLarge {
+        #expect(height(size, spot: "ボードの要素") > 80, "\(size): one under another")
+    }
+}
+
 /// Text another app shares, however it made the item: as an object, as an archived one (Safari's selection), as bytes;
 /// a file's, as the file
 @Test @MainActor func sharedTextIsRead() async throws {
