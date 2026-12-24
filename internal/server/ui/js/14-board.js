@@ -181,12 +181,11 @@ function bdShow() {
   const d = bdOnLatest() && bd.draft;
   if (bd.writing) {
     const mine = bd.draft; // its own, at an address whose version isn't the latest any more, too
-    if ((mine ? mine.base : bd.v) === bd.dataV) {
-      bd.data = mine ? mine.board : bd.read;
-      bdIndex();
-      for (const [id, e] of bd.els) if (bd.at.has(id)) bdPlace(e, bd.at.get(id)); // where they are now: a move taken back
-      bdEdges();
-    }
+    if ((mine ? mine.base : bd.v) === bd.dataV) bd.data = mine ? mine.board : bd.read;
+    bdIndex();
+    for (const [id, e] of bd.els) if (bd.at.has(id)) bdPlace(e, bd.at.get(id)); // where they are now: a move taken back
+    bdEdges();
+    bdMarks(); // the dots a move took off
     bd.later = true;
     return bdBars();
   }

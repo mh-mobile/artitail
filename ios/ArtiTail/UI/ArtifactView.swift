@@ -98,7 +98,7 @@ struct ArtifactView: View {
                     HStack {
                         if let open = newer(a, ver, s) { NewerVersion(version: a.version, open: open).padding(.leading) }
                         Spacer()
-                        Button { withAnimation { full = false } } label: { Label("全画面を終える", systemImage: "xmark").labelStyle(.iconOnly).frame(width: 44, height: 32) }
+                        Button { withAnimation { full = false } } label: { Label("全画面を終える", systemImage: "xmark").labelStyle(.iconOnly).frame(width: 44, height: 44) } // the system takes the taps in the top 20 pt of a screen with no bar over it (the Duo): its middle is below
                     }
                     .background(.bar)
                 }

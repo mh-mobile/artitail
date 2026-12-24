@@ -3,7 +3,7 @@
 let importing = false; // reopening the dialog meanwhile keeps the message and can't start a second one
 let impSeen = true; // what came of a backup, said while the settings were closed: there till they are opened
 const impSay = (text, ok) => { impSeen = $("#set").open; $("#set-msg").textContent = text; $("#set-msg").className = ok ? "files" : "err"; };
-$("#gear").addEventListener("click", () => { if (!importing && !exportState && impSeen) impSay(""); impSeen = true; $("#set-share-msg").textContent = ""; document.querySelectorAll("#set .pb, #agents .pb").forEach(b => b.textContent = t("コピー")); $("#set").showModal(); aiStatus(); isoStatus(); trashRead(); }); // links are the owner's
+$("#gear").addEventListener("click", () => { if (!importing && !exportState && impSeen) impSay(""); impSeen = true; $("#set-share-msg").textContent = $("#set-colors-st").textContent = ""; document.querySelectorAll("#set .pb, #agents .pb").forEach(b => b.textContent = t("コピー")); $("#set").showModal(); aiStatus(); isoStatus(); trashRead(); }); // links are the owner's
 $("#set-no").addEventListener("click", () => $("#set").close());
 // Two pages of their own, in place of the settings: back brings the settings again
 const subPage = (open, page, back) => {
@@ -141,7 +141,7 @@ $("#trash-all").addEventListener("click", async e => {
 });
 // The list's kind icons in the owner's colors: kept on the Mac, so every device shows them
 function colorRows(owner) {
-  $("#set-colors-st").textContent = aiSt && !owner ? t("この ArtiTail の持ち主だけが変えられます。") : "";
+  if (aiSt && !owner) $("#set-colors-st").textContent = t("この ArtiTail の持ち主だけが変えられます。"); // else what a save says stays, drawn again (the settings' own read, come late)
   $("#set-colors").replaceChildren(...Object.entries(KINDS).map(([k, [i, def]]) => {
     const pick = el("input", { type: "color", value: kindColors[i] || def, disabled: !owner });
     pick.setAttribute("aria-label", t("{0} の色", t(k)));
@@ -152,7 +152,7 @@ function colorRows(owner) {
       if (j) kindColors = j.colors || {}; else if (r?.ok) await load(); // cut off: as the list has them
       const why = j ? "" : r?.ok ? halfHeard() : r ? t("保存できませんでした：") + await whyNot(r) : t("送れませんでした。Tailscale の接続を確認してください。");
       paintKinds(); colorRows(owner); // not saved: back to the saved one
-      if (why) $("#set-colors-st").textContent = why; // after the rows, which clear it
+      $("#set-colors-st").textContent = why;
     };
     pick.oninput = () => document.documentElement.style.setProperty("--k-" + i, pick.value); // seen while picking
     pick.onchange = () => save(pick.value);

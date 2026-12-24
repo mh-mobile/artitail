@@ -1054,6 +1054,8 @@ func TestPageInBrowser(t *testing.T) {
 		answer(`/^POST .*api\/(colors|ask)$/`, cutOff)
 		p.eval(`document.querySelector("#set-colors .kreset").onclick()`)
 		has("#set-colors-st", half)
+		p.eval(`colorRows(true)`) // the settings' own read, come late
+		has("#set-colors-st", half)
 		p.eval(`$("#set-ask").dispatchEvent(new Event("change"))`)
 		has("#set-ask-st", half)
 		answer(`/\/done$/`, cutOff)
@@ -1446,6 +1448,22 @@ func TestPageInBrowser(t *testing.T) {
 		if !p.is(`bd.writing && !bd.drag && parseFloat(bd.els.get("n2").style.left) === bd.data.nodes[1].x`) {
 			t.Error("a move taken back is drawn still")
 		}
+		if !p.is(`!!document.querySelector("#body .dot")`) {
+			t.Error("the dots of the note selected are gone")
+		}
+		touch("touchEnd", "", 0, 0)
+		// The same as another version waits, with no draft
+		pub(t, s.curl, map[string]string{"id": m.ID}, map[string]string{"board.canvas": strings.Replace(two, "one", "eins", 1)})
+		p.eval(`fetchOne(cur.id)`)
+		p.waitFor(`bd.v === 3 && bd.later && !bd.draft`)
+		touch("touchStart", `bd.els.get("n2")`, 0, 0)
+		move(30)
+		move(60)
+		p.waitFor(`bd.drag?.moved`)
+		p.do("Input.dispatchTouchEvent", map[string]any{"type": "touchStart", "touchPoints": []map[string]any{{"x": f["x"].(float64) + 60, "y": f["y"], "id": 1}, {"x": f["x"].(float64) + 90, "y": f["y"], "id": 2}}})
+		if !p.is(`bd.writing && !bd.drag && parseFloat(bd.els.get("n2").style.left) === 0 && bd.at.get("n2").x === 0 && !!document.querySelector("#body .dot")`) {
+			t.Error("a move taken back as a version waits is drawn still")
+		}
 		touch("touchEnd", "", 0, 0)
 		if !p.is(`!!bd.writing`) {
 			t.Fatal("the writing ended")
@@ -1456,8 +1474,10 @@ func TestPageInBrowser(t *testing.T) {
 		touch("touchEnd", "", 0, 0)
 		p.waitFor(`bd.data.nodes.length === 3 && bd.data.edges.length === 1 && bd.data.nodes[0].text === "uno too" && bd.writing && document.querySelectorAll("textarea.write").length === 1 && document.querySelector("textarea.write").value === ""`)
 		p.typeText("new")
-		p.eval(`bdSave()`) // what is being written goes with it
-		p.waitFor(`!bd.busy && bd.saved === 3 && !bd.draft && !bd.writing && bd.data.nodes.some(n => n.text === "new")`)
+		if !p.is(`(bdSave(), !bd.writing)`) { // what is being written goes with it, and v3 is asked about
+			t.Error("saved without what is being written")
+		}
+		p.waitFor(`!bd.busy && $("dialog[open]") && !bd.writing && bd.draft.base === 2 && bd.draft.board.nodes.some(n => n.text === "new")`)
 	})
 
 	// iOS drops a page in the background without telling it: a note being written is in the draft by then, and as it is
