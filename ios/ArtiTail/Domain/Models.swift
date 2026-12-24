@@ -70,9 +70,11 @@ struct ListResponse: Sendable, Decodable {
     var facets: Facets?
     /// The words a text search found in the files, by row
     var hits: [String: Hit]?
+    /// Not all the files' text was searched
+    var partial: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case artifacts, version, colors, next, facets, hits
+        case artifacts, version, colors, next, facets, hits, partial
         case filesURL = "filesUrl" // files_url, as the decoder makes it
     }
 }

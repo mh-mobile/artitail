@@ -29,7 +29,7 @@ struct RoundButton: View {
         Button(action: action) {
             Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 26, height: 26)
         }
-        .buttonStyle(.glassProminent)
+        .buttonStyle(.glassProminent).tint(.filled)
         .buttonBorderShape(.circle)
         .accessibilityLabel(Text(label))
     }

@@ -442,7 +442,7 @@ struct SoundView: View {
                 if finding {
                     HStack { ProgressView(); Text("音声と台本を合わせています…") }.padding(.horizontal, 16).padding(.vertical, 10).glassEffect()
                 } else if !following, current != nil {
-                    Button("再生中の文へ", systemImage: "text.line.first.and.arrowtriangle.forward") { following = true }.buttonStyle(.glassProminent)
+                    Button("再生中の文へ", systemImage: "text.line.first.and.arrowtriangle.forward") { following = true }.buttonStyle(.glassProminent).tint(.filled)
                 }
             }
             .font(.footnote).padding(.bottom, 12)

@@ -20,6 +20,7 @@ import UserNotifications
     private(set) var facets = Facets()
     /// The words a text search found in the files of rows read
     private(set) var hits: [String: Hit] = [:]
+    private(set) var partial = false // the search didn't read all the files
     private(set) var filesURL: URL?
     /// The server's release, as the list says it (v0.107.0, dev)
     @ObservationIgnored private var release: String?
@@ -224,6 +225,7 @@ import UserNotifications
             next = p.next?.isEmpty == false ? p.next : nil // the last page: "" (or none)
             facets = p.facets ?? Facets()
             hits = p.hits ?? [:]
+            partial = p.partial == true
             shown = f
             phase = .loaded(.now)
         } catch {
@@ -245,6 +247,7 @@ import UserNotifications
         rows += p.artifacts.filter { !have.contains($0.id) }.map(readHere)
         next = p.next?.isEmpty == false ? p.next : nil // the last page: "" (or none)
         hits.merge(p.hits ?? [:]) { $1 }
+        partial = partial || p.partial == true
     }
 
     /// The artifact read and put, if this read is still the newest

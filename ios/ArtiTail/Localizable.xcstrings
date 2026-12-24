@@ -1890,6 +1890,16 @@
         }
       }
     },
+    "ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、残りも探せます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only part of the files' text was searched. Narrow by project or tag to search the rest."
+          }
+        }
+      }
+    },
     "先に ArtiTail アプリでサーバーに接続してください": {
       "localizations": {
         "en": {

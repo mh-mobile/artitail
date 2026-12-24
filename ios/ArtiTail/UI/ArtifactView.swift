@@ -327,7 +327,7 @@ private struct NewerVersion: View {
 
     var body: some View {
         HStack {
-            Text("新しい版 v\(version) が出ています").font(.footnote).foregroundStyle(.orange)
+            Text("新しい版 v\(version) が出ています").font(.footnote).foregroundStyle(Color.accentColor)
             Button("開く", action: open).font(.footnote).buttonStyle(.bordered).buttonBorderShape(.capsule)
         }
     }

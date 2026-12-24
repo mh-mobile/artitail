@@ -15,7 +15,11 @@ enum SharedAddress {
         guard let u else { SecItemDelete(query as CFDictionary); return }
         // In its place, never gone for a moment: a widget reading meanwhile would take the server for left
         let value: [String: Any] = [kSecValueData as String: Data(u.absoluteString.utf8)]
-        guard SecItemUpdate(query as CFDictionary, value as CFDictionary) == errSecItemNotFound else { return }
+        switch SecItemUpdate(query as CFDictionary, value as CFDictionary) {
+        case errSecSuccess, errSecInteractionNotAllowed: return // (locked: given again at the next launch)
+        case errSecItemNotFound: break
+        default: SecItemDelete(query as CFDictionary) // can't be changed: another in its place, not the old server left there
+        }
         var q = query.merging(value) { $1 }
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock // a share while the phone is locked: no
         SecItemAdd(q as CFDictionary, nil)

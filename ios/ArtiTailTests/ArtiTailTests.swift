@@ -36,14 +36,14 @@ import UIKit
     // A page, and the artifact's related rows (an older server sends neither: decoded above without them)
     let page = #"""
     {"files_url":"https://files.example","artifacts":[{"id":"a1","title":"T","entry":"i.html","version":1,"updated":"2026-12-07T00:00:00Z","done":true}],
-     "next":"2026-12-07T00:00:00Z a1","total":3,"hits":{"a1":{"file":"index.html","text":"…words…"}},
+     "next":"2026-12-07T00:00:00Z a1","total":3,"hits":{"a1":{"file":"index.html","text":"…words…"}},"partial":true,
      "facets":{"all":3,"projects":[{"name":"ArtiTail","n":2}],"no_project":1,"devices":[{"name":"mac","n":3}],"tags":[],"open":3,"done":1}}
     """#
     let p = try API.decoder.decode(ListResponse.self, from: Data(page.utf8))
     #expect(p.artifacts[0].done == true && l.artifacts[0].done == nil)
     #expect(p.next == "2026-12-07T00:00:00Z a1" && l.next == nil)
     #expect(p.facets?.noProject == 1 && p.facets?.spelled("artitail") == "ArtiTail" && p.facets?.spelled("x") == "x")
-    #expect(p.hits?["a1"]?.file == "index.html")
+    #expect(p.hits?["a1"]?.file == "index.html" && p.partial == true && l.partial == nil)
     let r = try API.decoder.decode(ArtifactResponse.self, from: Data(#"{"artifact":{"id":"a1","title":"T","entry":"i.html","version":1,"versions":[],"done":true},"related":[{"id":"b2","title":"U"}]}"#.utf8))
     #expect(r.artifact.done == true && r.related == [Related(id: "b2", title: "U")])
 }
@@ -970,6 +970,53 @@ private final class LateAnswer: Transport, @unchecked Sendable {
     #expect(shared.count == 2, "with a server: nothing to look for")
 }
 
+/// Handwriting edited inside its box is drawn as it is now at once (its paths are kept from one drawing to the next)
+@MainActor @Test func inkEditedIsDrawnAgain() async throws {
+    let box = InkStroke(id: "a", tool: "pen", color: "ink", width: 2, points: [0, 0, 100, 0, 100, 100, 0, 100])
+    let line = InkStroke(id: "b", tool: "pen", color: "1", width: 40, points: [30, 50, 70, 50])
+    let lib = Library(api: API(base: URL(string: "https://a.example")!))
+    func face(_ ss: [InkStroke]) -> some View { InkFace(source: .strokes(ss), name: "w").frame(width: 100, height: 100).background(.white).environment(lib) }
+    let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene), w = UIWindow(windowScene: scene)
+    let host = UIHostingController(rootView: face([box]))
+    w.rootViewController = host
+    w.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    w.isHidden = false
+    defer { w.isHidden = true }
+    func middle() async throws -> [UInt8] { // the color there
+        try await Task.sleep(for: .milliseconds(300))
+        let img = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
+        var px = [UInt8](repeating: 0, count: 4)
+        let c = try #require(CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        c.draw(try #require(img.cgImage), in: CGRect(x: -50, y: -50, width: 100, height: 100))
+        return Array(px.prefix(3))
+    }
+    #expect(Ink.bounds([box]) == Ink.bounds([box, line]))
+    let empty = try await middle()
+    host.rootView = face([box, line])
+    let drawn = try await middle()
+    #expect(drawn != empty, "a stroke added: \(drawn)")
+    host.rootView = face([box])
+    #expect(try await middle() == empty, "and taken off")
+}
+
+/// A search that didn't read all the files is told, by the page after too, till one that did
+@MainActor @Test func partialSearchTold() async {
+    actor Pages: Transport {
+        var left = [#","next":"n""#, #","partial":true"#, ""]
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let more = r.url!.path == "/api/artifacts" ? left.removeFirst() : ""
+            return (Data(#"{"files_url":"https://files.example","artifacts":[]\#(more)}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: Pages()))
+    await lib.load(Filter(query: "words"))
+    #expect(!lib.partial && lib.next == "n")
+    await lib.loadMore()
+    #expect(lib.partial)
+    await lib.load(Filter(query: "word"))
+    #expect(!lib.partial)
+}
+
 /// White on the app's own colors, and the accent as words, can be read in both looks (4.5:1)
 @MainActor @Test func accentReads() throws {
     func light(_ c: UIColor) -> Double {
@@ -987,6 +1034,7 @@ private final class LateAnswer: Transport, @unchecked Sendable {
         let t = UITraitCollection(userInterfaceStyle: style)
         for under in [UIColor.systemBackground, .secondarySystemBackground, .secondarySystemGroupedBackground] {
             #expect(contrast(accent.resolvedColor(with: t), under.resolvedColor(with: t)) >= 4.5, "\(style.rawValue) \(under)")
+            #expect(contrast(UIColor(Color.saved).resolvedColor(with: t), under.resolvedColor(with: t)) >= 4.5, "green, \(style.rawValue)")
         }
         for fill in [Color.filled, .filledGreen] { #expect(contrast(.white, UIColor(fill).resolvedColor(with: t)) >= 4.5) }
     }
@@ -2929,9 +2977,9 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     let ss = try #require(Ink.parse(Data(inkOK.utf8)))
     #expect(ss.map(\.id) == ["a1", "b-2_", "c"] && ss[2].points == [-5, -5, 5, 5, 9, 1] && ss[1].tool == "marker" && ss[2].color == "#A0B1C2")
     #expect(Ink.bounds(ss) == CGRect(x: -21.25, y: -21.25, width: 139.25, height: 56.25), "as store.InkBounds")
-    let shape = InkShape() // drawn again at every step of a pinch: its paths made once, till the strokes change
+    let shape = InkShapes() // drawn again at every step of a pinch: its paths made once, till the strokes change
     for _ in 0..<50 { #expect(shape.of(ss).bounds == Ink.bounds(ss)) }
-    #expect(shape.made == 1 && shape.paths == ss.map(Ink.path))
+    #expect(shape.made == 1 && shape.of(ss).paths == ss.map(Ink.path))
     #expect(shape.of(Array(ss.dropLast())).paths.count == ss.count - 1 && shape.made == 2)
     #expect(Ink.bounds([]) == CGRect(x: 0, y: 0, width: 1, height: 1))
     #expect(Ink.parse(Ink.empty) == [] && Ink.parse(Data(#"{"ink":1}"#.utf8)) == [], "a new whiteboard")

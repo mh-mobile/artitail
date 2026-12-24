@@ -16,6 +16,7 @@ struct Entry: TimelineEntry {
     var items: [Recent] = []
     /// Why nothing is shown (no items), or that these are the last ones read (some)
     var note: String?
+    var locked = false // since the restart: asked again soon
 }
 
 struct Provider: TimelineProvider {
@@ -31,7 +32,10 @@ struct Provider: TimelineProvider {
     func getTimeline(in _: Context, completion: @escaping @Sendable (Timeline<Entry>) -> Void) {
         // ponytail: every 15 minutes (WidgetKit's budget allows about that); the app and the share sheet also ask
         // for a new one when something changes
-        Task { completion(Timeline(entries: [await Provider.load()], policy: .after(.now.addingTimeInterval(15 * 60)))) }
+        Task {
+            let e = await Provider.load()
+            completion(Timeline(entries: [e], policy: .after(.now.addingTimeInterval(e.locked ? 60 : 15 * 60))))
+        }
     }
 
     /// The last ones read, for when the tailnet can't be reached (Tailscale off): with the server they came from
@@ -40,7 +44,7 @@ struct Provider: TimelineProvider {
 
     static func load() async -> Entry {
         let address: URL?
-        do { address = try SharedAddress.read() } catch { return Entry(date: .now, note: String(localized: "iPhone のロックを解除すると表示されます")) } // what was read last stays
+        do { address = try SharedAddress.read() } catch { return Entry(date: .now, note: String(localized: "iPhone のロックを解除すると表示されます"), locked: true) } // what was read last stays
         guard let server = address else {
             try? FileManager.default.removeItem(at: cache) // the app left the server: its titles and pictures go too
             return Entry(date: .now, note: String(localized: "先に ArtiTail アプリでサーバーに接続してください"))

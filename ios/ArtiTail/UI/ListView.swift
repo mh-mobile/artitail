@@ -22,6 +22,7 @@ struct ListView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
 
+    private static let partly: LocalizedStringKey = "ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、残りも探せます。"
     private var filter: Filter { Filter(done: done, project: project, device: device, tags: tags.map(\.id), query: query) }
 
     var body: some View {
@@ -51,7 +52,7 @@ struct ListView: View {
                                         Button { mark(row, done: !on) } label: {
                                             Label(on ? "戻す" : "完了", systemImage: on ? "arrow.uturn.backward" : "checkmark")
                                         }
-                                        .tint(on ? .orange : .green)
+                                        .tint(on ? .filled : .filledGreen)
                                     }
                                 }
                                 // Held: the card it'd be among the unread, and what the swipes do
@@ -74,6 +75,8 @@ struct ListView: View {
             if library.next != nil { // the list's end in sight: the next page
                 ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
                     .task(id: library.next) { await library.loadMore() }
+            } else if library.partial, !rows.isEmpty {
+                Text(Self.partly).font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
@@ -166,7 +169,7 @@ struct ListView: View {
                         Label("完了（\(facets.done)）", systemImage: "checkmark.circle").font(.subheadline.weight(done ? .semibold : .regular))
                     }
                     .accessibilityHint(Text("完了にした成果物を表示"))
-                    if done { b.buttonStyle(.glassProminent) } else { b.buttonStyle(.glass) }
+                    if done { b.buttonStyle(.glassProminent).tint(.filled) } else { b.buttonStyle(.glass) }
                 }
                 pill(on: !project.isEmpty,
                      project.isEmpty ? String(localized: "プロジェクト") : project == Filter.noProject ? String(localized: "プロジェクトなし") : facets.spelled(project),
@@ -221,7 +224,7 @@ struct ListView: View {
             }
             .font(.subheadline.weight(on ? .semibold : .regular))
         }
-        if on { menu.buttonStyle(.glassProminent) } else { menu.buttonStyle(.glass) }
+        if on { menu.buttonStyle(.glassProminent).tint(.filled) } else { menu.buttonStyle(.glass) }
     }
 
     /// A project's mark as an image: a menu shows images, not views
@@ -289,7 +292,8 @@ struct ListView: View {
                 } else if filter.scoped.by != nil {
                     EmptyView() // the suggestions say what there is
                 } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    ContentUnavailableView.search(text: query)
+                    if library.partial { ContentUnavailableView("見つかりません", systemImage: "magnifyingglass", description: Text(Self.partly)) }
+                    else { ContentUnavailableView.search(text: query) }
                 } else if !project.isEmpty || !device.isEmpty || !tags.isEmpty {
                     ContentUnavailableView {
                         Label("この絞り込みの成果物はありません", systemImage: "line.3.horizontal.decrease.circle")

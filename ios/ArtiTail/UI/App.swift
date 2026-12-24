@@ -22,7 +22,7 @@ struct ArtiTailApp: App {
                     .environment(delegate)
                     .id(server.url) // another server: nothing of the last one's kept
             } else {
-                SetupView().environment(server).task { server.look(unlocked: UIApplication.shared.isProtectedDataAvailable) }
+                SetupView().environment(server)
             }
         }
     }
@@ -128,6 +128,7 @@ struct RootView: View {
 /// The first launch: which ArtiTail (the address Safari opens it at).
 struct SetupView: View {
     @Environment(Server.self) private var server
+    @Environment(\.scenePhase) private var scenePhase
     @State private var text = ""
     @State private var error: String?
     @State private var trying = false
@@ -184,6 +185,7 @@ struct SetupView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .task(id: scenePhase) { if scenePhase == .active { server.look(unlocked: UIApplication.shared.isProtectedDataAvailable) } }
     }
 
     private func go() {

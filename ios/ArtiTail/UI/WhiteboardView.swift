@@ -85,21 +85,26 @@ func inkPage(_ base: URL, _ hash: String?) -> URL {
     return c.url ?? base
 }
 
-/// Strokes with what drawing them takes, made once: a pinch draws them again at every step
-@MainActor final class InkShape {
-    private(set) var strokes: [InkStroke] = []
-    private(set) var paths: [CGPath?] = []
-    private(set) var bounds = Ink.bounds([])
+/// Strokes with what drawing them takes. A value, each edit another: a Canvas is drawn again only when what it holds changed
+struct InkShape {
+    fileprivate(set) var strokes: [InkStroke]
+    let paths: [CGPath?], bounds: CGRect
+}
+
+/// The last one, made once: a pinch draws it again at every step
+@MainActor final class InkShapes {
+    private var last: InkShape?
     private(set) var made = 0
 
     func of(_ s: [InkStroke]) -> InkShape {
-        if made == 0 || s != strokes { (strokes, paths, bounds) = (s, s.map(Ink.path), Ink.bounds(s)); made += 1 } // the same array: told at once
-        return self
+        if last?.strokes == s { last?.strokes = s } // (read again, the same: this array from now on, told at once)
+        else { last = InkShape(strokes: s, paths: s.map(Ink.path), bounds: Ink.bounds(s)); made += 1 }
+        return last!
     }
 }
 
 /// Strokes drawn (as the page's inkPath): ink in the text's color, a marker see-through; t maps their plane onto the view
-@MainActor func drawInk(_ ctx: GraphicsContext, _ ink: InkShape, _ t: CGAffineTransform) {
+func drawInk(_ ctx: GraphicsContext, _ ink: InkShape, _ t: CGAffineTransform) {
     var ctx = ctx
     ctx.concatenate(t)
     for (s, path) in zip(ink.strokes, ink.paths) {
@@ -119,7 +124,7 @@ struct InkFace: View {
     let source: Source
     let name: String
     @Environment(Library.self) private var library
-    @State private var shape = InkShape()
+    @State private var shapes = InkShapes()
     @State private var read: [InkStroke]?? // .some(nil): couldn't be read
 
     var body: some View {
@@ -127,7 +132,7 @@ struct InkFace: View {
         Group {
             switch shown {
             case .some(.some(let s)):
-                let ink = shape.of(s), b = ink.bounds
+                let ink = shapes.of(s), b = ink.bounds
                 Canvas { ctx, size in
                     drawInk(ctx, ink, CGAffineTransform(scaleX: size.width / b.width, y: size.height / b.height).translatedBy(x: -b.minX, y: -b.minY))
                 }

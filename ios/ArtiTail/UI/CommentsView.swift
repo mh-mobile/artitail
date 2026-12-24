@@ -181,7 +181,7 @@ struct CommentsView: View {
             Button { toggle(c) } label: {
                 c.isOpen ? Label("対応済みにする", systemImage: "checkmark") : Label("未対応に戻す", systemImage: "arrow.uturn.backward")
             }
-            .tint(c.isOpen ? .green : .orange)
+            .tint(c.isOpen ? .filledGreen : .filled)
         }
     }
 

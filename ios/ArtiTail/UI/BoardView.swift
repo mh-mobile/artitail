@@ -838,7 +838,7 @@ struct BoardView: View {
                     let newest = max(library.details[id]?.version ?? 0, latest) // a page over it, too
                     let newer = newest > (d.top ?? d.base) // restored over a page: that one was there
                     Text(newer ? "新しい版 v\(newest) が出ています" : "v\(d.base) から")
-                        .font(.caption).foregroundStyle(newer ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        .font(.caption).foregroundStyle(newer ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
                     if let failed, stored?.base != ver.version { // the latest under the draft: what is compared with, and commented on
                         Text("v\(ver.version) を読み込めていません：\(failed)").font(.caption).foregroundStyle(.secondary).task(id: failures) { await later() }
                     }
@@ -857,7 +857,7 @@ struct BoardView: View {
                         Button("下書きを捨てる", role: .destructive, action: discard)
                     }
                 Button { save() } label: { if busy { ProgressView() } else { Text("保存") } }
-                    .buttonStyle(.glassProminent).disabled(busy)
+                    .buttonStyle(.glassProminent).tint(.filled).disabled(busy)
             }
             .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
             .glassEffect(.regular, in: .capsule)
@@ -867,7 +867,7 @@ struct BoardView: View {
                 .buttonStyle(.glass).padding(.top, 8)
         } else if let v = saved {
             HStack(spacing: 12) {
-                Label("v\(v) を保存しました", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.green)
+                Label("v\(v) を保存しました", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Color.saved)
                 Button("コメントで伝える") { comments = true }.buttonStyle(.glass)
                 Button { saved = nil } label: { Label("閉じる", systemImage: "xmark") }.labelStyle(.iconOnly)
             }
@@ -1005,7 +1005,7 @@ struct BoardView: View {
                     .labelStyle(.titleAndIcon).padding(.horizontal, 8) // a squiggle alone wasn't found
                 if !b.nodes.isEmpty { Button { lassoing = true } label: { Label("囲む", systemImage: "rectangle.dashed") } }
                 if !b.nodes.isEmpty, finding == nil { Button { finding = "" } label: { Label("ボード内を検索", systemImage: "magnifyingglass") } }
-                Button { add() } label: { Label("メモを追加", systemImage: "plus") }.buttonStyle(.glassProminent)
+                Button { add() } label: { Label("メモを追加", systemImage: "plus") }.buttonStyle(.glassProminent).tint(.filled)
                     .labelStyle(.iconOnly) // its own shape is large enough
             }
         }
@@ -1330,7 +1330,7 @@ private struct BoardConflictSheet: View {
                     Text("自動では統合しません。同じ項目の両方での変更は、矛盾するとは限りません。上書きすると下書きのボード全体を保存します。")
                 }
                 if !library.isCurrent(request) {
-                    Text(BoardReviewError.stale.localizedDescription).foregroundStyle(.orange)
+                    Text(BoardReviewError.stale.localizedDescription).foregroundStyle(Color.accentColor)
                 } else if let review {
                     if let latest = review.latest, let draft = review.draft {
                         let board = review.board ?? review.latestVersion
@@ -1409,7 +1409,7 @@ private struct BoardConflictSheet: View {
                         Text(item.fields.map(\.category).reduce(into: [String]()) { result, category in
                             if !result.contains(category.label) { result.append(category.label) }
                         }.joined(separator: " / ")).font(.caption).foregroundStyle(.secondary)
-                        if shared.contains(item.id) { Text("両方で変更").font(.caption.bold()).foregroundStyle(.orange) }
+                        if shared.contains(item.id) { Text("両方で変更").font(.caption.bold()).foregroundStyle(Color.accentColor) }
                     }
                 }
             }
