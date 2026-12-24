@@ -275,6 +275,18 @@ func TestAskOpenScriptAtTheCut(t *testing.T) {
 	}
 }
 
+// Letters whose small one is longer or shorter don't move the cut.
+func TestAskOpenTail(t *testing.T) {
+	for _, l := range []string{"\u023a", "\u212a", "\u0130", "\xff", "あ"} {
+		text := strings.Repeat(l, 100) + "<p>text</p>"
+		for in, want := range map[string]string{text + "<SCRIPT>var x": text, text + "<style>a{": text, text + "<script>x</Script>": text + "<script>x</Script>"} {
+			if got := openTail(in); got != want {
+				t.Errorf("%+q: %+q", in[len(text):], got)
+			}
+		}
+	}
+}
+
 // Asked at a moment of a video: that frame goes as an image, its subtitles come first, and the note says which
 // moment (nothing the publisher wrote goes outside the markers: askInputOf checks).
 func TestAskVideoMoment(t *testing.T) {

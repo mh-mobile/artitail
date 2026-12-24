@@ -197,7 +197,7 @@ func (a *App) shareRoutes(mux *http.ServeMux) {
 			http.Error(w, words{"設定を保存できませんでした。いまは止めましたが、再起動するとまたオンになります", "Couldn't save the setting. Share links are off now, but come back on at the next restart"}.in(r), http.StatusInternalServerError)
 			return
 		} else if err != nil {
-			serverErr(w, r, "share", err)
+			a.httpErr(w, r, err)
 			return
 		}
 		audit(a.whoami(r), "turned sharing %s", map[bool]string{true: "on", false: "off"}[in.On])

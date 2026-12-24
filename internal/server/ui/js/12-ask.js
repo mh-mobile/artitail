@@ -61,11 +61,14 @@ function drafted(id, q) {
   try { return localStorage.getItem("artitail.text." + id + q) || ""; } catch { return ""; }
 }
 for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("input", () => { draft(idOf(aiFor), q, $(q).value); if (q === "#cm-q") cmAbout(); aiLong(); });
-// More written than the server takes: said, and not sent. Not cut as it is pasted (maxlength does, without a word)
+// More written than the server takes: said, and not sent (true). Not cut as it is pasted (maxlength does, without a word).
+// Said too: what is written isn't kept by this browser
 function aiLong() {
-  const q = $($("#ai").dataset.mode === "cm" ? "#cm-q" : "#ai-q"), max = +q.dataset.max, n = [...q.value.trim()].length;
-  $("#ai-long").hidden = !(n > max);
-  $("#ai-long").textContent = n > max ? t("{0} 文字までです（いま {1} 文字）。短くしてください", max, n) : "";
+  const name = $("#ai").dataset.mode === "cm" ? "#cm-q" : "#ai-q", q = $(name), max = +q.dataset.max, n = [...q.value.trim()].length;
+  const say = n > max ? t("{0} 文字までです（いま {1} 文字）。短くしてください", max, n)
+    : n && drafts.get(idOf(aiFor) + name) ? t("このブラウザの空きが足りず、書きかけを残せません。送る前にページを閉じると消えます") : "";
+  $("#ai-long").hidden = !say;
+  $("#ai-long").textContent = say;
   return n > max;
 }
 function aiReset(key) {
@@ -136,7 +139,10 @@ async function aiAsk() {
   const [id, v] = key.split("/");
   const ans = el("p", { className: "a" }); // added to as it comes, not set again: #ai-log is read aloud, from the start each time otherwise
   $("#ai-log").append(el("p", { className: "q" }, ...(at === null ? [] : [el("span", { className: "at", textContent: mmss(at) })]), q), ans);
-  $("#ai-q").value = ""; draft(idOf(key), "#ai-q", "");
+  // Kept in this browser till a word of the answer comes: the page gone, or on another artifact, before that, it is
+  // there again; written over by the next question meanwhile
+  draft(idOf(key), "#ai-q", q);
+  $("#ai-q").value = ""; aiLong();
   const log = $("#ai-log"), down = () => { log.scrollTop = log.scrollHeight; };
   down();
   // The server takes 10 earlier turns, 40 KB (and a 64 KB body): keep under both, counting them as sent
@@ -160,6 +166,7 @@ async function aiAsk() {
         for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) {
           let ev;
           try { ev = JSON.parse(buf.slice(0, i)); } catch { err = t("答えを読めませんでした"); ctl.abort(); break read; } // not the server's line
+          if (ev.t && !text && drafted(id, "#ai-q") === q) draft(id, "#ai-q", "");
           if (ev.t) { const at = log.scrollTop + log.clientHeight > log.scrollHeight - 40; text += ev.t; ans.append(ev.t); if (at) down(); }
           if (ev.error) err = ev.error;
           if (ev.done) finished = true;
@@ -175,7 +182,10 @@ async function aiAsk() {
     aiCtl = null;
     $("#ai-go").textContent = t("送る");
     $("#ai-st").textContent = $("#ai").classList.contains("min") ? t(err ? "答えられませんでした" : "答えました") : "";
-    if (err && !text && !$("#ai-q").value) { $("#ai-q").value = q; draft(idOf(key), "#ai-q", q); } // nothing came: no retyping
+  }
+  if (err && !text) { // nothing came: no retyping, here or when its artifact is opened again
+    if (!drafted(id, "#ai-q")) draft(id, "#ai-q", q);
+    if (idOf(aiFor) === id && !$("#ai-q").value) { $("#ai-q").value = drafted(id, "#ai-q"); aiLong(); }
   }
   if (err) ans.append(el("span", { className: "err", textContent: err }));
   else if (aiFor === key) aiHist.push({ q: at === null ? q : t("（{0} の場面）", mmss(at)) + q, a: text });

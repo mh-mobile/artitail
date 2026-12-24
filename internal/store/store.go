@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -489,23 +490,27 @@ func NewStore(dir string) (*Store, error) {
 		return nil, err
 	}
 	ents, _ := os.ReadDir(tmp)
+	cut := map[string]bool{} // the publishes a crash cut off (placing)
 	for _, e := range ents {
+		cut[e.Name()] = true
 		os.RemoveAll(filepath.Join(tmp, e.Name()))
 	}
 	s := &Store{dir: dir, reqs: map[string]reqDone{}}
-	s.sweep()
+	s.sweep(cut)
 	return s, nil
 }
 
 // sweep removes the version folders and thumbnails of versions no meta lists: a publish that crashed before its
 // meta was written, or a deleted version whose files couldn't be removed. Numbers are never reused, so none of
-// them can become listed. An artifact whose meta can't be read, or is another's (a copy of its folder), is left
-// alone, and so is any name the store doesn't make (v2.bak).
+// them can become listed. A version newer than any the meta knows is kept, set aside (asideNewer). An artifact whose
+// meta can't be read, or is another's (a copy of its folder), is left alone, and so is any name the store doesn't
+// make (v2.bak).
 // An artifact's folder without meta is removed if empty (a first publish that crashed used to leave one);
 // one that holds anything is left for a person to look at, and said so.
 // It reads the publishes' request ids (remember): the trash's first (a retry of one is told it's gone), then the
 // list's, which win.
-func (s *Store) sweep() {
+// cut: the names that were in .tmp, a publish cut off among them (placing).
+func (s *Store) sweep(cut map[string]bool) {
 	trash, _ := os.ReadDir(filepath.Join(s.dir, ".trash"))
 	for _, e := range trash {
 		if id, _, ok := trashKey(e.Name()); ok {
@@ -523,12 +528,28 @@ func (s *Store) sweep() {
 			}
 			continue
 		}
-		if err != nil || m.ID != e.Name() {
+		if err != nil {
 			continue
 		}
 		s.remember(m)
 		files, _ := os.ReadDir(filepath.Join(s.dir, m.ID))
 		for _, f := range files {
+			if n, _ := versionOf(f.Name()); n > max(m.Version, m.LastVersion) && cut[placing(m.ID, n)] {
+				log.Printf("start: removing %s/%q (its publish was cut off)", m.ID, f.Name())
+				os.RemoveAll(filepath.Join(s.dir, m.ID, f.Name()))
+			}
+		}
+		if n := m.LastVersion; s.asideNewer(m) != nil {
+			continue
+		} else if m.LastVersion != n {
+			if err := s.writeMeta(m.ID, m); err != nil {
+				log.Printf("start: %s: %v", m.ID, err)
+			}
+		}
+		files, _ = os.ReadDir(filepath.Join(s.dir, m.ID))
+		aside := false
+		for _, f := range files {
+			aside = aside || strings.Contains(f.Name(), asideExt)
 			if n, old := versionOf(f.Name()); n > 0 {
 				if _, listed := m.At(n); old || !listed {
 					log.Printf("start: removing %s/%q (no such version, or an old thumbnail)", m.ID, f.Name())
@@ -536,8 +557,51 @@ func (s *Store) sweep() {
 				}
 			}
 		}
-		s.sweepComments(m)
+		if !aside { // the comments of an older meta.json: their pictures may be of newer ones
+			s.sweepComments(m)
+		}
 	}
+}
+
+// asideExt ends the name of a version's folder set aside (v2.unlisted, v2.unlisted-2): never read, never removed here.
+const asideExt = ".unlisted"
+
+// placing names the file in .tmp that says a publish is between putting version n's folder in place and writing the meta
+// that lists it: there at a start, the folder is of a publish cut off, not one an older meta.json doesn't know.
+func placing(id string, n int) string { return fmt.Sprintf("placing-%s-v%d", id, n) }
+
+// asideNewer renames the folders of versions newer than any number m's artifact used, by its meta.json: an older copy
+// of it was put back by hand (from Time Machine, say). They are kept, for a person; their numbers are taken for used (m.LastVersion, for the caller to write). Before
+// the meta says so: a crash between leaves them newer still, not unlisted and old (sweep removes those). Under s.mu.
+func (s *Store) asideNewer(m *Meta) error {
+	dir := filepath.Join(s.dir, m.ID)
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	top := max(m.Version, m.LastVersion)
+	for _, e := range ents {
+		n, _ := versionOf(e.Name())
+		if n <= top || e.Name() != fmt.Sprintf("v%d", n) {
+			continue
+		}
+		to := e.Name() + asideExt
+		for i := 2; ; i++ {
+			if _, err := os.Lstat(filepath.Join(dir, to)); errors.Is(err, fs.ErrNotExist) {
+				break
+			} else if err != nil {
+				return err
+			}
+			to = fmt.Sprintf("%s%s-%d", e.Name(), asideExt, i)
+		}
+		if err := os.Rename(filepath.Join(dir, e.Name()), filepath.Join(dir, to)); err != nil {
+			log.Printf("%s/%s, which its meta.json doesn't know, couldn't be set aside: %q", m.ID, e.Name(), err)
+			return err
+		}
+		log.Printf("%s/%s isn't in its meta.json (an older copy of it put back?): kept as %s, not listed. Publish its files again to have them back, or remove that folder", m.ID, e.Name(), to)
+		m.LastVersion = max(m.LastVersion, n)
+	}
+	return nil
 }
 
 // versionOf is the version a name in an artifact's folder belongs to, exactly as the store writes it: v<N> (its
@@ -562,6 +626,9 @@ func validID(id string) bool {
 
 // cleanPath validates an artifact-relative file path (slash separated).
 func cleanPath(p string) (string, error) {
+	if !utf8.ValidString(p) { // meta.json (JSON) would hold another name than the disk: the file couldn't be opened
+		return "", Words{"ファイル名が UTF-8 ではありません：" + strconv.QuoteToASCII(p), "file name is not UTF-8: " + strconv.QuoteToASCII(p)}
+	}
 	p = path.Clean(strings.TrimPrefix(strings.ReplaceAll(p, "\\", "/"), "./"))
 	if p == "." || !filepath.IsLocal(filepath.FromSlash(p)) {
 		return "", fmt.Errorf("invalid file path %q", p)
@@ -806,9 +873,6 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		if m, err = s.get(id); err != nil {
 			return nil, err
 		}
-		if m.ID != id { // a folder copied by hand: its meta names the original, whose files the new version would replace
-			return nil, fmt.Errorf("the folder of %s holds the meta.json of %s (a copy?): move it out of the data folder", id, m.ID)
-		}
 		if !BotMay(m, in.Creator, in.Bot) { // here, under the lock: a multipart id arrives with the files
 			return nil, ErrNotYours
 		}
@@ -871,6 +935,11 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if m.Title == "" { // what opens: image.jpg of image.jpg and image-2.jpg, not the first by name
 		m.Title = m.Entry
 	}
+	if id != "" { // an older meta.json put back since the start
+		if err := s.asideNewer(m); err != nil {
+			return nil, err
+		}
+	}
 	m.Version = max(m.Version, m.LastVersion) + 1
 	m.Made = m.Version
 	m.Files = files
@@ -905,19 +974,20 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		return m, nil
 	}
 	vdir := filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", m.Version))
-	// A crash between this rename and the meta write leaves an orphan v<N> that meta doesn't know; clear it.
-	if err := os.RemoveAll(vdir); err != nil {
+	mark := filepath.Join(s.dir, ".tmp", placing(m.ID, m.Version))
+	if err := os.WriteFile(mark, nil, 0o600); err != nil {
 		return nil, err
 	}
-	if err := os.Rename(tmp, vdir); err != nil {
-		return nil, err
+	if err = os.Rename(tmp, vdir); err == nil {
+		if err = syncDir(filepath.Dir(vdir)); err == nil {
+			err = s.writeMeta(m.ID, m)
+		}
+		if err != nil && os.RemoveAll(vdir) != nil { // not published: nothing lists it
+			return nil, err // mark stays, for the next start to remove the folder
+		}
 	}
-	err = syncDir(filepath.Dir(vdir))
-	if err == nil {
-		err = s.writeMeta(m.ID, m)
-	}
+	os.Remove(mark)
 	if err != nil {
-		os.RemoveAll(vdir) // not published: nothing lists it
 		return nil, err
 	}
 	s.done(in, m)
@@ -1128,6 +1198,11 @@ func WriteJSONSynced(name string, v any) error {
 // WriteFileSynced puts b in name (0600) through a synced temporary file and a rename, then syncs the folder
 // (ErrUnsynced when that fails): never a truncated file after a power loss.
 func WriteFileSynced(name string, b []byte) error {
+	return writeFileSynced(name, b, func() error { return nil })
+}
+
+// before: done once b is on the disk, just before it takes name's place; its error stops that.
+func writeFileSynced(name string, b []byte, before func() error) error {
 	tmp := name + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -1142,6 +1217,10 @@ func WriteFileSynced(name string, b []byte) error {
 		return err
 	}
 	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := before(); err != nil {
+		os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, name); err != nil {
@@ -1201,7 +1280,11 @@ func (s *Store) get(id string) (*Meta, error) {
 	if !validID(id) {
 		return nil, ErrNotFound
 	}
-	return readMeta(filepath.Join(s.dir, id))
+	m, err := readMeta(filepath.Join(s.dir, id))
+	if err == nil && m.ID != id { // a folder copied by hand: the original's files would be read, or written, for its
+		return nil, fmt.Errorf("its meta.json is for %q (a copied folder?): move the folder %s out of the data folder", m.ID, id)
+	}
+	return m, err
 }
 
 // readMeta reads the meta of the artifact whose folder is dir.
@@ -1277,9 +1360,6 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 	if len(m.Versions) == 1 {
 		return nil, ErrOnlyVersion
 	}
-	if err := s.forget(id, v); err != nil {
-		return nil, err
-	}
 	m.LastVersion = max(m.LastVersion, m.Version)
 	m.Versions = slices.Delete(m.Versions, i, i+1)
 	reconcileDone(m)
@@ -1290,8 +1370,13 @@ func (s *Store) DeleteVersion(id string, v int) (*Meta, error) {
 	}
 	// Meta first: this write is the delete. Its files go after; what can't is unlisted (never served) and
 	// cleared at the next start (sweep), so the delete succeeded either way. They stay while the write may not
-	// survive a power loss, which would bring the version back without them.
-	if err := writeMetaSynced(filepath.Join(s.dir, id, "meta.json"), m); errors.Is(err, ErrUnsynced) {
+	// survive a power loss, which would bring the version back without them. Its links go once the meta is written
+	// beside the old one, before it takes its place: a disk that can't be written leaves both.
+	b, err := json.MarshalIndent(fileOf(m), "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	if err := writeFileSynced(filepath.Join(s.dir, id, "meta.json"), b, func() error { return s.forget(id, v) }); errors.Is(err, ErrUnsynced) {
 		return m, nil
 	} else if err != nil {
 		return nil, err
@@ -1421,6 +1506,11 @@ func (s *Store) Open(id string, version int, name string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.OpenOf(m, version, name)
+}
+
+// OpenOf is Open for a meta read already: many files of one artifact, without its meta.json read for each.
+func (s *Store) OpenOf(m *Meta, version int, name string) (*os.File, error) {
 	if version <= 0 {
 		version = m.Version
 	}
@@ -1428,7 +1518,7 @@ func (s *Store) Open(id string, version int, name string) (*os.File, error) {
 	if _, ok := m.At(version); err != nil || !ok {
 		return nil, ErrNotFound
 	}
-	f, err := os.Open(filepath.Join(s.dir, id, fmt.Sprintf("v%d", version), filepath.FromSlash(p)))
+	f, err := os.Open(filepath.Join(s.dir, m.ID, fmt.Sprintf("v%d", version), filepath.FromSlash(p)))
 	if err != nil {
 		return nil, ErrNotFound
 	}

@@ -223,9 +223,14 @@ func timecode(sec float64) string {
 
 // openTail cuts off a script or style that the read limit left open.
 func openTail(s string) string {
-	l := strings.ToLower(s)
+	l := []byte(s) // ASCII's case only: ToLower makes some letters longer or shorter, and l's places are s's
+	for i, c := range l {
+		if 'A' <= c && c <= 'Z' {
+			l[i] = c + 'a' - 'A'
+		}
+	}
 	for _, t := range []string{"script", "style"} {
-		if i := strings.LastIndex(l, "<"+t); i >= 0 && !strings.Contains(l[i:], "</"+t) {
+		if i := bytes.LastIndex(l, []byte("<"+t)); i >= 0 && !bytes.Contains(l[i:], []byte("</"+t)) {
 			s, l = s[:i], l[:i]
 		}
 	}

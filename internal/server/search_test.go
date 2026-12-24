@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +84,20 @@ func TestTextSearchAsRead(t *testing.T) {
 	publish(t, app, "", map[string]string{"big.txt": strings.Repeat("y", searchFileMax) + " medlar"})
 	if hits, partial, _ := a.textHits(t.Context(), mustList(t, a), "medlar"); len(hits) != 0 || !partial {
 		t.Errorf("cut: %+v partial %v", hits, partial)
+	}
+}
+
+// An artifact's meta.json isn't read again for each of its files (thousands of them, by thousands of files listed, took
+// all of searchTime, and older artifacts weren't found).
+func TestSearchReadsMetaOnce(t *testing.T) {
+	a, app, _ := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"a.md": "x", "b.md": "medlar"})
+	list := mustList(t, a)
+	if err := os.Remove(filepath.Join(a.Store.Dir(), m.ID, "meta.json")); err != nil {
+		t.Fatal(err)
+	}
+	if hits, _, err := a.textHits(t.Context(), list, "medlar"); err != nil || hits[m.ID].File != "b.md" {
+		t.Errorf("%+v %v", hits, err)
 	}
 }
 

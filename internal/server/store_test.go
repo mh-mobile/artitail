@@ -346,6 +346,7 @@ func TestUnlistedVersionsCleared(t *testing.T) {
 		os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755)
 		os.WriteFile(filepath.Join(dir, f), nil, 0o644)
 	}
+	os.WriteFile(filepath.Join(a.Store.Dir(), ".tmp", "placing-"+m.ID+"-v7"), nil, 0o600) // v7: a publish cut off
 	// A copy of the folder from before v2, under another id: its meta is the original's, without v2
 	old, _ := json.Marshal(&store.Meta{ID: m.ID, Title: "t", Entry: "a.html", Version: 1, Files: []string{"a.html"}, Versions: []store.VersionInfo{{Version: 1, Entry: "a.html", Files: []string{"a.html"}}}})
 	os.MkdirAll(filepath.Join(a.Store.Dir(), badID, "v1"), 0o755)

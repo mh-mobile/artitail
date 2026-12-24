@@ -26,8 +26,8 @@ class Element {
 }
 const body = new Element(), keys = {}, saved = new Map();
 let failSet = false, failRemove = false;
-const ctx = vm.createContext({console, structuredClone, atob, btoa, TextEncoder, TextDecoder, Set, Map, WeakMap, URL, Uint8Array,
-  FormData, Blob, AbortController, crypto: require('crypto').webcrypto, document: {createElementNS: (_,tag) => new Element(tag), body, activeElement: body},
+const ctx = vm.createContext({console, clearTimeout, structuredClone, atob, btoa, TextEncoder, TextDecoder, Set, Map, WeakMap, URL, Uint8Array,
+  FormData, Blob, AbortController, crypto: require('crypto').webcrypto, document: {createElementNS: (_,tag) => new Element(tag), body, activeElement: body, addEventListener() {}, removeEventListener() {}},
   $: s => s === '#body' ? body : null, el: (...args) => new Element(...args), icon: () => new Element(), t: (s,...args) => s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),
   addEventListener: (k,f) => { const g = keys[k]; keys[k] = k === 'beforeunload' && g ? e => { g(e); f(e); } : f; }, // the board's and the whiteboard's both asked
   removeEventListener: (k,f) => { if (keys[k] === f) delete keys[k]; },

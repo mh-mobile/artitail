@@ -28,6 +28,23 @@ struct ArtiTailApp: App {
     }
 }
 
+/// What is drawn or written isn't kept on this phone: over the page, and in the sheet where it is written
+struct DraftWarning: View {
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("この端末に下書きの変更を保存できていません", systemImage: "exclamationmark.triangle")
+                .font(.subheadline.bold())
+            Text("アプリを閉じると、編集内容が失われたり、古い下書きが戻る場合があります。")
+                .font(.caption)
+            Button("端末保存を再試行") { library.keepDrafts(); library.keepUnsent() }.buttonStyle(.bordered)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12).background(.regularMaterial)
+    }
+}
+
 /// The list and the artifact picked: side by side on an unfolded phone, one at a time folded.
 struct RootView: View {
     @Environment(Library.self) private var library
@@ -41,17 +58,7 @@ struct RootView: View {
     @Namespace private var zoom // a row's picture opens into its page
 
     @ViewBuilder private var draftWarning: some View {
-        if library.draftsSaveFailed {
-            VStack(alignment: .leading, spacing: 6) {
-                Label("この端末に下書きの変更を保存できていません", systemImage: "exclamationmark.triangle")
-                    .font(.subheadline.bold())
-                Text("アプリを閉じると、編集内容が失われたり、古い下書きが戻る場合があります。")
-                    .font(.caption)
-                Button("端末保存を再試行") { library.keepDrafts() }.buttonStyle(.bordered)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12).background(.regularMaterial)
-        }
+        if library.draftsSaveFailed || library.unsentSaveFailed { DraftWarning() }
     }
 
     var body: some View {

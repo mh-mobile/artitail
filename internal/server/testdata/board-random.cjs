@@ -129,7 +129,7 @@ async function runOnce(seed) {
     const view = new Element(), body = new Element(), on = {}, p = {dead: false, on, body};
     const ctx = vm.createContext({console, structuredClone, atob, btoa, TextEncoder, TextDecoder, Set, Map, WeakMap, URL, Uint8Array, FormData, Blob, AbortController, setTimeout, clearTimeout, harness,
       crypto: {getRandomValues: a => { for (let i = 0; i < a.length; i++) a[i] = idRnd() * 256; return a; }},
-      document: {createElementNS: (_, tag) => new Element(tag), body, activeElement: body},
+      document: {createElementNS: (_, tag) => new Element(tag), body, activeElement: body, addEventListener() {}, removeEventListener() {}},
       $: s => s === '#body' ? view : s === '#ai' ? {open: false, dataset: {}} : null, el: (...a) => new Element(...a), icon: () => new Element(),
       t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), addEventListener: (k, f) => { (on[k] ||= []).push(f); }, removeEventListener: (k, f) => { on[k] = (on[k] || []).filter(g => g !== f); },
       localStorage: store(p), fileURL: (id, v, f) => `/f/${v}/${f}`, cmOnShow() {}, cur: null, shown: 'test/board', parked: null, aiSt: {owner: true},

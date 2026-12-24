@@ -161,7 +161,7 @@ func (a *App) askRoutes(mux *http.ServeMux) {
 			return
 		}
 		if err := a.Settings.Update(func(s *store.Settings) { s.Ask = in.On }); err != nil {
-			serverErr(w, r, "ask", err)
+			a.httpErr(w, r, err)
 			return
 		}
 		writeJSON(w, map[string]any{"on": in.On, "available": a.Ask.bin != "", "owner": true, "claude": homeless(a.Ask.bin)})

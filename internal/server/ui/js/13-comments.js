@@ -272,6 +272,7 @@ async function cmAdd() {
       cmPicsShow();
       if (idOf(aiFor) === id && $("#cm-q").value.trim() === text) $("#cm-q").value = "";
       if (drafted(id, "#cm-q").trim() === text) for (const q of ["#cm-q", "#cm-on"]) draft(id, q, ""); // sent: not kept; written on meanwhile: kept
+      aiLong();
       cmOnShow();
     }
   } finally { $("#cm-go").disabled = false; }

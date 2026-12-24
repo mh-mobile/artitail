@@ -189,15 +189,20 @@ const bdEditable = () => bdOnLatest() && !bd.busy && !bdStale.has(bd.art);
 // again. undone: the draft undone back to the version, that a redo brings back on the version it was made from (not a
 // newer one come meanwhile, which its save would overwrite unasked)
 function bdKeep(b, before, added) {
-  const from = bd.draft || bd.undone, base = from?.base ?? bd.dataV, was = from ? from.was : before, c = canon(b), rec = bdRec(bd.art);
-  // the pictures it shows, and those a save not answered yet sends again (as it was)
-  const pool = Object.assign(bd.pics ||= {}, bd.draft?.files, added), files = { ...rec && bdShown(JSON.parse(rec.text), pool), ...bdShown(b, pool) };
-  // a save not answered (ponytail: sent, v0.106's): it may be saved, and then this takes it back
-  bd.draft = !bdUnderPage() && !rec && !from?.sent && (c === was || c === canon(bd.read)) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...from?.top ? { top: from.top } : {}, ...from?.restored ? { restored: from.restored } : {}, ...from?.sent ? { sent: from.sent, over: from.over } : {}, ...Object.keys(files).length ? { files } : {} };
+  const from = bd.draft || bd.undone;
+  bd.draft = bdDraftOf(from, b, before, added);
   bd.undone = bd.draft ? null : from;
   bd.saved = 0;
   if (!bd.draft) bd.past = [];
   bdStore(bd.art, bd.draft);
+}
+// The draft (or none) that board b makes of the one there was (from), if any
+function bdDraftOf(from, b, before, added) {
+  const base = from?.base ?? bd.dataV, was = from ? from.was : before, c = canon(b), rec = bdRec(bd.art);
+  // the pictures it shows, and those a save not answered yet sends again (as it was)
+  const pool = Object.assign(bd.pics ||= {}, bd.draft?.files, added), files = { ...rec && bdShown(JSON.parse(rec.text), pool), ...bdShown(b, pool) };
+  // a save not answered (ponytail: sent, v0.106's): it may be saved, and then this takes it back
+  return !bdUnderPage() && !rec && !from?.sent && (c === was || c === canon(bd.read)) ? null : { base, name: from?.name ?? bd.name, board: b, was, ...from?.top ? { top: from.top } : {}, ...from?.restored ? { restored: from.restored } : {}, ...from?.sent ? { sent: from.sent, over: from.over } : {}, ...Object.keys(files).length ? { files } : {} };
 }
 // One change, as one undo step (anyway: a note written, kept on the board it was begun on though another version
 // was asked for meanwhile, in the address)
@@ -804,10 +809,26 @@ function bdWrite(nid, added, lid) {
   bdPlace(ta, box);
   bd.plane.append(ta);
   ta.focus();
+  // What is written so far, in the draft this browser keeps (not on the board, where it goes as one change at the end):
+  // iOS drops a page in the background without a word to it
+  let timer = 0, noted = false;
+  const note = () => {
+    clearTimeout(timer);
+    if (bd?.writing !== end) return;
+    const b = structuredClone(bd.data);
+    set(b, ta.value);
+    noted = true;
+    bdStore(bd.art, ta.value === was ? bd.draft : bdDraftOf(bd.draft, b, canon(bd.data)));
+    if (bdUnstored.has(bd.art)) bdBars(); // says so
+  };
+  const hide = () => { if (document.visibilityState === "hidden") note(); };
+  document.addEventListener("visibilitychange", hide);
   // Kept on what is drawn, though another version was asked for meanwhile
   const end = keep => {
     if (bd.writing !== end) return;
     bd.writing = null;
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", hide);
     ta.remove();
     if (added && !ta.value.trim()) { // nothing written in it: not left empty
       const top = bd.past.at(-1);
@@ -815,6 +836,7 @@ function bdWrite(nid, added, lid) {
       else bdEdit(b => { b.nodes = (b.nodes || []).filter(x => x?.id !== nid); }, true);
       bd.sel = null;
     } else if (keep && ta.value !== was) bdEdit(b => set(b, ta.value), true);
+    if (noted) bdStore(bd.art, bd.draft); // put back (Esc, or as it was): what was noted goes too
     bd.later = false;
     bdShow();
     bd.box.focus({ preventScroll: true });
@@ -829,6 +851,7 @@ function bdWrite(nid, added, lid) {
     else if (e.key === "s" && mod) { e.preventDefault(); end(true); bdSave(); }
     else if (e.key === "Tab" && !e.shiftKey && !mod && lid === undefined && bd.at.get(nid)?.type === "text") { e.preventDefault(); end(true); if (bd.at.has(nid)) bdNext(nid); } // left empty: taken back, none after it
   });
+  ta.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(note, 1000); });
   ta.addEventListener("blur", () => end(true));
 }
 

@@ -43,6 +43,10 @@ import UserNotifications
     @ObservationIgnored private(set) var unheard: [String: SentBoard] = [:]
     /// The in-memory edits/removals have not reached the phone. Cleared only by a successful write or removal.
     private(set) var draftsSaveFailed = false
+    /// What is written and not sent hasn't either
+    private(set) var unsentSaveFailed = false
+    /// Nor the drafts sent and not heard (unheard)
+    @ObservationIgnored private var unheardUnsaved = false
     /// Where this server's drafts are kept on the phone (nil: not kept), and what is written and not sent
     @ObservationIgnored private let draftsFile: URL?
     @ObservationIgnored private let unsentFile: URL?
@@ -79,10 +83,16 @@ import UserNotifications
         unsentFile = texts?.good == nil ? nil : typed
         drafts = boards?.good ?? [:]
         unsent = texts?.good ?? [:]
-        unheard = sentFile.flatMap { f in Self.kept(f) { try JSONDecoder().decode([String: Readable<SentBoard>].self, from: $0) } }?.good ?? [:]
+        // Asked, and the app closed before a word of the answer: to ask again
+        for (id, u) in unsent { if let q = u.asked { unsent[id]?.asked = nil; if u.question.isEmpty { unsent[id]?.question = q } } }
+        // Not read while the drafts can't be: settled, the draft on the phone would keep its old base
+        let sent = sentFile.flatMap { f in Self.kept(f) { try JSONDecoder().decode([String: Readable<SentBoard>].self, from: $0) } }
+        unheard = sent?.good ?? [:]
+        unsentSaveFailed = typed != nil && unsentFile == nil
         draftsSaveFailed = file != nil && draftsFile == nil // said: what is drawn now won't be kept
         if boards?.aside == true { keepDrafts() }
         if texts?.aside == true { keepUnsent() }
+        if sent?.aside == true { keepUnheard() }
     }
 
     /// What is kept in file. What can't be read of it (an older app's, a damaged file) is put aside as it was, not
@@ -364,11 +374,19 @@ import UserNotifications
         unsentWrite = nil
         guard !closed, let file = unsentFile else { return }
         // ponytail: one file, written whole (4 pictures: up to 4 MB); a file per artifact if many are left unsent
-        if unsent.isEmpty { try? FileManager.default.removeItem(at: file) } else {
-            let e = PropertyListEncoder()
-            e.outputFormat = .binary
-            if let d = try? e.encode(unsent) { try? writeDrafts(d, to: file) }
-        }
+        do {
+            if unsent.isEmpty { try remove(file) } else {
+                let e = PropertyListEncoder()
+                e.outputFormat = .binary
+                try writeDrafts(try e.encode(unsent), to: file)
+            }
+            unsentSaveFailed = false
+        } catch { unsentSaveFailed = true } // said (DraftWarning); written again with the next change
+    }
+
+    private func remove(_ file: URL) throws {
+        do { try FileManager.default.removeItem(at: file) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile { /* already removed */ }
     }
 
     /// The comment written on id, sent: what was sent is taken off it, what was written meanwhile stays. Here, not in
@@ -473,14 +491,12 @@ import UserNotifications
         draftsWrite = nil
         guard !closed, let draftsFile else { return }
         do {
-            if drafts.isEmpty {
-                do { try FileManager.default.removeItem(at: draftsFile) }
-                catch let error as CocoaError where error.code == .fileNoSuchFile { /* already removed */ }
-            } else {
+            if drafts.isEmpty { try remove(draftsFile) } else {
                 // Encode before touching the previous file: a failed encoding must never remove a good draft.
                 try writeDrafts(try JSONEncoder().encode(drafts), to: draftsFile)
             }
-            draftsSaveFailed = false
+            if unheardUnsaved { keepUnheard() }
+            draftsSaveFailed = unheardUnsaved
         } catch {
             draftsSaveFailed = true // edits stay in drafts, including changes made after this failure
         }
@@ -490,9 +506,15 @@ import UserNotifications
 
     private func hear(_ id: String, _ s: SentBoard?) {
         unheard[id] = s
+        keepUnheard()
+    }
+
+    private func keepUnheard() {
         guard !closed, let sentFile else { return }
-        if unheard.isEmpty { try? FileManager.default.removeItem(at: sentFile) }
-        else if let d = try? JSONEncoder().encode(unheard) { try? writeDrafts(d, to: sentFile) }
+        do {
+            if unheard.isEmpty { try remove(sentFile) } else { try writeDrafts(try JSONEncoder().encode(unheard), to: sentFile) }
+            unheardUnsaved = false
+        } catch { (unheardUnsaved, draftsSaveFailed) = (true, true) }
     }
 
     private func writeDrafts(_ d: Data, to file: URL) throws {

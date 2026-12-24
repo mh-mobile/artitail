@@ -51,8 +51,8 @@ import SwiftUI
         turns = []
     }
 
-    /// unanswered: called when it ended with no word of an answer
-    func ask(_ q: String, at: Double?, api: API, id: String, version: Int, unanswered: @escaping @MainActor () -> Void = {}) {
+    /// answered: called once: true as its first word comes, false when it ended without one
+    func ask(_ q: String, at: Double?, api: API, id: String, version: Int, answered: @escaping @MainActor (Bool) -> Void = { _ in }) {
         let history = askHistory(turns.filter { $0.error == nil && !$0.a.isEmpty }.map { AskTurn(q: $0.sent, a: $0.a) })
         turns.append(Turn(q: q, at: at))
         let i = turns.count - 1, key = self.key
@@ -60,11 +60,14 @@ import SwiftUI
             var heard = false
             defer {
                 if self.key == key { task = nil }
-                if !heard { unanswered() }
+                if !heard { answered(false) }
             }
             @MainActor func set(_ f: (inout Turn) -> Void) { if self.key == key, turns.indices.contains(i) { f(&turns[i]) } }
             do {
-                for try await t in try await api.ask(id, version: version, question: q, history: history, at: at) { heard = heard || !t.isEmpty; set { $0.a += t } }
+                for try await t in try await api.ask(id, version: version, question: q, history: history, at: at) {
+                    if !heard, !t.isEmpty { heard = true; answered(true) }
+                    set { $0.a += t }
+                }
                 if Task.isCancelled { set { $0.error = String(localized: "止めました") } }
                 else if turns.indices.contains(i), turns[i].a.isEmpty { set { $0.error = String(localized: "答えがありませんでした") } }
             } catch is CancellationError {
@@ -121,6 +124,7 @@ struct AskView: View {
             }
             .defaultScrollAnchor(.bottom)
             .safeAreaBar(edge: .bottom) {
+                if library.unsentSaveFailed { DraftWarning() }
                 ComposeBar(text: Binding { q } set: { t in library.write(id) { $0.question = t } }, prompt: Text("この成果物について質問")) {
                     if talk.answering {
                         RoundButton(symbol: "stop.fill", label: "止める") { talk.stop() }
@@ -144,10 +148,14 @@ struct AskView: View {
     private func send() {
         let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        library.write(id) { $0.question = "" }
+        library.write(id) { $0.question = ""; $0.asked = text }
+        library.keepUnsent()
         talk.reset("\(id)/\(version)") // a new version came meanwhile: asked about it, without the earlier turns
-        talk.ask(text, at: playhead?.seconds, api: library.api, id: id, version: version) { // nothing came: no retyping
-            if library.unsent[id]?.question ?? "" == "" { library.write(id) { $0.question = text } }
+        talk.ask(text, at: playhead?.seconds, api: library.api, id: id, version: version) { came in
+            library.write(id) {
+                if $0.asked == text { $0.asked = nil } // else another asked meanwhile, on a newer version
+                if !came, $0.question.isEmpty { $0.question = text } // nothing came: no retyping
+            }
         }
     }
 }

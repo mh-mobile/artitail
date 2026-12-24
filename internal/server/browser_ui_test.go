@@ -1121,6 +1121,104 @@ func TestPageInBrowser(t *testing.T) {
 		}
 	})
 
+	// iOS drops a page in the background without telling it: a note being written is in the draft by then, and as it is
+	// typed, without being ended; put back (Esc), typed back to what it was or left empty, nothing of it stays
+	t.Run("NoteWrittenThenDropped", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "board"}, map[string]string{"board.canvas": board})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(boardReady)
+		kept := `JSON.parse(localStorage.getItem(bdKey(cur.id)) || "null")?.board.nodes.map(n => n.text).join()`
+		// hidden: as iOS says it when another app comes in front
+		hidden := `Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); delete document.visibilityState`
+		p.eval(`bdWrite("n1")`)
+		p.typeText(" more")
+		p.eval(hidden)
+		if got := p.eval(kept); got != "one more" {
+			t.Errorf("hidden: kept %v", got)
+		}
+		p.typeText(" still")
+		p.waitFor(kept + ` === "one more still"`) // by itself, soon
+		if !p.is(`document.activeElement.matches("textarea.write") && !bd.draft && !bd.past.length`) {
+			t.Error("the writing ended, or is a change already")
+		}
+		p.eval(`window.old = 1`)
+		p.do("Page.reload", nil) // without a pagehide it would be the same: what is kept is there already
+		p.waitFor(`!window.old && typeof loaded !== "undefined" && loaded && ` + boardReady)
+		p.waitFor(`bd.data.nodes[0].text === "one more still"`)
+		p.eval(`bdDiscard()`)
+		for name, end := range map[string]func(){
+			"Esc": func() { p.typeText("x"); p.eval(hidden); p.key("Escape", 27) },
+			"as it was": func() {
+				p.typeText("x")
+				p.eval(hidden + `; document.activeElement.value = "one"; document.activeElement.blur()`)
+			},
+		} {
+			p.eval(`bdWrite("n1")`)
+			end()
+			if got := p.eval(`localStorage.getItem(bdKey(cur.id))`); got != nil {
+				t.Errorf("%s: kept %v", name, got)
+			}
+		}
+		p.eval(`bdAdd()`)
+		p.typeText("x")
+		p.eval(hidden + `; document.activeElement.value = ""; document.activeElement.blur()`)
+		if got := p.eval(`localStorage.getItem(bdKey(cur.id))`); got != nil {
+			t.Errorf("a note left empty: kept %v", got)
+		}
+		p.eval(`bdWrite("n1")`)
+		p.typeText(" end")
+		p.eval(hidden + `; document.activeElement.blur()`)
+		if got := p.eval(kept + ` + "|" + bd.past.length`); got != "one end|1" {
+			t.Errorf("ended: %v", got)
+		}
+	})
+
+	// A question no word of an answer came for is there when its artifact is opened again, or the page is; one answered
+	// isn't. What this browser has no room to keep is said to be so
+	t.Run("QuestionNotAnswered", func(t *testing.T) {
+		s := newSite(t)
+		m, o := pub(t, s.curl, map[string]string{"title": "one"}, map[string]string{"a.html": "x"}), pub(t, s.curl, map[string]string{"title": "two"}, map[string]string{"a.html": "y"})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(`cur && !$("#more").hidden`)
+		p.eval(`window.real = window.fetch; window.fetch = (u, o) => String(u).endsWith("/ask") ? new Promise((ok, no) => { window.say = ok; o.signal.addEventListener("abort", () => no(o.signal.reason)); }) : real(u, o);
+			openPanel("ask"); $("#ai-q").value = "why"; $("#ai-q").dispatchEvent(new Event("input")); void aiAsk()`)
+		if !p.is(`$("#ai-q").value === "" && drafted(` + jsString(m.ID) + `, "#ai-q") === "why"`) {
+			t.Error("sent, and nothing kept while it waits")
+		}
+		p.eval(`location.hash = ` + jsString(o.ID))
+		p.waitFor(`cur?.id === ` + jsString(o.ID) + ` && idOf(aiFor) === cur.id`)
+		if got := p.eval(`$("#ai-q").value`); got != "" {
+			t.Errorf("on the other artifact: %q", got)
+		}
+		p.eval(`location.hash = ` + jsString(m.ID))
+		p.waitFor(`cur?.id === ` + jsString(m.ID) + ` && $("#ai-q").value === "why"`)
+		// stopped here: back in the field
+		p.eval(`void aiAsk()`)
+		p.eval(`void aiAsk()`)
+		p.waitFor(`!aiCtl && $("#ai-q").value === "why"`)
+		// answered: gone
+		p.eval(`void aiAsk()`)
+		p.eval(`say(new Response('{"t":"so"}\n{"done":true}\n'))`)
+		p.waitFor(`!aiCtl`)
+		if got := p.eval(`$("#ai-q").value + drafted(cur.id, "#ai-q")`); got != "" {
+			t.Errorf("answered, still there: %q", got)
+		}
+		// no room
+		p.eval(`localStorage.setItem("x", ""); for (let n = 1 << 20; n; n >>= 1) try { for (;;) localStorage.setItem("x", localStorage.getItem("x") + "x".repeat(n)); } catch {}`)
+		p.eval(`openPanel("cm"); $("#cm-q").focus()`)
+		p.typeText("a comment")
+		if !p.is(`!$("#ai-long").hidden && $("#ai-long").textContent === t("このブラウザの空きが足りず、書きかけを残せません。送る前にページを閉じると消えます") && aiLong() === false`) {
+			t.Error("not said that it isn't kept")
+		}
+		p.eval(`localStorage.removeItem("x")`)
+		p.typeText("s")
+		if !p.is(`$("#ai-long").hidden && drafted(cur.id, "#cm-q") === "a comments"`) {
+			t.Error("said still, once there is room")
+		}
+		p.eval(`window.fetch = real`)
+	})
+
 	// Two tabs on one board: one edits, the other is told and edits no more
 	t.Run("TwoTabsOneDraft", func(t *testing.T) {
 		s := newSite(t)

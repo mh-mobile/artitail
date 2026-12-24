@@ -303,7 +303,7 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			http.Error(w, bad.Error(), http.StatusBadRequest)
 			return
 		} else if err != nil {
-			serverErr(w, r, "colors", err)
+			a.httpErr(w, r, err)
 			return
 		}
 		writeJSON(w, map[string]any{"colors": a.Settings.Load().Colors})

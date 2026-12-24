@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"html"
@@ -349,7 +350,7 @@ func (n *ShareNode) run(ctx context.Context, done chan struct{}) {
 	}
 	defer closeLn()
 	srv := &http.Server{Handler: n.Handler(url), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
-		IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10} // no WriteTimeout: videos stream as long as they play
+		IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(&fewLines{}, "", 0)} // no WriteTimeout: videos stream as long as they play
 	set(func(s *ShareStatus) { s.State, s.URL, s.AuthURL = "on", url, "" })
 	log.Printf("share: %s", url)
 	served := make(chan error, 1)
@@ -361,6 +362,34 @@ func (n *ShareNode) run(ctx context.Context, done chan struct{}) {
 		set(func(s *ShareStatus) { s.State, s.URL, s.Error = "error", "", homeless(err.Error()) })
 	}
 	srv.Close()
+}
+
+// fewLines is a log for what anyone on the internet can make net/http say (a failed TLS handshake is a line each, and
+// scanners send them all day): fewAnHour lines of each hour, then that more were left out. A panic is always logged.
+type fewLines struct {
+	mu   sync.Mutex
+	hour int64
+	n    int
+}
+
+const fewAnHour = 10
+
+func (l *fewLines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if h := time.Now().Unix() / 3600; h != l.hour {
+		l.hour, l.n = h, 0
+	}
+	if bytes.HasPrefix(p, []byte("http: panic")) {
+		log.Printf("share node: %s", p)
+		return len(p), nil
+	}
+	if l.n++; l.n <= fewAnHour {
+		log.Printf("share node: %s", p)
+	} else if l.n == fewAnHour+1 {
+		log.Print("share node: more this hour left out of the log")
+	}
+	return len(p), nil
 }
 
 // homeless takes this Mac's home folder (named after the user) out of an error the app shows to anyone on

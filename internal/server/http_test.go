@@ -271,10 +271,10 @@ func TestReviewRegressions(t *testing.T) {
 	}
 	m := pub(nil, map[string]string{"index.html": "x", "a.xml": "<x/>", "b.xhtml": "<x/>", "my file#1.html": "y"})
 
-	// Orphan v2 (crash between rename and meta write) must not block the next publish.
+	// A v2 no meta knows (an older meta.json put back) must not block the next publish, nor be lost by it.
 	os.MkdirAll(filepath.Join(a.Store.Dir(), m.ID, "v2"), 0o755)
 	os.WriteFile(filepath.Join(a.Store.Dir(), m.ID, "v2", "junk"), []byte("x"), 0o644)
-	if m2 := pub(map[string]string{"id": m.ID}, map[string]string{"index.html": "v2"}); m2.Version != 2 || len(m2.Files) != 1 {
+	if m2 := pub(map[string]string{"id": m.ID}, map[string]string{"index.html": "v2"}); m2.Version != 3 || len(m2.Files) != 1 || readFile(filepath.Join(a.Store.Dir(), m.ID, "v2.unlisted", "junk")) != "x" {
 		t.Fatalf("publish over orphan: %+v", m2)
 	}
 

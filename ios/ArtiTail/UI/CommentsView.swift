@@ -80,7 +80,12 @@ struct CommentsView: View {
                 if !open.isEmpty { Section("未対応 \(open.count)") { ForEach(open) { row($0) } } }
                 if !done.isEmpty { Section("対応済み \(done.count)") { ForEach(done) { row($0) } } }
             }
-            .safeAreaBar(edge: .bottom) { compose }
+            .safeAreaBar(edge: .bottom) {
+                VStack(spacing: 0) {
+                    if library.unsentSaveFailed { DraftWarning() }
+                    compose
+                }
+            }
             .navigationTitle("コメント")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("閉じる") { dismiss() } } }
@@ -372,13 +377,15 @@ struct Unsent: Codable {
     var text = ""
     var pics: [Pic] = []
     var question = ""
+    /// The question sent, till a word of its answer comes: the app closed meanwhile, it is the question again
+    var asked: String?
     /// What the comment is about, from when it was begun
     var on: CommentAbout?
     /// Sent, and no answer heard yet: its own id (8 hex), to be sent again with it (the server adds it once)
     var cid: String?
     /// Sent with no id (to a server before v0.107, or by v0.106), and no answer heard yet: the comments there were before it
     var tried: [String]?
-    var isEmpty: Bool { text.isEmpty && pics.isEmpty && question.isEmpty }
+    var isEmpty: Bool { text.isEmpty && pics.isEmpty && question.isEmpty && asked == nil }
 
     init() {}
 
@@ -399,6 +406,7 @@ struct Unsent: Codable {
         text = (try? c.decode(String.self, forKey: .text)) ?? ""
         pics = ((try? c.decode([Readable<Pic>].self, forKey: .pics)) ?? []).compactMap(\.read)
         question = (try? c.decode(String.self, forKey: .question)) ?? ""
+        asked = try? c.decode(String.self, forKey: .asked)
         on = try? c.decode(CommentAbout.self, forKey: .on)
         if on == nil, let o = try? d.container(keyedBy: Old.self) { // an older app's, which kept no version (0: the one shown)
             let at = try? o.decode(Double.self, forKey: .at), spot = try? o.decode(CommentSpot.self, forKey: .spot)

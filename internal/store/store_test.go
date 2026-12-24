@@ -234,7 +234,7 @@ func TestPublishToACopiedFolder(t *testing.T) {
 	if err := os.CopyFS(filepath.Join(s.dir, copyID), os.DirFS(filepath.Join(s.dir, a.ID))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := storePub(t, s, copyID, "to the copy"); err == nil || !strings.Contains(err.Error(), "copy") {
+	if _, err := storePub(t, s, copyID, "to the copy"); err == nil || !strings.Contains(err.Error(), "copied folder") {
 		t.Errorf("published to a copy: %v", err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(s.dir, a.ID, "v2", "index.html")); string(b) != "two" {

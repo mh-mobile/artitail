@@ -17,6 +17,7 @@ const EN = {
   "手書きを編集": "Edit handwriting",
   "この手書きを読み込めませんでした": "Couldn't read this handwriting",
   "線か点が多すぎて保存できません（線は 20000 本、点は 50 万個まで）": "Too many strokes or points to save (20,000 strokes and 500,000 points at most)",
+  "このブラウザの空きが足りず、書きかけを残せません。送る前にページを閉じると消えます": "This browser has no room to keep what you're writing. It is lost if the page closes before you send it.",
   "このブラウザに下書きを残せません。閉じる前に保存してください。": "This browser can't keep the draft. Save before you close it.",
   "ボードが替わったため、ここには置けません。": "The board changed, so this can't be put here.",
   "いまはこのボードを編集できません。最新の版で、保存が終わってから完了を押してください。": "This board can't be edited now. On the latest version, once it is saved, press Done.",

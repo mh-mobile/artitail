@@ -229,7 +229,7 @@ func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits 
 // readSearched reads up to n bytes of a file of m's latest version, cut when there is more; not ok: gone, or a
 // binary one (a NUL near its start). A bad byte in a text is left out, not the whole text.
 func (a *App) readSearched(m *store.Meta, file string, n int) (b []byte, cut, ok bool) {
-	f, err := a.Store.Open(m.ID, m.Version, file)
+	f, err := a.Store.OpenOf(m, m.Version, file)
 	if err != nil {
 		return nil, false, false
 	}

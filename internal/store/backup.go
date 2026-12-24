@@ -311,9 +311,6 @@ type ImportResult struct {
 // ErrBadBackup is the whole zip's fault (not a zip, too large): nothing was added.
 var ErrBadBackup = errors.New("bad backup")
 
-// errMetaless: an artifact's folder here has files but no meta.json; import leaves it for a person to look at.
-var errMetaless = errors.New("its folder here has files but no meta.json: move that folder out of the data folder, then import again")
-
 var ErrNotZip, ErrNoArtifacts = fmt.Errorf("%w: not a zip", ErrBadBackup), fmt.Errorf("%w: no artifacts in it", ErrBadBackup)
 
 // Import adds the artifacts of a backup that aren't here yet. One that is here is left whole: nothing is
@@ -365,7 +362,11 @@ func (s *Store) ImportContext(ctx context.Context, r io.ReaderAt, size int64, ke
 			res.Skipped = append(res.Skipped, id)
 			continue
 		}
-		if err := s.importOne(ctx, id, byName, keepComments); err != nil {
+		err := s.inTheWay(id) // now, not once its files (gigabytes, maybe) are copied out
+		if err == nil {
+			err = s.importOne(ctx, id, byName, keepComments)
+		}
+		if err != nil {
 			if ctx.Err() != nil {
 				return res, ctx.Err()
 			}
@@ -575,15 +576,9 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 			return err
 		}
 	}
-	// A folder without meta and without files is what a crash mid-publish once left. One with files is left for a
-	// person (sweep says so at the start): it may hold versions newer than the backup's.
-	files := false
-	filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-		files = files || err != nil && !errors.Is(err, fs.ErrNotExist) || err == nil && !d.IsDir()
-		return nil
-	})
-	if files {
-		return errMetaless
+	// A folder without meta and without files is what a crash mid-publish once left. One with files is left
+	if err := s.inTheWay(id); err != nil {
+		return err
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		return err

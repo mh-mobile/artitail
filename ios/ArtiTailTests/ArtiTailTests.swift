@@ -1494,7 +1494,7 @@ private func seen(_ v: Int) -> Seen { .row(row(v)) }
         let talk = AskTalk()
         talk.reset("a/1")
         var given = false
-        talk.ask("?", at: nil, api: API(base: URL(string: "https://a.example")!, transport: Wire(says)), id: "a", version: 1) { given = true }
+        talk.ask("?", at: nil, api: API(base: URL(string: "https://a.example")!, transport: Wire(says)), id: "a", version: 1) { given = !$0 }
         for _ in 0..<200 where talk.answering { try await Task.sleep(for: .milliseconds(10)) }
         #expect(given == back && !talk.answering)
     }
@@ -2283,6 +2283,52 @@ private func seen(_ v: Int) -> Seen { .row(row(v)) }
     // A containing group stays behind the note under the finger.
     b.nodes.insert(Board.Node(raw: ["id": .string("group"), "type": .string("group"), "x": .number(500), "y": .number(-100), "width": .number(400), "height": .number(300)]), at: 0)
     #expect(b.reconnectTarget("e", end: .to, at: CGPoint(x: 650, y: 50), margin: 22)?.node == "c")
+}
+
+/// The phone can't keep what is written and not sent: said, till it can. A question asked is kept till a word of its
+/// answer comes: the app closed meanwhile, it is there to ask again
+@MainActor @Test func unsentStorageFailureAndRetry() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "unsent-failure-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try Data("blocks directory creation".utf8).write(to: dir)
+    let file = dir.appending(path: "a.json"), api = API(base: URL(string: "https://a.example")!)
+    let lib = Library(api: api, drafts: file)
+    #expect(!lib.unsentSaveFailed)
+    lib.write("a") { $0.text = "大きく" }
+    lib.keepUnsent()
+    #expect(lib.unsentSaveFailed && lib.unsent["a"]?.text == "大きく")
+    try FileManager.default.removeItem(at: dir)
+    lib.write("b") { $0.asked = "なぜ" }
+    lib.write("c") { $0.asked = "なぜ"; $0.question = "次" }
+    lib.keepUnsent()
+    #expect(!lib.unsentSaveFailed)
+    let again = Library(api: api, drafts: file)
+    #expect(again.unsent["a"]?.text == "大きく" && again.unsent["b"]?.question == "なぜ" && again.unsent["b"]?.asked == nil && again.unsent["c"]?.question == "次")
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.appendingPathExtension("unsent").path(percentEncoded: false))
+    let locked = Library(api: api, drafts: file) // there, and can't be read: what is written now isn't kept
+    #expect(locked.unsentSaveFailed && !locked.draftsSaveFailed)
+}
+
+/// Of the boards sent and not heard, what can't be read is put aside, and the rest is written again at once; one that
+/// can't be written is said
+@MainActor @Test func unheardDamaged() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "unheard-\(UUID().uuidString)"), fm = FileManager.default
+    let file = dir.appending(path: "a.json"), sent = file.appendingPathExtension("sent"), api = API(base: URL(string: "https://a.example")!)
+    defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path); try? fm.removeItem(at: dir) }
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    let s = SentBoard(draft: BoardDraft(base: 1, name: "b.canvas", board: Board()), over: nil, key: "k")
+    var all = try JSONSerialization.jsonObject(with: JSONEncoder().encode(["a": s])) as! [String: Any]
+    all["b"] = 1
+    try JSONSerialization.data(withJSONObject: all).write(to: sent)
+    #expect(Library(api: api, drafts: file).unheard["a"] == s)
+    #expect(Library(api: api, drafts: file).unheard["a"] == s) // the app closed at once, and opened again
+    let lib = Library(api: api, drafts: file)
+    try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+    lib.keep("a", draft: nil)
+    #expect(lib.draftsSaveFailed)
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+    lib.keepDrafts()
+    #expect(!lib.draftsSaveFailed && !fm.fileExists(atPath: sent.path))
 }
 
 /// A real storage failure keeps all edits in memory; a retry writes the latest edits, then clears the notice.

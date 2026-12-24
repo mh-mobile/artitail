@@ -122,6 +122,9 @@ func (s *Store) Restore(key string) (*Meta, error) {
 	}
 	os.Remove(dir) // an empty folder a crash left, only
 	if _, err := os.Lstat(dir); err == nil {
+		if err := s.inTheWay(id); err != nil {
+			return nil, err
+		}
 		return nil, ErrBack
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
@@ -175,8 +178,39 @@ func (s *Store) used(id string) (n int, err error) {
 	} else if err != nil {
 		return 0, err
 	}
-	json.Unmarshal(b, &n)
+	if err := json.Unmarshal(b, &n); err != nil { // not taken for none: a number used again shows the deleted version, from caches
+		return 0, Words{fmt.Sprintf("データフォルダの .deleted/%s（使った版の番号）が壊れています。データフォルダの外へ動かしてから、もう一度試してください", id),
+			fmt.Sprintf(".deleted/%s in the data folder (the version numbers used) is damaged: move it out of the data folder, then try again", id)}
+	}
 	return n, nil
+}
+
+// ErrInTheWay: the folder of an artifact here holds files, but can't be listed: no meta.json, a damaged one, or
+// another's. It may hold versions newer than what is to be put in its place, so it is left for a person.
+type ErrInTheWay string
+
+func (e ErrInTheWay) Error() string {
+	return "its folder here can't be read as an artifact (meta.json missing, damaged or another's): move the folder " + string(e) + " out of the data folder, then try again"
+}
+
+func (e ErrInTheWay) JaText() string {
+	return "データフォルダに、この成果物の読めないフォルダがあります（meta.json がない、壊れている、または別の成果物のもの）。フォルダ " + string(e) + " をデータフォルダの外へ動かしてから、もう一度試してください"
+}
+
+// inTheWay is ErrInTheWay for such a folder of id; nil for one listed, none, or one without files (a crash's).
+func (s *Store) inTheWay(id string) error {
+	if _, err := s.get(id); err == nil {
+		return nil
+	}
+	files := false
+	filepath.WalkDir(filepath.Join(s.dir, id), func(_ string, d fs.DirEntry, err error) error {
+		files = files || err != nil && !errors.Is(err, fs.ErrNotExist) || err == nil && !d.IsDir()
+		return nil
+	})
+	if files {
+		return ErrInTheWay(id)
+	}
+	return nil
 }
 
 // Purge removes a deleted artifact for good.
@@ -225,18 +259,16 @@ func (s *Store) PurgeOld(now time.Time) {
 	}
 }
 
-// LogDamaged says in the log which artifacts' meta.json can't be read, or is another's: their files are there,
-// but the list can't show them.
+// LogDamaged says in the log which artifacts' meta.json can't be read, or is another's (get says so): their files
+// are there, but the list can't show them.
 func (s *Store) LogDamaged() {
 	ents, _ := os.ReadDir(s.dir)
 	for _, e := range ents {
 		if !validID(e.Name()) || !e.IsDir() {
 			continue
 		}
-		if m, err := s.get(e.Name()); err != nil && !errors.Is(err, ErrNotFound) {
+		if _, err := s.get(e.Name()); err != nil && !errors.Is(err, ErrNotFound) {
 			log.Printf("%s: its meta.json can't be read, so it isn't listed (its files are still there): %v", e.Name(), err)
-		} else if err == nil && m.ID != e.Name() {
-			log.Printf("%s: its meta.json is for %q (a copied folder?)", e.Name(), m.ID)
 		}
 	}
 }
