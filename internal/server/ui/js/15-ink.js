@@ -384,6 +384,7 @@ function inkTools(body, strokes, change, was) {
 // browser till either (the page dropped meanwhile: opened again, it goes on from there)
 function inkEdit(strokes, { title, done, draft, closed }) {
   const d = el("dialog", { className: "inked" }), body = el("div", { className: "inkbody", tabIndex: -1, autofocus: true }); // the keys are its own from the start, not キャンセル's
+  body.setAttribute("role", "group"); body.setAttribute("aria-label", title);
   const start = inkText(strokes), key = draft && "artitail.hand." + draft;
   let busy = false, unkept = false;
   const { p, keys, btn } = inkTools(body, key && inkRead(inkKept(key)?.text) || strokes, ss => {

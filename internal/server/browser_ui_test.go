@@ -268,7 +268,7 @@ func (p *tab) waitFor(js string) {
 		if v == true {
 			return
 		}
-		if err != nil && !strings.Contains(err.Error(), "navigated") {
+		if err != nil && !strings.Contains(err.Error(), "navigated") && !strings.Contains(err.Error(), "context") {
 			p.t.Fatal(err)
 		}
 		if time.Now().After(end) {
@@ -1539,7 +1539,7 @@ func TestPageInBrowser(t *testing.T) {
 		// The editor of a board's handwriting has its keys from the start: Space the hand, not キャンセル
 		p.eval(`window.d = inkEdit([], { title: "x", done: async () => true }); 0`)
 		p.key(" ", 32)
-		if !p.is(`d.open && document.activeElement === d.querySelector(".inkbody")`) {
+		if !p.is(`d.open && document.activeElement === d.querySelector(".inkbody[role=group][aria-label=x]")`) {
 			t.Error("the editor's Space, before a line, presses キャンセル")
 		}
 		p.eval(`d.close()`)

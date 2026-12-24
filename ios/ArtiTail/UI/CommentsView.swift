@@ -436,8 +436,10 @@ struct Pic: Identifiable, Codable {
     }
 }
 
-/// What a comment is on and where it stands, on one line; one under another where they don't fit (large text)
+/// What a comment is on and where it stands, on one line, or the time on the next; one under another where they don't
+/// fit (large text)
 struct CommentFacts: View {
+    @ScaledMetric(relativeTo: .caption) private var short = 90.0 // room for a name's first words
     let c: Comment
     let spot: String? // the board's node or edge, by its name
     let sent: String?
@@ -446,6 +448,7 @@ struct CommentFacts: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) { chips; Spacer(minLength: 0); time }
+            VStack(alignment: .leading, spacing: 4) { HStack(spacing: 6) { chips }; time }
             VStack(alignment: .leading, spacing: 4) { chips; time }
         }
         .font(.caption).foregroundStyle(.secondary)
@@ -457,7 +460,7 @@ struct CommentFacts: View {
         if let spot {
             Button(action: show) { chip(spot).foregroundStyle(.tint) }
                 .buttonStyle(.borderless)
-                .frame(idealWidth: 100, alignment: .leading).layoutPriority(-1) // a long name gives way, down to this
+                .frame(idealWidth: short, alignment: .leading).layoutPriority(-1) // a long name gives way, down to this
                 .accessibilityHint(Text("ボードで見る"))
         }
         if let d = c.doneIn { chip(c.byHand == true ? String(localized: "対応済み") : String(localized: "v\(d) で対応")) }

@@ -3159,12 +3159,14 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
 /// What a comment is on stays readable at every text size: a chip on one line with the others, or on a line of its own
 @Test @MainActor func commentFactsFitAtEveryTextSize() {
     let c = Comment(id: "a", version: 12, text: "x", by: "local", created: .now.addingTimeInterval(-3000), doneIn: 13)
-    func height(_ size: DynamicTypeSize, spot: String?) -> CGFloat {
-        UIHostingController(rootView: CommentFacts(c: c, spot: spot, sent: nil) {}.environment(\.dynamicTypeSize, size)).sizeThatFits(in: CGSize(width: 300, height: 2000)).height
+    func height(_ size: DynamicTypeSize, spot: String?, sent: String? = nil) -> CGFloat {
+        UIHostingController(rootView: CommentFacts(c: c, spot: spot, sent: sent) {}.environment(\.dynamicTypeSize, size)).sizeThatFits(in: CGSize(width: 300, height: 2000)).height
     }
     #expect(height(.large, spot: String(repeating: "長い名前", count: 9)) < 24, "a long name gives way on one line")
-    #expect(height(.xSmall, spot: "ボードの要素") < 24)
-    for size in DynamicTypeSize.allCases where size >= .xxxLarge {
+    #expect(height(.large, spot: "ボードの要素") < 24)
+    #expect(height(.large, spot: "ボードの要素", sent: "配信済み") < 45, "the time under the chips at most")
+    #expect(height(.large, spot: "Quarterly report", sent: "Delivered") < 45)
+    for size in DynamicTypeSize.allCases where size.isAccessibilitySize {
         #expect(height(size, spot: "ボードの要素") > 80, "\(size): one under another")
     }
 }
