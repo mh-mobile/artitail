@@ -94,7 +94,10 @@ struct BoardView: View {
     /// The draft, on the latest version; an older one picked from the menu shows that one as it was
     private var showsDraft: Bool { draft != nil && ver.version == latest }
     private var current: BoardDraft? { showsDraft ? draft : stored }
-    private var editable: Bool { showsDraft || draft == nil && stored?.base == latest }
+    private var editable: Bool { showsDraft || draft == nil && Self.newest(read: stored?.base, latest: latest) }
+    /// What is read is the newest the page is up to, or past it: a save of this phone's answered while something is in hand
+    /// (Held: the page is still on the one before)
+    nonisolated static func newest(read: Int?, latest: Int) -> Bool { (read ?? 0) >= latest }
     /// The node or edge selected, for a comment on the version shown: one that version has
     private var commentSpot: CommentSpot? {
         guard editable, many.isEmpty, let s = stored, s.base == ver.version else { return nil }
@@ -448,9 +451,10 @@ struct BoardView: View {
             let c = side == "right" ? CGPoint(x: p.x + w, y: p.y) : side == "left" ? CGPoint(x: p.x - w, y: p.y)
                 : side == "top" ? CGPoint(x: p.x, y: p.y - h) : CGPoint(x: p.x, y: p.y + h)
             var n = ""
+            let read = draft == nil ? stored : nil
             edit { n = $0.addNote(at: c); $0.connect(from, n, fromSide: side, toSide: Board.opposite[side]) }
             selected = n
-            writing = Writing(id: n, text: "", new: true)
+            writing = Writing(id: n, text: "", new: true, from: read)
             feel = Feel(.impact(weight: .light))
         }
     }
@@ -635,7 +639,7 @@ struct BoardView: View {
     /// other is there; saving asks first
     private func written(_ w: Writing, _ text: String) {
         defer { library.keepDrafts() } // the words written: on the phone at once
-        guard draft == nil, var d = w.from, d.base != latest else { return edit(w.put(text)) } // latest: before it is read, too
+        guard draft == nil, !w.new, var d = w.from, d.base != latest else { return edit(w.put(text)) } // latest: before it is read, too
         d.was = d.board
         w.put(text)(&d.board)
         if d.board != d.was { library.keep(id, draft: d); saved = nil }
@@ -660,9 +664,10 @@ struct BoardView: View {
     /// A note in the middle of what is seen, to write at once
     private func add() {
         var n = ""
+        let from = draft == nil ? stored : nil
         edit { n = $0.addNote(at: middle) }
         selected = n
-        writing = Writing(id: n, text: "", new: true)
+        writing = Writing(id: n, text: "", new: true, from: from)
         feel = Feel(.impact(weight: .light))
     }
 
@@ -760,10 +765,11 @@ struct BoardView: View {
     /// The next note from it, to write at once (taken back with its line if nothing is written)
     private func next(_ from: String) {
         var n: String?
+        let read = draft == nil ? stored : nil
         edit { n = $0.addNext(from) }
         guard let n else { return }
         selected = n
-        writing = Writing(id: n, text: "", new: true)
+        writing = Writing(id: n, text: "", new: true, from: read)
     }
 
     /// A group around them, its name to write at once

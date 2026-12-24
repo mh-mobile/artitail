@@ -1540,6 +1540,48 @@ private func edited(title: String = "T", description: String? = "old", tags: [St
     #expect(EditDraft(theirs.found, title: "T", description: "old", tags: "a, b", project: "")?.title?.now == "T")
 }
 
+/// A save answered while a note is written: the page is still on the version before, and the board can be written on
+@Test func boardPastWhatThePageShows() {
+    #expect(BoardView.newest(read: 2, latest: 2) && BoardView.newest(read: 2, latest: 1))
+    #expect(!BoardView.newest(read: 1, latest: 2) && !BoardView.newest(read: nil, latest: 1))
+}
+
+/// Files slow to come, another's sheet up by then: that sheet and its file stay, and these come after it
+@MainActor @Test func filesComeAfterAnothersSheet() async throws {
+    struct Off: Transport { func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) } }
+    struct Page: View {
+        @State private var source: AddSource?
+        var body: some View {
+            Color.clear.adding($source) { _ in }
+                .task { source = .whiteboard; try? await Task.sleep(for: .seconds(2)); source = .board }
+        }
+    }
+    let tmp = FileManager.default.temporaryDirectory
+    func files() throws -> [String] {
+        try FileManager.default.subpathsOfDirectory(atPath: tmp.path(percentEncoded: false)).filter { $0.hasPrefix("add-") && $0.contains("/") }
+    }
+    let before = Set(try files())
+    func now() throws -> [String] { try files().filter { !before.contains($0) }.map { ($0 as NSString).lastPathComponent }.sorted() }
+    func comes(_ what: () throws -> Bool) async throws -> Bool {
+        for _ in 0..<100 { if try what() { return true }; try await Task.sleep(for: .milliseconds(100)) }
+        return false
+    }
+    let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene), w = UIWindow(windowScene: scene)
+    let host = UIHostingController(rootView: Page().environment(Library(api: API(base: URL(string: "https://a.example")!, transport: Off()))))
+    w.rootViewController = host
+    w.isHidden = false
+    defer { w.isHidden = true }
+    #expect(try await comes { try now().contains("board.canvas") })
+    try await Task.sleep(for: .seconds(1.5)) // past when it would have taken the first's place
+    #expect(try now() == ["board.canvas", "whiteboard.ink"])
+    let first = try #require(host.presentedViewController)
+    first.dismiss(animated: false)
+    #expect(try await comes { host.presentedViewController != nil && host.presentedViewController !== first })
+    #expect(try now() == ["board.canvas"])
+    host.presentedViewController?.dismiss(animated: false)
+    #expect(try await comes { try now().isEmpty })
+}
+
 /// The files to add stay while their sheet is there, though it is told it disappeared (SwiftUI does, as it comes while
 /// another sheet goes), and go with it
 @MainActor @Test func filesStayWithTheirSheet() async throws {

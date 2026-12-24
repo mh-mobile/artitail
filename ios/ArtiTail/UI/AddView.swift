@@ -155,6 +155,7 @@ private struct AddFlow: ViewModifier {
             guard !files.isEmpty else { error = left ?? String(localized: "追加できるファイルがありません（. で始まる名前は送りません）"); return }
             let t = defaultTitle(files, pasted: title)
             try? await Task.sleep(for: .milliseconds(400)) // the picker's sheet goes first: one sheet at a time
+            while !copies.isEmpty { try await Task.sleep(for: .milliseconds(400)) } // another's sheet up (these were slow to come): after it
             copies = files
             adding = Adding(files: files, title: t, ofText: ofText, left: left)
         } catch {
@@ -169,6 +170,14 @@ enum Picked {
         let d = FileManager.default.temporaryDirectory.appending(path: "add-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
+    }
+
+    /// Those the app left, closed (or its page gone) with the sheet up: as it starts, when none is in use
+    static func removeLeft() {
+        let tmp = FileManager.default.temporaryDirectory
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: tmp.path(percentEncoded: false))) ?? [] where f.hasPrefix("add-") {
+            try? FileManager.default.removeItem(at: tmp.appending(path: f))
+        }
     }
 
     static func remove(_ files: [UploadFile]) {
@@ -422,7 +431,7 @@ private struct UploadSheet: View {
                     .labelsHidden()
                 }
                 if !asVersion {
-                    Section {
+                    Group { Section {
                         TextField("タイトル", text: $title)
                         TextField("タグ（カンマ区切り）", text: $tags).textInputAutocapitalization(.never)
                         HStack {
@@ -434,7 +443,7 @@ private struct UploadSheet: View {
                                 .accessibilityLabel(Text("プロジェクトを選ぶ"))
                             }
                         }
-                    }
+                    } }.disabled(sending != nil) // as it was sent
                 } else {
                     // a board replaced too: said so
                     (versionOf.flatMap { library.details[$0.id] }.map { Kind(of: $0.at(nil)?.entry ?? "") == .board } ?? false
@@ -649,7 +658,10 @@ struct EditSheet: View {
             do {
                 try await library.edit(a.id, title: t == a.title ? nil : t, description: d == (a.description ?? "") ? nil : d,
                                        tags: tg, tagsWas: a.tags ?? [], project: p == (a.project ?? "") ? nil : p)
-                if library.unsent[a.id]?.edit == sent { leave() } // else written on, or this closed meanwhile and maybe opened again: kept
+                if library.unsent[a.id]?.edit == sent { return leave() }
+                // Written on (or this closed meanwhile, and maybe opened again): kept, and told by what is saved now
+                (artifact.title, artifact.description, artifact.project) = (t, d, p)
+                if let tg { artifact.tags = tg }
             } catch {
                 self.error = Library.say(error)
             }

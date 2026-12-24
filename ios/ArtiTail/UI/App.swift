@@ -11,6 +11,7 @@ struct ArtiTailApp: App {
         // Videos keep playing in picture in picture, and with the ring switch on silent
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         URLCache.shared.removeAllCachedResponses() // the system's cache: not kept between runs
+        Picked.removeLeft()
     }
 
     var body: some Scene {
