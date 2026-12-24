@@ -328,6 +328,7 @@ struct TagToken: Identifiable, Hashable { let id: String }
 /// One row: its picture (or its kind's icon), its title and when, then its open comments, project, who made it,
 /// what it is and its tags (a tap on one narrows the list to it).
 struct RowView: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let row: Row
     let hit: Hit?
     let showProject: Bool
@@ -366,19 +367,21 @@ struct RowView: View {
     }
 
     private var meta: some View {
-        HStack(spacing: 6) {
+        // At the accessibility text sizes one under another: on one line they were wider than the row, which slid off its edge
+        let tall = textSize.isAccessibilitySize
+        let line = tall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+        return line {
             if let n = row.openComments, n > 0 {
-                Label("\(n)", systemImage: "text.bubble").labelStyle(Tight()).foregroundStyle(.tint).fontWeight(.semibold)
+                Label("\(n)", systemImage: "text.bubble").labelStyle(Tight()).foregroundStyle(.tint).fontWeight(.semibold).fixedSize()
                     .accessibilityLabel(Text("未対応のコメント \(n)"))
             }
             if showProject, let p = row.project {
-                ProjectBadge(name: p)
-                Text(p).lineLimit(1).layoutPriority(1) // before the tags: they give way, not the name
+                HStack(spacing: 6) { ProjectBadge(name: p); Text(p).lineLimit(1) }.layoutPriority(1) // before the tags: they give way, not the name
             }
             if showBot, row.bot == true {
                 Image(systemName: "gearshape.2").accessibilityLabel(Text("ボット"))
             }
-            Text(Kind(of: row.entry).label + (row.version > 1 ? " · v\(row.version)" : "")).lineLimit(1).fixedSize()
+            Text(Kind(of: row.entry).label + (row.version > 1 ? " · v\(row.version)" : "")).lineLimit(1).layoutPriority(2)
             if showDone, row.done == true {
                 Text("完了").foregroundStyle(.tint).lineLimit(1).fixedSize()
                     .padding(.horizontal, 6).padding(.vertical, 1).background(.tint.opacity(0.12), in: Capsule())
@@ -432,7 +435,7 @@ struct ProjectBadge: View {
         // The page's hsl(h 60% 38% / 72%) on hsl(h 60% 50% / .18), in HSB
         let fg = scheme == .dark ? Color(hue: h, saturation: 0.38, brightness: 0.89) : Color(hue: h, saturation: 0.75, brightness: 0.61)
         Text(b.text)
-            .font(.system(size: size, weight: .bold))
+            .font(.system(size: size, weight: .bold)).lineLimit(1).fixedSize() // in a narrow row, the name beside it gives way
             .foregroundStyle(fg)
             .padding(.horizontal, 3)
             .frame(minWidth: 18, minHeight: 18)

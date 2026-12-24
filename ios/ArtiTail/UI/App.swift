@@ -198,13 +198,14 @@ struct SetupView: View {
 
 /// A numbered step of the first launch
 private struct Step: View {
+    @ScaledMetric(relativeTo: .footnote) private var circle = 22.0
     let n: Int, text: LocalizedStringKey
     init(n: Int, _ text: LocalizedStringKey) { (self.n, self.text) = (n, text) }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("\(n)").font(.footnote.bold()).foregroundStyle(.white)
-                .frame(width: 22, height: 22).background(Color.accentColor, in: .circle)
+                .frame(width: circle, height: circle).background(Color.accentColor, in: .circle)
             Text(text).font(.subheadline).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
