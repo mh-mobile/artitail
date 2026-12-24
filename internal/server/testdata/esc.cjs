@@ -33,7 +33,7 @@ assert.equal(esc({ keyCode: 229 }), 0);
 // refused cancel, so it is the key that is held)
 const js = f => fs.readFileSync('ui/js/' + f, 'utf8'), dlg = {}, D = s => dlg[s] ||= { value: '', on: {}, addEventListener(k, f) { (this.on[k] ||= []).push(f); }, showModal() { this.open = true; }, close() { this.open = false; }, focus() {} };
 let asked = 0, yes = false;
-const dx = vm.createContext({ $: D, t: s => s, confirm: () => { asked++; return yes; }, enter: () => false, addEventListener() {}, cur: { id: 'a', title: 'T', description: 'd' }, edTags: { v: [], set(x) { this.v = x; }, get() { return this.v; } }, edProj: v => { D('#ed-proj').value = v; } });
+const dx = vm.createContext({ drafts: new Map(), draft() {}, drafted: () => '', unkeptWords: () => '', picDB: async () => undefined, $: D, t: s => s, confirm: () => { asked++; return yes; }, enter: () => false, addEventListener() {}, cur: { id: 'a', title: 'T', description: 'd' }, edTags: { v: [], set(x) { this.v = x; }, get() { return this.v; }, peek() { return this.v; } }, edProj: v => { D('#ed-proj').value = v; } });
 vm.runInContext(js('01-shared.js').match(/^function onEsc[^]*?^}$/m)[0] + js('11-edit.js') + js('10-add.js'), dx);
 const press = s => { const e = { key: 'Escape', target: D(s), preventDefault() { this.held = true; } }; for (const f of D(s).on.keydown || []) f(e); assert.equal(e.held, true, s + ': the key held'); };
 D('#edit').on.click[0](); press('#ed'); assert.deepEqual([asked, D('#ed').open], [0, false], 'nothing changed: closed');

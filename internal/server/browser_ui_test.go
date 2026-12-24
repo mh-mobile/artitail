@@ -1362,6 +1362,63 @@ func TestPageInBrowser(t *testing.T) {
 		p.waitFor(`$("#sh-list li")?.textContent.includes("for them") && !$("#sh-note").value && !drafted(cur.id, "#sh-note")`)
 	})
 
+	// Written on while an edit is saved, then saved again: what is on the screen is what the server has. A dialog left with
+	// nothing done in it, or before what is kept is read, takes nothing away
+	t.Run("WrittenOnWhileSaved", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "page", "tags": "a"}, map[string]string{"index.html": "<p>1</p>"})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(`cur && aiSt`)
+		typed := func(at, text string) {
+			p.t.Helper()
+			p.eval(`$("` + at + `").focus(); $("` + at + `").select()`)
+			p.typeText(text)
+		}
+		kept := `picDB("readonly", s => s.get("paste")).then(k => k?.join("|") || "")`
+		hold := `(() => { const real = window.fetch; window.fetch = (u, o) => o?.method === "PATCH" ? new Promise(ok => { window.answer = async () => { window.fetch = real; ok(await real(u, o)); }; }) : real(u, o); })();`
+		again := func() {
+			p.t.Helper()
+			p.eval(`answer()`)
+			p.waitFor(`!$("#ed-go").disabled`)
+			p.eval(`$("#ed-go").click()`)
+			p.waitFor(`!$("#ed").open`)
+		}
+		p.eval(`$("#edit").click()`)
+		typed("#ed-title", "wrong")
+		p.eval(hold + `$("#ed-go").click()`)
+		typed("#ed-title", "page") // as it was before it
+		again()
+		if got, _ := s.Store.Get(m.ID); got.Title != "page" {
+			t.Errorf("typed back while it was saved: %q", got.Title)
+		}
+		p.waitFor(`cur.title === "page"`)
+		p.eval(`$("#edit").click()`)
+		typed("#ed-tags", "x,")
+		p.eval(hold + `$("#ed-go").click(); [...document.querySelectorAll("#ed .tagbox button")].find(b => b.textContent.includes("#x")).click()`)
+		typed("#ed-tags", "y,")
+		again()
+		if got, _ := s.Store.Get(m.ID); strings.Join(got.Tags, ",") != "a,y" {
+			t.Errorf("a tag taken off again while it was saved: %q", got.Tags)
+		}
+		p.eval(`$("#edit").click(); localStorage.setItem("artitail.text." + cur.id + "#ed", '{"title":["page","theirs"]}'); $("#ed-no").click()`)
+		p.waitFor(`!$("#ed").open`)
+		if p.eval(`drafted(cur.id, "#ed")`) == "" {
+			t.Error("another tab's edit is gone")
+		}
+
+		p.eval(`picDB("readwrite", s => s.put(["T", ""], "paste"))`)
+		p.eval(`$("#addm-paste").click(); $("#pa-kind").value = "svg"; $("#pa-kind").dispatchEvent(new Event("change")); $("#pa-no").click()`)
+		if got := p.eval(kept); got != "T|" {
+			t.Errorf("a kind picked, and left: %q kept", got)
+		}
+		p.eval(`$("#addm-paste").click(); $("#pa-no").click(); $("#addm-paste").click()`)
+		p.waitFor(`$("#pa-text").value`)
+		p.eval(kept) // after both reads
+		if got := p.eval(`$("#pa-text").value`); got != "T" {
+			t.Errorf("left and opened again at once: %q", got)
+		}
+	})
+
 	// ソース and back: the board as it was (undo, selection, where it was looked at); the whiteboard's too. Another tab
 	// wrote the draft meanwhile: told as it comes back
 	t.Run("SourceKeepsTheEditor", func(t *testing.T) {

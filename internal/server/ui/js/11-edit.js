@@ -1,13 +1,15 @@
 // ==== Edit ====
 // Edit title, tags and description: no new version. The artifact is fixed when the dialog opens,
 // and so is what it showed: only the fields changed here are sent (an agent may change the others meanwhile).
-let edId = null, edWas = null;
+let edId = null, edWas = null, edSeen = ""; // edSeen: both as they were last kept
 const edRead = tags => ({ title: $("#ed-title").value, description: $("#ed-desc").value, tags, project: $("#ed-proj").value }), edNow = () => edRead([...edTags.get()]);
 const edChanged = now => Object.keys(now).filter(k => JSON.stringify(now[k]) !== JSON.stringify(edWas[k]));
 // What is changed there, kept in this browser till it is saved or thrown away: each field as it was found and as it is now
 function edKeep() {
   if (!edId) return;
-  const now = edRead(edTags.peek()), ks = edChanged(now);
+  const now = edRead(edTags.peek()), ks = edChanged(now), s = JSON.stringify([edWas, now]);
+  if (s === edSeen) return; // nothing done here: another tab's is let be
+  edSeen = s;
   draft(edId, "#ed", ks.length ? JSON.stringify(Object.fromEntries(ks.map(k => [k, [edWas[k], now[k]]]))) : "");
   if (drafts.get(edId + "#ed")) $("#ed-err").textContent = unkeptWords();
 }
@@ -35,6 +37,7 @@ $("#edit").addEventListener("click", () => {
   edWas = edNow();
   $("#ed-err").textContent = "";
   edAgain();
+  edSeen = JSON.stringify([edWas, edRead(edTags.peek())]);
   $("#ed-go").disabled = false;
   $("#ed").showModal();
 });
@@ -54,7 +57,7 @@ async function save() {
     return;
   }
   if (here && JSON.stringify(edRead(edTags.peek())) === JSON.stringify(now)) $("#ed").close();
-  else if (here) $("#ed-go").disabled = false; // written on meanwhile: not saved yet
+  else if (here) { Object.assign(edWas, now); edKeep(); $("#ed-go").disabled = false; } // written on meanwhile: told by what is saved now, and not saved yet
   put(m); // the new title and tags, without reloading the viewer
   follow(m);
   load();

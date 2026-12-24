@@ -10,7 +10,7 @@ const node = (props = {}) => {
 };
 const $ = s => els[s] ||= node();
 const fetches = [];
-const ctx = vm.createContext({ console, $, el: (tag, props) => node(props), t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), onEsc() {}, addEventListener() {},
+const ctx = vm.createContext({ drafts: new Map(), draft() {}, drafted: () => '', unkeptWords: () => '', picDB: async () => undefined, console, $, el: (tag, props) => node(props), t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), onEsc() {}, addEventListener() {},
   location: { host: 'h', origin: 'http://h' }, navigator: {}, document: { querySelectorAll: () => [] }, load() {},
   fetch: (url, o) => new Promise(res => fetches.push({ url, o, res })), setTimeout: () => 0, clearTimeout() {}, aiSt: { owner: true } });
 const run = s => vm.runInContext(s, ctx), flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };

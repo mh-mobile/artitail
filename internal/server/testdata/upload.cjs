@@ -7,7 +7,7 @@ const node = () => { const o = function () { return node(); }; o.showModal = () 
 const $ = s => els[s] ||= node();
 const win = {}; let ids = 0;
 const here = { slice: () => ({ arrayBuffer: async () => 0 }) }; // a picked file, there still
-const ctx = vm.createContext({ console, $, el: node, t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), addEventListener: (k, f) => { win[k] = f; },
+const ctx = vm.createContext({ drafts: new Map(), draft() {}, drafted: () => '', unkeptWords: () => '', paste() {}, paDone() {}, console, $, el: node, t: (s, ...a) => s.replace(/\{(\d+)\}/g, (_, n) => a[+n]), addEventListener: (k, f) => { win[k] = f; },
   onEsc: (d, f) => { win.esc = f; }, bdNewID: () => 'key' + ++ids, confirm: () => true,
   FormData: class { parts = []; append(...p) { this.parts.push(p); } }, location: { hash: '' }, proj: '', facets: null, viewNow: a => ({ upTo: a.version }), canPut: false, bdCanPut: () => ctx.canPut, NONE: '\u0000', alert: m => { throw Error('alert: ' + m); } });
 const kind = fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const kind = .*$/m)[0];
