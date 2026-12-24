@@ -213,7 +213,7 @@ struct Pasted: Equatable, Sendable {
 
     /// The page's title, not a picture's in it: the first before its body or an svg. What comes before is passed over a
     /// comment, a script, a style or a tag at a time (each one way only: *+), as any of them may have "<svg" or "<body>" in its text
-    private static let pageTitle = #"(?is)^(?:[^<]++|<!--.*?-->|<script\b.*?</script\s*>|<style\b.*?</style\s*>|<(?!(?:body|svg|title)[\s>])[a-z/!](?:[^>"']++|"[^"]*+"|'[^']*+')*+>|<(?!(?:body|svg|title)[\s>]))*+<title[^>]*>(.*?)</title>"#
+    private static let pageTitle = #"(?is)^(?:[^<]+|<!--.*?-->|<script\b.*?</script\s*>|<style\b.*?</style\s*>|<(?!(?:body|svg|title)[\s>])[a-z/!](?:[^>"']+|"[^"]*"|'[^']*')*+>|<(?!(?:body|svg|title)[\s>]))*+<title[^>]*>(.*?)</title>"#
 
     /// A title's words, its character references read (each once: &amp;lt; is &lt;)
     static func plain(_ s: String) -> String {

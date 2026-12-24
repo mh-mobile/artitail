@@ -717,7 +717,13 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`$("#vnote button").click()`)
 		p.waitFor(`$("#body iframe") && $("#vnote").hidden && location.hash.endsWith("/v2")`)
 		p.eval(`location.hash = cur.id`)
-		p.waitFor(`inkOn?.save && !inkOn.save.disabled && !$("#vnote").hidden`)
+		p.waitFor(`inkOn?.box.isConnected && !inkOn.save.disabled && !$("#vnote").hidden`)
+		// Undone to what is saved, then another whiteboard version: that one, not the old one as a draft
+		p.eval(`document.querySelector(".inkv button.clear").click(); 0`)
+		p.waitFor(`inkDraft(cur.id)?.same`)
+		pub(t, s.curl, map[string]string{"id": m.ID}, map[string]string{"w.ink": `{"ink":1,"strokes":[{"id":"z","tool":"pen","color":"ink","width":4,"points":[0,0,9,9]}]}`})
+		p.eval(`fetchOne(cur.id)`)
+		p.waitFor(`cur.version === 3 && inkOn?.v === 3 && inkOn.p.P.strokes.length === 1 && inkOn.save.disabled && !inkDraft(cur.id)`)
 		// Its first line being drawn as the page comes: kept too
 		m = pub(t, s.curl, map[string]string{"title": "ink"}, map[string]string{"w.ink": `{"ink":1,"strokes":[]}`})
 		p.eval(`location.hash = ` + jsString(m.ID))
@@ -1388,6 +1394,70 @@ func TestPageInBrowser(t *testing.T) {
 		if !p.is(`!bd.writing && bd.draft?.base === 1 && bd.data.nodes.find(n => n.id === "n1").text === "one mine" && bd.data.nodes.find(n => n.id === "n2").x === 5 && bd.past.length === 2`) {
 			t.Errorf("after it: %v", p.eval(`JSON.stringify([bd.draft, bd.data.nodes, bd.past.length])`))
 		}
+	})
+
+	// A line drawn from the note being written, by touch: what is written is kept, the new note at its end written next.
+	// At the version's own address, no longer the latest's, a drag meanwhile and the draft are kept
+	t.Run("TouchWhileWriting", func(t *testing.T) {
+		s := newSite(t)
+		two := strings.Replace(board, `}],`, `},{"id":"n2","type":"text","text":"two","x":0,"y":200,"width":200,"height":80}],`, 1)
+		m := pub(t, s.curl, map[string]string{"title": "board"}, map[string]string{"board.canvas": two})
+		p := b.open(t, s.url+"/#"+m.ID+"/v1")
+		p.do("Emulation.setTouchEmulationEnabled", map[string]any{"enabled": true, "maxTouchPoints": 5})
+		p.waitFor(boardReady)
+		touch := func(typ, at string, dx, dy float64) map[string]any {
+			t.Helper()
+			var pts []map[string]any
+			if at != "" {
+				c := p.eval(`(() => { const r = ` + at + `.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`).([]any)
+				pts = append(pts, map[string]any{"x": c[0].(float64) + dx, "y": c[1].(float64) + dy, "id": 1})
+			}
+			p.do("Input.dispatchTouchEvent", map[string]any{"type": typ, "touchPoints": append([]map[string]any{}, pts...)})
+			if pts == nil {
+				return nil
+			}
+			return pts[0]
+		}
+		p.eval(`bdEdit(b => { b.nodes[1].text = "two mine"; }); bdSelect("n1"); bdWrite("n1"); 0`)
+		p.typeText(" mine")
+		f := touch("touchStart", `bd.els.get("n2")`, 0, 0)
+		move := func(dx float64, more ...map[string]any) {
+			p.do("Input.dispatchTouchEvent", map[string]any{"type": "touchMove", "touchPoints": append([]map[string]any{{"x": f["x"].(float64) + dx, "y": f["y"], "id": 1}}, more...)})
+		}
+		move(30)
+		move(60)
+		p.waitFor(`bd.drag?.moved`)
+		pub(t, s.curl, map[string]string{"id": m.ID}, map[string]string{"board.canvas": strings.Replace(two, "one", "uno", 1)})
+		p.eval(`fetchOne(cur.id)`)
+		p.waitFor(`cur.version === 2 && !bdOnLatest()`)
+		touch("touchEnd", "", 0, 0)
+		p.eval(`bd.writing?.(true); 0`)
+		if !p.is(`(ns => ns[0].text === "one mine" && ns[1].text === "two mine" && ns[1].x > 0)(bd.draft.board.nodes)`) {
+			t.Errorf("the draft: %v", p.eval(`JSON.stringify(bd.draft)`))
+		}
+		p.eval(`bdDiscard(); location.hash = cur.id; 0`)
+		p.waitFor(`bdOnLatest() && !bd.draft && bd.v === 2`)
+		p.eval(`bdFit(); bdSelect("n1"); bdWrite("n1"); 0`)
+		p.typeText(" too")
+		f = touch("touchStart", `bd.els.get("n2")`, 0, 0)
+		move(30)
+		move(60)
+		p.do("Input.dispatchTouchEvent", map[string]any{"type": "touchStart", "touchPoints": []map[string]any{{"x": f["x"].(float64) + 60, "y": f["y"], "id": 1}, {"x": f["x"].(float64) + 90, "y": f["y"], "id": 2}}})
+		if !p.is(`bd.writing && !bd.drag && parseFloat(bd.els.get("n2").style.left) === bd.data.nodes[1].x`) {
+			t.Error("a move taken back is drawn still")
+		}
+		touch("touchEnd", "", 0, 0)
+		if !p.is(`!!bd.writing`) {
+			t.Fatal("the writing ended")
+		}
+		p.eval(`bdSelect("n1")`)
+		f = touch("touchStart", `[...document.querySelectorAll("#body .dot")].find(d => d.dataset.side === "right")`, 0, 0)
+		move(60)
+		touch("touchEnd", "", 0, 0)
+		p.waitFor(`bd.data.nodes.length === 3 && bd.data.edges.length === 1 && bd.data.nodes[0].text === "uno too" && bd.writing && document.querySelectorAll("textarea.write").length === 1 && document.querySelector("textarea.write").value === ""`)
+		p.typeText("new")
+		p.eval(`bdSave()`) // what is being written goes with it
+		p.waitFor(`!bd.busy && bd.saved === 3 && !bd.draft && !bd.writing && bd.data.nodes.some(n => n.text === "new")`)
 	})
 
 	// iOS drops a page in the background without telling it: a note being written is in the draft by then, and as it is

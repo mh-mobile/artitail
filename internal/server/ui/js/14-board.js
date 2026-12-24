@@ -180,7 +180,13 @@ const bdUnderPage = () => bd.newest > bd.latest;
 function bdShow() {
   const d = bdOnLatest() && bd.draft;
   if (bd.writing) {
-    if ((d ? d.base : bd.v) === bd.dataV) bd.data = d ? d.board : bd.read;
+    const mine = bd.draft; // its own, at an address whose version isn't the latest any more, too
+    if ((mine ? mine.base : bd.v) === bd.dataV) {
+      bd.data = mine ? mine.board : bd.read;
+      bdIndex();
+      for (const [id, e] of bd.els) if (bd.at.has(id)) bdPlace(e, bd.at.get(id)); // where they are now: a move taken back
+      bdEdges();
+    }
     bd.later = true;
     return bdBars();
   }
@@ -422,6 +428,7 @@ function bdMount() {
       const l = bd.link;
       bd.link = null;
       l.path.remove();
+      if (e.type === "pointerup") bd.writing?.(true); // a note being written: kept first, as the line may begin another
       const later = bd.later; // a version came meanwhile: drawn now, with the line
       bd.later = false;
       if (e.type !== "pointerup" || !bd.at.has(l.from)) return void (later && bdShow());
@@ -1123,6 +1130,7 @@ const saveFailed = (e, kept) => alert(t("保存できませんでした：{0}", 
 // addressed are open again, in the same write (over: the newest whose comments it keeps).
 // auto: only the save sent before, as a newer version came (bdAgain)
 async function bdSave(over, carry = [], auto) { // carry: files of the draft's base to send with it (over a page)
+  if (!auto) bd?.writing?.(true); // what is being written goes with it
   const b = bd, d = bd?.draft, art = bd?.art;
   if (!d || bd.busy || bdStale.has(art) || !over && !bdOnLatest()) return; // over: from the dialog
   bd.busy = true;

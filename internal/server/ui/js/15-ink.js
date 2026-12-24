@@ -460,7 +460,7 @@ const inkRecKey = id => "artitail.ink." + id + ".save";
 // The draft of whiteboard id kept in this browser: the version and file it was made from, and its strokes; null: none
 function inkDraft(id) {
   const k = inkKept("artitail.ink." + id), strokes = k && Number.isInteger(k.base) && typeof k.entry === "string" && inkRead(k.text);
-  return strokes ? { base: k.base, entry: k.entry, text: k.text, strokes } : null;
+  return strokes ? { base: k.base, entry: k.entry, text: k.text, strokes, same: k.same === true } : null;
 }
 // The version a whiteboard's draft is shown on while the latest is no whiteboard (a page an agent put over it): the
 // one it was made from, else the newest of its file; none: 0
@@ -492,7 +492,9 @@ async function whiteboard(a, ver) {
   inkOn?.off(); inkOn = null;
   const strokes = inkRead(text);
   if (!strokes) return $("#body").replaceChildren(fileLink(url(ver) + "?source", ver.entry, "ホワイトボード"));
-  const box = el("div", { className: "inkv" }), home = bdHome(a), kept = inkDraft(a.id);
+  const box = el("div", { className: "inkv" }), home = bdHome(a);
+  let kept = inkDraft(a.id);
+  if (kept?.same && kept.base < ver.version && home === ver.version && home === a.version) inkStore(key, kept = null); // nothing drawn: kept only while a page was over it
   inkTell(key, kept);
   const again = () => { shown = ""; show(); };
   const only = (...bar) => { // looked at, not drawn on
@@ -526,7 +528,7 @@ async function whiteboard(a, ver) {
     if (bdStale.has(a.id)) return; // another tab's: nothing said of storage
     const text = inkText(ss);
     drafted = text !== orig || from.base !== me.v || under() || !!inkKept(inkRecKey(a.id)); // drawn back to what is saved: no draft (but a save not answered: it may be saved, and then this takes it back)
-    if (!inkStore(key, drafted ? { base: from.base, entry: ver.entry, text } : null) && drafted && !unkept) { // held here: kept through a version coming
+    if (!inkStore(key, drafted ? { base: from.base, entry: ver.entry, text, ...text === orig && from.base === me.v && !inkKept(inkRecKey(a.id)) ? { same: true } : {} } : null) && drafted && !unkept) { // held here: kept through a version coming
       alert(t("このブラウザに下書きを残せません。閉じる前に保存してください。"));
       unkept = true;
     }

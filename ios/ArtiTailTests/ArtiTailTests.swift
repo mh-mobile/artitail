@@ -245,7 +245,7 @@ private func formSum(_ r: URLRequest) -> [String] {
     for (html, want) in [("<title>Q&amp;A &#x2014; &#8220;x&#8221; &amp;lt; &nope; &#xFFFFFF;</title>", "Q&A — “x” &lt; &nope; &#xFFFFFF;"),
                          ("<div><svg viewBox='0 0 1 1'><title>icon</title></svg></div>", ""), ("<head><title>a</title></head><body><svg><title>icon</title></svg>", "a"), ("<body><title>x</title>", ""),
                          ("<head><!-- <body> --><link rel=\"icon\" href=\"data:image/svg+xml,<svg xmlns='x'><title>i</title></svg>\"><script>s = '<svg >'</script><style>/* <svg > */</style><title>Report</title>", "Report"),
-                         ("a < b <meta x=\"open><title>t</title>", "t")] {
+                         ("<link href=\"data:,\(String(repeating: "x", count: 1_000_000))\"><title>far</title>", "far"), ("a < b <meta x=\"open><title>t</title>", "t")] {
         #expect(Pasted(html, as: .html).title == want)
     }
     #expect(Pasted("<svg><title>A &amp; B</title></svg>").title == "A & B")
