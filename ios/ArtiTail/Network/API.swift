@@ -408,12 +408,12 @@ private extension ISO8601DateFormatter {
 /// An error as a person reads it: the server's words, or what to check
 func say(_ error: any Error) -> String {
     if let e = error as? APIError { return e.message.isEmpty ? "HTTP \(e.status)" : e.message }
-    if full(error) { return String(localized: "iPhone に保存できませんでした。空き容量を確かめてください。") }
+    if full(error) { return String(localized: "この端末に保存できませんでした。空き容量を確かめてください。") }
     guard let e = error as? URLError else { return error.localizedDescription }
     switch e.code {
     case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff:
         return String(localized: "つながりません。Tailscale がオンか確かめてください。")
-    case .timedOut: return String(localized: "時間内に答えがありませんでした。Tailscale がオンか、Mac が起きているか確かめてください。")
+    case .timedOut: return String(localized: "時間内に答えがありませんでした。Tailscale がオンか、サーバーが動いているか確かめてください。")
     case .appTransportSecurityRequiresSecureConnection: return String(localized: "http のアドレスにはつなげません。https のアドレスにしてください。")
     case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
          .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired:

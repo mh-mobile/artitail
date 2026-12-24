@@ -156,7 +156,7 @@ struct SetupView: View {
                             .submitLabel(.go)
                             .onSubmit(go)
                     }
-                    .padding(.horizontal, 16).frame(height: 52)
+                    .padding(.horizontal, 16).frame(minHeight: 52) // larger text: taller
                     .background(.fill.tertiary, in: .rect(cornerRadius: 14))
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red)
@@ -168,13 +168,13 @@ struct SetupView: View {
                         Text("接続").opacity(trying ? 0 : 1)
                         if trying { ProgressView().tint(.white) }
                     }
-                    .font(.headline).frame(maxWidth: .infinity).frame(height: 52)
+                    .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                 }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: 14))
                 .disabled(trying || text.trimmingCharacters(in: .whitespaces).isEmpty)
 
                 VStack(alignment: .leading, spacing: 14) {
-                    Step(n: 1, "iPhone の Tailscale をオンにします。")
+                    Step(n: 1, "この端末の Tailscale をオンにします。")
                     Step(n: 2, "Safari で ArtiTail を開いているアドレスを入れます。")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

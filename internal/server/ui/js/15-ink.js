@@ -353,10 +353,11 @@ function inkTools(body, strokes, change, was) {
   const pct = el("span", { className: "pct", textContent: "100%" });
   p.P.onview = k => { pct.textContent = Math.round(k * 100) + "%"; };
   function bars() {
-    for (const [n, b] of Object.entries(toolBtns)) b.classList.toggle("on", p.P.tool === n);
-    for (const s of sws) s.classList.toggle("on", s.dataset.c === p.P.color);
-    for (const w of wds) w.classList.toggle("on", +w.dataset.w === p.P.width);
-    for (const b of erases) b.classList.toggle("on", b.dataset.m === p.P.erase);
+    const lit = (b, on) => { b.classList.toggle("on", on); b.ariaPressed = String(on); };
+    for (const [n, b] of Object.entries(toolBtns)) lit(b, p.P.tool === n);
+    for (const s of sws) lit(s, s.dataset.c === p.P.color);
+    for (const w of wds) lit(w, +w.dataset.w === p.P.width);
+    for (const b of erases) lit(b, b.dataset.m === p.P.erase);
     sub.hidden = p.P.tool !== "eraser";
     undo.disabled = !p.P.past.length; redo.disabled = !p.P.next.length; clear.disabled = !p.P.strokes.length;
   }
@@ -394,7 +395,7 @@ function inkEdit(strokes, { title, done, draft, closed }) {
   const ok = btn(t("完了"), async () => {
     if (busy) return;
     if (!inkRead(inkText(p.P.strokes))) return alert(t("線か点が多すぎて保存できません（線は 20000 本、点は 50 万個まで）"));
-    busy = body.inert = true; ok.textContent = t("保存中…"); ok.disabled = true; // nothing drawn while it is sent
+    busy = body.inert = true; ok.textContent = t("保存中…"); tell(t("保存中…"), d); ok.disabled = true; // nothing drawn while it is sent
     const saved = await done(p.P.strokes).catch(e => { alert(t("保存できませんでした：{0}", e.message)); return false; });
     busy = body.inert = false; ok.textContent = t("完了"); ok.disabled = false;
     if (saved) { if (key) inkStore(key, null); d.close(); }
@@ -540,7 +541,7 @@ async function whiteboard(a, ver) {
   async function saveBy(send, auto) { // auto: only the save sent before
     if (me.busy || !drafted) return;
     if (!inkRead(inkText(p.P.strokes))) return alert(t("線か点が多すぎて保存できません（線は 20000 本、点は 50 万個まで）"));
-    me.busy = body.inert = true; save.textContent = t("保存中…"); // nothing drawn while it is sent
+    me.busy = body.inert = true; save.textContent = t("保存中…"); tell(t("保存中…")); // nothing drawn while it is sent
     const sent = inkText(p.P.strokes), saved = await send().catch(e => { if (!auto || !inkKept(inkRecKey(a.id))) saveFailed(e, !inkUnstored.has(key)); return null; }); // auto, not heard: kept still
     const dropped = saved && inkKept(key)?.text === sent; // not one drawn meanwhile (a version came, and it was drawn on again)
     if (dropped) inkStore(key, null);
@@ -556,6 +557,7 @@ async function whiteboard(a, ver) {
     } else if (dropped && !box.isConnected && parseHash().id === a.id) shown = ""; // shown again meanwhile from that draft: built again
     me.busy = false; body.inert = bdStale.has(a.id); save.textContent = t("保存");
     if (!saved) return;
+    tell(t("v{0} を保存しました", saved.version));
     const app = globalThis.webkit?.messageHandlers?.artitail;
     app?.postMessage("saved"); // the app (its web view) reads the new version
     if (here && hv) { hv = 0; location.hash = a.id; app?.postMessage("latest"); } // saved from #id/vN: the one saved. Not from another looked at now

@@ -424,6 +424,7 @@ private struct Tight: LabelStyle {
 /// A project's mark: two letters in a color of its name, as on the page
 struct ProjectBadge: View {
     @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .caption2) private var size = 10.0 // with the text beside it
     let name: String
 
     var body: some View {
@@ -431,7 +432,7 @@ struct ProjectBadge: View {
         // The page's hsl(h 60% 38% / 72%) on hsl(h 60% 50% / .18), in HSB
         let fg = scheme == .dark ? Color(hue: h, saturation: 0.38, brightness: 0.89) : Color(hue: h, saturation: 0.75, brightness: 0.61)
         Text(b.text)
-            .font(.system(size: 10, weight: .bold))
+            .font(.system(size: size, weight: .bold))
             .foregroundStyle(fg)
             .padding(.horizontal, 3)
             .frame(minWidth: 18, minHeight: 18)

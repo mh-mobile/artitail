@@ -684,7 +684,7 @@ func toolGuard(next mcp.MethodHandler) mcp.MethodHandler {
 		defer func() {
 			if p := recover(); p != nil {
 				log.Printf("mcp %q: panic: %q\n%s", method, fmt.Sprint(p), debug.Stack())
-				if res, err = nil, errors.New("internal error (the Mac's log says why)"); method == "tools/call" {
+				if res, err = nil, errors.New("internal error (the server's log says why)"); method == "tools/call" {
 					res, err = toolErr(err), nil
 				}
 			}

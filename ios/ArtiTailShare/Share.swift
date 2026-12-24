@@ -41,8 +41,8 @@ import WidgetKit
             title = defaultTitle(files, pasted: got.title)
             left = files.isEmpty ? nil : got.left
             phase = !files.isEmpty ? .ready
-                : .failed(got.left ?? (got.links > 0 ? String(localized: "リンクだけでは登録できません。ページの中身（HTML、画像、ファイル）を共有してください。")
-                    : String(localized: "登録できるものがありません")))
+                : .failed(got.left ?? (got.links > 0 ? String(localized: "リンクだけでは追加できません。ページの中身（HTML、画像、ファイル）を共有してください。")
+                    : String(localized: "追加できるものがありません")))
         } catch {
             phase = .failed(say(error))
         }
@@ -63,7 +63,7 @@ import WidgetKit
                 finish(true)
             } catch is CancellationError {
             } catch let e as URLError where e.code == .cancelled {
-            } catch let e as PlaceStays { // nothing sent: 登録 again sends the rest
+            } catch let e as PlaceStays { // nothing sent: 追加 again sends the rest
                 files.removeAll { $0 == e.file }
                 try? FileManager.default.removeItem(at: e.file.url) // its copy: cleanUp goes by what is left
                 phase = .failed(e.localizedDescription)

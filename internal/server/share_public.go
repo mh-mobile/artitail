@@ -208,7 +208,7 @@ func serveGallery(w http.ResponseWriter, title, dir string, pics []string, base 
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src "+base)
 	t := html.EscapeString(title)
 	var b strings.Builder
-	b.WriteString(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+	b.WriteString(`<!doctype html><html lang="` + pageLang(title) + `"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
 		`<meta name="color-scheme" content="light dark"><title>` + t + `</title>
 <style>body{margin:0;padding:16px;background:#fff;color:#1d1d1f;font:16px/1.5 -apple-system,BlinkMacSystemFont,sans-serif}
 @media(prefers-color-scheme:dark){body{background:#161618;color:#e8e8ea}}

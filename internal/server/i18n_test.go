@@ -27,6 +27,9 @@ func enTexts(t *testing.T) map[string]string {
 			if err1 != nil || err2 != nil {
 				t.Fatalf("en.js: %s", l)
 			}
+			if en[k] != "" {
+				t.Errorf("en.js: %q is there twice: the later one is said everywhere", k)
+			}
 			en[k] = v
 		}
 	}

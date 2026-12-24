@@ -27,8 +27,8 @@ struct SettingsView: View {
                             Text("ArtiTail").font(.title3.bold())
                             let off = if case .failed = server.library?.phase { true } else { false }
                             HStack(spacing: 6) {
-                                Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(off ? .orange : .green)
-                                Text(off ? "つながりません" : "接続中")
+                                Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(off ? .orange : .green).accessibilityHidden(true)
+                                Text(off ? "つながりません" : "接続済み")
                             }
                             .font(.subheadline).foregroundStyle(.secondary)
                         }
@@ -97,7 +97,7 @@ struct SettingsView: View {
                     .tint(.primary)
                 } footer: {
                     if delegate.token == nil, let why = delegate.refused { Text("Apple に登録できませんでした：\(why)") }
-                    else { Text("新しい成果物と新しい版を知らせます。この iPhone から公開したものは知らせません。") }
+                    else { Text("新しい成果物と新しい版を知らせます。この端末から公開したものは知らせません。") }
                 }
                 Section {
                     LabeledContent {
@@ -113,7 +113,7 @@ struct SettingsView: View {
                     .confirmationDialog("この ArtiTail から離れますか？", isPresented: $leaving, titleVisibility: .visible) {
                         Button("離れる", role: .destructive) { dismiss(); server.forget() }
                     } message: {
-                        Text("保存していない下書きと、オフライン用に保存した動画や音声は、この iPhone から消えます。サーバーの中身は消えず、アドレスを入れ直せば戻れます。")
+                        Text("保存していない下書きと、オフライン用に保存した動画や音声は、この端末から消えます。サーバーの中身は消えず、アドレスを入れ直せば戻れます。")
                     }
                 }
             }
@@ -147,7 +147,7 @@ struct SettingsView: View {
         case .authorized, .provisional, .ephemeral: // allowed here; on, if the Mac tells this phone too
             switch server.library?.pushOn {
             case true?: String(localized: "オン")
-            case false?: String(localized: "Mac が未設定")
+            case false?: String(localized: "サーバーが未設定")
             case nil: String(localized: "未確認")
             }
         case .denied: String(localized: "オフ")
@@ -171,7 +171,7 @@ private struct SettingRow: View {
             Label { Text(title) } icon: { Tile(symbol, color) }
             Spacer()
             Text(value).foregroundStyle(.secondary)
-            Image(systemName: trailing).font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            Image(systemName: trailing).font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
         }
     }
 }
@@ -187,6 +187,7 @@ struct Tile: View {
             .foregroundStyle(.white)
             .frame(width: 30, height: 30)
             .background(color.gradient, in: .rect(cornerRadius: 7))
+            .accessibilityHidden(true)
     }
 }
 
@@ -202,6 +203,7 @@ private struct AgentsView: View {
                     Button {
                         UIPasteboard.general.string = a.command
                         copied = a.command
+                        AccessibilityNotification.Announcement(String(localized: "コピーしました")).post()
                     } label: {
                         HStack(alignment: .firstTextBaseline) {
                             VStack(alignment: .leading, spacing: 3) {

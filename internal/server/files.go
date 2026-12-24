@@ -303,8 +303,8 @@ func serveSource(w http.ResponseWriter, f io.Reader, title string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
-	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>%s</title>
+	fmt.Fprintf(w, `<!doctype html><html lang="%s"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>%s</title>
 <style>:root{color-scheme:light dark}body{margin:0;background:#fff;color:#1d1d1f}@media(prefers-color-scheme:dark){body{background:#161618;color:#e8e8ea}}
 pre{margin:0;padding:14px 16px;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}</style>
-<pre>%s</pre>`, html.EscapeString(title), html.EscapeString(string(src)))
+<pre>%s</pre>`, pageLang(title+string(src)), html.EscapeString(title), html.EscapeString(string(src)))
 }

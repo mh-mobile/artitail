@@ -73,7 +73,7 @@ vm.runInContext(src('02-list.js').match(/^const unread = .*$/m)[0], dx);
 Object.assign(dx, { el: (tag, p, ...kids) => ({ tag, ...p, kids, append(...k) { kids.push(...k); } }), byName: () => 0 });
 vm.runInContext(src('04-diff.js').match(/^const TEXTY = .*$/m)[0] + src('04-diff.js').match(/^const STATUS[^]*?^}$/m)[0], dx);
 dx.openDiff().then(async () => {
-  assert.equal($('#df-what').textContent, 'この Mac に接続できません。Tailscale の接続を確認してください。');
+  assert.equal($('#df-what').textContent, 'サーバーに接続できません。Tailscale の接続を確認してください。');
   // An answer that comes after another diff was asked for isn't put in that one's dialog. A file empty before (no was_size),
   // large now: not offered to compare
   const wait = []; let list; dx.fetch = () => new Promise(r => wait.push(r)); $('#df-list').replaceChildren = (...x) => { list = x; };
@@ -102,4 +102,8 @@ vm.runInContext(src('02-list.js').match(/^const pageVer[^]*?^}$/m)[0], lx);
 const said = v => { lx.newVersion(v); return !nv.hidden; };
 assert.deepEqual(['v1.1', 'v1.0', '', 'v1.1', 'v1.0'].map(said), [true, false, false, true, false], 'another first, its own, none, another, its own again');
 cls.add('embed'); assert.equal(said('v1.1'), false, 'the app reloads its own');
+// An English plural's s, by its number
+const tx = vm.createContext({ JA: false, EN: { 'n': '{0} item[s]', 'm': '{0} file[s] · {1}' } });
+vm.runInContext(src('01-shared.js').match(/^const t = .*$/m)[0] + '\n;globalThis.t = t', tx);
+assert.deepEqual([tx.t('n', 1), tx.t('n', 2), tx.t('n', 0), tx.t('m', 1, '3 MB')], ['1 item', '2 items', '0 items', '1 file · 3 MB']);
 console.log('Viewer: a version playing kept, a selection\'s buttons in sight, a new version said passed.');

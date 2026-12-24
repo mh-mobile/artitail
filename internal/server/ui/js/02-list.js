@@ -193,7 +193,7 @@ function newVersion(v) {
 $("#newver button").addEventListener("click", () => location.reload());
 // Why the list, or the artifact open (one), couldn't be read (none: it was): the banner says it, the list's first.
 // The list is asked for again every 5 s, which asks for the one open too; the one alone with the page's refresh (05-keys.js)
-const unread = { list: "", one: "" }, unreached = () => t("この Mac に接続できません。Tailscale の接続を確認してください。");
+const unread = { list: "", one: "" }, unreached = () => t("サーバーに接続できません。Tailscale の接続を確認してください。");
 function offline(what, why = "") {
   unread[what] = why;
   const s = unread.list || unread.one, at = $("#offline span");
@@ -313,18 +313,15 @@ function makeLead(a) {
 }
 
 // Row tags: the first two, then "+N" that unfolds the rest in place (rows keep one height).
-// Pills sit inside the row's link: stop both the bubbling and the navigation.
-const stop = f => e => { e.preventDefault(); e.stopPropagation(); f(e); };
-// Tapped things that aren't buttons (a pill in a row's link, a photo): Tab reaches them, Enter or Space works them
-// (and not the link around them)
+// A photo tapped, which is no button: Tab reaches it, Enter or Space works it
 const pressable = (e, f) => {
   e.tabIndex = 0;
   e.setAttribute("role", "button");
-  e.addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); k.stopPropagation(); f(); } });
+  e.addEventListener("keydown", k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); f(); } });
   return e;
 };
 const botMark = () => { const b = icon("bot"); b.classList.add("botm"); b.title = t("ボット（タグ付きの端末）が公開しました"); b.setAttribute("role", "img"); b.setAttribute("aria-label", t("ボット")); return b; };
-const tagPill = tag => pressable(el("span", { className: "pill tag", textContent: tag, title: t("#{0} で絞り込み", tag), onclick: stop(() => pickTag(tag)) }), () => pickTag(tag));
+const tagPill = tag => el("button", { type: "button", className: "pill tag", textContent: tag, title: t("#{0} で絞り込み", tag), onclick: () => pickTag(tag) });
 // All the tags, whole; fitTags hides those past the row's end and counts them in "+N", which shows them all
 function tagPills(tags) {
   if (!tags.length) return [];
@@ -334,7 +331,7 @@ function tagPills(tags) {
     more.parentElement.classList.add("open"); pills.forEach(p => p.hidden = false); more.remove();
     if (had) next?.focus(); // the key that unfolded stays in the row, not back at the page's top
   };
-  const more = pressable(el("span", { className: "pill tag more", title: t("残りのタグを表示"), onclick: stop(unfold) }), unfold);
+  const more = el("button", { type: "button", className: "pill tag more", title: t("残りのタグを表示"), onclick: unfold });
   return [...pills, more];
 }
 // Reads every row first, then writes: two layouts for the whole list, not one per tag
@@ -373,21 +370,23 @@ function render() {
     if (group(a.updated) !== g) rows.push(el("li", { className: "group", textContent: g = group(a.updated) }));
     const when = el("span", { className: "when", textContent: ago(a.updated, rtfNarrow) });
     rowTimes.push([when, a.updated, g]);
-    rows.push(el("li", {}, el("a", { href: "#" + a.id },
+    const link = el("a", { href: "#" + a.id }, el("div", { className: "t", textContent: a.title }));
+    // The link is over all of the row but its tags and marks: a mark clicked (it is over the link, to say what it is) goes there too
+    rows.push(el("li", { className: "row", onclick: e => { if (!e.target.closest("a, .tag")) link.click(); } },
       lead(a),
       el("div", { className: "info" },
         // the time beside the title only: the line under it is all the row's width
         el("div", { className: "tl" }, ...(a.unread ? [el("span", { className: "unread", role: "img", ariaLabel: t("未読"), title: t("未読") })] : []),
-          el("div", { className: "t", textContent: a.title }), when),
+          link, when),
         el("div", { className: "m" }, // the open comments first: a long row cuts off its end
-          ...((n => n ? [el("span", { className: "cmn", title: t("未対応のコメント {0}", n) }, icon("comment"), String(n))] : [])(a.open_comments)),
+          ...((n => n ? [el("span", { className: "cmn", role: "img", ariaLabel: t("未対応のコメント {0}", n), title: t("未対応のコメント {0}", n) }, icon("comment"), String(n))] : [])(a.open_comments)),
           ...(!proj && a.project ? [projBadge(spelled(a.project)), el("span", { className: "pn", textContent: spelled(a.project) })] : []),
           // with a device picked every row is from it: the mark would say nothing
           ...(a.bot && !dev ? [botMark()] : []),
           el("span", { textContent: `${t(kind(a.entry))}${a.version > 1 ? " · v" + a.version : ""}` }),
           ...(a.done && !done ? [el("span", { className: "pill donem", textContent: t("完了") })] : []), // found by a search
           ...tagPills(a.tags || [])),
-        ...(hq && hits.has(a.id) ? [hitLine(hits.get(a.id), hq)] : [])))));
+        ...(hq && hits.has(a.id) ? [hitLine(hits.get(a.id), hq)] : []))));
   }
   if (!items.length && !sugs.length && loaded) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
     el("div", { textContent: t($("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません"

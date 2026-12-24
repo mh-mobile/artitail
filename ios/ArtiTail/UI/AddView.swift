@@ -32,7 +32,7 @@ struct AddItems: View {
     var board = false // 新しいボード and 新しいホワイトボード too (a new artifact: not in a version's menu)
 
     var body: some View {
-        Button { source = .photos } label: { Label("写真やビデオを選ぶ", systemImage: "photo.on.rectangle") }
+        Button { source = .photos } label: { Label("写真や動画を選ぶ", systemImage: "photo.on.rectangle") }
         Button { source = .files } label: { Label("ファイルを選ぶ", systemImage: "folder") }
         Button { source = .paste } label: { Label("コピーした HTML や画像を貼り付け", systemImage: "doc.on.clipboard") }
         if board {
@@ -384,7 +384,10 @@ private struct UploadSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    ForEach(files.prefix(5), id: \.self) { Text($0.name).lineLimit(1).strikethrough(refused.contains($0)) }
+                    ForEach(files.prefix(5), id: \.self) {
+                        Text($0.name).lineLimit(1).strikethrough(refused.contains($0))
+                            .accessibilityValue(refused.contains($0) ? Text("外しました") : Text(verbatim: "")) // the line through it isn't read
+                    }
                     if files.count > 5 { Text("ほか \(files.count - 5) 個").foregroundStyle(.secondary) }
                 }
                 if let v = versionOf {

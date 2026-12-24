@@ -787,7 +787,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		// never written over it
 		f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if errors.Is(err, fs.ErrExist) {
-			return fmt.Errorf("duplicate file name: %s (this Mac sees it as the same name as another file)", p)
+			return fmt.Errorf("duplicate file name: %s (the server's disk takes it for the same name as another file)", p)
 		} else if err != nil {
 			return pathless(err)
 		}
@@ -1568,7 +1568,7 @@ func (w *RoomWriter) Write(p []byte) (int, error) {
 }
 
 // ErrDiskFull: the disk would have less than DiskSpare left.
-var ErrDiskFull = Words{"この Mac のディスクの空きが足りません", "This Mac is short of free disk space"}
+var ErrDiskFull = Words{"サーバーのディスクの空きが足りません", "The server is short of free disk space"}
 
 // FreeSpace: what the disk holding dir has left (a variable, so tests don't hang on the disk's real room).
 var FreeSpace = func(dir string) (int64, bool) {

@@ -86,7 +86,7 @@ func LoadPush(dir, file string) (*Push, error) {
 		return nil, nil
 	}
 	if fi, err := os.Stat(name); err == nil && fi.Mode().Perm()&0o077 != 0 {
-		log.Printf("push: %s can be read by other users of this Mac: chmod 600 it", filepath.Base(name))
+		log.Printf("push: %s can be read by other users of this computer: chmod 600 it", filepath.Base(name))
 	}
 	b, err := os.ReadFile(name)
 	if err != nil {

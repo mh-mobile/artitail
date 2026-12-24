@@ -34,7 +34,7 @@ function diffView(ops) {
   skipped();
   return pre;
 }
-const STATUS = { changed: "変更", added: "新規", removed: "なくなった" };
+const STATUS = { changed: "変更", added: "新規", removed: "削除された" };
 let diffSeq = 0; // the last asked for: an answer that comes late isn't put in another's dialog
 async function openDiff() {
   const a = cur, ver = a && a.versions.find(x => x.version === viewNow(a).on); // the one on the screen

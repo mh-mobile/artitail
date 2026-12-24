@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One screen: what goes, its title, 登録
+/// One screen: what goes, its title, 追加
 struct ShareView: View {
     @Bindable var share: Share
     @State private var leaving = false
@@ -13,7 +13,7 @@ struct ShareView: View {
                 case .loading:
                     ProgressView { Text("読み込んでいます…") }
                 case .done:
-                    Label("登録しました", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Label("追加しました", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 default:
                     if !share.files.isEmpty {
                         Section {
@@ -29,7 +29,7 @@ struct ShareView: View {
                     if case .failed(let why) = share.phase { Text(why).foregroundStyle(.red) }
                 }
             }
-            .navigationTitle("ArtiTail に登録")
+            .navigationTitle("ArtiTail に追加")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -38,7 +38,7 @@ struct ShareView: View {
                     }
                     .confirmationDialog(asked, isPresented: $leaving, titleVisibility: .visible) { Button("閉じる", role: .destructive) { share.cancel() } }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("登録") { share.send() }.disabled(!share.canSend) }
+                ToolbarItem(placement: .confirmationAction) { Button("追加") { share.send() }.disabled(!share.canSend) }
             }
         }
     }

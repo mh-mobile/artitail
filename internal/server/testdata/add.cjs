@@ -42,7 +42,7 @@ run(fs.readFileSync('ui/js/09-share.js', 'utf8').match(/^let shareSeq[^]*?^async
   await $('#imp').on.change();
   assert.equal(fetches.length, 0, 'over 8 GB: not sent');
   assert.match($('#set-msg').textContent, /^読み込めませんでした：8 GB を超えています/);
-  for (const [status, text, said] of [[413, 'larger than 8 GB: on the Mac, stop the service and run artitail -import', /8 GB を超えています/],
+  for (const [status, text, said] of [[413, 'larger than 8 GB: on the server, stop the service and run artitail -import', /8 GB を超えています/],
     [415, 'send the zip with Content-Type: application/zip', /zip として送れませんでした/], [400, 'upload cut short', /途中で切れました/],
     [400, 'バックアップの zip ではありません', /バックアップの zip ではありません/]]) {
     $('#imp').files = [{ size: 10 }];

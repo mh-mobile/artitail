@@ -12,7 +12,7 @@ function renderCm() {
   if (drawn === cmDrawn) for (const [w, at] of cmTimes) { const s = ago(at); if (w.textContent !== s) w.textContent = s; }
   else {
     cmDrawn = drawn; cmTimes = [];
-    $("#cm-log").replaceChildren(...(cs.length ? cs.map(c => el("div", { className: "cmt" + (c.done_in ? " done" : "") },
+    rowsAnew($("#cm-log"), cs.length ? cs.map(c => el("div", { className: "cmt" + (c.done_in ? " done" : "") },
     el("div", { className: "cm-h" },
       el("span", { className: "pill", textContent: `v${c.version}` + (live.has(c.version) ? "" : t("（削除した版）")) }),
       // its moment: a link to it, or plain text once its version is gone (nothing to open)
@@ -30,7 +30,7 @@ function renderCm() {
     el("div", { className: "cm-a" },
       el("button", { type: "button", disabled: cmBusy.has(c.id), textContent: t(c.done_in ? "未対応に戻す" : "対応済みにする"), onclick: () => cmAct(c, "PATCH", { done: !c.done_in }) }),
       el("button", { type: "button", className: "danger", disabled: cmBusy.has(c.id), textContent: t("削除"), onclick: () => cmAct(c, "DELETE") }))))
-    : [el("p", { className: "cm-empty", textContent: t("まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。") })]));
+    : [el("p", { className: "cm-empty", textContent: t("まだありません。見ていて気づいたことを書いておき、エージェントに頼むと、次の版で直してもらえます。") })], $("#ai-x"));
   }
   renderCmDelivery();
   cmOnShow();

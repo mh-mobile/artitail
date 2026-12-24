@@ -195,11 +195,11 @@ func (s *Store) deletedNow(id string, v int) bool {
 type ErrLeftOut []string
 
 func (e ErrLeftOut) Error() string {
-	return "Some things couldn't be read, so no backup was made (the Mac's log says why): " + strings.Join(e, ", ")
+	return "Some things couldn't be read, so no backup was made (the server's log says why): " + strings.Join(e, ", ")
 }
 
 func (e ErrLeftOut) JaText() string {
-	return "読めないものがあったので、バックアップを作りませんでした（理由はこの Mac のログにあります）：" + strings.Join(e, "、")
+	return "読めないものがあったので、バックアップを作りませんでした（理由はサーバーのログにあります）：" + strings.Join(e, "、")
 }
 
 // exportVersion adds one version's files. missing is why one of them can't be opened (fs.ErrNotExist: deleted

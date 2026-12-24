@@ -18,13 +18,12 @@ subPage("#set-trash-open", "#trash", "#trash-no");
 $("#set-trash-open").addEventListener("click", () => { $("#trash-err").textContent = ""; trashRead(); });
 // The address the iPhone app is given: a page added to the home screen shows none
 $("#set-addr").textContent = location.host;
-$("#set-addr-copy").addEventListener("click", e => navigator.clipboard.writeText(location.host)
-  .then(() => e.target.textContent = t("コピーしました"), () => e.target.textContent = t("コピーできませんでした")));
+$("#set-addr-copy").addEventListener("click", e => copyFrom(e.target, location.host));
 // The commands that connect an agent to this ArtiTail: its address from the page (no tailnet name in the code)
 const copyButton = (text, label) => {
   const b = el("button", { className: "pb", type: "button", textContent: t("コピー") });
   b.setAttribute("aria-label", label);
-  b.onclick = () => navigator.clipboard.writeText(text).then(() => b.textContent = t("コピーしました"), () => b.textContent = t("コピーできませんでした"));
+  b.onclick = () => copyFrom(b, text);
   return b;
 };
 $("#set-agents").replaceChildren(...[
@@ -89,7 +88,7 @@ $("#imp").addEventListener("change", async () => {
 });
 addEventListener("beforeunload", e => { if (importing) { e.preventDefault(); e.returnValue = ""; } });
 // What backup.go says in English alone, in the page's words (the rest it says in them itself)
-const impWhy = (status, s) => status === 413 ? t("8 GB を超えています。Mac でサービスを止めて、artitail -import で読み込んでください")
+const impWhy = (status, s) => status === 413 ? t("8 GB を超えています。サーバーでサービスを止めて、artitail -import で読み込んでください")
   : status === 415 ? t("zip として送れませんでした") : s === "upload cut short" ? t("途中で切れました。もう一度選んでください") : s;
 // What was deleted: put back as it was, or removed for good. The owner's: the row isn't there for others
 let trashSeq = 0, trashKeys = [];
@@ -105,12 +104,12 @@ async function trashRead() {
   $("#set-trash-n").textContent = trashKeys.length || t("空");
   $("#trash-all").hidden = !trashKeys.length;
   const say = async r => { if (!r?.ok) $("#trash-err").textContent = await whyNot(r); return r?.ok; };
-  $("#trash-list").replaceChildren(...j.trash.map(o => {
+  rowsAnew($("#trash-list"), j.trash.map(o => {
     const left = Math.max(0, Math.ceil((new Date(o.until) - Date.now()) / 86400000));
     const b = (text, what, className, f) => {
       const b = el("button", { type: "button", textContent: text, className });
       b.setAttribute("aria-label", what);
-      b.onclick = async () => { b.disabled = true; $("#trash-err").textContent = ""; await f(); trashRead(); };
+      b.onclick = async () => { rowHeld($("#trash-list")); b.disabled = true; $("#trash-err").textContent = ""; await f(); trashRead(); };
       return b;
     };
     return el("li", {},
@@ -125,7 +124,7 @@ async function trashRead() {
         b(t("完全に削除"), t("「{0}」を完全に削除", o.title), "danger", async () => {
           if (confirm(t("「{0}」を完全に削除しますか？ 元に戻せません。", o.title))) { const r = await trashDrop(o.key); if (r?.status !== 404) await say(r); } // 404: gone already, as asked
         })));
-  }));
+  }), $("#trash-no"));
 }
 const trashDrop = key => fetch(`/api/trash/${key}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }).catch(() => null);
 $("#trash-all").addEventListener("click", async e => {
@@ -201,5 +200,4 @@ async function isoStatus() {
     t("公開リンクがオンなら、オフにしてからオンに戻します（{0} は、公開リンクを初めてオンにしたときに参加します）。", share.name),
   ].map(s => el("li", { textContent: s })));
 }
-$("#set-iso-copy").addEventListener("click", e => navigator.clipboard.writeText(isoPolicy)
-  .then(() => e.target.textContent = t("コピーしました"), () => e.target.textContent = t("コピーできませんでした")));
+$("#set-iso-copy").addEventListener("click", e => copyFrom(e.target, isoPolicy));

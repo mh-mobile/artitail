@@ -217,6 +217,18 @@ func TestTooLargeToShow(t *testing.T) {
 	}
 }
 
+// The source says its language, as a rendered page does: a screen reader picks its voice by it (too large, too: said
+// in the language asked for)
+func TestSourceLang(t *testing.T) {
+	_, app, files := newTestApp(t)
+	m := publish(t, app, "", map[string]string{"index.html": "<p>hello</p>", "ja.html": "<p>こんにちは</p>", "big.html": strings.Repeat("x", mdMax+1)})
+	for _, c := range []struct{ file, accept, want string }{{"index.html", "", "en"}, {"ja.html", "en", "ja"}, {"big.html", "ja", "ja"}, {"big.html", "en", "en"}} {
+		if b := do(files, "GET", "/"+m.ID+"/v1/"+c.file+"?source", "", "Accept-Language", c.accept).Body.String(); !strings.HasPrefix(b, `<!doctype html><html lang="`+c.want+`">`) {
+			t.Errorf("%s (%s): %.80s", c.file, c.accept, b)
+		}
+	}
+}
+
 // A page on the files origin can't send its URL (with the artifact's id, the key to it) to the sites it links
 // to or loads from: same-origin sends it to this host only (where it lets the page read its files, TestFilesCORS);
 // the share origin says no-referrer on every answer (TestShareLinks).

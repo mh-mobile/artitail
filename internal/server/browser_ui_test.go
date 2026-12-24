@@ -685,6 +685,7 @@ func TestPageInBrowser(t *testing.T) {
 		draw(80)
 		p.eval(`inkOn.save.click()`)
 		p.waitFor(`!inkOn.busy && inkOn.save.disabled && !localStorage.getItem(inkRecKey(cur.id))`)
+		p.waitFor(`document.querySelector("body > .said")?.textContent === t("v{0} を保存しました", 4)`)
 		got, _ := s.Store.Get(m.ID)
 		if n := strings.Count(readFile(filepath.Join(s.Store.Dir(), m.ID, "v4", "w.ink")), `"id"`); len(got.Versions) != 4 || n != 3 || len(p.said()) != 2 {
 			t.Errorf("%d versions, %d strokes in v4, said %q", len(got.Versions), n, p.said())
@@ -1307,6 +1308,138 @@ func TestPageInBrowser(t *testing.T) {
 		}
 		p.eval(`dispatchEvent(new Event("focus"))`)
 		p.waitFor(`!cur.unread`)
+	})
+
+	// By keyboard and screen reader: what a button came to is said, which of several is on, and the focus isn't lost
+	// with the row or the pane it was in; a row's tags are no part of its link
+	t.Run("ByEarAndKeyboard", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "page", "tags": "one, two"}, map[string]string{"index.html": "x"})
+		gone := []string{}
+		for _, title := range []string{"a", "b", "c"} {
+			gone = append(gone, pub(t, s.curl, map[string]string{"title": title}, map[string]string{"index.html": "x"}).ID)
+		}
+		for _, text := range []string{"first", "second", "third"} {
+			if _, err := s.Store.AddComment(m.ID, "", 1, store.Spot{}, text, "local"); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(5 * time.Millisecond) // one after another
+		}
+		for _, id := range gone {
+			if err := s.Store.Delete(id, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(`cur && aiSt && !$("#cmt").hidden`)
+		has := func(what, js string) {
+			t.Helper()
+			if !p.is(js) {
+				t.Errorf("%s: %v", what, p.eval(`document.activeElement.outerHTML.slice(0, 300)`))
+			}
+		}
+		has("the names", `$("#viewer").ariaLabel && $("#up-bar").ariaLabel && $("#vt").matches("[role=heading][aria-level='1']")`)
+		has("the open comments", `document.querySelector("#items .cmn").ariaLabel === t("未対応のコメント {0}", 3) && document.querySelector("#items .cmn").role === "img"`)
+		has("a row's link and tags", `document.querySelectorAll("#items .row .tag").length === 3 && !document.querySelector("#items a button, #items a [role=button]") && document.querySelector("#items a").textContent === "page"`)
+		// All of the row goes to it, but a tag, which picks itself
+		p.eval(`location.hash = ""`)
+		at := func(sel string) string {
+			return `(() => { const r = document.querySelector("` + sel + `").getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); })()`
+		}
+		has("the picture is the link's", at("#items .lead")+`.matches("#items a")`)
+		has("the tag is its own", at("#items .tag")+`.matches("button.tag")`)
+		p.eval(`document.querySelector("#items .cmn").click()`)
+		p.waitFor(`cur?.id === "` + m.ID + `"`)
+		p.eval(`location.hash = ""`)
+		p.eval(`document.querySelector("#items .tag").click()`)
+		p.waitFor(`picked.has("one")`)
+		has("a tag clicked doesn't open the row", `!location.hash`)
+		p.eval(`pickTag("one"); location.hash = "` + m.ID + `"`)
+		p.waitFor(`cur?.id === "` + m.ID + `" && !$("#cmt").hidden`)
+
+		// A comment done, or deleted: the button of the one now in its place; none left, the panel's own
+		p.eval(`$("#cmt").click(); window.confirm = () => true`)
+		p.waitFor(`$("#ai").open && document.querySelectorAll("#cm-log .cmt").length === 3`)
+		row := func(i int, text, btn string) string {
+			return fmt.Sprintf(`document.activeElement === document.querySelectorAll("#cm-log .cmt")[%d]?.querySelectorAll(".cm-a button")[%s] && document.activeElement.closest(".cmt").textContent.includes(%q)`, i, btn, text)
+		}
+		p.eval(`{ const b = document.querySelectorAll("#cm-log .cmt")[0].querySelector(".cm-a button"); b.focus(); b.click(); }`) // the newest: third
+		p.waitFor(row(0, "second", "0"))
+		p.eval(`{ const b = document.querySelectorAll("#cm-log .cmt")[0].querySelectorAll(".cm-a button")[1]; b.focus(); b.click(); }`)
+		p.waitFor(row(0, "first", "1"))
+		for range 2 {
+			p.eval(`document.querySelectorAll("#cm-log .cmt")[0].querySelectorAll(".cm-a button")[1].focus()`)
+			n := p.eval(`document.querySelectorAll("#cm-log .cmt").length`)
+			p.eval(`document.activeElement.click()`)
+			p.waitFor(fmt.Sprintf(`document.querySelectorAll("#cm-log .cmt").length < %v && !cmBusy.size`, n))
+		}
+		p.waitFor(`document.activeElement === $("#ai-x")`)
+		p.eval(`$("#ai").close()`)
+
+		// The trash: put back, then deleted for good, till none is left
+		p.eval(`$("#gear").click(); $("#set-trash-open").click()`)
+		p.waitFor(`$("#trash").open && document.querySelectorAll("#trash-list li").length === 3`)
+		for i, k := range []int{0, 1, 1} {
+			p.eval(fmt.Sprintf(`{ const b = document.querySelectorAll("#trash-list li")[0].querySelectorAll(".b button")[%d]; b.focus(); b.click(); }`, k))
+			p.waitFor(fmt.Sprintf(`document.querySelectorAll("#trash-list li").length === %d`, 2-i))
+			if i < 2 {
+				p.waitFor(fmt.Sprintf(`document.activeElement === document.querySelectorAll("#trash-list li")[0].querySelectorAll(".b button")[%d]`, k))
+			}
+		}
+		p.waitFor(`document.activeElement === $("#trash-no")`)
+		p.eval(`$("#trash").close()`)
+
+		// Copied: said in the dialog it is in
+		p.eval(`navigator.clipboard.writeText = async () => {}; $("#gear").click(); $("#set-agents-open").click(); document.querySelector("#set-agents button").click()`)
+		p.waitFor(`document.querySelector("#agents > .said[role=status]")?.textContent === t("コピーしました")`)
+		p.eval(`navigator.clipboard.writeText = async () => { throw 0; }; document.querySelector("#set-agents button").click()`)
+		p.waitFor(`document.querySelector("#agents > .said").textContent === t("コピーできませんでした")`)
+		p.eval(`$("#agents").close()`)
+
+		// One pane at a time: the title, then the row left
+		p.do("Emulation.setDeviceMetricsOverride", map[string]any{"width": 390, "height": 800, "deviceScaleFactor": 1, "mobile": true})
+		p.waitFor(`narrow.matches`)
+		p.eval(`location.hash = ""`)
+		p.waitFor(`document.activeElement?.matches('#items a[href="#` + m.ID + `"]')`)
+		p.eval(`document.activeElement.click()`)
+		p.waitFor(`document.activeElement === $("#vt")`)
+	})
+
+	// A board's and a whiteboard's buttons say which is on; what became of a save is said
+	t.Run("BoardByEar", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "board"}, map[string]string{"b.canvas": `{"nodes":[{"id":"n1","type":"text","text":"one","color":"1","x":0,"y":0,"width":200,"height":80},{"id":"n2","type":"text","text":"two","x":300,"y":0,"width":200,"height":80}],"edges":[{"id":"e","fromNode":"n1","toNode":"n2"}]}`})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(boardReady)
+		on := func(what, group, want string) {
+			t.Helper()
+			if got := p.eval(`[...document.querySelectorAll('` + group + `')].map(b => b.ariaPressed === String(b.classList.contains("on")) ? +(b.ariaPressed === "true") : "?").join("")`); got != want {
+				t.Errorf("%s: on %v, want %s", what, got, want)
+			}
+		}
+		if !p.is(`bd.box.role === "group" && bd.box.ariaLabel`) {
+			t.Error("the board has no name")
+		}
+		p.eval(`bdSelect("n1")`)
+		on("a note's color", ".board .tools .colors button", "0100000")
+		p.eval(`bd.sel = null; bd.line = "e"; bdBars()`)
+		on("a line's arrows", ".board .tools .colors button", "0101000000")
+		p.eval(`bdLine(bd.data, "e").toEnd = "none"; bdBars()`)
+		on("a line with no arrow", ".board .tools .colors button", "1001000000")
+		p.eval(`delete bdLine(bd.data, "e").toEnd`)
+		p.eval(`bd.line = null; bdBars()`)
+		addNote(p, "x")
+		p.eval(`bdSave()`)
+		p.waitFor(`document.querySelector("body > .said[role=status]")?.textContent === t("v{0} を保存しました", 2)`)
+
+		w := pub(t, s.curl, map[string]string{"title": "ink"}, map[string]string{"w.ink": `{"ink":1,"strokes":[]}`})
+		p.eval(`location.hash = "` + w.ID + `"`)
+		p.waitFor(`inkOn?.save && cur?.id === "` + w.ID + `"`)
+		on("the tools", ".inktools .tool:not(.clear)", "10000")
+		on("the colors", ".inktools .sw", "1000000")
+		p.eval(`document.querySelectorAll(".inktools .tool")[2].click()`)
+		on("the tools, another picked", ".inktools .tool:not(.clear)", "00100")
+		on("the rubber's", ".inksub button", "10")
 	})
 
 	// A version that comes while a line is being drawn from a note: the line goes on, the version drawn once it ends

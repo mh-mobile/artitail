@@ -100,7 +100,7 @@ struct AskView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if talk.turns.isEmpty {
-                        Text("この Mac の Claude Code が、見ている版（v\(version)）について答えます。版のテキストファイル（画面に出ていないものも）とタイトル・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。")
+                        Text("サーバーの Claude Code が、見ている版（v\(version)）について答えます。版のテキストファイル（画面に出ていないものも）とタイトル・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     ForEach(talk.turns) { turn in

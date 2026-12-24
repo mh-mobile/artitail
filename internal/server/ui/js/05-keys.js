@@ -86,7 +86,7 @@ addEventListener("keydown", e => {
   const i = items.findIndex(x => x.id === parseHash().id);
   const next = items[Math.min(items.length - 1, Math.max(0, i < 0 ? 0 : i + d))];
   location.hash = next.id;
-  document.querySelector(`#items a[href="#${next.id}"]`)?.scrollIntoView({ block: "nearest" });
+  document.querySelector(`#items a[href="#${next.id}"]`)?.closest("li").scrollIntoView({ block: "nearest" });
 });
 // The artifact open, whole. show() runs on every keystroke in the search: one request at a time.
 let fetching = "", fetchSeq = 0, fetchAgain = false;

@@ -272,7 +272,7 @@ function bdDiscard() {
 }
 
 function bdMount() {
-  const box = el("div", { className: "board", tabIndex: 0 }), plane = el("div", { className: "plane" });
+  const box = el("div", { className: "board", tabIndex: 0, role: "group", ariaLabel: t("ボード") }), plane = el("div", { className: "plane" });
   const zb = (label, kid, f) => el("button", { type: "button", className: "iconbtn", title: label, ariaLabel: label, onclick: f }, kid);
   const mid = () => [box.clientWidth / 2, box.clientHeight / 2];
   const top = el("div", { className: "bar", hidden: true }), tools = el("div", { className: "tools" });
@@ -1234,6 +1234,7 @@ function bdWhere() {
 function bdBars() {
   const b = (text, f, cls = "", more = {}) => el("button", { type: "button", className: cls, textContent: text, onclick: f, ...more });
   const tip = text => ({ title: text, ariaLabel: text });
+  const pick = (on, text, f, cls = "", more = {}) => b(text, f, [cls, on && "on"].filter(Boolean).join(" "), { ariaPressed: String(on), ...more }); // one of several: whether it is the one
   const d = bd.draft, latest = bdOnLatest(), top = [], tools = [], stale = bdStale.has(bd.art);
   if (d && latest) {
     const newer = bd.newest > (d.top ?? d.base); // newest: the latest, a page too (restored over a page: that one was there)
@@ -1262,9 +1263,9 @@ function bdBars() {
     const now = ns.every(m => m.color === ns[0].color) ? ns[0].color : undefined, ids = new Set(ns.map(m => m.id));
     const color = c => bdEdit(x => { for (const m of x[list] || []) if (m && ids.has(m.id)) { if (c) m.color = c; else delete m.color; } });
     return el("span", { className: "colors", role: "group", ariaLabel: t("色") },
-      b(t("なし"), () => color(""), now == null && ns.every(m => m.color == null) ? "on" : ""),
+      pick(now == null && ns.every(m => m.color == null), t("なし"), () => color("")),
       ...Object.entries(BOARD_PRESETS).map(([c, hex], i) => {
-        const s = b("", () => color(c), "sw" + (now === c ? " on" : ""), tip(t(BOARD_NAMES[i])));
+        const s = pick(now === c, "", () => color(c), "sw", tip(t(BOARD_NAMES[i])));
         s.style.setProperty("--sw", hex);
         return s;
       }));
@@ -1291,9 +1292,9 @@ function bdBars() {
       el("span", { textContent: t("両端をドラッグして移動") }),
       b(t("文字"), () => bdWrite(null, false, bd.line)),
       el("span", { className: "colors", role: "group", ariaLabel: t("矢印") },
-        b("—", () => ends("none", "none"), none ? "on" : "", tip(t("矢印なし"))),
-        b("→", () => ends("none", "arrow"), !none && !both ? "on" : "", tip(t("片方に矢印"))),
-        b("↔", () => ends("arrow", "arrow"), both ? "on" : "", tip(t("両方に矢印")))),
+        pick(none, "—", () => ends("none", "none"), "", tip(t("矢印なし"))),
+        pick(!none && !both, "→", () => ends("none", "arrow"), "", tip(t("片方に矢印"))),
+        pick(both, "↔", () => ends("arrow", "arrow"), "", tip(t("両方に矢印")))),
       ...!none && !both ? [b("⇄", turn, "", tip(t("向きを逆に")))] : [],
       colors([line], "edges"), b(t("外す"), () => bdUnjoin(bd.line), "danger"));
   }
@@ -1319,6 +1320,8 @@ function bdBars() {
   const k2 = JSON.stringify([latest || [!!d, bd.latest, bd.v === bd.want], !!bd.busy, stale, bd.joining, !!bd.cutting, !!bd.lasso, many.map(m => [m.id, m.color]), line && [line.id, line.fromEnd, line.toEnd, line.color], n && [n.id, n.type, n.color, n.type === "link" ? httpURL(n.url) : bdFileURL(n)],
     n && (bd.data.edges || []).some(e => e && (e.fromNode === n.id || e.toNode === n.id))]);
   if (k1 !== bd.k1) { bd.k1 = k1; bd.top.replaceChildren(...top); bd.top.hidden = !top.length; }
+  const told = bd.busy ? t("保存中…") : bd.saved ? t("v{0} を保存しました", bd.saved) : "";
+  if (told !== (bd.told || "")) { bd.told = told; if (told) tell(told); }
   const undo = bd.top.querySelector(".undo"); // set in place: the first edit doesn't put the bar in again
   if (undo) undo.disabled = !bd.past.length || !!bd.busy;
   const redo = bd.top.querySelector(".redo");

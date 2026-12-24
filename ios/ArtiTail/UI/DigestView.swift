@@ -99,7 +99,7 @@ struct DigestView: View {
                 Text("完了 \(done)・あとで \(deck.past.count - done)")
             } actions: {
                 if done < deck.past.count {
-                    Button("あとでにしたものをもう一度") { Task { await load() } }.buttonStyle(.borderedProminent)
+                    Button("「あとで」にしたものをもう一度") { Task { await load() } }.buttonStyle(.borderedProminent)
                 }
                 Button("閉じる") { dismiss() }
             }

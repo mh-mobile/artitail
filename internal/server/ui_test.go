@@ -7,9 +7,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -69,13 +73,55 @@ func TestUIAssembled(t *testing.T) {
 	}
 }
 
-// One word per concept in the page: 追加, タイトル, この Mac (この Mac のログ, as the server says), テキスト, 公開リンク
-// (the share sheet stays 共有), 削除した版; and comments wait for the agent to be asked (it doesn't pick them up by itself).
+// One word per concept in the page and the app: 追加, タイトル, テキスト, 公開リンク (the share sheet stays 共有), 削除した版; and
+// comments wait for the agent to be asked (it doesn't pick them up by itself). The machine it runs on is the server:
+// not always a Mac, and never the phone it is read on.
 func TestUIWords(t *testing.T) {
-	indexSrc, appJS := strings.ReplaceAll(indexSrc, "この Mac のログ", ""), strings.ReplaceAll(appJS, "この Mac のログ", "")
-	for _, w := range []string{"アップロード", "登録", "題名", "サーバ", "Mac のログ", "文字のファイル", "消した版", "削除済み", "Enter で追加", "共有用", "共有がオ", "共有の", "拾います", "書いておくと"} {
-		if strings.Contains(indexSrc, w) || strings.Contains(appJS, w) {
-			t.Errorf("the page says %q", w)
+	said := map[string][]string{"the page": pageTexts(t), "the app": nil, "the server": nil}
+	for _, v := range enTexts(t) {
+		said["the page"] = append(said["the page"], v)
+	}
+	b, err := os.ReadFile("../../ios/ArtiTail/Localizable.xcstrings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`"((?:[^"\\\n]|\\.)*)"`).FindAllStringSubmatch(string(b), -1) {
+		said["the app"] = append(said["the app"], m[1])
+	}
+	src, _ := filepath.Glob("*.go")
+	st, _ := filepath.Glob("../store/*.go")
+	for _, f := range append(src, st...) {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			l = regexp.MustCompile(`(^|\s)//.*$`).ReplaceAllString(l, "")
+			for _, m := range regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`).FindAllStringSubmatch(l, -1) {
+				said["the server"] = append(said["the server"], m[1])
+			}
+		}
+	}
+	for who, words := range map[string][]string{
+		"the page":   {"アップロード", "登録", "題名", "文字のファイル", "消した版", "削除済み", "Enter で追加", "共有用", "共有がオ", "共有の", "拾います", "書いておくと", "なくなった", "Edge"},
+		"the app":    {"写真やビデオ", "なくなった", "この iPhone", "this iPhone", "Edge", "’"},
+		"the server": nil,
+	} {
+		if len(said[who]) < 150 {
+			t.Fatalf("read %d of %s's texts: the patterns no longer match", len(said[who]), who)
+		}
+		for _, s := range said[who] {
+			for _, w := range append(words, "この Mac", "this Mac", "the Mac") {
+				if strings.Contains(s, w) {
+					t.Errorf("%s says %q: %s", who, w, s)
+				}
+			}
+			if strings.Contains(strings.ReplaceAll(s, "サーバー", ""), "サーバ") {
+				t.Errorf("%s says サーバ: %s", who, s)
+			}
 		}
 	}
 }
@@ -247,6 +293,73 @@ func TestUIEnglishReads(t *testing.T) {
 	} {
 		if en[k] != want {
 			t.Errorf("en.js %q: %q, want %q", k, en[k], want)
+		}
+	}
+}
+
+// Words are read against what is under them (4.5:1), in the light and in the dark: white on the fills, the accent's and
+// the danger's on the list, a card, and their own tint. The accent itself, under white words or as words, isn't.
+func TestUIContrast(t *testing.T) {
+	light, dark, ok := strings.Cut(appCSS, "@media (prefers-color-scheme: dark)")
+	if !ok {
+		t.Fatal("no dark colors")
+	}
+	vars := map[string]string{}
+	set := func(css string) {
+		root, _, _ := strings.Cut(css, "}")
+		for _, m := range regexp.MustCompile(`--([\w-]+):(#[0-9a-f]+|var\(--[\w-]+\))`).FindAllStringSubmatch(root, -1) {
+			vars[m[1]] = m[2]
+		}
+	}
+	rgb := func(v string) [3]float64 { // a color, or a name of one
+		for !strings.HasPrefix(v, "#") {
+			n := strings.TrimSuffix(strings.TrimPrefix(v, "var(--"), ")")
+			if v = vars[n]; v == "" {
+				t.Fatalf("no --%s", n)
+			}
+		}
+		if v = v[1:]; len(v) == 3 {
+			v = string([]byte{v[0], v[0], v[1], v[1], v[2], v[2]})
+		}
+		n, err := strconv.ParseUint(v, 16, 32)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return [3]float64{float64(n >> 16), float64(n >> 8 & 255), float64(n & 255)}
+	}
+	lum := func(c [3]float64) float64 {
+		for i, x := range c {
+			if x /= 255; x <= .03928 {
+				c[i] = x / 12.92
+			} else {
+				c[i] = math.Pow((x+.055)/1.055, 2.4)
+			}
+		}
+		return .2126*c[0] + .7152*c[1] + .0722*c[2]
+	}
+	for _, scheme := range []string{light, dark} {
+		set(scheme)
+		for _, c := range []struct {
+			fg, bg, tint string
+			part         float64
+		}{{"#fff", "go", "", 0}, {"#fff", "stop", "", 0}, {"accent-fg", "side", "", 0}, {"accent-fg", "sel", "", 0}, {"accent-fg", "side", "accent", .16}, {"accent-fg", "card", "accent", .12},
+			{"danger", "side", "", 0}, {"danger", "card", "", 0}, {"danger", "card", "danger", .12}} {
+			bg := rgb(c.bg)
+			if c.tint != "" {
+				over := rgb(c.tint)
+				for i := range bg {
+					bg[i] = over[i]*c.part + bg[i]*(1-c.part)
+				}
+			}
+			a, b := lum(rgb(c.fg)), lum(bg)
+			if r := (max(a, b) + .05) / (min(a, b) + .05); r < 4.5 {
+				t.Errorf("%s on %s %s: %.2f:1", c.fg, c.bg, c.tint, r)
+			}
+		}
+	}
+	for _, rule := range regexp.MustCompile(`[^{}]*\{[^{}]*\}`).FindAllString(appCSS, -1) {
+		if strings.Contains(rule, "color:#fff") && regexp.MustCompile(`background:var\(--(accent|danger)\)`).MatchString(rule) || regexp.MustCompile(`[^-\w]color:var\(--accent\)`).MatchString(rule) {
+			t.Errorf("words with the accent or the danger as it is: %s", strings.TrimSpace(rule))
 		}
 	}
 }

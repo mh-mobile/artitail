@@ -176,7 +176,7 @@ func (a *App) askOne(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Ask.bin == "" {
-		http.Error(w, words{"この Mac に claude が見つかりません", "claude isn't found on this Mac"}.in(r), http.StatusServiceUnavailable)
+		http.Error(w, words{"サーバーに claude が見つかりません", "claude isn't found on the server"}.in(r), http.StatusServiceUnavailable)
 		return
 	}
 	var in struct {
@@ -261,7 +261,7 @@ func (k *asker) run(parent context.Context, msg []byte, out func(string) error) 
 	// What an earlier run left that can't be removed stops it: claude looks at parent folders too.
 	if err := os.RemoveAll(k.dir); err != nil {
 		log.Printf("ask: %q", err)
-		return words{"作業フォルダを空にできないので止めました（理由はこの Mac のログにあります）", "Stopped: couldn't empty the work folder (the Mac's log says why)"}
+		return words{"作業フォルダを空にできないので止めました（理由はサーバーのログにあります）", "Stopped: couldn't empty the work folder (the server's log says why)"}
 	}
 	if err := os.MkdirAll(k.dir, 0o700); err != nil {
 		log.Printf("ask: %q", err)
@@ -421,7 +421,7 @@ func askFailure(result string) error {
 	s := strings.ToLower(result)
 	switch {
 	case strings.Contains(s, "not logged in") || strings.Contains(s, "/login"):
-		return words{"この Mac の claude がログインしていません。Mac で claude を開いてログインしてください", "claude on this Mac isn't logged in. Open claude on the Mac and log in"}
+		return words{"サーバーの claude がログインしていません。サーバーで claude を開いてログインしてください", "claude on the server isn't logged in. Open claude there and log in"}
 	case strings.Contains(s, "prompt is too long") || strings.Contains(s, "context window") || strings.Contains(s, "context length"):
 		return words{"成果物が大きすぎて答えられません", "The artifact is too large to answer about"}
 	case strings.Contains(s, "usage limit") || strings.Contains(s, "rate limit") || strings.Contains(s, "limit reached"):

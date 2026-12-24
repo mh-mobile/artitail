@@ -112,7 +112,7 @@ struct DiffView: View {
         switch s {
         case "changed": String(localized: "変更")
         case "added": String(localized: "新規")
-        case "removed": String(localized: "なくなった")
+        case "removed": String(localized: "削除された")
         default: s
         }
     }

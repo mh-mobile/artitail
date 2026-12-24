@@ -199,7 +199,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 			http.Error(w, errDiskFull.in(r), http.StatusInsufficientStorage)
 			return
 		} else if mb := (*http.MaxBytesError)(nil); errors.As(err, &mb) {
-			http.Error(w, fmt.Sprintf("larger than %d GB: on the Mac, stop the service and run artitail -import", importMaxBytes>>30), http.StatusRequestEntityTooLarge)
+			http.Error(w, fmt.Sprintf("larger than %d GB: on the server, stop the service and run artitail -import", importMaxBytes>>30), http.StatusRequestEntityTooLarge)
 			return
 		} else if err != nil {
 			http.Error(w, "upload cut short", http.StatusBadRequest)

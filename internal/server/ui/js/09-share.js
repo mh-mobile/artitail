@@ -11,7 +11,7 @@ const shareRow = (o, withTitle) => {
     live ? el("div", { className: "u", textContent: o.url })
       : !o.url && !o.gone && !o.expired ? el("div", { className: "u", textContent: t("公開リンクがオンになると URL が出ます") }) : "",
     el("div", { className: "b" },
-      live ? btn(t("コピー"), e => navigator.clipboard.writeText(o.url).then(() => e.target.textContent = t("コピーしました"), () => e.target.textContent = t("コピーできませんでした"))) : "",
+      live ? btn(t("コピー"), e => copyFrom(e.target, o.url)) : "",
       live && navigator.share ? btn(t("送る"), () => navigator.share({ url: o.url }).catch(() => {})) : "",
       btn(t("メモ"), async () => {
         const note = prompt(t("メモ（だれに渡すか など。相手には見えません）"), o.note || "");
@@ -39,7 +39,7 @@ function shareState(st) {
     approve: [t("Tailscale の管理画面で、公開リンク用のノード（名前が -share で終わるもの）を承認してください。")],
     on: [t("公開先：") + st.url],
     error: [t("起動できませんでした：") + st.error + t("（Tailscale の管理画面で Funnel を許可してください。docs/sharing.md を参照）")],
-    unreadable: [t("設定ファイルを読めませんでした（理由はこの Mac のログにあります）")],
+    unreadable: [t("設定ファイルを読めませんでした（理由はサーバーのログにあります）")],
   }[st.state] || [st.state]);
 }
 let shareSeq = 0; // a slow answer must not overwrite a newer one

@@ -3,7 +3,9 @@
   --pl:38%; --fg:#1d1d1f; --muted:#6e6e73; --line:rgba(0,0,0,.08); --fill:rgba(0,0,0,.05); --hover:rgba(0,0,0,.035);
   --sel:#fff; --sel-shadow:0 1px 2px rgba(0,0,0,.06), 0 6px 16px rgba(30,20,60,.08);
   --card-shadow:0 1px 2px rgba(0,0,0,.05), 0 12px 32px rgba(40,30,80,.08);
-  --accent:#ff6b3d; --link:#5b5bd6; --danger:#e5484d;
+  --accent:#ff6b3d; --link:#5b5bd6; --danger:#c4262b;
+  --go:#c2410c; --stop:#c4262b; /* under white words; the accent itself is too light for them */
+  --accent-fg:#b43a08; /* words in the accent */
   --r-card:14px; --r-row:12px; --gap:8px;
   --ease:cubic-bezier(.2,.8,.2,1);
 }
@@ -13,7 +15,7 @@
     --pl:72%; --fg:#ececee; --muted:#8e8e93; --line:rgba(255,255,255,.07); --fill:rgba(255,255,255,.07); --hover:rgba(255,255,255,.04);
     --sel:#2a2a2e; --sel-shadow:inset 0 0 0 1px rgba(255,255,255,.06), 0 6px 18px rgba(0,0,0,.35);
     --card-shadow:inset 0 0 0 1px rgba(255,255,255,.05), 0 12px 40px rgba(0,0,0,.5);
-    --link:#9d9dff;
+    --link:#9d9dff; --danger:#ff6b70; --accent-fg:var(--accent);
   }
 }
 * { box-sizing:border-box; }
@@ -41,7 +43,7 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 .lh h1 small { font-size:11px; font-weight:500; color:var(--muted); }
 .iconbtn { width:44px; height:44px; border-radius:10px; display:grid; place-items:center; color:var(--muted); transition:background .15s var(--ease), color .15s var(--ease); }
 #src { height:30px; padding:0 12px; margin:0 4px; border-radius:999px; font-size:12.5px; font-weight:600; color:var(--muted); background:var(--fill); cursor:pointer; flex:none; }
-#src[aria-pressed="true"] { color:#fff; background:var(--accent); }
+#src[aria-pressed="true"] { color:#fff; background:var(--go); }
 #vdone { height:30px; padding:0 12px 0 9px; margin:0 4px; border-radius:999px; font-size:12.5px; font-weight:600; color:var(--muted); background:var(--fill); cursor:pointer; flex:none; display:inline-flex; align-items:center; gap:4px; }
 #vdone svg { width:15px; height:15px; }
 #vdone .short { display:none; }
@@ -74,9 +76,9 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 #done { display:flex; align-items:center; gap:6px; align-self:flex-start; margin:0 12px 8px; height:28px; padding:0 10px; border-radius:999px; background:var(--fill); color:var(--muted); font-size:12.5px; flex-shrink:0; cursor:pointer; }
 #done[hidden] { display:none; }
 #done .ic svg { width:15px; height:15px; }
-#done[aria-pressed="true"] { background:var(--accent); color:#fff; }
-#vdone[aria-pressed="true"] { color:#fff; background:var(--accent); } /* done: the words say how to undo it */
-.pill.donem { color:var(--accent); }
+#done[aria-pressed="true"] { background:var(--go); color:#fff; }
+#vdone[aria-pressed="true"] { color:#fff; background:var(--go); } /* done: the words say how to undo it */
+.pill.donem { color:var(--accent-fg); }
 li.end { padding:14px 18px; color:var(--muted); font-size:12px; text-align:center; }
 #proj .proj, #projm .proj, #dev .proj, #devm .proj { width:22px; padding:0; flex:none; }
 .proj.blank { background:none; color:var(--muted); }
@@ -88,7 +90,7 @@ ul { list-style:none; margin:0; padding:0 0 12px; overflow-y:auto; flex:1; -webk
 /* Picked tags (several = must have all); tap one to drop it. Tags are found by typing in the search box, as in Bear. */
 #tags { display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 8px; flex-shrink:0; }
 #tags button, .tagbox button { display:flex; align-items:center; gap:6px; height:30px; max-width:100%; padding:0 12px; border-radius:999px; font-size:12px; font-weight:600; cursor:pointer;
-  color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, transparent); }
+  color:var(--accent-fg); background:color-mix(in srgb, var(--accent) 16%, transparent); }
 /* A long tag (a file name, a URL) ends in …: the chip and its × stay in view */
 #tags button span, .tagbox button span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #tags b, .tagbox b { flex:none; font-size:14px; font-weight:500; }
@@ -99,7 +101,7 @@ ul { list-style:none; margin:0; padding:0 0 12px; overflow-y:auto; flex:1; -webk
 .dlg .tagbox input[type=text] { flex:1; min-width:8em; width:auto; display:inline; margin:0; padding:4px; background:none; outline:none; }
 li.sug button { display:flex; align-items:center; gap:10px; width:calc(100% - 16px); margin:1px 8px; padding:8px 12px; border-radius:var(--r-row); color:var(--fg); text-align:left; cursor:pointer; }
 li.sug button:hover, li.sug button:focus-visible { background:var(--fill); }
-li.sug .h { color:var(--accent); font-weight:700; }
+li.sug .h { color:var(--accent-fg); font-weight:700; }
 li.sug .n { margin-left:auto; color:var(--muted); font-size:12px; }
 .pill.tag { cursor:pointer; }
 .pill.tag:hover { color:var(--fg); }
@@ -108,16 +110,23 @@ li.sug .n { margin-left:auto; color:var(--muted); font-size:12px; }
   padding:10px 12px; border-radius:10px; font-size:12.5px; line-height:1.5; box-shadow:var(--card-shadow);
   background:color-mix(in srgb, var(--danger) 12%, var(--card)); color:var(--fg); }
 #newver { background:color-mix(in srgb, var(--accent) 12%, var(--card)); }
-#newver button { color:var(--accent); font-weight:600; padding:0 0 0 6px; }
+#newver button { color:var(--accent-fg); font-weight:600; padding:0 0 0 6px; }
 body:has(#offline:not([hidden])) #newver { display:none; } /* in its place, and a reload wouldn't come */
 body:has(#offline:not([hidden]), #newver:not([hidden])) #body:has(.inktools, .board .tools) { padding-bottom:calc(84px + env(safe-area-inset-bottom)); } /* a board and its tools end above it, however many rows they are */
 @media (max-width: 640px) { body:has(#ai[open]) :is(#offline, #newver) { z-index:21; bottom:auto; top:calc(var(--top) + 8px); } } /* the panel is over the bottom: under the header instead, the panel below it */
 #offline button { color:var(--danger); font-weight:600; padding:0 0 0 6px; }
 li.group { padding:14px 18px 4px; font-size:11.5px; font-weight:600; color:var(--muted); letter-spacing:.02em; }
-li a { display:grid; grid-template-columns:44px 1fr; gap:12px; align-items:center; margin:2px 8px; padding:8px 10px; border-radius:var(--r-row); color:inherit; text-decoration:none;
+/* The row's link is its title, laid over all of the row: the tags in it are buttons of their own, over the link */
+li.row { position:relative; display:grid; grid-template-columns:44px 1fr; gap:12px; align-items:center; margin:2px 8px; padding:8px 10px; border-radius:var(--r-row); cursor:pointer;
   transition:background .15s var(--ease), box-shadow .15s var(--ease); -webkit-tap-highlight-color:transparent; }
-li a:hover { background:var(--hover); }
-li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
+li.row a { flex:1; min-width:0; color:inherit; text-decoration:none; -webkit-tap-highlight-color:transparent; }
+li.row a::after { content:""; position:absolute; inset:0; border-radius:var(--r-row); }
+li.row a:focus-visible { outline:none; }
+li.row a:focus-visible::after { outline:2px solid var(--link); outline-offset:-2px; }
+html.ptr li.row a::after { outline:none; }
+li.row :is(.tag, [title]) { position:relative; z-index:1; }
+li.row:hover { background:var(--hover); }
+li.row:has(a[aria-current]) { background:var(--sel); box-shadow:var(--sel-shadow); }
 .lead { width:44px; height:44px; border-radius:11px; overflow:hidden; display:grid; place-items:center; background:var(--fill); box-shadow:inset 0 0 0 1px var(--line); }
 .lead img, .lead video { width:100%; height:100%; object-fit:cover; pointer-events:none; display:block; }
 .cap { color:#fff; background:linear-gradient(160deg, color-mix(in srgb, var(--k) 85%, #fff), var(--k)); box-shadow:inset 0 1px 0 rgba(255,255,255,.35), inset 0 0 0 1px rgba(0,0,0,.08), 0 2px 6px color-mix(in srgb, var(--k) 35%, transparent); }
@@ -137,7 +146,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 /* Two lines, then "…": a bot's titles often differ only at the end (… (11/30〜12/6) / … (X調査まとめ)).
    The "…" is the clamp's: with text-overflow's, the iPhone also cut a first line that filled the row to within a pixel. */
 .tl .unread { flex:none; align-self:center; width:8px; height:8px; border-radius:50%; background:var(--accent); }
-.tl .t { flex:1; white-space:normal; text-overflow:clip; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; }
+li.row .t { white-space:normal; text-overflow:clip; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; }
 .tl .when { align-self:auto; margin:0; }
 /* One line (rows keep one height): tags are whole, those past the end counted in "+N" (fitTags); wraps only once it is tapped. */
 .m { color:var(--muted); font-size:12px; display:flex; gap:3px 4px; align-items:center; margin-top:2px; overflow:hidden; }
@@ -156,7 +165,7 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 .m .botm svg { width:15px; height:15px; } /* a mark, not a pill: a tag named ボット looks like one */
 .when { align-self:start; margin-top:2px; color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .empty { margin:auto; color:var(--muted); padding:32px 24px; text-align:center; display:grid; gap:12px; justify-items:center; }
-.empty .openbtn { margin-top:4px; padding:12px 22px; border-radius:12px; background:var(--accent); color:#fff; font-weight:600; text-decoration:none; }
+.empty .openbtn { margin-top:4px; padding:12px 22px; border-radius:12px; background:var(--go); color:#fff; font-weight:600; text-decoration:none; }
 .empty.audio { width:min(560px, 100%); }
 .empty.audio > :not(.lead) { width:100%; overflow-wrap:anywhere; }
 .empty.audio.said { width:100%; height:100%; padding:16px 0 0; grid-template-rows:auto auto minmax(0, 1fr); }
@@ -201,7 +210,8 @@ li a[aria-current] { background:var(--sel); box-shadow:var(--sel-shadow); }
 #vrel a { flex:none; max-width:14em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; line-height:22px; padding:0 8px; border-radius:999px;
   color:var(--fg); text-decoration:none; background:color-mix(in srgb, var(--fg) 10%, transparent); }
 #vdesc[aria-expanded=true] { display:block; max-height:33dvh; overflow-y:auto; }
-html.ptr #vdesc:focus { outline:none; }
+html.ptr #vdesc:focus, #vt:focus { outline:none; }
+.said { position:fixed; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); } /* tell() */
 #ver { appearance:none; -webkit-appearance:none; font:inherit; font-size:12.5px; color:var(--fg); background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 9px center;
   border:0; border-radius:8px; height:30px; padding:0 26px 0 10px; margin-right:4px; cursor:pointer; }
 #del:hover { color:var(--danger); }
@@ -307,8 +317,8 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .dlg .err { color:var(--danger); font-size:12.5px; margin:10px 0 0; overflow-wrap:anywhere; }
 .dlg .row { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:16px; }
 .dlg .row button { padding:8px 16px; border-radius:8px; background:var(--fill); }
-.dlg .row .go { background:var(--accent); color:#fff; font-weight:600; }
-.dlg .row .go.danger { background:var(--danger); }
+.dlg .row .go { background:var(--go); color:#fff; font-weight:600; }
+.dlg .row .go.danger { background:var(--stop); }
 .dlg .row .go:disabled { opacity:.5; }
 .dlg .sw { display:flex; gap:8px; align-items:center; color:var(--fg); font-size:14px; }
 .dlg .shl { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:8px; max-height:36vh; overflow:auto; }
@@ -400,9 +410,9 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #cm-log .cm-a button:disabled { opacity:.5; cursor:default; } /* its request is under way */
 #cm-log .cm-empty { color:var(--muted); font-size:13px; }
 #cmt { position:relative; }
-#cmt .n { position:absolute; top:5px; right:2px; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--accent); color:#fff; font-size:10px; font-weight:600; line-height:16px; text-align:center; }
+#cmt .n { position:absolute; top:5px; right:2px; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--go); color:#fff; font-size:10px; font-weight:600; line-height:16px; text-align:center; }
 #cmt .n[hidden] { display:none; }
-.m .cmn { flex:none; display:inline-flex; align-items:center; gap:2px; color:var(--accent); }
+.m .cmn { flex:none; display:inline-flex; align-items:center; gap:2px; color:var(--accent-fg); }
 .m .cmn .ic svg { width:13px; height:13px; }
 #ai .aif { display:flex; align-items:flex-end; gap:8px; padding:10px 12px 12px; border-top:1px solid var(--line); }
 #ai-q, #cm-q { flex:1; min-width:0; min-height:40px; max-height:120px; field-sizing:content; resize:none; padding:9px 10px; border:0; border-radius:8px; background:var(--fill); color:var(--fg); font:inherit; font-size:16px; }
@@ -423,7 +433,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 /* A comment is often a few lines: three to start with, six at most, then it scrolls (the comments above stay in view) */
 #cm-q { min-height:88px; max-height:160px; }
 @media (max-height: 500px) { #cm-q { min-height:40px; max-height:88px; } .cm-i img, #cm-pics img { width:40px; height:40px; } }
-#ai-go, #cm-go { height:40px; padding:0 14px; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; }
+#ai-go, #cm-go { height:40px; padding:0 14px; border-radius:8px; background:var(--go); color:#fff; font-weight:600; }
 /* A video ends where the panel starts, so its controls stay in view (--aih: the panel's height, set by the script, panelVars) */
 @media (min-width: 641px) { /* left of the open panel, above it when folded */
   body:has(#ai[open]) #body:has(video, audio) { padding-bottom:calc(var(--aih, 0px) + var(--gap) + 8px); }
@@ -492,7 +502,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 #body .board .bar button:not(.iconbtn), #body .board .tools button:not(.iconbtn), #body .board .tools a.btn {
   display:inline-flex; align-items:center; gap:4px; padding:7px 12px; border:0; border-radius:10px; background:var(--fill); color:var(--fg); font:inherit; font-weight:600; text-decoration:none; cursor:pointer; }
 #body .board .tools select { padding:7px 8px; border:0; border-radius:10px; background:var(--fill); color:var(--fg); font:inherit; font-weight:600; cursor:pointer; }
-#body .board .go { background:var(--accent) !important; color:#fff !important; }
+#body .board .go { background:var(--go) !important; color:#fff !important; }
 #body .board .danger { color:var(--danger) !important; }
 #body .board button:disabled { opacity:.45; cursor:default; }
 #body .board .colors { display:inline-flex; align-items:center; gap:4px; }
@@ -565,7 +575,7 @@ html.ptr button:focus, html.ptr a:focus { outline:none; }
 .inkbar { left:50%; bottom:12px; transform:translateX(-50%); width:max-content; max-width:calc(100% - 24px); }
 .inkbar button, .inktop button, .inksave button, .inksub button, .inksel button, .inkzoom button, .inktools .tool {
   padding:7px 12px; border:0; border-radius:10px; background:var(--fill); color:var(--fg); font:inherit; font-weight:600; cursor:pointer; white-space:nowrap; }
-.inkbar .go, .inktop .go, .inksave .go { background:var(--accent); color:#fff; }
+.inkbar .go, .inktop .go, .inksave .go { background:var(--go); color:#fff; }
 .inkbar span { padding:0 6px; color:var(--muted); }
 dialog.inked { width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:0; border:0; background:var(--card); color:var(--fg); }
 dialog.inked[open] { display:flex; flex-direction:column; }

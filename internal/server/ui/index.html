@@ -26,17 +26,17 @@
   <div id="tags" role="group" aria-label="絞り込み中のタグ" hidden></div>
   <ul id="items"></ul>
 </section>
-<section id="viewer">
+<section id="viewer" aria-label="成果物">
   <div id="vh">
     <button id="side" class="iconbtn" aria-label="サイドバーを隠す" title="サイドバー（⌘\）" aria-controls="list"></button>
     <button id="back" class="iconbtn" aria-label="一覧に戻る"></button>
-    <div class="titles"><div class="t" id="vt"></div><div id="vsub"></div><div id="vdesc" hidden></div><div id="vnote" hidden></div><nav id="vrel" hidden aria-label="関連"></nav></div>
+    <div class="titles"><div class="t" id="vt" role="heading" aria-level="1" tabindex="-1"></div><div id="vsub"></div><div id="vdesc" hidden></div><div id="vnote" hidden></div><nav id="vrel" hidden aria-label="関連"></nav></div>
     <button id="vreload" class="iconbtn" type="button" aria-label="更新" title="更新"></button>
     <div class="acts">
       <select id="ver" hidden aria-label="版"></select>
       <button id="src" class="pill" type="button" hidden aria-pressed="false" title="中身のテキストを表示">ソース</button>
       <button id="vdone" class="pill" type="button" hidden aria-pressed="false" title="完了にする（一覧から外す）"></button>
-      <button id="ask" class="iconbtn" hidden aria-label="AI に聞く" title="AI に聞く（この Mac の Claude Code が答えます）" aria-controls="ai"></button>
+      <button id="ask" class="iconbtn" hidden aria-label="AI に聞く" title="AI に聞く（サーバーの Claude Code が答えます）" aria-controls="ai"></button>
       <button id="cmt" class="iconbtn" type="button" hidden aria-label="コメント" title="コメント（次の版への要望。エージェントに頼むと読みます）" aria-controls="ai"><span class="n" hidden></span></button>
       <button id="share" class="iconbtn" hidden aria-label="共有" title="共有（送る・保存する・公開リンク）"></button>
       <button id="more" class="iconbtn" type="button" hidden popovertarget="morem" aria-label="その他" title="その他"></button>
@@ -57,7 +57,7 @@
 <div id="drop" hidden>ドロップして追加</div>
 <dialog id="ai" aria-labelledby="ai-h" data-mode="ask">
   <div class="aih"><h2 id="ai-h"><span id="ai-t">AI に聞く</span><small id="ai-st" aria-live="polite"></small></h2><button id="ai-min" class="iconbtn" type="button" aria-label="たたむ" aria-expanded="true" aria-controls="ai-log"></button><button id="ai-x" class="iconbtn" type="button" aria-label="閉じる（答えも止める）">✕</button></div>
-  <p class="note ask-only">この Mac の Claude Code が、見ている版について答えます。版のテキストファイル（画面に出ていないものも）とタイトル・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。</p>
+  <p class="note ask-only">サーバーの Claude Code が、見ている版について答えます。版のテキストファイル（画面に出ていないものも）とタイトル・説明・タグ、動画なら見ている時刻の 1 コマを Claude に送ります。答えは成果物の内容に左右されることがあります。</p>
   <div id="ai-log" class="ask-only" aria-live="polite"></div>
   <div class="aif ask-only"><textarea id="ai-q" rows="1" data-max="2000" placeholder="この成果物について質問" aria-label="質問" enterkeyhint="send"></textarea><button id="ai-go" type="button">送る</button></div>
   <p class="note cm-only">次の版への要望を書いておけます。あなたのエージェント（Claude Code など）に頼むと、ArtiTail の MCP で読んで直し、対応した版がここに出ます。<button id="cm-grok" type="button" class="linkbtn" hidden>Grok Bot に頼む</button> <button id="cm-copy" type="button" class="linkbtn">エージェントに頼む文をコピー</button> <button id="cm-send" type="button" class="linkbtn" hidden>待っているエージェントに送る</button> <button id="cm-stop" type="button" class="linkbtn" hidden>待つのをやめさせる</button></p>
@@ -94,7 +94,7 @@
   <p class="err" id="set-share-msg" role="alert"></p>
   <ul class="shl" id="set-shares"></ul>
   <h2 class="sub">AI に聞く</h2>
-  <div class="grp"><label class="r"><span class="grow">見ている成果物について、この Mac の Claude Code に聞く</span><input type="checkbox" class="tog" id="set-ask" role="switch"></label></div>
+  <div class="grp"><label class="r"><span class="grow">見ている成果物について、サーバーの Claude Code に聞く</span><input type="checkbox" class="tog" id="set-ask" role="switch"></label></div>
   <p class="foot" id="set-ask-st"></p>
   <h2 class="sub">そのほか</h2>
   <div class="grp">
@@ -177,7 +177,7 @@
     <label for="up-tags">タグ</label><div class="tagbox"><input type="text" id="up-tags" placeholder="入力して改行キーで追加" enterkeyhint="enter" autocapitalize="off" autocomplete="off"></div>
     <label>プロジェクト<input type="text" id="up-proj" placeholder="なし" enterkeyhint="send" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
   </div>
-  <progress id="up-bar" max="1" hidden></progress>
+  <progress id="up-bar" aria-label="送った割合" max="1" hidden></progress>
   <p class="err" id="up-err" role="alert"></p>
   <div class="row"><button id="up-no" type="button">やめる</button><button id="up-go" class="go" type="button">追加</button></div>
 </dialog>

@@ -92,14 +92,14 @@ func TestShareLinkKeepsItsTitle(t *testing.T) {
 	if rec := do(app, "PATCH", "/api/artifacts/"+id, `{"title":"社外秘"}`, page...); rec.Code != 200 {
 		t.Fatalf("edit: %d %s", rec.Code, rec.Body)
 	}
-	if p := do(sh, "GET", "/s/"+tok+"/", "").Body.String(); !strings.Contains(p, "<h1>旅行</h1>") || strings.Contains(p, "社外秘") {
+	if p := do(sh, "GET", "/s/"+tok+"/", "").Body.String(); !strings.Contains(p, "<h1>旅行</h1>") || !strings.Contains(p, `<html lang="ja">`) || strings.Contains(p, "社外秘") {
 		t.Errorf("the link's page:\n%s", p)
 	}
 	old, err := a.Shares.Add(Share{ID: id, Version: 1, Created: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := do(sh, "GET", "/s/"+old.Token+"/", "").Body.String(); !strings.Contains(p, "<h1>image.png</h1>") || strings.Contains(p, "社外秘") {
+	if p := do(sh, "GET", "/s/"+old.Token+"/", "").Body.String(); !strings.Contains(p, "<h1>image.png</h1>") || !strings.Contains(p, `<html lang="en">`) || strings.Contains(p, "社外秘") {
 		t.Errorf("an older link's page:\n%s", p)
 	}
 }

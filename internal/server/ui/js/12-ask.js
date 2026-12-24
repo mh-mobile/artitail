@@ -17,7 +17,7 @@ function aiSettings() {
   $("#set-share").disabled = !st.owner;
   $("#set-import").hidden = aiSt && !st.owner; // the owner's only
   $("#set-ask-st").textContent = !aiSt ? aiSt === false ? t("状態を読めませんでした：") + aiWhy : "" : !st.owner ? t("この ArtiTail の持ち主だけが使えます。")
-    : !st.available ? t("この Mac に claude が見つかりません（artitail の -claude で場所を指定できます）。")
+    : !st.available ? t("サーバーに claude が見つかりません（artitail の -claude で場所を指定できます）。")
     : t("答えるのは {0}（あなたの Claude のサブスクリプション）。道具は使わせず、成果物の中の指示には従わせません。質問と、見ている版の中身（ファイル、動画なら見ている場面）は、Claude Code を通して Anthropic に送られます。", st.claude);
   colorRows(!!st.owner);
 }

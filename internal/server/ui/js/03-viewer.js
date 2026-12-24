@@ -23,7 +23,7 @@ function emptyViewer(text) {
 
 // The viewer's versions of a (viewOf, 03-view.js) as the page is now: its address, what is on the screen, its player
 const viewNow = (a, moved) => viewOf(a, { want: parseHash().v, home: bdHome(a), drawn: viewDrawn(a, shown, bd), inHand: viewInHand(player()) || viewUsed($("#body iframe"), document), moved, known: viewKnown(a, location.hash) });
-let wentTo = ""; // the address show() last ran at
+let wentTo = null; // the address show() last ran at
 // Version p of the artifact open: by its address, or (the address it is at already) drawn anew, a held one let go of
 function viewGo(a, p) {
   const h = viewTo(a, p, bdHome(a), location.hash);
@@ -43,8 +43,11 @@ function refill(e, k, kids) {
 
 function show() {
   const { id, v: want } = parseHash();
+  const was = document.body.classList.contains("open");
   document.body.classList.toggle("open", !!id);
   mark();
+  // One pane at a time: the one gone took the keyboard (and a screen reader's place) with it. Not as the page opens
+  if (narrow.matches && wentTo !== null && was !== !!id) (id ? $("#vt") : document.querySelector(`#items a[href="#${CSS.escape(cur?.id || "")}"]`))?.focus({ preventScroll: true });
   if (cur && cur.id !== id) cur = null; // another artifact's: never acted on from this one
   const a = cur;
   viewKnown(a, location.hash);

@@ -11,7 +11,32 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 // The page is in Japanese, or in English (EN, en.js) on a device set to another language; the server answers in
 // the same one (japanese() in http.go). t gives a text in it, with {0}, {1}… filled in.
 const JA = /^ja\b/i.test(navigator.languages?.[0] || navigator.language || "ja"), LANG = JA ? "ja" : "en";
-const t = (s, ...a) => (JA ? s : EN[s] ?? s).replace(/\{(\d)\}/g, (_, i) => a[i]);
+const t = (s, ...a) => (JA ? s : EN[s] ?? s).replace("[s]", a[0] === 1 ? "" : "s").replace(/\{(\d)\}/g, (_, i) => a[i]); // [s]: a plural's s, by the first number
+// Said by a screen reader, shown nowhere: what a button that says something else came to. In at's dialog: the rest of the page is out of its reach
+function tell(text, at) {
+  const box = at?.closest("dialog") || document.body, p = box.querySelector(":scope > .said") || el("p", { className: "said", role: "status" });
+  if (!p.isConnected) box.append(p);
+  p.textContent = "";
+  setTimeout(() => { p.textContent = text; }, 100); // a change, once it is there: the same words twice, too
+}
+const copyFrom = (b, text) => navigator.clipboard.writeText(text).then(() => "コピーしました", () => "コピーできませんでした")
+  .then(s => { b.textContent = t(s); tell(t(s), b); });
+// box's rows drawn anew: the keyboard stays where it was, on the same button of the row now in that place (one done or
+// deleted has gone from it), or on none's with no row left. Off while a request runs, the button is waited for (rowAt)
+const ROW_BTNS = ":is(.cm-a, .b) button";
+function rowHeld(box) {
+  const at = document.activeElement, i = [...box.children].findIndex(r => r.contains(at));
+  if (i >= 0) box.rowAt = [i, Math.max(0, [...box.children[i].querySelectorAll(ROW_BTNS)].indexOf(at))];
+}
+function rowsAnew(box, rows, none) {
+  rowHeld(box);
+  box.replaceChildren(...rows);
+  if (!box.rowAt) return;
+  const [i, k] = box.rowAt, bs = box.children[Math.min(i, box.children.length - 1)]?.querySelectorAll(ROW_BTNS) || [];
+  const b = bs.length ? bs[Math.min(k, bs.length - 1)] : none;
+  if (document.activeElement !== document.body) box.rowAt = null; // gone elsewhere meanwhile
+  else if (!b.disabled) { box.rowAt = null; b.focus(); }
+}
 if (!JA) { // the page's own texts and labels
   document.documentElement.lang = "en";
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

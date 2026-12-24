@@ -3105,6 +3105,30 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     }
 }
 
+/// One of them isn't "1 files", in English
+@Test func countedInEnglish() throws {
+    let en = try #require(Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)))
+    func said(_ key: String, _ args: any CVarArg...) -> String {
+        String(format: en.localizedString(forKey: key, value: nil, table: nil), locale: Locale(identifier: "en"), arguments: args)
+    }
+    #expect([1, 2].map { said("変わったファイル %lld", $0) } == ["1 file changed", "2 files changed"])
+    #expect([1, 2].map { said("同じファイル %lld", $0) } == ["1 file unchanged", "2 files unchanged"])
+    #expect([1, 2].map { said("⋯ %lld 行", $0) } == ["⋯ 1 line", "⋯ 2 lines"])
+    #expect([1, 2].map { said("未対応のコメント %lld", $0) } == ["1 open comment", "2 open comments"])
+    #expect([1, 2].map { said("画像 %lld 枚", $0) } == ["1 image", "2 images"])
+    #expect([1, 2].map { said("ゴミ箱の %lld 件を完全に削除しますか？", $0) } == ["Delete the 1 item in the trash for good?", "Delete the 2 items in the trash for good?"])
+    #expect([1, 2].map { said("残り %lld 日 · %@", $0, "3 MB") } == ["1 day left · 3 MB", "2 days left · 3 MB"])
+}
+
+/// A project's mark grows with the text beside it
+@Test @MainActor func projectMarkGrowsWithText() throws {
+    func height(_ s: DynamicTypeSize) throws -> CGFloat {
+        try #require(ImageRenderer(content: ProjectBadge(name: "ArtiTail").environment(\.dynamicTypeSize, s)).uiImage).size.height
+    }
+    #expect(try height(.large) == 18)
+    #expect(try height(.accessibility3) > 25)
+}
+
 /// Text another app shares, however it made the item: as an object, as an archived one (Safari's selection), as bytes;
 /// a file's, as the file
 @Test @MainActor func sharedTextIsRead() async throws {
