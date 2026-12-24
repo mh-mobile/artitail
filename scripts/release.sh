@@ -57,27 +57,29 @@ gh run watch "$RUN" --exit-status --interval 15 >"$LOG/ci.log" 2>&1 ||
   { echo "CI not passed for $HEAD_SHA: $(gh run view "$RUN" --json status,conclusion,url -q '"\(.status) \(.conclusion) \(.url)"' || tail -1 "$LOG/ci.log"). main is pushed, no tag"; exit 1; }
 echo "ci: ok (run $RUN)"
 
-# The data folder as the version installed left it, before anything is published or restarted (copy-data.sh). Without a
+# The data folder as the version running left it, before anything is published or restarted (copy-data.sh). Without a
 # copy, no release. The newest 5 are kept, by the time in their names; nothing else there is touched. They hold what the
 # data folder does (share links' tokens, too): left out of Time Machine when that is
 DATA=${ARTITAIL_DATA:-$HOME/Library/Application Support/artitail/data}
 BACKUPS=${ARTITAIL_BACKUPS:-$HOME/Library/Application Support/artitail-backups}
 BIN=$(brew --prefix)/opt/artitail/bin/artitail
 [ -x "$BIN" ] || { echo "no artitail installed at $BIN"; exit 1; }
-if [ "$("$BIN" -version | cut -d' ' -f2)" != "v$V" ]; then # else a run before has put it in, its copy made just before that
+if [ -z "$ARTITAIL_URL" ]; then
+  SUFFIX=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["MagicDNSSuffix"])')
+  ARTITAIL_URL=https://artitail.$SUFFIX
+fi
+# The one running, not the one installed: a run that failed between the two left the version before writing on
+RUNNING=$(curl -sf --max-time 5 "$ARTITAIL_URL/api/artifacts?limit=1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null) || RUNNING=
+if [ "$RUNNING" != "v$V" ]; then # else a run before has started it, the data copied just before that
 mkdir -p "$BACKUPS"
 if tmutil isexcluded "$DATA" 2>/dev/null | grep -q '^\[Excluded\]'; then tmutil addexclusion "$BACKUPS"; fi
-COPY="$BACKUPS/data-$("$BIN" -version | cut -d' ' -f2)-$(date +%Y%m%d-%H%M%S)"
+COPY="$BACKUPS/data-${RUNNING:-$("$BIN" -version | cut -d' ' -f2)}-$(date +%Y%m%d-%H%M%S)"
 scripts/copy-data.sh "$DATA" "$COPY"
 ls "$BACKUPS" | { grep -E '^data-.+-[0-9]{8}-[0-9]{6}$' || true; } | sed -E 's/^(.*-([0-9]{8}-[0-9]{6}))$/\2 \1/' | sort -r | tail -n +6 | cut -d' ' -f2- |
   while IFS= read -r d; do if [ -d "$BACKUPS/$d" ]; then rm -rf -- "${BACKUPS:?}/$d"; fi; done
 echo "backup: $COPY"
 fi
 
-if [ -z "$ARTITAIL_URL" ]; then
-  SUFFIX=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["MagicDNSSuffix"])')
-  ARTITAIL_URL=https://artitail.$SUFFIX
-fi
 [ -n "$TAG_SHA" ] || git tag "v$V" "$HEAD_SHA"
 trap '[ $? = 0 ] || echo "v$V is tagged and not all out: once that is mended, scripts/release.sh $V goes on from here (on $HEAD_SHA)"' EXIT
 git push -q origin "v$V"

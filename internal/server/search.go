@@ -179,7 +179,7 @@ func (a *App) textHits(ctx context.Context, list []*store.Meta, q string) (hits 
 	hits = map[string]textHit{}
 	q = strings.TrimSpace(q)
 	if n := utf8.RuneCountInString(q); n < 2 || n > searchQueryMax {
-		return hits, false, nil
+		return hits, n > searchQueryMax, nil
 	}
 	re := queryRE(q)
 	select {

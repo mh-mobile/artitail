@@ -44,7 +44,10 @@ struct Provider: TimelineProvider {
 
     static func load() async -> Entry {
         let address: URL?
-        do { address = try SharedAddress.read() } catch { return Entry(date: .now, note: String(localized: "iPhone のロックを解除すると表示されます"), locked: true) } // what was read last stays
+        do { address = try SharedAddress.read() } catch { // what was read last stays
+            let locked = (error as NSError).code == Int(errSecInteractionNotAllowed)
+            return Entry(date: .now, note: locked ? String(localized: "iPhone のロックを解除すると表示されます") : error.localizedDescription, locked: locked)
+        }
         guard let server = address else {
             try? FileManager.default.removeItem(at: cache) // the app left the server: its titles and pictures go too
             return Entry(date: .now, note: String(localized: "先に ArtiTail アプリでサーバーに接続してください"))

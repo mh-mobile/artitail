@@ -68,6 +68,7 @@ targets:
       - ArtiTailShare
       - ArtiTail/Domain
       - ArtiTail/Network
+      - ArtiTail/UI/Color.swift
       - ArtiTail/Localizable.xcstrings
     info:
       path: ArtiTailShare/Info.plist

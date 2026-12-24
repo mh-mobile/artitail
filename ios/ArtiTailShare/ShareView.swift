@@ -13,7 +13,7 @@ struct ShareView: View {
                 case .loading:
                     ProgressView { Text("読み込んでいます…") }
                 case .done:
-                    Label("追加しました", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Label("追加しました", systemImage: "checkmark.circle.fill").foregroundStyle(Color.saved)
                 default:
                     if !share.files.isEmpty {
                         Section {

@@ -856,7 +856,7 @@ struct BoardView: View {
                     .confirmationDialog("下書きを捨てますか？", isPresented: $discarding, titleVisibility: .visible) {
                         Button("下書きを捨てる", role: .destructive, action: discard)
                     }
-                Button { save() } label: { if busy { ProgressView() } else { Text("保存") } }
+                Button { save() } label: { if busy { ProgressView().tint(.primary) } else { Text("保存") } }
                     .buttonStyle(.glassProminent).tint(.filled).disabled(busy)
             }
             .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)

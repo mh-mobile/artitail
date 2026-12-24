@@ -85,10 +85,15 @@ const flat = e => [e.textContent || '', ...(e.kids || []).flatMap(flat)].join(' 
 
   // Not all the files searched: said at the list's end, with nothing found too, till a search that read them all
   const said = () => $('#items').rows.filter(e => flat(e).includes('一部だけ')).length;
+  $('#q').value = 'word';
   for (const [rows, more, n] of [[[row('a')], {partial: true}, 1], [[], {partial: true}, 1], [[row('a')], {}, 0]]) {
     run('load()'); reply(fetches.pop(), page(rows, '', more)); await flush();
     assert.equal(said(), n, 'a search that read only part');
   }
+  run('load()'); reply(fetches.pop(), page([row('a')], '', {partial: true})); await flush();
+  $('#q').value = 'wor'; run('render()');
+  assert.equal(said(), 0, 'not of another search, typed since');
+  $('#q').value = '';
   run('load()'); reply(fetches.pop(), page([row('a'), row('b'), row('c')])); await flush(); fetches.length = 0;
 
   // A word still being converted isn't searched; once it is, it is

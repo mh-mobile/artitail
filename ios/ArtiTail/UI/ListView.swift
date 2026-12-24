@@ -22,7 +22,7 @@ struct ListView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
 
-    private static let partly: LocalizedStringKey = "ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、残りも探せます。"
+    private static let partly: LocalizedStringKey = "ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、もっと探せることがあります。"
     private var filter: Filter { Filter(done: done, project: project, device: device, tags: tags.map(\.id), query: query) }
 
     var body: some View {
@@ -75,7 +75,7 @@ struct ListView: View {
             if library.next != nil { // the list's end in sight: the next page
                 ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
                     .task(id: library.next) { await library.loadMore() }
-            } else if library.partial, !rows.isEmpty {
+            } else if library.partial, library.shown == f, !rows.isEmpty {
                 Text(Self.partly).font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
             }
         }

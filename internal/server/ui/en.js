@@ -124,7 +124,7 @@ const EN = {
   "タグ": "Tags",
   "未対応のコメント {0}": "Open comments: {0}",
   "見つかりません": "Not found",
-  "ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、残りも探せます。": "Only part of the files' text was searched. Narrow by project or tag to search the rest.",
+  "ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、もっと探せることがあります。": "Only part of the files' text was searched. Narrowing by project or tag may search more of it.",
   "このタグの成果物はありません": "No artifacts with these tags",
   "このプロジェクトにこの端末の成果物はありません": "No artifacts from this device in this project",
   "このプロジェクトの成果物はありません": "No artifacts in this project",

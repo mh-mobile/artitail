@@ -395,7 +395,7 @@ function render() {
       : proj && dev ? "このプロジェクトにこの端末の成果物はありません" : proj ? "このプロジェクトの成果物はありません" : dev ? "この端末の成果物はありません"
       : done ? "完了にした成果物はありません" : facets?.done ? "ほかはすべて完了です" : "エージェントに publish_artifact を頼むと、ここに並びます") })));
   if (next) rows.push(el("li", { className: "end", textContent: t("読み込み中…") })); // in sight: the next page
-  else if (partial) rows.push(el("li", { className: "end", textContent: t("ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、残りも探せます。") }));
+  else if (partial && hq) rows.push(el("li", { className: "end", textContent: t("ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、もっと探せることがあります。") }));
   $("#items").replaceChildren(...rows);
   reobserve();
   fitTags();

@@ -1890,12 +1890,12 @@
         }
       }
     },
-    "ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、残りも探せます。": {
+    "ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、もっと探せることがあります。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only part of the files' text was searched. Narrow by project or tag to search the rest."
+            "value": "Only part of the files' text was searched. Narrowing by project or tag may search more of it."
           }
         }
       }

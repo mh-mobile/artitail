@@ -42,9 +42,9 @@ async function runOnce(seed) {
     }
     if (base !== latest().version) return reply(409, 'behind');
     for (const [k, r] of reqs) if (!heard.has(k) && find(r.v) && r.text === text) bad.push(`I3: v${r.v}'s save (its answer lost) made again`);
-    // what an agent added, never touched by the user: still there, or said to be saved over
-    const now = new Map(ink(text).map(s => [s.id, J(s)]));
-    for (const s of ink(latest().text)) if (s.id[0] === 'g' && !page.touched.has(s.id) && !now.has(s.id) && !asked) bad.push(`I2: ${s.id} lost in v${top + 1}`);
+    // what the user never touched: as the latest has it, whoever wrote it, or said to be saved over
+    const now = new Map(ink(text).map(s => [s.id, J(s)])), was1 = new Map(ink(latest().text).map(s => [s.id, J(s)]));
+    if (!asked) for (const id of new Set([...now.keys(), ...was1.keys()])) if (!page.touched.has(id) && now.get(id) !== was1.get(id)) bad.push(`I2: ${id} isn't in v${top + 1} as in v${latest().version}`);
     vs.push({version: ++top, by: 'user', text}); reqs.set(key, {v: top, text});
     steps.push(`  → v${top} made (${f})`);
     if (f === 'lost') { seen.lost++; throw Error('offline'); }
@@ -64,8 +64,9 @@ async function runOnce(seed) {
   const fresh = () => ({from: {base: latest().version, strokes: ink(latest().text)}, mine: ink(latest().text), touched: new Set(), out: new Set()});
   page = fresh();
   const keep = () => kept.set(KEY, J({base: page.from.base, entry: 'w.ink', text: text(page.mine)}));
-  // Whether a version of the user's since the draft's (its answer lost) had the stroke so
-  const saw = (id, as) => [...vs, ...gone].some(x => x.by === 'user' && x.version > page.from.base && x.version !== top && ink(x.text).some(s => s.id === id && J(s) === as));
+  // Whether a version of the user's since the draft's (its answer lost) had the stroke so, and an agent's after it hasn't
+  const all = () => [...vs, ...gone].sort((a, b) => a.version - b.version), has = (x, id, as) => ink(x.text).some(s => s.id === id && J(s) === as);
+  const saw = (id, as) => all().some(x => x.by === 'user' && x.version > page.from.base && has(x, id, as) && all().some(y => y.by === 'agent' && y.version > x.version && !has(y, id, as)));
   const save = async send => {
     asked = false;
     const sent = page.mine, r = await send().catch(e => { steps.push('  failed: ' + e.message); return null; });

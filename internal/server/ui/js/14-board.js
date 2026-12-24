@@ -1197,6 +1197,7 @@ function bdAgain() {
 // The board sent (rec.text) is version v of m: settled, even when another board is shown now. Edited since, that goes
 // on as a draft of v; what it shows again that v hasn't (handwriting taken off, then back by undo) is of the version it was made from.
 function bdSaved(art, rec, m, v) {
+  bdInkOwn.clear(); // the handwriting sent is the version's now (bdInks)
   const sent = JSON.parse(rec.text), current = bd?.art === art ? bd.draft : bdLoad(art);
   // the pictures sent are in the version now; one pasted since stays the draft's
   const there = [...m.versions?.find(x => x.version === v)?.files || [], ...Object.keys(bdShown(sent, current?.files))];

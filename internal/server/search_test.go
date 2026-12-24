@@ -27,7 +27,8 @@ func TestTextSearch(t *testing.T) {
 	pub(map[string]string{"id": old}, map[string]string{"a.md": "gone"})
 	pub(map[string]string{"title": "kumquat in the title"}, map[string]string{"a.md": "x"})
 	search := func(q string) (out struct {
-		Hits map[string]textHit `json:"hits"`
+		Hits    map[string]textHit `json:"hits"`
+		Partial bool
 	}) {
 		rec := do(app, "GET", "/api/search?q="+q, "")
 		json.Unmarshal(rec.Body.Bytes(), &out)
@@ -54,8 +55,8 @@ func TestTextSearch(t *testing.T) {
 	if got := search(long + "kumquat").Hits; len(got) != 1 {
 		t.Errorf("at the cap: %+v", got)
 	}
-	if got := search(long + "kumquaty").Hits; len(got) != 0 {
-		t.Errorf("past the cap: %+v", got)
+	if got := search(long + "kumquaty"); len(got.Hits) != 0 || !got.Partial {
+		t.Errorf("past the cap, not told: %+v", got)
 	}
 }
 

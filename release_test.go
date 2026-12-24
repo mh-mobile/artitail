@@ -129,10 +129,12 @@ func TestReleaseGoesOnFromItsTag(t *testing.T) {
 --prefix) echo "$TOP/prefix";;
 --repo) echo "$TOP/tap";;
 upgrade) V=$(sed -nE 's|.*/v([0-9.]+)\.tar\.gz.*|\1|p' "$TOP/tap/Formula/artitail.rb"); printf '#!/bin/bash\necho artitail v%s\n' "$V" >"$TOP/prefix/opt/artitail/bin/artitail";;
+services) "$TOP/prefix/opt/artitail/bin/artitail" -version | cut -d' ' -f2 >"$TOP/running";;
 esac`)
 	stub("gh", `case "$1 $2" in "run list") echo 7;; "release view") [ -f "$TOP/released" ];; "release create") touch "$TOP/released";; esac`)
-	stub("curl", `case "$*" in *tar.gz*) echo tarball;; *) echo '{"version":"v1.2.3","artifacts":[]}';; esac`)
+	stub("curl", `case "$*" in *tar.gz*) echo tarball;; *) echo "{\"version\":\"$(cat "$TOP/running")\",\"artifacts\":[]}";; esac`)
 	write(at("prefix/opt/artitail/bin/artitail"), "#!/bin/bash\necho artitail v1.2.2\n")
+	write(at("running"), "v1.2.2\n")
 	write(at("data/aa/meta.json"), `{"versions":[]}`)
 	for _, r := range []string{"repo", "tap"} {
 		must(top, "git", "init", "-q", "--bare", r+".git")
@@ -165,12 +167,12 @@ esac`)
 		if gate := strings.Contains(calls, "go vet"); gate != (i == 0) {
 			t.Errorf("%s: the gate run: %v", fail, gate)
 		}
-		// Copied again till the new version is in: a run gone on with days later would leave what came since in no copy
-		if copied := strings.Contains(out, "backup: "); copied != (i <= 2) { // in as "brew upgrade" went through, at the third
-			t.Errorf("%s: the data copied: %v", fail, copied)
+		// Copied again till the new version runs: a run gone on with days later would leave what came since in no copy
+		if !strings.Contains(out, "backup: ") {
+			t.Errorf("%s: the data not copied: %s", fail, out)
 		}
 	}
-	if out, _, err := release(""); err != nil || !strings.Contains(out, "live: v1.2.3") || !strings.Contains(out, "github: release v1.2.3") {
+	if out, _, err := release(""); err != nil || !strings.Contains(out, "live: v1.2.3") || !strings.Contains(out, "github: release v1.2.3") || strings.Contains(out, "backup: ") {
 		t.Errorf("in the end: %v %s", err, out)
 	}
 	if out, _, err := release(""); err != nil {
