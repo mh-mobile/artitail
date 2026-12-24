@@ -22,7 +22,12 @@ var uploadMax int64 = 8 << 30 // one upload (a long video fits)
 // still write up to uploadMax past store.DiskSpare (each of them). Check the free space while writing if that bites.
 var uploadSem = make(chan struct{}, 2)
 
-// Bots, all together, upload one at a time: they hold at most one of uploadSem's slots, and less in one.
+// A small one (a board saved, a page) has turns of its own: not behind two videos that take an hour
+var smallSem = make(chan struct{}, 4)
+
+const smallUpload = 8 << 20
+
+// Bots, all together, upload one at a time: they hold at most one of those slots, and less in one.
 var botUploadSem = make(chan struct{}, 1)
 
 var botUploadMax int64 = 1 << 30
@@ -49,10 +54,14 @@ func (a *App) upload(w http.ResponseWriter, r *http.Request) {
 		defer func() { <-botUploadSem }()
 		most = botUploadMax
 	}
-	if !turn(uploadSem, uploadBusy, w, r) { // the free space is checked once it's this one's turn: the ones before it have written
+	sem := uploadSem
+	if r.ContentLength >= 0 && r.ContentLength <= smallUpload {
+		sem = smallSem
+	}
+	if !turn(sem, uploadBusy, w, r) { // the free space is checked once it's this one's turn: the ones before it have written
 		return
 	}
-	defer func() { <-uploadSem }()
+	defer func() { <-sem }()
 	// Not a retry of one made, which writes nothing. ponytail: one over 64 MB still meets RoomWriter's check while
 	// its files are read; hash them without keeping them if a retry of a video on a full disk bites
 	node, _ := a.device(r)
@@ -317,7 +326,10 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			return
 		}
 		v, _ := strconv.Atoi(r.URL.Query().Get("v"))
-		from, files, err := a.Store.Diff(m.ID, v)
+		from, files, err := a.Store.Diff(r.Context(), m.ID, v)
+		if r.Context().Err() != nil {
+			return // the page left
+		}
 		if err != nil {
 			a.httpErr(w, r, err)
 			return

@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -21,8 +22,9 @@ type FileDiff struct {
 }
 
 // Diff compares version v of artifact id with the version before it in its history (numbers skip deleted
-// ones): from is that one's number. ErrNotFound: no such version, or it is the first.
-func (s *Store) Diff(id string, v int) (from int, out []FileDiff, err error) {
+// ones): from is that one's number. ErrNotFound: no such version, or it is the first. Files of one size are read
+// to compare them, a video's GB too: not on once ctx is done (its error).
+func (s *Store) Diff(ctx context.Context, id string, v int) (from int, out []FileDiff, err error) {
 	m, err := s.get(id)
 	if err != nil {
 		return 0, nil, err
@@ -49,8 +51,11 @@ func (s *Store) Diff(id string, v int) (from int, out []FileDiff, err error) {
 		d := FileDiff{Name: f, Status: "changed"}
 		if w != f {
 			d.Was = w
-		} else if sameFile(file(a.Version, w), file(b.Version, f)) {
+		} else if sameFile(ctx, file(a.Version, w), file(b.Version, f)) {
 			d.Status = "same"
+		}
+		if err := ctx.Err(); err != nil {
+			return 0, nil, err
 		}
 		if d.Status == "changed" {
 			d.Size, d.WasSize = size(file(b.Version, f)), size(file(a.Version, w))
@@ -73,7 +78,7 @@ func size(p string) int64 {
 }
 
 // sameFile: p and q hold the same bytes; at once for a file kept from the last version (one file, linked).
-func sameFile(p, q string) bool {
+func sameFile(ctx context.Context, p, q string) bool {
 	a, err := os.Open(p)
 	if err != nil {
 		return false
@@ -93,7 +98,7 @@ func sameFile(p, q string) bool {
 		return true
 	}
 	x, y := make([]byte, 64<<10), make([]byte, 64<<10)
-	for {
+	for ctx.Err() == nil {
 		n, err := io.ReadFull(a, x)
 		if _, err2 := io.ReadFull(b, y[:n]); err2 != nil && n > 0 {
 			return false
@@ -105,4 +110,5 @@ func sameFile(p, q string) bool {
 			return err == io.EOF || err == io.ErrUnexpectedEOF
 		}
 	}
+	return false
 }

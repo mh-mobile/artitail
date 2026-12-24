@@ -24,10 +24,27 @@ import (
 
 // Limits for the public share origin: the internet can reach it.
 const (
-	shareSlots    = 64 // requests at once, all links
-	shareSlotsPer = 16 // per link, so one link can't take every slot (a browser opens up to 6 at once)
-	assetSlots    = 16 // mermaid for shared Markdown; anyone can ask for it, no token needed
+	shareSlots    = 64  // requests at once, all links
+	shareSlotsPer = 16  // per link, so one link can't take every slot (a browser opens up to 6 at once)
+	shareQueue    = 256 // those and the ones waiting for a slot, all links
+	shareQueuePer = 64  // and per link
+	assetSlots    = 16  // mermaid for shared Markdown; anyone can ask for it, no token needed
 )
+
+// How long a request waits for a slot: a few people opening a page of many pictures at once take more than its link
+// has, and a browser doesn't ask again for a picture it was refused
+var shareWait = 5 * time.Second
+
+// publicKey: in the context of a request on the share origin (isPublic)
+type publicKey struct{}
+
+func isPublic(ctx context.Context) bool { return ctx.Value(publicKey{}) != nil }
+
+// A link's requests: the slots taken, and how many are in or waiting
+type linkLoad struct {
+	slots chan struct{}
+	n     int
+}
 
 // A reader that takes nothing for this long is dropped (net/http clears the deadline after each request)
 const shareStall = 30 * time.Second
@@ -36,7 +53,7 @@ const shareStall = 30 * time.Second
 func (a *App) ShareHandler(base string) http.Handler {
 	sem, assets := make(chan struct{}, shareSlots), make(chan struct{}, assetSlots)
 	var mu sync.Mutex
-	per := map[string]int{}
+	per, all := map[string]*linkLoad{}, 0
 	guarded := hostGuard(base, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A shared page's own fetch comes from "null" (its sandbox). Public anyway; a file it doesn't have is read as a 404
 		w.Header().Set("Vary", "Origin")
@@ -63,33 +80,50 @@ func (a *App) ShareHandler(base string) http.Handler {
 		// can then be listed anyway. Every answer says noindex instead.
 		rest, ok := strings.CutPrefix(r.URL.Path, "/s/")
 		token, name, _ := strings.Cut(rest, "/")
-		sh, found := a.Shares.Find(token)
-		if !ok || !found {
+		if _, found := a.Shares.Find(token); !ok || !found {
 			linkGone(w, http.StatusNotFound)
 			return
 		}
-		select {
-		case sem <- struct{}{}:
-			defer func() { <-sem }()
-		default:
-			http.Error(w, "busy", http.StatusServiceUnavailable)
-			return
-		}
 		mu.Lock()
-		if per[token] >= shareSlotsPer {
-			mu.Unlock()
-			http.Error(w, "busy", http.StatusServiceUnavailable)
-			return
+		l := per[token]
+		if l == nil {
+			l = &linkLoad{slots: make(chan struct{}, shareSlotsPer)}
+			per[token] = l
 		}
-		per[token]++
+		l.n++
+		all++
+		full := l.n > shareQueuePer || all > shareQueue
 		mu.Unlock()
 		defer func() {
 			mu.Lock()
-			if per[token]--; per[token] == 0 {
+			all--
+			if l.n--; l.n == 0 {
 				delete(per, token)
 			}
 			mu.Unlock()
 		}()
+		wait := time.NewTimer(shareWait)
+		defer wait.Stop()
+		for _, slots := range []chan struct{}{l.slots, sem} { // its link's first: those waiting for one hold none of the others'
+			if !full {
+				select {
+				case slots <- struct{}{}:
+					defer func() { <-slots }()
+					continue
+				case <-wait.C:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		sh, found := a.Shares.Find(token) // as it is now: revoked while it waited, too
+		if !found {
+			linkGone(w, http.StatusNotFound)
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), publicKey{}, true))
 		if sh.Expired() {
 			linkGone(w, http.StatusGone)
 			return

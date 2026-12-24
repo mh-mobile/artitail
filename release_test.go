@@ -84,3 +84,111 @@ func TestCopyData(t *testing.T) {
 		t.Errorf("no artifacts: %v %s", err, got)
 	}
 }
+
+// scripts/release.sh, failed after its tag: run again, it goes on from there, each step done once in all; not on
+// another commit. git is real (a repository of its own, the tap too); brew, gh, curl and what the gate runs are stand-ins
+func TestReleaseGoesOnFromItsTag(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("sed -i '' is macOS's")
+	}
+	top := t.TempDir()
+	at := func(p ...string) string { return filepath.Join(append([]string{top}, p...)...) }
+	write := func(name, s string) {
+		t.Helper()
+		os.MkdirAll(filepath.Dir(name), 0o700)
+		if err := os.WriteFile(name, []byte(s), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := append(os.Environ(), "PATH="+at("bin")+":"+os.Getenv("PATH"), "TOP="+top, "PLAYWRIGHT_BROWSERS_PATH="+at("pw"), "ARTITAIL_URL=https://a.example",
+		"ARTITAIL_DATA="+at("data"), "ARTITAIL_BACKUPS="+at("backups"), "GIT_CONFIG_GLOBAL="+at("gitconfig"), "GIT_CONFIG_SYSTEM=/dev/null", "GATE_ONLY=")
+	run := func(dir, name string, args ...string) (string, error) {
+		c := exec.Command(name, args...)
+		c.Dir, c.Env = dir, env
+		out, err := c.CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	must := func(dir, name string, args ...string) string {
+		t.Helper()
+		out, err := run(dir, name, args...)
+		if err != nil {
+			t.Fatalf("%s %v: %v %s", name, args, err, out)
+		}
+		return out
+	}
+	write(at("gitconfig"), "[user]\nname=x\nemail=x@example.com\n[init]\ndefaultBranch=main\n")
+	write(at("pw/chromium_headless_shell-1/chrome-headless-shell-mac/chrome-headless-shell"), "")
+	// each says what it was called for in calls; one named in the file fail fails
+	stub := func(name, body string) {
+		write(at("bin", name), "#!/bin/bash\necho \"${0##*/} $*\" >>\"$TOP/calls\"\nif [ -f \"$TOP/fail\" ] && [[ \"${0##*/} $*\" == $(cat \"$TOP/fail\")* ]]; then exit 1; fi\n"+body+"\n")
+	}
+	for _, n := range []string{"go", "gofmt", "ffmpeg", "node", "govulncheck", "tmutil", "sleep"} {
+		stub(n, "")
+	}
+	stub("brew", `case $1 in
+--prefix) echo "$TOP/prefix";;
+--repo) echo "$TOP/tap";;
+upgrade) V=$(sed -nE 's|.*/v([0-9.]+)\.tar\.gz.*|\1|p' "$TOP/tap/Formula/artitail.rb"); printf '#!/bin/bash\necho artitail v%s\n' "$V" >"$TOP/prefix/opt/artitail/bin/artitail";;
+esac`)
+	stub("gh", `case "$1 $2" in "run list") echo 7;; "release view") [ -f "$TOP/released" ];; "release create") touch "$TOP/released";; esac`)
+	stub("curl", `case "$*" in *tar.gz*) echo tarball;; *) echo '{"version":"v1.2.3","artifacts":[]}';; esac`)
+	write(at("prefix/opt/artitail/bin/artitail"), "#!/bin/bash\necho artitail v1.2.2\n")
+	write(at("data/aa/meta.json"), `{"versions":[]}`)
+	for _, r := range []string{"repo", "tap"} {
+		must(top, "git", "init", "-q", "--bare", r+".git")
+		must(top, "git", "clone", "-q", r+".git", r)
+	}
+	script, _ := os.ReadFile("scripts/release.sh")
+	write(at("repo/scripts/release.sh"), string(script))
+	write(at("repo/scripts/copy-data.sh"), "#!/bin/bash\ncp -R \"$1\" \"$2\"\n")
+	write(at("tap/Formula/artitail.rb"), "class Artitail < Formula\n  url \"old\"\n  sha256 \"old\"\nend\n")
+	for _, r := range []string{"repo", "tap"} {
+		must(at(r), "git", "add", ".")
+		must(at(r), "git", "commit", "-q", "-m", "first")
+		must(at(r), "git", "push", "-q", "origin", "HEAD:main")
+	}
+	release := func(fail string) (string, string, error) {
+		os.Remove(at("calls"))
+		os.Remove(at("fail"))
+		if fail != "" {
+			write(at("fail"), fail)
+		}
+		out, err := run(at("repo"), "bash", "scripts/release.sh", "1.2.3")
+		calls, _ := os.ReadFile(at("calls"))
+		return out, string(calls), err
+	}
+	for i, fail := range []string{"curl -sfL", "brew upgrade", "brew test", "brew services", "curl -sf --max-time 5"} {
+		out, calls, err := release(fail)
+		if err == nil || !strings.Contains(out, "goes on from here") {
+			t.Errorf("%s failed: %v %s", fail, err, out)
+		}
+		if gate := strings.Contains(calls, "go vet"); gate != (i == 0) {
+			t.Errorf("%s: the gate run: %v", fail, gate)
+		}
+	}
+	if out, _, err := release(""); err != nil || !strings.Contains(out, "live: v1.2.3") || !strings.Contains(out, "github: release v1.2.3") {
+		t.Errorf("in the end: %v %s", err, out)
+	}
+	if out, _, err := release(""); err != nil {
+		t.Errorf("all out, run again: %v %s", err, out)
+	}
+	if l, _ := os.ReadDir(at("backups")); len(l) != 1 {
+		t.Errorf("%d backups", len(l))
+	}
+	if n := must(at("tap.git"), "git", "log", "--format=%s", "main"); n != "artitail 1.2.3\nfirst" {
+		t.Errorf("the tap: %q", n)
+	}
+	if a, b := must(at("repo.git"), "git", "rev-parse", "v1.2.3^{commit}"), must(at("repo"), "git", "rev-parse", "HEAD"); a != b {
+		t.Errorf("tagged %s, not %s", a, b)
+	}
+	must(at("repo"), "git", "commit", "-q", "--allow-empty", "-m", "more")
+	if out, calls, err := release(""); err == nil || !strings.Contains(out, "on another commit") || strings.Contains(calls, "brew") {
+		t.Errorf("another commit: %v %s", err, out)
+	}
+	// A formula the edit doesn't fit is said
+	write(at("tap/Formula/artitail.rb"), "class Artitail < Formula\nend\n")
+	must(at("repo"), "git", "reset", "-q", "--hard", "HEAD~")
+	if out, _, err := release(""); err == nil || !strings.Contains(out, "didn't take the new url") {
+		t.Errorf("a formula without a url: %v %s", err, out)
+	}
+}

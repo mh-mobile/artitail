@@ -210,9 +210,46 @@ func TestUploadFieldReadError(t *testing.T) {
 	}
 }
 
+// postLong is post with a body whose length isn't said (curl's from a pipe), as a long one takes its turn
+func postLong(h http.Handler, body *bytes.Buffer, ct string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", "/api/artifacts", io.MultiReader(body))
+	r.Header.Set("Content-Type", ct)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	return rec
+}
+
+// A small one (a board saved) isn't behind long ones: it has turns of its own, a few too.
+func TestSmallUploadBesideLongOnes(t *testing.T) {
+	defer func(d time.Duration) { uploadWait = d }(uploadWait)
+	uploadWait = 100 * time.Millisecond
+	_, app, _ := newTestApp(t)
+	fill := func(sem chan struct{}) func() {
+		for range cap(sem) {
+			sem <- struct{}{}
+		}
+		return func() {
+			for range cap(sem) {
+				<-sem
+			}
+		}
+	}
+	defer fill(uploadSem)()
+	body, ct := multipartBody(t, nil, map[string]string{"b.canvas": `{"nodes":[],"edges":[]}`})
+	if rec := post(app, body, ct); rec.Code != 200 {
+		t.Errorf("a small one beside long ones: %d %s", rec.Code, rec.Body)
+	}
+	defer fill(smallSem)()
+	body, ct = multipartBody(t, nil, map[string]string{"a.html": "x"})
+	if rec := post(app, body, ct); rec.Code != 503 {
+		t.Errorf("past the small ones' turns: %d", rec.Code)
+	}
+}
+
 // Only a few uploads write at once; the others wait their turn (each is checked against the free space then).
 func TestUploadsTakeTurns(t *testing.T) {
 	a, app, _ := newTestApp(t)
+	post := postLong
 	for range cap(uploadSem) {
 		uploadSem <- struct{}{}
 	}
@@ -246,6 +283,7 @@ func TestUploadWaitsAWhileOnly(t *testing.T) {
 	defer func(d time.Duration) { uploadWait = d }(uploadWait)
 	uploadWait = 100 * time.Millisecond
 	_, app, _ := newTestApp(t)
+	post := postLong
 	for range cap(uploadSem) {
 		uploadSem <- struct{}{}
 	}

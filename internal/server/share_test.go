@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -755,5 +756,131 @@ func TestRevokeNotSyncedIsWrittenAgain(t *testing.T) {
 	stop()
 	if err := a.Shares.Forget("ffffffffffff", 0); err != nil || a.Shares.dirty {
 		t.Errorf("written again: %v, dirty %v", err, a.Shares.dirty)
+	}
+}
+
+// More at once than a link has slots wait for one: a picture refused isn't asked for again by a browser. Not for
+// long, not without end, and not in the way of another link's
+func TestShareWaitsForASlot(t *testing.T) {
+	defer func(d time.Duration) { shareWait = d }(shareWait)
+	a, app, _ := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"a.txt": "x"})
+	o, other := makeShare(t, app, m.ID, `{"days":7}`), makeShare(t, app, m.ID, `{"days":7}`)
+	h := a.ShareHandler(shareBase)
+	block, held := make(chan struct{}), sync.WaitGroup{}
+	for range shareSlotsPer {
+		held.Go(func() {
+			h.ServeHTTP(stuckWriter{httptest.NewRecorder(), block}, httptest.NewRequest("GET", "/s/"+o.Token+"/a.txt", nil))
+		})
+	}
+	time.Sleep(100 * time.Millisecond)
+	shareWait = 50 * time.Millisecond
+	if rec := do(h, "GET", "/s/"+o.Token+"/a.txt", ""); rec.Code != 503 {
+		t.Errorf("waited for good: %d", rec.Code)
+	}
+	shareWait = 20 * time.Second
+	codes := make(chan int, 2*shareQueuePer)
+	for range 2 * shareQueuePer {
+		go func() { codes <- do(h, "GET", "/s/"+o.Token+"/a.txt", "").Code }()
+	}
+	for range shareQueuePer + shareSlotsPer { // those past the queue, at once
+		if c := <-codes; c != 503 {
+			t.Fatalf("past the queue: %d", c)
+		}
+	}
+	if rec := do(h, "GET", "/s/"+other.Token+"/a.txt", ""); rec.Code != 200 {
+		t.Errorf("another link's: %d", rec.Code)
+	}
+	close(block)
+	held.Wait()
+	for range shareQueuePer - shareSlotsPer {
+		if c := <-codes; c != 200 {
+			t.Errorf("after a wait: %d", c)
+		}
+	}
+	a.Shares.Remove(o.Token)
+	if rec := do(h, "GET", "/s/"+o.Token+"/a.txt", ""); rec.Code != 404 {
+		t.Errorf("revoked: %d", rec.Code)
+	}
+}
+
+// A link revoked while a request waits for its slot shows nothing
+func TestShareRevokedWhileWaiting(t *testing.T) {
+	a, app, _ := newShareApp(t)
+	m := publish(t, app, "", map[string]string{"a.txt": "x"})
+	o := makeShare(t, app, m.ID, `{"days":7}`)
+	h := a.ShareHandler(shareBase)
+	block := make(chan struct{})
+	for range shareSlotsPer {
+		go h.ServeHTTP(stuckWriter{httptest.NewRecorder(), block}, httptest.NewRequest("GET", "/s/"+o.Token+"/a.txt", nil))
+	}
+	time.Sleep(100 * time.Millisecond)
+	code := make(chan int)
+	go func() { code <- do(h, "GET", "/s/"+o.Token+"/a.txt", "").Code }()
+	time.Sleep(100 * time.Millisecond)
+	a.Shares.Remove(o.Token)
+	close(block)
+	if c := <-code; c != 404 {
+		t.Errorf("%d", c)
+	}
+}
+
+// Those who read links don't take the owner's turns at drawing Markdown and boards, nor mark its files slow
+func TestShareDrawsApart(t *testing.T) {
+	defer func(d time.Duration) { mdWait = d }(mdWait)
+	a, app, _ := newShareApp(t)
+	files := a.FilesHandler()
+	m := publish(t, app, "", map[string]string{"a.md": "# Fine", "b.canvas": `{"nodes":[{"id":"n","type":"text","x":0,"y":0,"width":9,"height":9,"text":"hello"}],"edges":[]}`})
+	o := makeShare(t, app, m.ID, `{"days":7}`)
+	get := func(h http.Handler, at, host string) string {
+		r := httptest.NewRequest("GET", at, nil)
+		r.Host = host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec.Body.String()
+	}
+	own := func(f string) string { return get(files, "/"+m.ID+"/v1/"+f+"?render", "example.com:8081") }
+	shared := func(f string) string {
+		return get(a.ShareHandler(shareBase), "/s/"+o.Token+"/"+f+"?render", "example.com:8082")
+	}
+	drawn := func(f, s string) bool {
+		return strings.Contains(s, map[string]string{"a.md": `<h1 id="fine">`, "b.canvas": "<div"}[f])
+	}
+	for _, f := range []string{"a.md", "b.canvas"} {
+		if !drawn(f, own(f)) || !drawn(f, shared(f)) {
+			t.Fatalf("%s isn't drawn: %.300s", f, shared(f))
+		}
+	}
+	mdWait = 300 * time.Millisecond
+	for _, s := range []chan struct{}{mdPublic, boardPublic} {
+		for range cap(s) {
+			s <- struct{}{}
+		}
+	}
+	defer func() {
+		for _, s := range []chan struct{}{mdPublic, boardPublic} {
+			for range cap(s) {
+				<-s
+			}
+		}
+	}()
+	mdWait = 5 * time.Second
+	for _, f := range []string{"a.md", "b.canvas"} {
+		if !drawn(f, own(f)) {
+			t.Errorf("%s: the links' readers keep the owner's waiting", f)
+		}
+	}
+	mdWait = 50 * time.Millisecond
+	for _, f := range []string{"a.md", "b.canvas"} {
+		if drawn(f, shared(f)) {
+			t.Errorf("%s: a link's reader took the owner's turn", f)
+		}
+	}
+	p := filepath.Join(a.Store.Dir(), m.ID, "v1", "a.md")
+	slow("public " + p)
+	defer mdSlow.Delete("public " + p)
+	mdWait = 5 * time.Second
+	if !drawn("a.md", own("a.md")) {
+		t.Error("slow for a link's readers: slow for the owner")
 	}
 }

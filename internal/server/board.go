@@ -25,15 +25,23 @@ import (
 var putName = regexp.MustCompile(`^files/[0-9a-f]{16}/`)
 
 // Boards drawn at once: each reads its file (2 MB at most) and builds its page on every request
-var boardSlot = make(chan struct{}, 4)
+var boardSlot, boardPublic = make(chan struct{}, 4), make(chan struct{}, 4)
+
+func boardSlots(r *http.Request) chan struct{} {
+	if isPublic(r.Context()) {
+		return boardPublic // the share links' readers have their own (as mdPublic)
+	}
+	return boardSlot
+}
 
 // serveBoard shows a board (.canvas) as a page without scripts: its nodes where they are, its edges as curves,
 // fitted to the width. Text is shown as written (not as Markdown: the app draws that). One that can't be read
 // (kept from before boards were checked) shows its source, as one does while others are drawn for mdWait.
 func serveBoard(w http.ResponseWriter, r *http.Request, f *os.File, title, origin string) {
+	slot := boardSlots(r)
 	select {
-	case boardSlot <- struct{}{}:
-		defer func() { <-boardSlot }()
+	case slot <- struct{}{}:
+		defer func() { <-slot }()
 	case <-time.After(mdWait):
 		serveSource(w, io.LimitReader(f, store.BoardMax+1), title) // as much as is drawn: a file kept from before may be any size
 		return

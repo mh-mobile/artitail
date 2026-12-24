@@ -2,6 +2,7 @@
 # scripts/release.sh 1.2.3 : gate, push main and wait for its CI, back up the data, then tag v1.2.3, update the Homebrew
 # tap, upgrade and restart the service, check it's live. ARTITAIL_DATA is the service's data folder (by default ~/Library/Application Support/artitail/data),
 # ARTITAIL_BACKUPS where its copies go (by default ~/Library/Application Support/artitail-backups).
+# Failed after its tag was made: run again, on the same commit, it goes on from the tag (each step after it can be repeated).
 # The gate runs on a clean export of HEAD (what the tag's tarball holds), so an untracked file can't make it pass.
 # ARTITAIL_URL (e.g. https://artitail.<tailnet>.ts.net) is the live app; by default it is found with `tailscale status`.
 set -eo pipefail
@@ -12,9 +13,11 @@ LOG=$(mktemp -d)
 
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "not on main"; exit 1; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "uncommitted changes"; exit 1; }
-! git rev-parse -q --verify "refs/tags/v$V" >/dev/null || { echo "v$V exists"; exit 1; }
 [ -n "$GATE_ONLY" ] || command -v gh >/dev/null || { echo "gh is missing: CI's run can't be read"; exit 1; }
 HEAD_SHA=$(git rev-parse HEAD) # what is tested, pushed and tagged: a commit made meanwhile isn't
+TAG_SHA=$(git rev-parse -q --verify "refs/tags/v$V^{commit}" || true) # made by a run of this that failed after it
+[ -z "$TAG_SHA" ] || [ "$TAG_SHA" = "$HEAD_SHA" ] || { echo "v$V exists, on another commit ($TAG_SHA)"; exit 1; }
+if [ -n "$TAG_SHA" ]; then echo "v$V exists on this commit: going on from it"; else
 SRC=$(mktemp -d)
 git archive "$HEAD_SHA" | tar -x -C "$SRC"
 (
@@ -36,6 +39,7 @@ git archive "$HEAD_SHA" | tar -x -C "$SRC"
 )
 rm -rf "$SRC"
 echo "gate: ok"
+fi
 [ -z "$GATE_ONLY" ] || exit 0 # GATE_ONLY=1: check without releasing
 
 # Released only as CI passed it: the tests on GitHub's Mac with the browser and ffmpeg, and the app built and tested
@@ -60,6 +64,7 @@ DATA=${ARTITAIL_DATA:-$HOME/Library/Application Support/artitail/data}
 BACKUPS=${ARTITAIL_BACKUPS:-$HOME/Library/Application Support/artitail-backups}
 BIN=$(brew --prefix)/opt/artitail/bin/artitail
 [ -x "$BIN" ] || { echo "no artitail installed at $BIN"; exit 1; }
+if [ -z "$TAG_SHA" ]; then # else made by the run before, with the version before still installed
 mkdir -p "$BACKUPS"
 if tmutil isexcluded "$DATA" 2>/dev/null | grep -q '^\[Excluded\]'; then tmutil addexclusion "$BACKUPS"; fi
 COPY="$BACKUPS/data-$("$BIN" -version | cut -d' ' -f2)-$(date +%Y%m%d-%H%M%S)"
@@ -67,24 +72,28 @@ scripts/copy-data.sh "$DATA" "$COPY"
 ls "$BACKUPS" | { grep -E '^data-.+-[0-9]{8}-[0-9]{6}$' || true; } | sed -E 's/^(.*-([0-9]{8}-[0-9]{6}))$/\2 \1/' | sort -r | tail -n +6 | cut -d' ' -f2- |
   while IFS= read -r d; do if [ -d "$BACKUPS/$d" ]; then rm -rf -- "${BACKUPS:?}/$d"; fi; done
 echo "backup: $COPY"
+fi
 
 if [ -z "$ARTITAIL_URL" ]; then
   SUFFIX=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["MagicDNSSuffix"])')
   ARTITAIL_URL=https://artitail.$SUFFIX
 fi
-git tag "v$V" "$HEAD_SHA"
+[ -n "$TAG_SHA" ] || git tag "v$V" "$HEAD_SHA"
+trap '[ $? = 0 ] || echo "v$V is tagged and not all out: once that is mended, scripts/release.sh $V goes on from here (on $HEAD_SHA)"' EXIT
 git push -q origin "v$V"
 TAP=$(brew --repo mh-mobile/tap)
 URL=https://github.com/mh-mobile/artitail/archive/refs/tags/v$V.tar.gz
 EMPTY=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 # sha256 of nothing: the tarball isn't there yet
 SHA= # only from a download that finished: a cut one's hash would be kept otherwise
-for i in 1 2 3 4 5; do S=$(curl -sfL --max-time 60 "$URL" | shasum -a 256 | cut -d' ' -f1) && [ "$S" != "$EMPTY" ] && { SHA=$S; break; }; sleep 3; done
-[ -n "$SHA" ] && [ "$SHA" != "$EMPTY" ] || { echo "no tarball at $URL: the tag is pushed; set the formula's url and sha256 by hand"; exit 1; }
+for i in $(seq 1 20); do S=$(curl -sfL --max-time 60 "$URL" | shasum -a 256 | cut -d' ' -f1) && [ "$S" != "$EMPTY" ] && { SHA=$S; break; }; sleep 3; done
+[ -n "$SHA" ] && [ "$SHA" != "$EMPTY" ] || { echo "no tarball at $URL: the tag is pushed"; exit 1; }
 sed -E -i '' "s|^  url \".*\"|  url \"$URL\"|; s|^  sha256 \".*\"|  sha256 \"$SHA\"|" "$TAP/Formula/artitail.rb"
+grep -qF "  url \"$URL\"" "$TAP/Formula/artitail.rb" && grep -qF "  sha256 \"$SHA\"" "$TAP/Formula/artitail.rb" || { echo "the formula didn't take the new url and sha256: $TAP/Formula/artitail.rb"; exit 1; }
 brew upgrade mh-mobile/tap/artitail > "$LOG/brew.log" 2>&1 || { echo "brew upgrade: $LOG/brew.log"; exit 1; }
+"$BIN" -version | grep -qF "$V" || { echo "brew upgrade left $("$BIN" -version): $LOG/brew.log"; exit 1; }
 brew test mh-mobile/tap/artitail > "$LOG/brewtest.log" 2>&1 || { echo "brew test: $LOG/brewtest.log"; exit 1; }
 # The formula built and passed: it goes out whatever the service does next
-(cd "$TAP" && git add Formula/artitail.rb && git -c user.email="$(git -C "$OLDPWD" config user.email)" commit -q -m "artitail $V" && git push -q)
+(cd "$TAP" && git add Formula/artitail.rb && { git diff --cached --quiet || git -c user.email="$(git -C "$OLDPWD" config user.email)" commit -q -m "artitail $V"; } && git push -q)
 echo "tap: $(cd "$TAP" && git log --oneline -1)"
 brew services restart artitail >/dev/null
 for i in $(seq 1 30); do
@@ -97,4 +106,4 @@ echo "live: $R"
 # A GitHub release for the tag, its notes the commits since the last one; the release is out even if this fails
 PREV=$(git describe --tags --abbrev=0 "v$V^" 2>/dev/null || true)
 NOTES=$(git log --format='- %s' ${PREV:+$PREV..}"v$V")
-gh release create "v$V" --verify-tag --title "v$V" --notes "$NOTES" >/dev/null 2>"$LOG/gh.log" && echo "github: release v$V" || echo "warning: no GitHub release ($LOG/gh.log); the rest is out"
+gh release view "v$V" >/dev/null 2>&1 || gh release create "v$V" --verify-tag --title "v$V" --notes "$NOTES" >/dev/null 2>"$LOG/gh.log" && echo "github: release v$V" || echo "warning: no GitHub release ($LOG/gh.log); the rest is out"

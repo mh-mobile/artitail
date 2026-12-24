@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 const badID = "0123456789ab"
@@ -688,5 +689,47 @@ func TestSameAs(t *testing.T) {
 	stop()
 	if !sameAs(context.Background(), r.File[0], p) || sameAs(stopped, r.File[0], p) {
 		t.Error("the same bytes: same, but not once stopped")
+	}
+}
+
+// artitail -export leaves the data's disk room for the service writing to it; another disk may be filled
+func TestExportToLeavesRoom(t *testing.T) {
+	s := newTestStore(t)
+	publish(t, s, "", map[string]string{"a.bin": strings.Repeat("x", 4096)})
+	defer func(f func(string) (int64, bool), every int64) { FreeSpace, roomEvery = f, every }(FreeSpace, roomEvery)
+	roomEvery = 1
+	free := int64(exportSpare)
+	FreeSpace = func(string) (int64, bool) { return free, true }
+	out := t.TempDir()
+	if err := ExportTo(s.dir, filepath.Join(out, "a.zip")); err != nil {
+		t.Errorf("with room: %v", err)
+	}
+	free--
+	if err := ExportTo(s.dir, filepath.Join(out, "b.zip")); !errors.Is(err, ErrDiskFull) {
+		t.Errorf("without: %v", err)
+	}
+	if l, _ := os.ReadDir(out); len(l) != 1 {
+		t.Errorf("%d files left", len(l))
+	}
+	if sameDisk(s.dir, "/dev") {
+		t.Error("/dev taken for the data's disk")
+	}
+}
+
+// Versions of more files than a version can have are refused before their names are compared (each with each of the
+// version before, once: minutes for a crafted zip), and one whose reader left isn't sized
+func TestImportManyFiles(t *testing.T) {
+	names := make([]string, 0, 200_000)
+	for i := range cap(names) {
+		names = append(names, fmt.Sprintf("%x", i))
+	}
+	list, _ := json.Marshal(names)
+	meta := fmt.Sprintf(`{"id":%q,"title":"t","entry":"0","version":2,"files":%s,"versions":[{"version":1,"entry":"0","files":%s},{"version":2,"entry":"0","files":%s}]}`, badID, list, list, list)
+	z := buildZip(map[string]string{badID + "/meta.json": meta})
+	s := newTestStore(t)
+	start := time.Now()
+	res, err := s.Import(bytes.NewReader(z), int64(len(z)), true)
+	if err != nil || !strings.Contains(res.Failed[badID], "more than") || time.Since(start) > 5*time.Second {
+		t.Errorf("%v %+v in %v", err, res, time.Since(start))
 	}
 }

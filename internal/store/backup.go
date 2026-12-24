@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -440,9 +441,19 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 	// zip once per version: put back as a link to the earlier one, it takes the room once here too.
 	// The same name, size and CRC-32 as the version before: counted once below, and linked only if its bytes are
 	// the same (sameAs).
+	names := make([]map[string]bool, len(m.Versions))
+	for i, v := range m.Versions {
+		if len(v.Files) > MaxFiles {
+			return fmt.Errorf("v%d: more than %d files", v.Version, MaxFiles)
+		}
+		names[i] = make(map[string]bool, len(v.Files))
+		for _, f := range v.Files {
+			names[i][f] = true
+		}
+	}
 	entry := func(i int, f string) *zip.File { return byName[fmt.Sprintf("%s/v%d/%s", id, m.Versions[i].Version, f)] }
 	kept := func(i int, f string) bool {
-		if i == 0 || !slices.Contains(m.Versions[i-1].Files, f) {
+		if i == 0 || !names[i-1][f] {
 			return false
 		}
 		a, b := entry(i, f), entry(i-1, f)
@@ -452,6 +463,9 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 	// sum of huge ones would wrap around
 	var size uint64
 	for i, v := range m.Versions {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		for _, f := range v.Files {
 			if kept(i, f) {
 				continue
@@ -485,9 +499,6 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 		}
 		if len(v.Files) == 0 || !slices.Contains(v.Files, v.Entry) {
 			return fmt.Errorf("v%d: its entry is not among its files", v.Version)
-		}
-		if len(v.Files) > MaxFiles {
-			return fmt.Errorf("v%d: more than %d files", v.Version, MaxFiles)
 		}
 		folded := map[string]bool{}
 		for _, f := range v.Files {
@@ -683,7 +694,11 @@ func ExportTo(dir, name string) error {
 			return err
 		}
 		defer os.Remove(f.Name())
-		if n, err = s.Export(f); err == nil {
+		var w io.Writer = f
+		if sameDisk(dir, filepath.Dir(name)) { // the service writes there meanwhile: its room is left to it
+			w = &RoomWriter{Dir: filepath.Dir(name), Spare: exportSpare, W: f}
+		}
+		if n, err = s.Export(w); err == nil {
 			err = f.Sync()
 		}
 		if cerr := f.Close(); err == nil {
@@ -697,6 +712,15 @@ func ExportTo(dir, name string) error {
 		fmt.Fprintf(os.Stderr, "%d artifacts\n", n) // 0 says the data dir was wrong
 	}
 	return err
+}
+
+// Left free on the data's own disk by an export to it, as the server's leaves (mcpSpare). Another disk may be filled.
+const exportSpare = 256 << 20
+
+func sameDisk(a, b string) bool {
+	x, err1 := os.Stat(a)
+	y, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && x.Sys().(*syscall.Stat_t).Dev == y.Sys().(*syscall.Stat_t).Dev
 }
 
 // hardLink is os.Link; a test makes it fail as on exFAT.

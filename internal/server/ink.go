@@ -15,9 +15,10 @@ import (
 // board's handwriting on the page without scripts, a share). Nothing of the file goes in but numbers and the
 // colors it was checked for. One that can't be read (kept from before, or imported) shows its source.
 func serveInk(w http.ResponseWriter, r *http.Request, f *os.File, title string) {
+	slot := boardSlots(r)
 	select {
-	case boardSlot <- struct{}{}:
-		defer func() { <-boardSlot }()
+	case slot <- struct{}{}:
+		defer func() { <-slot }()
 	case <-time.After(mdWait):
 		serveSource(w, io.LimitReader(f, store.InkMax+1), title)
 		return

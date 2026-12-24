@@ -415,3 +415,25 @@ func TestCover(t *testing.T) {
 		t.Errorf("the deleted version's covers stay: %v", err)
 	}
 }
+
+// A picture a power cut left empty isn't given for good: it is made again
+func TestEmptyThumbMadeAgain(t *testing.T) {
+	s := newTestStore(t)
+	m := publish(t, s, "", map[string]string{"a.txt": "x"})
+	made := 0
+	pic := func(context.Context) ([]byte, error) { made++; return []byte("jpeg"), nil }
+	get := func() string {
+		p, err := s.cached(t.Context(), m.ID, 1, "thumb3-v1.jpg", "thumb3-v1.failed", pic, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(p)
+		return string(b)
+	}
+	if err := os.WriteFile(filepath.Join(s.dir, m.ID, "thumb3-v1.jpg"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := get(), get(); a != "jpeg" || b != "jpeg" || made != 1 {
+		t.Errorf("%q %q, made %d times", a, b, made)
+	}
+}

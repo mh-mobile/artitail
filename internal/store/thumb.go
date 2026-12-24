@@ -204,13 +204,16 @@ func (s *Store) carryCover(m *Meta, v int, f, in, name, key string) {
 		}
 		old := filepath.Join(s.dir, m.ID, fmt.Sprintf(coverDir, w.Version), key)
 		for _, ext := range []string{".jpg", ".failed"} {
-			if _, cerr := os.Stat(old + ext); cerr == nil {
+			if fi, cerr := os.Stat(old + ext); cerr == nil && (ext != ".jpg" || fi.Size() > 0) {
 				s.InArtifact(m.ID, v, func() { os.MkdirAll(filepath.Dir(out), 0o700); os.Link(old+ext, out+ext) })
 				return
 			}
 		}
 	}
 }
+
+// made: the picture p is there; one a power cut left empty isn't, and is made again
+func made(p string) bool { fi, err := os.Stat(p); return err == nil && fi.Size() > 0 }
 
 // A version's covers (Cover), each named by its file's path
 const coverDir = "covers-v%d"
@@ -219,7 +222,7 @@ const coverDir = "covers-v%d"
 // failed (failed is written) isn't tried again for thumbRetry.
 func (s *Store) cached(ctx context.Context, id string, v int, out, failed string, pic func(context.Context) ([]byte, error), what string) (string, error) {
 	out, failed = filepath.Join(s.dir, id, out), filepath.Join(s.dir, id, failed)
-	if _, err := os.Stat(out); err == nil {
+	if made(out) {
 		return out, nil
 	}
 	failedLately := func() bool { fi, err := os.Stat(failed); return err == nil && time.Since(fi.ModTime()) < thumbRetry }
@@ -233,7 +236,7 @@ func (s *Store) cached(ctx context.Context, id string, v int, out, failed string
 		return "", ctx.Err()
 	}
 	// Made, or failed, while we waited (the list asks for a thumbnail from several requests at once)
-	if _, err := os.Stat(out); err == nil {
+	if made(out) {
 		return out, nil
 	}
 	if failedLately() {
@@ -261,7 +264,7 @@ func (s *Store) cached(ctx context.Context, id string, v int, out, failed string
 	}
 	defer os.Remove(tmp.Name())
 	_, werr := tmp.Write(b)
-	if err := errors.Join(werr, tmp.Close()); err != nil {
+	if err := errors.Join(werr, tmp.Sync(), tmp.Close()); err != nil { // on the disk before it has its name: it is trusted for good
 		return "", err
 	}
 	var rerr error = ErrNotFound

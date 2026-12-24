@@ -42,6 +42,7 @@ const mdMax = 2 << 20 // of a file shown rendered or as source
 // file it fails (too slow, too large, a crash) is shown as source, then and for mdRetry.
 var (
 	mdSlot   = make(chan struct{}, 2) // renders at once
+	mdPublic = make(chan struct{}, 2) // those for the share links' readers: theirs can't keep the owner's waiting
 	mdWait   = 5 * time.Second        // for a slot, then for the render
 	mdSlow   sync.Map                 // files (by path on disk) a render failed → when that was seen
 	mdRetry  = 10 * time.Minute       // then one is tried again: a busy Mac can make an ordinary file slow once
@@ -98,13 +99,22 @@ func tableCells(doc ast.Node) (n int) {
 // only once a slot is free: requests waiting for one don't each hold a file of up to mdMax. One whose reader
 // went away (ctx) stops, and isn't taken for a slow file.
 func renderBounded(ctx context.Context, f *os.File, title, assets string) (out []byte, diagram, ok bool) {
-	key := f.Name()
-	if at, slow := mdSlow.Load(key); slow && time.Since(at.(time.Time)) < mdRetry {
+	key, slot := f.Name(), mdSlot
+	slowly := func(key string) bool {
+		at, slow := mdSlow.Load(key)
+		return slow && time.Since(at.(time.Time)) < mdRetry
+	}
+	if slowly(key) {
 		return nil, false, false
 	}
+	if isPublic(ctx) { // slow under the load of a link's readers: slow for them alone
+		if key, slot = "public "+key, mdPublic; slowly(key) {
+			return nil, false, false
+		}
+	}
 	select {
-	case mdSlot <- struct{}{}:
-		defer func() { <-mdSlot }()
+	case slot <- struct{}{}:
+		defer func() { <-slot }()
 	case <-time.After(mdWait): // others are taking long: this one shows its source this time
 		return nil, false, false
 	case <-ctx.Done():
