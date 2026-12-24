@@ -58,6 +58,7 @@ private struct AddFlow: ViewModifier {
 
     @State private var photos: [PhotosPickerItem] = []
     @State private var adding: Adding?
+    @State private var copies: [UploadFile] = [] // its files, till its sheet is gone
     @State private var target: VersionTarget? // versionOf as 新しい版 was tapped: the page goes on under the picker
     @State private var again = false // the paste sheet back by itself: no tap
     @State private var error: String?
@@ -138,6 +139,8 @@ private struct AddFlow: ViewModifier {
     /// The upload sheet gone: back to the paste sheet; or, an artifact's page that added another, that one opened,
     /// and this page goes (its state with it): the paste sheet comes back there
     private func dismissed() {
+        Picked.remove(copies) // sent or not, they aren't needed again
+        copies = []
         guard let a = added else { return back() }
         added = nil
         if backToPaste { backToPaste = false; library.pasteAgain = true }
@@ -152,6 +155,7 @@ private struct AddFlow: ViewModifier {
             guard !files.isEmpty else { error = left ?? String(localized: "追加できるファイルがありません（. で始まる名前は送りません）"); return }
             let t = defaultTitle(files, pasted: title)
             try? await Task.sleep(for: .milliseconds(400)) // the picker's sheet goes first: one sheet at a time
+            copies = files
             adding = Adding(files: files, title: t, ofText: ofText, left: left)
         } catch {
             self.error = Library.say(error)
@@ -165,6 +169,12 @@ enum Picked {
         let d = FileManager.default.temporaryDirectory.appending(path: "add-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
+    }
+
+    static func remove(_ files: [UploadFile]) {
+        for d in Set(files.map { $0.url.deletingLastPathComponent() }) where d.lastPathComponent.hasPrefix("add-") {
+            try? FileManager.default.removeItem(at: d)
+        }
     }
 
     /// What can't be read is left out, said by name: a folder shown as a file (.rtfd), too, which can't be sent as one
@@ -385,6 +395,9 @@ private struct UploadSheet: View {
         title == given.title && project == given.project && tags.isEmpty ? nil : AddDraft.Typed(files: AddDraft.names(files), title: title, tags: tags, project: project)
     }
 
+    /// Added or thrown away. (Nothing typed: what is kept is another file's, let be)
+    private func forget() { if typed != nil { library.write { $0.typed = nil } } }
+
     /// What closing it now asks: with something typed, or several files picked, or on its way
     private var losing: String? {
         askedToClose(sent: sending == nil ? nil : progress ?? 0, changed: title != given.title || project != given.project || !tags.isEmpty || files.count > 1)
@@ -440,7 +453,7 @@ private struct UploadSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("やめる") { if let l = losing { (asked, leaving) = (l, true) } else { dismiss() } }
                         .confirmationDialog(asked, isPresented: $leaving, titleVisibility: .visible) {
-                            Button(sending == nil ? "捨てる" : "閉じる", role: .destructive) { sending?.cancel(); library.write { $0.typed = nil }; library.keepUnsent(); dismiss() }
+                            Button(sending == nil ? "捨てる" : "閉じる", role: .destructive) { sending?.cancel(); forget(); library.keepUnsent(); dismiss() }
                         }
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("追加", action: send).disabled(sending != nil || refused.count == files.count) }
@@ -448,13 +461,8 @@ private struct UploadSheet: View {
             .interactiveDismissDisabled() // a swipe down lost the files picked, and what was typed
             .onChange(of: typed) { _, t in library.write { $0.typed = t } }
         }
-        .onDisappear {
-            sending?.cancel()
-            // The copies made for sending (Picked): sent or not, they aren't needed again
-            for d in Set(files.map { $0.url.deletingLastPathComponent() }) where d.lastPathComponent.hasPrefix("add-") {
-                try? FileManager.default.removeItem(at: d)
-            }
-        }
+        // Nothing on disappearing: a sheet that comes as the paste sheet goes is told so while it is on the screen (its
+        // copies were gone before 追加). It closes by やめる or once added only: AddFlow's dismissed
     }
 
     private func send() {
@@ -470,7 +478,7 @@ private struct UploadSheet: View {
             do {
                 let a = try await library.upload(files.filter { !refused.contains($0) }, as: target, key: k) { p in Task { @MainActor in progress = p } }
                 UINotificationFeedbackGenerator().notificationOccurred(.success) // the sheet goes: felt now
-                library.write { $0.typed = nil }
+                forget()
                 dismiss()
                 onAdded(a)
             } catch is CancellationError {
@@ -525,21 +533,20 @@ struct EditDraft: Codable, Equatable {
         if self.title == nil, self.description == nil, self.project == nil, self.tags == nil { return nil }
     }
 
-    /// The sheet opened again on a, as it is now: a with the fields changed as they were found (so a tag an agent added
-    /// meanwhile isn't one taken off here), what to show, and whether one of them was changed elsewhere meanwhile. nil:
+    /// The sheet opened again on a, as it is now: a with its tags as they were found, if changed here (so one an agent added
+    /// meanwhile isn't one taken off here; the other fields as they are now, or one typed as it was before an agent changed
+    /// it wouldn't be sent), what to show, and whether one of them was changed elsewhere meanwhile. nil:
     /// a has it all already
     func on(_ a: Artifact) -> (found: Artifact, draft: EditDraft, newer: Bool)? {
         var f = a, newer = false
-        func put<W: Equatable>(_ x: Field<W>?, now: W, same: Bool, _ set: (W) -> Void) {
-            guard let x, !same else { return }
-            if x.was != now { newer = true }
-            set(x.was)
-        }
         let tagsNow = a.tags ?? []
-        put(title, now: a.title, same: title?.now == a.title) { f.title = $0 }
-        put(description, now: a.description ?? "", same: description?.now == a.description ?? "") { f.description = $0 }
-        put(project, now: a.project ?? "", same: project?.now == a.project ?? "") { f.project = $0 }
-        put(tags, now: tagsNow, same: tags?.now == tagsNow.joined(separator: ", ")) { f.tags = $0 }
+        for (x, now) in [(title, a.title), (description, a.description ?? ""), (project, a.project ?? "")] {
+            if let x, x.now != now, x.was != now { newer = true }
+        }
+        if let tags, tags.now != tagsNow.joined(separator: ", ") {
+            if tags.was != tagsNow { newer = true }
+            f.tags = tags.was
+        }
         return EditDraft(f, title: title?.now ?? a.title, description: description?.now ?? a.description ?? "", tags: tags?.now ?? tagsNow.joined(separator: ", "),
                          project: project?.now ?? a.project ?? "").map { (f, $0, newer) }
     }
@@ -634,6 +641,7 @@ struct EditSheet: View {
         let a = artifact
         let t = title.trimmingCharacters(in: .whitespaces), p = project.trimmingCharacters(in: .whitespaces)
         let tg = Self.tags(tags, was: a.tags, known: library.facets.tags.map(\.name)), d = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sent = draft
         saving = true
         error = nil
         Task {
@@ -641,7 +649,7 @@ struct EditSheet: View {
             do {
                 try await library.edit(a.id, title: t == a.title ? nil : t, description: d == (a.description ?? "") ? nil : d,
                                        tags: tg, tagsWas: a.tags ?? [], project: p == (a.project ?? "") ? nil : p)
-                leave()
+                if library.unsent[a.id]?.edit == sent { leave() } // else written on, or this closed meanwhile and maybe opened again: kept
             } catch {
                 self.error = Library.say(error)
             }

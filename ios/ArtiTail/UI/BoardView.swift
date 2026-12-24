@@ -60,6 +60,7 @@ struct BoardView: View {
     @State private var lasso: (from: CGPoint, to: CGPoint)? // that drag, on the screen
     @State private var joining: String? // the node an arrow goes from, till the one it goes to is tapped
     @State private var writing: Writing?
+    @State private var sheet = false // its sheet, till it is gone: its words are put on the board then
     @State private var inking: Inking? // the editor, on new handwriting or a node's
     @State private var line: String? // an edge selected (its words written, or taken off)
     private struct Reconnection {
@@ -179,13 +180,14 @@ struct BoardView: View {
         .onChange(of: editable) { _, on in if !on { if reconnectingGesture { reconnectCancelled = true }; reconnecting = nil; selected = nil; joining = nil; line = nil; cutting = false; many = []; lassoing = false } } // an older version picked
         .onChange(of: selected) { _, s in if s != nil { line = nil; cutting = false; many = []; lassoing = false } }
         .onChange(of: current?.board.edges.contains { $0.id == line } ?? false) { _, there in if !there { line = nil } } // taken off, or undone
-        .sheet(item: $writing) { w in
+        .sheet(item: $writing, onDismiss: { sheet = false }) { w in
             // cancelled: as it was (written as the app went to the background, too)
             let type = current?.board.nodes.first { $0.id == w.id }?.type
             BoardText(text: w.text, title: w.line ? "線の文字" : type == "group" ? "グループの名前" : type == "file" ? "名前" : "メモ") { t in written(w, t) } cancelled: { kept in
                 if w.new { unadd(w.id) } else if kept { edit(w.put(w.text)) } // else nothing to put back (a version come meanwhile may have changed it)
                 if let from = w.from, draft?.board == from.board { library.keep(id, draft: nil) } // written as the app went away, on the one read
             }
+            .onAppear { sheet = true }
         }
         .fullScreenCover(item: $inking) { e in InkWeb(draft: "\(id)/\(e.file ?? "")", strokes: e.strokes) { ss in try inked(ss, e) } }
         .sheet(item: $opened) { OpenedFileSheet(file: $0) }
@@ -507,7 +509,7 @@ struct BoardView: View {
     /// What a comment written now is about, kept in pick as it changes (gone with the board)
     private var picking: some View {
         Color.clear
-            .onChange(of: drawing || reconnectingGesture || writing != nil || inking != nil, initial: true) { _, on in pick.inHand = on }
+            .onChange(of: drawing || reconnectingGesture || writing != nil || sheet || inking != nil, initial: true) { _, on in pick.inHand = on }
             .onDisappear { if inking == nil { pick.inHand = false } } // (the handwriting's editor covers it: there still)
             // made again with each version: what it reads (current, editable) is of the struct it was made in
             .onChange(of: "\(id)/\(ver.version)/\(latest)", initial: true) { _, _ in pick.show = { show($0) } }
