@@ -3122,12 +3122,12 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
 
 /// A project's mark grows with the text beside it
 @Test @MainActor func projectMarkGrowsWithText() throws {
-    func height(_ s: DynamicTypeSize, in width: CGFloat? = nil) throws -> CGFloat {
-        try #require(ImageRenderer(content: ProjectBadge(name: "ArtiTail").frame(width: width).environment(\.dynamicTypeSize, s)).uiImage).size.height
+    func size(_ s: DynamicTypeSize, in room: CGFloat = 200) -> CGSize {
+        UIHostingController(rootView: ProjectBadge(name: "ArtiTail").environment(\.dynamicTypeSize, s)).sizeThatFits(in: CGSize(width: room, height: room))
     }
-    #expect(try height(.large) == 18)
-    #expect(try height(.accessibility3) > 25)
-    #expect(try height(.accessibility3, in: 12) == height(.accessibility3), "one line in a narrow row")
+    #expect(size(.large).height == 18)
+    #expect(size(.accessibility3).height > 25)
+    #expect(size(.accessibility3, in: 12) == size(.accessibility3), "its box as large as its letters in a narrow row, too")
 }
 
 /// A row stays in the list's width at every text size, with all it can have on it: wider, it slid off the edge
@@ -3138,7 +3138,7 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
         var body: some View { RowView(row: row, hit: nil, showProject: true, showBot: true, showDone: true, zoom: zoom) { _ in }.environment(\.dynamicTypeSize, size).environment(library) }
     }
     let library = Library(api: API(base: URL(string: "https://a.example")!))
-    let full = Row(id: "a", title: "週次レポート", tags: ["a", "b", "c"], project: "ArtiTail", bot: true, entry: "w.ink", version: 12, updated: .now.addingTimeInterval(-3000), openComments: 12)
+    let full = Row(id: "a", title: "週次レポート", tags: ["a", "b", "c"], project: "ArtiTail", bot: true, entry: "w.ink", version: 12, updated: .now.addingTimeInterval(-3000), openComments: 12, done: true)
     for size in DynamicTypeSize.allCases {
         let w = UIHostingController(rootView: Host(row: full, size: size, library: library)).sizeThatFits(in: CGSize(width: 342, height: 2000)).width
         #expect(w < 343, "\(size): \(w)") // under a point: rounded to a pixel

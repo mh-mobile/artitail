@@ -166,7 +166,7 @@ struct CommentsView: View {
                         Button {
                             if pick?.show?(s) == true { dismiss() } else { error = String(localized: "いまのボードにはありません") }
                         } label: { chip(name(s)).foregroundStyle(.tint) }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.borderless).layoutPriority(-1) // a long name gives way
                         .accessibilityHint(Text("ボードで見る"))
                     }
                     if let d = c.doneIn { chip(c.byHand == true ? String(localized: "対応済み") : String(localized: "v\(d) で対応")) }
@@ -214,7 +214,7 @@ struct CommentsView: View {
     }
 
     private func chip(_ s: String) -> some View {
-        Text(s).padding(.horizontal, 7).padding(.vertical, 1).background(.fill.tertiary, in: Capsule())
+        Text(s).lineLimit(1).padding(.horizontal, 7).padding(.vertical, 1).background(.fill.tertiary, in: Capsule())
     }
 
     /// What the comment is about: the node or edge selected, or the version, the moment, the node it was begun on. A node

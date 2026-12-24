@@ -12,7 +12,7 @@ function renderCm() {
   if (drawn === cmDrawn) for (const [w, at] of cmTimes) { const s = ago(at); if (w.textContent !== s) w.textContent = s; }
   else {
     cmDrawn = drawn; cmTimes = [];
-    rowsAnew($("#cm-log"), cs.length ? cs.map(c => el("div", { className: "cmt" + (c.done_in ? " done" : "") },
+    rowsAnew($("#cm-log"), cs.length ? cs.map(c => el("div", { rowKey: c.id, className: "cmt" + (c.done_in ? " done" : "") },
     el("div", { className: "cm-h" },
       el("span", { className: "pill", textContent: `v${c.version}` + (live.has(c.version) ? "" : t("（削除した版）")) }),
       // its moment: a link to it, or plain text once its version is gone (nothing to open)
@@ -92,6 +92,7 @@ const grokBy = a => a.versions.some(v => v.bot && v.created_by?.startsWith("grok
 const cmBusy = new Set();
 function cmAct(c, method, body) {
   if (cmBusy.has(c.id) || method === "DELETE" && !confirm(t("このコメントを削除しますか？ 元に戻せません。"))) return;
+  rowHeld($("#cm-log"), true);
   cmBusy.add(c.id);
   renderCm();
   cmSend(method, "/" + c.id, body).finally(() => { cmBusy.delete(c.id); renderCm(); });

@@ -1,18 +1,18 @@
 :root {
   --bg:#e9e8ee; --side:#f4f3f7; --card:#fff; --stage:#f1f1f4;
-  --pl:38%; --fg:#1d1d1f; --muted:#6e6e73; --line:rgba(0,0,0,.08); --fill:rgba(0,0,0,.05); --hover:rgba(0,0,0,.035);
+  --pl:38%; --fg:#1d1d1f; --muted:#626267; --line:rgba(0,0,0,.08); --fill:rgba(0,0,0,.05); --hover:rgba(0,0,0,.035);
   --sel:#fff; --sel-shadow:0 1px 2px rgba(0,0,0,.06), 0 6px 16px rgba(30,20,60,.08);
   --card-shadow:0 1px 2px rgba(0,0,0,.05), 0 12px 32px rgba(40,30,80,.08);
   --accent:#ff6b3d; --link:#5b5bd6; --danger:#c4262b;
   --go:#c2410c; --stop:#c4262b; /* under white words; the accent itself is too light for them */
-  --accent-fg:#b43a08; /* words in the accent */
+  --accent-fg:#ad3607; /* words in the accent */
   --r-card:14px; --r-row:12px; --gap:8px;
   --ease:cubic-bezier(.2,.8,.2,1);
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg:#0b0b0d; --side:#151517; --card:#1b1b1e; --stage:#111113;
-    --pl:72%; --fg:#ececee; --muted:#8e8e93; --line:rgba(255,255,255,.07); --fill:rgba(255,255,255,.07); --hover:rgba(255,255,255,.04);
+    --pl:72%; --fg:#ececee; --muted:#98989d; --line:rgba(255,255,255,.07); --fill:rgba(255,255,255,.07); --hover:rgba(255,255,255,.04);
     --sel:#2a2a2e; --sel-shadow:inset 0 0 0 1px rgba(255,255,255,.06), 0 6px 18px rgba(0,0,0,.35);
     --card-shadow:inset 0 0 0 1px rgba(255,255,255,.05), 0 12px 40px rgba(0,0,0,.5);
     --link:#9d9dff; --danger:#ff6b70; --accent-fg:var(--accent);
@@ -211,7 +211,7 @@ li.row .t { white-space:normal; text-overflow:clip; overflow-wrap:anywhere; disp
   color:var(--fg); text-decoration:none; background:color-mix(in srgb, var(--fg) 10%, transparent); }
 #vdesc[aria-expanded=true] { display:block; max-height:33dvh; overflow-y:auto; }
 html.ptr #vdesc:focus, #vt:focus { outline:none; }
-.said { position:fixed; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); } /* tell() */
+.told { position:fixed; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); } /* tell() */
 #ver { appearance:none; -webkit-appearance:none; font:inherit; font-size:12.5px; color:var(--fg); background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 9px center;
   border:0; border-radius:8px; height:30px; padding:0 26px 0 10px; margin-right:4px; cursor:pointer; }
 #del:hover { color:var(--danger); }

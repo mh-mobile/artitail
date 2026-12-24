@@ -194,6 +194,7 @@ function bdShow() {
   bdDraw();
   bdBars();
 }
+const bdIdle = at => at === document.body || at?.id === "vt" || bd.box.contains(at); // the focus on nothing else (a phone puts it on the title as it opens one)
 const bdEditable = () => bdOnLatest() && !bd.busy && !bdStale.has(bd.art);
 
 // The draft as it is now (before: the board before this change, when there is none): none when it is the board it
@@ -1338,7 +1339,7 @@ addEventListener("keydown", e => {
   if (bd.rewire) { e.preventDefault(); if (e.key === "Escape") bdCancelReconnect(); return; }
   if (bd.drag?.moved) return void e.preventDefault(); // one under the finger: saved, undone or deleted now, it would be drawn where it was
   const mid = [bd.box.clientWidth / 2, bd.box.clientHeight / 2], mod = e.metaKey || e.ctrlKey;
-  const at = document.activeElement, here = at === document.body || bd.box.contains(at); // not a button elsewhere (AI に聞く)
+  const at = document.activeElement, here = bdIdle(at); // not a button elsewhere (AI に聞く)
   if (bd.search.panel.contains(at)) return; // search buttons keep their normal keyboard behavior
   const del = here && bdEditable() && (bd.line != null ? () => bdUnjoin(bd.line) : bd.many.size ? () => bdDelete(...bd.many) : bd.sel && (() => bdDelete(bd.sel)));
   const sel = here && bdEditable() && (bd.sel || bd.many.size), step = e.shiftKey ? 10 : 1;
@@ -1360,7 +1361,7 @@ addEventListener("keydown", e => {
 // address alone, a link to it; a picture, a file node of it (bdPaste)
 addEventListener("paste", e => {
   const at = document.activeElement;
-  if (!bd?.box.isConnected || bd.writing || !bdEditable() || $("dialog[open]:modal") || bd.search.panel.contains(at) || !(at === document.body || bd.box.contains(at)) || /^(INPUT|SELECT|TEXTAREA)$/.test(at?.tagName)) return;
+  if (!bd?.box.isConnected || bd.writing || !bdEditable() || $("dialog[open]:modal") || bd.search.panel.contains(at) || !bdIdle(at) || /^(INPUT|SELECT|TEXTAREA)$/.test(at?.tagName)) return;
   const pic = [...e.clipboardData?.files || []].find(f => f.type.startsWith("image/"));
   if (pic) { e.preventDefault(); return void bdPaste(pic); }
   const s = e.clipboardData?.getData("text/plain")?.trim(), u = s && !/\s/.test(s) && httpURL(s);

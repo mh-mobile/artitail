@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"go/scanner"
+	"go/token"
 	"io"
 	"math"
 	"net/http"
@@ -98,10 +100,12 @@ func TestUIWords(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, l := range strings.Split(string(b), "\n") {
-			l = regexp.MustCompile(`(^|\s)//.*$`).ReplaceAllString(l, "")
-			for _, m := range regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`).FindAllStringSubmatch(l, -1) {
-				said["the server"] = append(said["the server"], m[1])
+		var sc scanner.Scanner
+		fs := token.NewFileSet()
+		sc.Init(fs.AddFile(f, -1, len(b)), b, nil, 0)
+		for _, tok, lit := sc.Scan(); tok != token.EOF; _, tok, lit = sc.Scan() {
+			if tok == token.STRING {
+				said["the server"] = append(said["the server"], lit)
 			}
 		}
 	}
@@ -339,21 +343,33 @@ func TestUIContrast(t *testing.T) {
 	}
 	for _, scheme := range []string{light, dark} {
 		set(scheme)
+		type over struct {
+			color string
+			part  float64
+		}
+		ink := "#000"
+		if scheme == dark {
+			ink = "#fff"
+		}
+		hover, pill := over{ink, .04}, over{ink, .07} // --hover and --fill, at their most (the dark's)
+		if scheme == light {
+			hover.part, pill.part = .035, .05
+		}
 		for _, c := range []struct {
-			fg, bg, tint string
-			part         float64
-		}{{"#fff", "go", "", 0}, {"#fff", "stop", "", 0}, {"accent-fg", "side", "", 0}, {"accent-fg", "sel", "", 0}, {"accent-fg", "side", "accent", .16}, {"accent-fg", "card", "accent", .12},
-			{"danger", "side", "", 0}, {"danger", "card", "", 0}, {"danger", "card", "danger", .12}} {
+			fg, bg string
+			tints  []over
+		}{{"#fff", "go", nil}, {"#fff", "stop", nil}, {"accent-fg", "side", nil}, {"accent-fg", "sel", nil}, {"accent-fg", "side", []over{{"accent", .16}}}, {"accent-fg", "card", []over{{"accent", .12}}},
+			{"accent-fg", "side", []over{hover, pill}}, {"muted", "side", []over{hover, pill}}, {"muted", "card", []over{pill}},
+			{"danger", "side", nil}, {"danger", "card", nil}, {"danger", "card", []over{{"danger", .12}}}} {
 			bg := rgb(c.bg)
-			if c.tint != "" {
-				over := rgb(c.tint)
-				for i := range bg {
-					bg[i] = over[i]*c.part + bg[i]*(1-c.part)
+			for _, o := range c.tints {
+				for i, x := range rgb(o.color) {
+					bg[i] = x*o.part + bg[i]*(1-o.part)
 				}
 			}
 			a, b := lum(rgb(c.fg)), lum(bg)
 			if r := (max(a, b) + .05) / (min(a, b) + .05); r < 4.5 {
-				t.Errorf("%s on %s %s: %.2f:1", c.fg, c.bg, c.tint, r)
+				t.Errorf("%s on %s %v: %.2f:1", c.fg, c.bg, c.tints, r)
 			}
 		}
 	}

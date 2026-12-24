@@ -112,7 +112,7 @@ async function trashRead() {
       b.onclick = async () => { rowHeld($("#trash-list")); b.disabled = true; $("#trash-err").textContent = ""; await f(); trashRead(); };
       return b;
     };
-    return el("li", {},
+    return el("li", { rowKey: o.key },
       el("div", { textContent: o.title }),
       el("div", { className: "u", textContent: [o.version ? `v${o.version}` : "", t("{0} に削除", new Date(o.deleted).toLocaleDateString(LANG)), t("残り {0} 日", left), MB(o.size)].filter(Boolean).join(" · ") }),
       el("div", { className: "b" },
@@ -130,13 +130,15 @@ const trashDrop = key => fetch(`/api/trash/${key}`, { method: "DELETE", headers:
 $("#trash-all").addEventListener("click", async e => {
   const keys = trashKeys; // those shown: not one deleted meanwhile on another device
   if (!confirm(t("ゴミ箱の {0} 件を完全に削除しますか？ 元に戻せません。", keys.length))) return;
+  const held = document.activeElement === e.target && !document.documentElement.classList.contains("ptr");
   e.target.disabled = true;
   $("#trash-err").textContent = "";
   let left = 0;
   for (const k of keys) { const r = await trashDrop(k); if (!r?.ok && r?.status !== 404) left++; }
   if (left) $("#trash-err").textContent = t("{0} 件を削除できませんでした。", left);
   e.target.disabled = false;
-  trashRead();
+  await trashRead();
+  if (held && document.activeElement === document.body) (e.target.hidden ? $("#trash-no") : e.target).focus();
 });
 // The list's kind icons in the owner's colors: kept on the Mac, so every device shows them
 function colorRows(owner) {

@@ -244,7 +244,7 @@ const EN = {
   "（{0} の場面）": "(at {0}) ",
   "（削除した版）": " (deleted)",
   "この場面を見る": "Go to this moment",
-  "v{0} で対応": "Done in v{0}",
+  "v{0} で対応": "Addressed in v{0}",
   "対応済み": "Addressed",
   "最新の版が変わったので、追加していません。もう一度「追加」を押すと、最新の版の次に追加します。": "Not added: the latest version has changed. Press Add again to add it after the latest.",
   "未対応に戻す": "Reopen",

@@ -12,30 +12,34 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 // the same one (japanese() in http.go). t gives a text in it, with {0}, {1}… filled in.
 const JA = /^ja\b/i.test(navigator.languages?.[0] || navigator.language || "ja"), LANG = JA ? "ja" : "en";
 const t = (s, ...a) => (JA ? s : EN[s] ?? s).replace("[s]", a[0] === 1 ? "" : "s").replace(/\{(\d)\}/g, (_, i) => a[i]); // [s]: a plural's s, by the first number
-// Said by a screen reader, shown nowhere: what a button that says something else came to. In at's dialog: the rest of the page is out of its reach
+// Told to a screen reader, shown nowhere: what a button that says something else came to. In at's dialog, or the one
+// open over the page: the rest is out of its reach. Gone again soon, not to be met later by one reading on
 function tell(text, at) {
-  const box = at?.closest("dialog") || document.body, p = box.querySelector(":scope > .said") || el("p", { className: "said", role: "status" });
+  const box = at?.closest("dialog") || $("dialog[open]:modal") || document.body, p = box.querySelector(":scope > .told") || el("p", { className: "told", role: "status" });
   if (!p.isConnected) box.append(p);
   p.textContent = "";
-  setTimeout(() => { p.textContent = text; }, 100); // a change, once it is there: the same words twice, too
+  clearTimeout(p.timer);
+  p.timer = setTimeout(() => { p.textContent = text; p.timer = setTimeout(() => { p.textContent = ""; }, 5000); }, 100); // a change, once it is there: the same words twice, too
 }
 const copyFrom = (b, text) => navigator.clipboard.writeText(text).then(() => "コピーしました", () => "コピーできませんでした")
   .then(s => { b.textContent = t(s); tell(t(s), b); });
-// box's rows drawn anew: the keyboard stays where it was, on the same button of the row now in that place (one done or
-// deleted has gone from it), or on none's with no row left. Off while a request runs, the button is waited for (rowAt)
+// box's rows (each its rowKey) drawn anew: the keyboard stays on the button it was on. acted: that button changes or
+// takes away its row, so it goes on to the same button of the row then in its place, or to none's with no row left;
+// off while the request runs, that is waited for. Not after a click (.ptr): the next row's isn't for a Space to press
 const ROW_BTNS = ":is(.cm-a, .b) button";
-function rowHeld(box) {
-  const at = document.activeElement, i = [...box.children].findIndex(r => r.contains(at));
-  if (i >= 0) box.rowAt = [i, Math.max(0, [...box.children[i].querySelectorAll(ROW_BTNS)].indexOf(at))];
+function rowHeld(box, acted) {
+  const at = document.activeElement, i = [...box.children].findIndex(r => r.contains(at)), r = box.children[i], nth = q => Math.max(0, [...r.querySelectorAll(q)].indexOf(at));
+  if (r && !box.rowAt && !document.documentElement.classList.contains("ptr")) box.rowAt = { i, k: !acted && r.rowKey, n: nth("button"), b: nth(ROW_BTNS) };
 }
 function rowsAnew(box, rows, none) {
   rowHeld(box);
   box.replaceChildren(...rows);
   if (!box.rowAt) return;
-  const [i, k] = box.rowAt, bs = box.children[Math.min(i, box.children.length - 1)]?.querySelectorAll(ROW_BTNS) || [];
-  const b = bs.length ? bs[Math.min(k, bs.length - 1)] : none;
+  const { i, k, n, b } = box.rowAt, same = k && [...box.children].find(r => r.rowKey === k);
+  const bs = (same || box.children[Math.min(i, box.children.length - 1)])?.querySelectorAll(same ? "button" : ROW_BTNS) || [];
+  const to = bs.length ? bs[Math.min(same ? n : b, bs.length - 1)] : none;
   if (document.activeElement !== document.body) box.rowAt = null; // gone elsewhere meanwhile
-  else if (!b.disabled) { box.rowAt = null; b.focus(); }
+  else if (!to.disabled) { box.rowAt = null; to.focus(); }
 }
 if (!JA) { // the page's own texts and labels
   document.documentElement.lang = "en";

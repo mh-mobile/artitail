@@ -55,7 +55,7 @@ ctx.bd = { box: { isConnected: true }, many: new Set(), rewire: {} };
 assert.equal(esc(), 0, 'a line being joined again on a board: kept');
 
 // An Esc that closes a dialog (onEsc) is the dialog's: 全画面 and a board's selection stay (the window hears it after)
-const brd = line('14-board.js', /^addEventListener\("keydown", e => \{\n  if \(!bd\?\.box\.isConnected[^]*?^\}\);$/m);
+const brd = line('14-board.js', /^const bdIdle = .*$/m) + '\n' + line('14-board.js', /^addEventListener\("keydown", e => \{\n  if \(!bd\?\.box\.isConnected[^]*?^\}\);$/m);
 vm.runInContext(js('01-shared.js').match(/^function onEsc[^]*?^}$/m)[0] + brd, ctx);
 const dl = { open: true, on: [], addEventListener(k, f) { if (k === 'keydown') this.on.push(f); } };
 let unsel = 0;

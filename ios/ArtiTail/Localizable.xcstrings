@@ -1665,7 +1665,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No agent that takes this artifact is waiting yet. It gets them once one waits."
+            "value": "No agent that takes this artifact is waiting yet. The next agent that waits gets them."
           }
         }
       }
@@ -1735,7 +1735,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stop it waiting"
+            "value": "Stop the waiting agent"
           }
         }
       }
@@ -3458,7 +3458,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not set up on the server"
+            "value": "Server not set up"
           }
         }
       }

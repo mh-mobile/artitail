@@ -232,6 +232,16 @@ func (p *tab) do(method string, params any) {
 // eval runs js in the page (a promise awaited) and gives its value
 func (p *tab) eval(js string) any {
 	p.t.Helper()
+	v, err := p.try(js)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return v
+}
+
+// try is eval, with the browser's own error given back: the page left as it was asked
+func (p *tab) try(js string) (any, error) {
+	p.t.Helper()
 	var out struct {
 		Result           struct{ Value any }
 		ExceptionDetails *struct {
@@ -240,20 +250,27 @@ func (p *tab) eval(js string) any {
 		}
 	}
 	if err := p.b.call(p.session, "Runtime.evaluate", map[string]any{"expression": js, "awaitPromise": true, "returnByValue": true}, &out); err != nil {
-		p.t.Fatal(err)
+		return nil, err
 	}
 	if e := out.ExceptionDetails; e != nil {
 		p.t.Fatalf("%s: %s %s", js, e.Text, e.Exception.Description)
 	}
-	return out.Result.Value
+	return out.Result.Value, nil
 }
 
 func (p *tab) is(js string) bool { p.t.Helper(); return p.eval("!!("+js+")") == true }
 
-// waitFor waits till js is true in the page
+// waitFor waits till js is true in the page, one being loaded again too
 func (p *tab) waitFor(js string) {
 	p.t.Helper()
-	for end := time.Now().Add(10 * time.Second); !p.is(js); time.Sleep(30 * time.Millisecond) {
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(30 * time.Millisecond) {
+		v, err := p.try("!!(" + js + ")")
+		if v == true {
+			return
+		}
+		if err != nil && !strings.Contains(err.Error(), "navigated") {
+			p.t.Fatal(err)
+		}
 		if time.Now().After(end) {
 			p.t.Fatalf("still not so: %s\n%v", js, p.eval(`JSON.stringify({ open: [...document.querySelectorAll("dialog[open]")].map(d => d.id + ": " + d.innerText.slice(0, 300)),
 				hash: location.hash, cur: cur && cur.id + "/v" + cur.version, all: typeof all === "undefined" ? null : all.map(a => a.id + "/v" + a.version), offline: !document.querySelector("#offline").hidden,
@@ -685,7 +702,7 @@ func TestPageInBrowser(t *testing.T) {
 		draw(80)
 		p.eval(`inkOn.save.click()`)
 		p.waitFor(`!inkOn.busy && inkOn.save.disabled && !localStorage.getItem(inkRecKey(cur.id))`)
-		p.waitFor(`document.querySelector("body > .said")?.textContent === t("v{0} を保存しました", 4)`)
+		p.waitFor(`document.querySelector("body > .told")?.textContent === t("v{0} を保存しました", 4)`)
 		got, _ := s.Store.Get(m.ID)
 		if n := strings.Count(readFile(filepath.Join(s.Store.Dir(), m.ID, "v4", "w.ink")), `"id"`); len(got.Versions) != 4 || n != 3 || len(p.said()) != 2 {
 			t.Errorf("%d versions, %d strokes in v4, said %q", len(got.Versions), n, p.said())
@@ -1376,6 +1393,29 @@ func TestPageInBrowser(t *testing.T) {
 		p.waitFor(`document.activeElement === $("#ai-x")`)
 		p.eval(`$("#ai").close()`)
 
+		// Drawn anew by what comes from elsewhere: on the same comment's button still; and not taken from one writing
+		for _, text := range []string{"fourth", "fifth"} {
+			if _, err := s.Store.AddComment(m.ID, "", 1, store.Spot{}, text, "local"); err != nil {
+				t.Fatal(err)
+			}
+			if text == "fourth" {
+				p.eval(`$("#cmt").click(); fetchOne(cur.id)`)
+				p.waitFor(`$("#ai").open && document.querySelectorAll("#cm-log .cmt").length === 1`)
+				p.eval(`document.querySelectorAll("#cm-log .cm-a button")[1].focus()`)
+			}
+			p.eval(`fetchOne(cur.id)`)
+		}
+		p.waitFor(`document.querySelectorAll("#cm-log .cmt").length === 2`)
+		has("a comment came: the focus on the one it was on", row(1, "fourth", "1"))
+		p.eval(`{ const b = document.querySelectorAll("#cm-log .cm-a button")[0]; b.focus(); b.click(); $("#cm-q").focus(); }`)
+		p.waitFor(`document.querySelectorAll("#cm-log .cmt.done").length === 1 && !cmBusy.size`)
+		has("written in meanwhile: left there", `document.activeElement === $("#cm-q")`)
+		// Clicked with the mouse: none is held for the next Space
+		p.eval(`document.documentElement.classList.add("ptr"); { const b = document.querySelectorAll("#cm-log .cm-a button")[0]; b.focus(); b.click(); }`)
+		p.waitFor(`document.querySelectorAll("#cm-log .cmt.done").length === 2 && !cmBusy.size`)
+		has("clicked: held on none", `document.activeElement === document.body`)
+		p.eval(`document.documentElement.classList.remove("ptr"); $("#ai").close()`)
+
 		// The trash: put back, then deleted for good, till none is left
 		p.eval(`$("#gear").click(); $("#set-trash-open").click()`)
 		p.waitFor(`$("#trash").open && document.querySelectorAll("#trash-list li").length === 3`)
@@ -1391,10 +1431,29 @@ func TestPageInBrowser(t *testing.T) {
 
 		// Copied: said in the dialog it is in
 		p.eval(`navigator.clipboard.writeText = async () => {}; $("#gear").click(); $("#set-agents-open").click(); document.querySelector("#set-agents button").click()`)
-		p.waitFor(`document.querySelector("#agents > .said[role=status]")?.textContent === t("コピーしました")`)
+		p.waitFor(`document.querySelector("#agents > .told[role=status]")?.textContent === t("コピーしました")`)
 		p.eval(`navigator.clipboard.writeText = async () => { throw 0; }; document.querySelector("#set-agents button").click()`)
-		p.waitFor(`document.querySelector("#agents > .said").textContent === t("コピーできませんでした")`)
+		p.waitFor(`document.querySelector("#agents > .told").textContent === t("コピーできませんでした")`)
 		p.eval(`$("#agents").close()`)
+
+		// Emptied at once, too
+		back := slices.IndexFunc(gone, func(id string) bool { _, err := s.Store.Get(id); return err == nil }) // any of them: deleted in one second
+		if err := s.Store.Delete(gone[back], 1); err != nil {
+			t.Fatal(err)
+		}
+		p.eval(`$("#gear").click(); $("#set-trash-open").click()`)
+		p.waitFor(`$("#trash").open && document.querySelectorAll("#trash-list li").length === 1`)
+		p.eval(`$("#trash-all").focus(); $("#trash-all").click()`)
+		p.waitFor(`document.activeElement === $("#trash-no")`)
+		p.eval(`$("#trash").close()`)
+
+		// A mark clicked with ⌘: the row in a tab of its own, as its link
+		p.eval(`document.querySelector("#items .lead") && (window.went = null, addEventListener("click", e => { if (e.target.closest("#items a")) { went = e.metaKey; e.preventDefault(); } }), pickTag("one"))`)
+		p.waitFor(`document.querySelector("#items [title]:not(.tag)")`)
+		p.eval(`document.querySelector("#items [title]:not(.tag)").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }))`)
+		has("⌘ kept", `went === true`)
+		p.do("Page.reload", nil)
+		p.waitFor(`typeof went === "undefined" && typeof loaded !== "undefined" && loaded && cur`)
 
 		// One pane at a time: the title, then the row left
 		p.do("Emulation.setDeviceMetricsOverride", map[string]any{"width": 390, "height": 800, "deviceScaleFactor": 1, "mobile": true})
@@ -1403,6 +1462,25 @@ func TestPageInBrowser(t *testing.T) {
 		p.waitFor(`document.activeElement?.matches('#items a[href="#` + m.ID + `"]')`)
 		p.eval(`document.activeElement.click()`)
 		p.waitFor(`document.activeElement === $("#vt")`)
+		p.eval(`$("#vt").blur(); show()`)
+		has("shown again (every key in the search does): not taken", `document.activeElement === document.body`)
+		p.eval(`window.before = true`)
+		p.do("Page.reload", nil)
+		p.waitFor(`!window.before && typeof loaded !== "undefined" && loaded && cur && $("#vt").textContent`)
+		has("the page opened at it: not taken", `narrow.matches && document.activeElement === document.body`)
+	})
+
+	// A sound with its script: its player and its words are there to use (their styles were taken by another's name once)
+	t.Run("SoundWithAScript", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "talk"}, map[string]string{"talk.mp3": "x", "talk.md": "A: hello\n\nB: hi there"})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(`document.querySelector("#body .script")`)
+		for _, sel := range []string{"#body audio", "#body .script p"} {
+			if !p.is(`(() => { const e = document.querySelector("` + sel + `"), r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })()`) {
+				t.Errorf("%s isn't seen", sel)
+			}
+		}
 	})
 
 	// A board's and a whiteboard's buttons say which is on; what became of a save is said
@@ -1429,8 +1507,17 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`delete bdLine(bd.data, "e").toEnd`)
 		p.eval(`bd.line = null; bdBars()`)
 		addNote(p, "x")
-		p.eval(`bdSave()`)
-		p.waitFor(`document.querySelector("body > .said[role=status]")?.textContent === t("v{0} を保存しました", 2)`)
+		p.eval(`window.tells = []; { const f = tell; tell = (s, at) => { tells.push(s); f(s, at); }; } bdSave()`)
+		p.waitFor(`document.querySelector("body > .told[role=status]")?.textContent === t("v{0} を保存しました", 2)`)
+
+		p.eval(`bdBars(); bdBars()`)
+		if got := p.eval(`JSON.stringify(tells) === JSON.stringify([t("保存中…"), t("v{0} を保存しました", 2)])`); got != true {
+			t.Errorf("told %v", p.eval(`JSON.stringify(tells)`))
+		}
+		// Opened from the list on a phone, the focus on its title: the board's keys are the board's
+		p.eval(`$("#vt").focus(); bdSelect("n1"); 0`)
+		p.key("Delete", 46)
+		p.waitFor(`!bdNode(bd.data, "n1")`)
 
 		w := pub(t, s.curl, map[string]string{"title": "ink"}, map[string]string{"w.ink": `{"ink":1,"strokes":[]}`})
 		p.eval(`location.hash = "` + w.ID + `"`)
@@ -1440,6 +1527,11 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`document.querySelectorAll(".inktools .tool")[2].click()`)
 		on("the tools, another picked", ".inktools .tool:not(.clear)", "00100")
 		on("the rubber's", ".inksub button", "10")
+		// Space holds the hand, but on a button outside it, which it presses
+		p.eval(`window.hit = 0; const b = $("#reload"); b.onclick = () => { hit++; }; b.focus(); 0`)
+		if p.eval(`(() => { const e = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }); $("#reload").dispatchEvent(e); return e.defaultPrevented; })()`) != false {
+			t.Error("Space on a button of the page is the whiteboard's")
+		}
 	})
 
 	// A version that comes while a line is being drawn from a note: the line goes on, the version drawn once it ends

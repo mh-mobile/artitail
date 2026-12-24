@@ -435,11 +435,12 @@ struct ProjectBadge: View {
         // The page's hsl(h 60% 38% / 72%) on hsl(h 60% 50% / .18), in HSB
         let fg = scheme == .dark ? Color(hue: h, saturation: 0.38, brightness: 0.89) : Color(hue: h, saturation: 0.75, brightness: 0.61)
         Text(b.text)
-            .font(.system(size: size, weight: .bold)).lineLimit(1).fixedSize() // in a narrow row, the name beside it gives way
+            .font(.system(size: size, weight: .bold)).lineLimit(1)
             .foregroundStyle(fg)
             .padding(.horizontal, 3)
             .frame(minWidth: 18, minHeight: 18)
             .background(Color(hue: h, saturation: 0.75, brightness: 0.8).opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
+            .fixedSize() // in a narrow row, the name beside it gives way
             .accessibilityHidden(true)
     }
 }

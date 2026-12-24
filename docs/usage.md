@@ -16,7 +16,7 @@ The viewer shows the description under the title: two lines, tap for the rest. F
 
 Send or save: the share button in the viewer offers the version's files. On iPhone they go to the share sheet (AirDrop, Messages, Save to Files or Photos); elsewhere they download. A page with its pictures, or files in folders, goes as one zip (a folder named after the title); otherwise the files go to the share sheet as they are. Downloaded, or opened in Safari, several files are always one zip. Over 100 MB, iPhone opens the file (or that zip) in Safari to share from there.
 
-Icon colors: in Settings, the owner picks each kind's color (HTML, video, audio, PDF, Markdown, board, image, other files) for the list's icons; Reset puts the default back. They are kept on the Mac (`.settings.json` in the data folder), so every device shows them.
+Icon colors: in Settings, the owner picks each kind's color (HTML, video, audio, PDF, Markdown, board, image, other files) for the list's icons; Reset puts the default back. They are kept on the server (`.settings.json` in the data folder), so every device shows them.
 
 When a version has a change note, the viewer shows it as "Changes in this version". Picking an older version shows that version's own note.
 

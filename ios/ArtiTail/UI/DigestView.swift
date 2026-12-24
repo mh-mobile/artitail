@@ -239,10 +239,14 @@ struct DigestView: View {
 /// One unread artifact: its picture over its colors, its title, what it is, and where from
 struct DigestCard: View {
     @Environment(Library.self) private var library
+    @Environment(\.dynamicTypeSize) private var textSize
     let row: Row
 
     var body: some View {
         let kind = Kind(of: row.entry)
+        // One under another at the accessibility text sizes, as a row's (RowView)
+        let tall = textSize.isAccessibilitySize
+        let line = tall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
         VStack(alignment: .leading, spacing: 0) {
             Cover(id: row.id, version: row.version, kind: kind, picture: row.image != nil)
                 .frame(height: 200)
@@ -255,13 +259,10 @@ struct DigestCard: View {
                     Text(d).font(.body).foregroundStyle(.secondary).lineLimit(5)
                 }
                 Spacer(minLength: 0)
-                HStack(spacing: 6) {
-                    if let p = row.project {
-                        ProjectBadge(name: p)
-                        Text(p).lineLimit(1)
-                    }
-                    Text(kind.label + (row.version > 1 ? " · v\(row.version)" : "")).lineLimit(1).fixedSize()
-                    Spacer(minLength: 0)
+                line {
+                    if let p = row.project { HStack(spacing: 6) { ProjectBadge(name: p); Text(p).lineLimit(1) } }
+                    Text(kind.label + (row.version > 1 ? " · v\(row.version)" : "")).lineLimit(1).layoutPriority(1)
+                    if !tall { Spacer(minLength: 0) }
                     Text(row.updated, format: .relative(presentation: .named, unitsStyle: .narrow)).monospacedDigit().lineLimit(1).fixedSize()
                 }
                 .font(.footnote).foregroundStyle(.secondary)

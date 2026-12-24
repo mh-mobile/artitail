@@ -370,7 +370,7 @@ function inkTools(body, strokes, change, was) {
     const k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey;
     if (mod && k === "z") { e.preventDefault(); e.shiftKey ? p.redo() : p.undo(); }
     else if (!mod && (e.key === "Backspace" || e.key === "Delete") && p.P.sel.size) { e.preventDefault(); p.deleteSel(); }
-    else if (e.key === " " && !e.repeat) { e.preventDefault(); p.hold(true); }
+    else if (e.key === " " && !e.repeat && (body.contains(e.target) || !e.target.closest?.("button, a"))) { e.preventDefault(); p.hold(true); } // a button's elsewhere is its own
     else if (letters && !mod && { p: 1, m: 1, e: 1, l: 1, h: 1 }[k]) { p.tool = { p: "pen", m: "marker", e: "eraser", l: "lasso", h: "hand" }[k]; bars(); }
   };
   if (was) pct.textContent = Math.round(was.view.k * 100) + "%";

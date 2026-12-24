@@ -372,7 +372,8 @@ function render() {
     rowTimes.push([when, a.updated, g]);
     const link = el("a", { href: "#" + a.id }, el("div", { className: "t", textContent: a.title }));
     // The link is over all of the row but its tags and marks: a mark clicked (it is over the link, to say what it is) goes there too
-    rows.push(el("li", { className: "row", onclick: e => { if (!e.target.closest("a, .tag")) link.click(); } },
+    rows.push(el("li", { className: "row", onclick: e => { if (!e.target.closest("a, .tag")) link.dispatchEvent(new MouseEvent("click", e)); }, // ⌘ and all
+      onauxclick: e => { if (e.button === 1 && !e.target.closest("a, .tag")) open(link.href); } },
       lead(a),
       el("div", { className: "info" },
         // the time beside the title only: the line under it is all the row's width
