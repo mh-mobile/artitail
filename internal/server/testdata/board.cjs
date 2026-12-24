@@ -873,6 +873,9 @@ async function inkTests() {
   await press(d, '完了'); assert.equal(ctx.got.at(-1), 2); assert.ok(saved.has(hand), 'refused: kept');
   d = openInk(true); await press(d, '完了'); assert.ok(!saved.has(hand), 'done');
   d = openInk(true); dot(d); await press(d, 'キャンセル'); assert.ok(!saved.has(hand), 'thrown away');
+  { const was = ctx.alert, said = []; ctx.alert = m => said.push(m); failSet = true;
+    d = openInk(true); dot(d); dot(d); assert.equal(said.length, 1, 'not kept by this browser: said, once'); failSet = false;
+    dot(d); await press(d, 'キャンセル'); assert.equal(said.length, 1); assert.ok(!saved.has(hand)); ctx.alert = was; }
   // Handwriting on a board: edited, a new file; the node keeps its id and scale, moved as its strokes' box moved
   setup({nodes:[{id:'h', type:'file', file:'handwriting/old.ink', x:10, y:20, width:52, height:27}]});
   ctx.oldInk = [{id:'s1', tool:'pen', color:'ink', width:4, pts:[[0,0],[68,18]]}]; // bounds -18 -18 104 54: scale 0.5

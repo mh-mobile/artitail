@@ -489,14 +489,12 @@ func NewStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return nil, err
 	}
+	s := &Store{dir: dir, reqs: map[string]reqDone{}}
+	s.sweep() // before .tmp is emptied: it says which publishes a crash cut off (placing)
 	ents, _ := os.ReadDir(tmp)
-	cut := map[string]bool{} // the publishes a crash cut off (placing)
 	for _, e := range ents {
-		cut[e.Name()] = true
 		os.RemoveAll(filepath.Join(tmp, e.Name()))
 	}
-	s := &Store{dir: dir, reqs: map[string]reqDone{}}
-	s.sweep(cut)
 	return s, nil
 }
 
@@ -509,8 +507,7 @@ func NewStore(dir string) (*Store, error) {
 // one that holds anything is left for a person to look at, and said so.
 // It reads the publishes' request ids (remember): the trash's first (a retry of one is told it's gone), then the
 // list's, which win.
-// cut: the names that were in .tmp, a publish cut off among them (placing).
-func (s *Store) sweep(cut map[string]bool) {
+func (s *Store) sweep() {
 	trash, _ := os.ReadDir(filepath.Join(s.dir, ".trash"))
 	for _, e := range trash {
 		if id, _, ok := trashKey(e.Name()); ok {
@@ -532,21 +529,11 @@ func (s *Store) sweep(cut map[string]bool) {
 			continue
 		}
 		s.remember(m)
-		files, _ := os.ReadDir(filepath.Join(s.dir, m.ID))
-		for _, f := range files {
-			if n, _ := versionOf(f.Name()); n > max(m.Version, m.LastVersion) && cut[placing(m.ID, n)] {
-				log.Printf("start: removing %s/%q (its publish was cut off)", m.ID, f.Name())
-				os.RemoveAll(filepath.Join(s.dir, m.ID, f.Name()))
-			}
-		}
-		if n := m.LastVersion; s.asideNewer(m) != nil {
+		if err := s.asideNewer(m); err != nil {
+			log.Printf("start: %s: %q", m.ID, err)
 			continue
-		} else if m.LastVersion != n {
-			if err := s.writeMeta(m.ID, m); err != nil {
-				log.Printf("start: %s: %v", m.ID, err)
-			}
 		}
-		files, _ = os.ReadDir(filepath.Join(s.dir, m.ID))
+		files, _ := os.ReadDir(filepath.Join(s.dir, m.ID))
 		aside := false
 		for _, f := range files {
 			aside = aside || strings.Contains(f.Name(), asideExt)
@@ -567,22 +554,35 @@ func (s *Store) sweep(cut map[string]bool) {
 const asideExt = ".unlisted"
 
 // placing names the file in .tmp that says a publish is between putting version n's folder in place and writing the meta
-// that lists it: there at a start, the folder is of a publish cut off, not one an older meta.json doesn't know.
+// that lists it: there later, the folder is of a publish cut off, not one an older meta.json doesn't know.
 func placing(id string, n int) string { return fmt.Sprintf("placing-%s-v%d", id, n) }
 
 // asideNewer renames the folders of versions newer than any number m's artifact used, by its meta.json: an older copy
-// of it was put back by hand (from Time Machine, say). They are kept, for a person; their numbers are taken for used (m.LastVersion, for the caller to write). Before
-// the meta says so: a crash between leaves them newer still, not unlisted and old (sweep removes those). Under s.mu.
+// of it was put back by hand (from Time Machine, say). They are kept, for a person; their numbers are used (m.LastVersion, written here: m as it was read), of those
+// set aside before too, should that write have failed. A publish cut off (placing) is removed instead. Under s.mu.
 func (s *Store) asideNewer(m *Meta) error {
 	dir := filepath.Join(s.dir, m.ID)
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
-	top := max(m.Version, m.LastVersion)
+	top, last := max(m.Version, m.LastVersion), m.LastVersion
 	for _, e := range ents {
+		if v, _, ok := strings.Cut(e.Name(), asideExt); ok {
+			if n, _ := versionOf(v); n > top {
+				m.LastVersion = max(m.LastVersion, n)
+			}
+			continue
+		}
 		n, _ := versionOf(e.Name())
 		if n <= top || e.Name() != fmt.Sprintf("v%d", n) {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(s.dir, ".tmp", placing(m.ID, n))); err == nil {
+			log.Printf("removing %s/%s (its publish was cut off)", m.ID, e.Name())
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				return err
+			}
 			continue
 		}
 		to := e.Name() + asideExt
@@ -595,13 +595,15 @@ func (s *Store) asideNewer(m *Meta) error {
 			to = fmt.Sprintf("%s%s-%d", e.Name(), asideExt, i)
 		}
 		if err := os.Rename(filepath.Join(dir, e.Name()), filepath.Join(dir, to)); err != nil {
-			log.Printf("%s/%s, which its meta.json doesn't know, couldn't be set aside: %q", m.ID, e.Name(), err)
 			return err
 		}
 		log.Printf("%s/%s isn't in its meta.json (an older copy of it put back?): kept as %s, not listed. Publish its files again to have them back, or remove that folder", m.ID, e.Name(), to)
 		m.LastVersion = max(m.LastVersion, n)
 	}
-	return nil
+	if m.LastVersion == last {
+		return nil
+	}
+	return s.writeMeta(m.ID, m)
 }
 
 // versionOf is the version a name in an artifact's folder belongs to, exactly as the store writes it: v<N> (its
@@ -879,6 +881,9 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 		if in.BaseVersion != 0 && in.BaseVersion != m.Version {
 			return nil, fmt.Errorf("%w (the latest is v%d)", ErrBehind, m.Version)
 		}
+		if err := s.asideNewer(m); err != nil { // an older meta.json put back since the start
+			return nil, err
+		}
 		if in.KeepFiles {
 			// The owner's handwriting a board sent no longer shows isn't kept: an edit writes a new file and a
 			// deleted one is gone, so neither piles up in later versions (nor in their shares). Only when every
@@ -935,11 +940,6 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 	if m.Title == "" { // what opens: image.jpg of image.jpg and image-2.jpg, not the first by name
 		m.Title = m.Entry
 	}
-	if id != "" { // an older meta.json put back since the start
-		if err := s.asideNewer(m); err != nil {
-			return nil, err
-		}
-	}
 	m.Version = max(m.Version, m.LastVersion) + 1
 	m.Made = m.Version
 	m.Files = files
@@ -983,7 +983,7 @@ func (s *Store) Publish(in *Meta, add func(put func(name string, r io.Reader) er
 			err = s.writeMeta(m.ID, m)
 		}
 		if err != nil && os.RemoveAll(vdir) != nil { // not published: nothing lists it
-			return nil, err // mark stays, for the next start to remove the folder
+			return nil, err // mark stays, for the next publish or start to remove the folder
 		}
 	}
 	os.Remove(mark)
@@ -1397,8 +1397,8 @@ func (s *Store) forget(id string, v int) error {
 		return nil
 	}
 	if err := s.Deleted(id, v); err != nil {
-		log.Printf("delete %s v%d: share links: %v", id, v, err)
-		return Words{"公開リンクを削除できなかったので、削除をやめました", "Couldn't delete its share links, so nothing was deleted"}
+		log.Printf("%s v%d: share links not deleted: %v", id, v, err)
+		return Words{"公開リンクを削除できなかったので、やめました", "Couldn't delete its share links, so nothing was done"}
 	}
 	return nil
 }

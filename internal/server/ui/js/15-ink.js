@@ -383,10 +383,12 @@ function inkTools(body, strokes, change, was) {
 function inkEdit(strokes, { title, done, draft, closed }) {
   const d = el("dialog", { className: "inked" }), body = el("div", { className: "inkbody" });
   const start = inkText(strokes), key = draft && "artitail.hand." + draft;
-  let busy = false;
+  let busy = false, unkept = false;
   const { p, keys, btn } = inkTools(body, key && inkRead(inkKept(key)?.text) || strokes, ss => {
     const text = key && inkText(ss);
-    if (key) inkStore(key, text === start ? null : { text }); // refused: held here, and leaving asked about (beforeunload)
+    if (!key || inkStore(key, text === start ? null : { text }) || text === start || unkept) return;
+    unkept = true; // held here, and leaving asked about (beforeunload, which iOS doesn't): said once, as on a whiteboard
+    alert(t("このブラウザに下書きを残せません。閉じる前に保存してください。"));
   });
   const ok = btn(t("完了"), async () => {
     if (busy) return;

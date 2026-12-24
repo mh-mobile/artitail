@@ -186,7 +186,7 @@ function cmThumbs(id, c) {
 }
 // Pictures for the comment being written, till it is sent: by artifact, as its text is (drafts), and kept in this
 // browser as it is. In IndexedDB: four are past what localStorage holds
-const cmPics = new Map(), cmPicsMax = 4;
+const cmPics = new Map(), cmPicsMax = 4, cmUnkept = new Set(); // cmUnkept: the artifacts whose pictures the browser didn't keep (aiLong says so)
 const picDB = (mode, f) => new Promise(done => { // f(store)'s answer; none when the browser won't
   try {
     const o = indexedDB.open("artitail", 1);
@@ -201,7 +201,11 @@ const picDB = (mode, f) => new Promise(done => { // f(store)'s answer; none when
 });
 function cmPicsSet(id, list) {
   cmPics.set(id, list);
-  picDB("readwrite", s => list.length ? s.put(list.map(p => p.url), id) : s.delete(id));
+  picDB("readwrite", s => list.length ? s.put(list.map(p => p.url), id) : s.delete(id)).then(kept => {
+    if (cmPics.get(id) !== list) return; // changed since
+    if (list.length && kept === undefined) cmUnkept.add(id); else cmUnkept.delete(id);
+    aiLong();
+  });
 }
 async function cmPicsLoad(id) {
   cmPics.set(id, []); // read once

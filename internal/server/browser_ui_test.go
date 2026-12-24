@@ -1166,6 +1166,18 @@ func TestPageInBrowser(t *testing.T) {
 		if got := p.eval(`localStorage.getItem(bdKey(cur.id))`); got != nil {
 			t.Errorf("a note left empty: kept %v", got)
 		}
+		// not kept, then kept: said and not said, as it is written
+		p.eval(`bdWrite("n1"); window.set = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error("full") }`)
+		p.typeText("x")
+		p.eval(hidden)
+		if !p.is(`document.querySelector(".draft-warning")`) {
+			t.Error("not said that the note isn't kept")
+		}
+		p.eval(`Storage.prototype.setItem = window.set; ` + hidden)
+		if p.is(`document.querySelector(".draft-warning")`) {
+			t.Error("kept, and said not to be")
+		}
+		p.key("Escape", 27)
 		p.eval(`bdWrite("n1")`)
 		p.typeText(" end")
 		p.eval(hidden + `; document.activeElement.blur()`)
@@ -1204,6 +1216,20 @@ func TestPageInBrowser(t *testing.T) {
 		if got := p.eval(`$("#ai-q").value + drafted(cur.id, "#ai-q")`); got != "" {
 			t.Errorf("answered, still there: %q", got)
 		}
+		// the next one written before the first word comes stays; one that failed is back in the field, and kept
+		ask := `$("#ai-q").value = "why"; $("#ai-q").dispatchEvent(new Event("input")); void aiAsk()`
+		p.eval(ask + `; $("#ai-q").value = "next"; $("#ai-q").dispatchEvent(new Event("input")); say(new Response('{"t":"so"}\n{"done":true}\n'))`)
+		p.waitFor(`!aiCtl`)
+		if got := p.eval(`$("#ai-q").value + "|" + drafted(cur.id, "#ai-q")`); got != "next|next" {
+			t.Errorf("written meanwhile: %q", got)
+		}
+		p.eval(ask + `; $("#ai-q").value = "x"; $("#ai-q").dispatchEvent(new Event("input")); $("#ai-q").value = ""; $("#ai-q").dispatchEvent(new Event("input")); say(new Response("", { status: 500 }))`)
+		p.waitFor(`!aiCtl`)
+		if got := p.eval(`$("#ai-q").value + "|" + drafted(cur.id, "#ai-q")`); got != "why|why" {
+			t.Errorf("failed: %q", got)
+		}
+		p.eval(ask + `; say(new Response('{"t":"so"}\n{"done":true}\n'))`)
+		p.waitFor(`!aiCtl`)
 		// no room
 		p.eval(`localStorage.setItem("x", ""); for (let n = 1 << 20; n; n >>= 1) try { for (;;) localStorage.setItem("x", localStorage.getItem("x") + "x".repeat(n)); } catch {}`)
 		p.eval(`openPanel("cm"); $("#cm-q").focus()`)
@@ -1211,6 +1237,17 @@ func TestPageInBrowser(t *testing.T) {
 		if !p.is(`!$("#ai-long").hidden && $("#ai-long").textContent === t("このブラウザの空きが足りず、書きかけを残せません。送る前にページを閉じると消えます") && aiLong() === false`) {
 			t.Error("not said that it isn't kept")
 		}
+		p.eval(`$("#ai-q").value = "why"; openPanel("ask"); $("#ai-q").dispatchEvent(new Event("input"))`)
+		if p.is(`$("#ai-long").hidden`) {
+			t.Error("a question: not said that it isn't kept")
+		}
+		p.eval(`void aiAsk()`)
+		if !p.is(`$("#ai-long").hidden`) {
+			t.Error("sent, and said still")
+		}
+		p.eval(`say(new Response('{"t":"so"}\n{"done":true}\n'))`)
+		p.waitFor(`!aiCtl`)
+		p.eval(`openPanel("cm"); $("#cm-q").focus()`)
 		p.eval(`localStorage.removeItem("x")`)
 		p.typeText("s")
 		if !p.is(`$("#ai-long").hidden && drafted(cur.id, "#cm-q") === "a comments"`) {
@@ -1231,5 +1268,7 @@ func TestPageInBrowser(t *testing.T) {
 		if q.is(`bdEditable()`) || !p.is(`bdEditable()`) {
 			t.Error("the other tab still edits, or this one doesn't")
 		}
+		p.eval(`draft(cur.id, "#cm-q", "words")`) // of no board: nothing for the other tab (it threw)
+		q.waitFor(`drafted(cur.id, "#cm-q") === "words"`)
 	})
 }

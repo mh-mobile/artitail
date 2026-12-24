@@ -67,17 +67,17 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	shares, err := server.LoadShares(filepath.Join(*dataDir, ".shares.json"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	st.Deleted = shares.Forget
 	if *importZip != "" {
 		if err := store.ImportFrom(st, *importZip); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
-	shares, err := server.LoadShares(filepath.Join(*dataDir, ".shares.json"))
-	if err != nil {
-		log.Fatal(err)
-	}
-	st.Deleted = shares.Forget
 	server.Version = version
 	app := &server.App{Store: st, Shares: shares, Settings: &store.SettingsFile{Path: filepath.Join(*dataDir, ".settings.json")}}
 	// claude's empty work folder: nowhere near the tsnet keys (it looks at parent folders for project files)

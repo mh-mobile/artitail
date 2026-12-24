@@ -1493,10 +1493,10 @@ private func seen(_ v: Int) -> Seen { .row(row(v)) }
     for (says, back) in [([], true), ([#"{"t":"はい"}"#], false)] {
         let talk = AskTalk()
         talk.reset("a/1")
-        var given = false
-        talk.ask("?", at: nil, api: API(base: URL(string: "https://a.example")!, transport: Wire(says)), id: "a", version: 1) { given = !$0 }
+        var said: [Bool] = []
+        talk.ask("?", at: nil, api: API(base: URL(string: "https://a.example")!, transport: Wire(says)), id: "a", version: 1) { said.append($0) }
         for _ in 0..<200 where talk.answering { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(given == back && !talk.answering)
+        #expect(said == [!back] && !talk.answering)
     }
 }
 
@@ -2329,6 +2329,14 @@ private func seen(_ v: Int) -> Seen { .row(row(v)) }
     try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
     lib.keepDrafts()
     #expect(!lib.draftsSaveFailed && !fm.fileExists(atPath: sent.path))
+    // There, and can't be read now: said, and not written over
+    try Data("later".utf8).write(to: sent)
+    try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: sent.path)
+    let locked = Library(api: api, drafts: file)
+    #expect(locked.draftsSaveFailed)
+    locked.keep("a", draft: s.draft); locked.settle("a", s.draft, saved: 2)
+    try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: sent.path)
+    #expect(try Data(contentsOf: sent) == Data("later".utf8))
 }
 
 /// A real storage failure keeps all edits in memory; a retry writes the latest edits, then clears the notice.

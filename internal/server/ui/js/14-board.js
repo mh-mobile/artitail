@@ -83,8 +83,9 @@ addEventListener("beforeunload", e => {
 // then (inkStore writes none of it)
 const bdStale = new Set(), bdOf = key => /^artitail\.(?:board|ink)\.([^.]+)/.exec(key || "")?.[1];
 addEventListener("storage", e => {
+  if (!bdOf(e.key)) return; // a comment's or a question's words
   const id = bdOf(e.key), here = box => box.isConnected || box === parked?.box && shown.startsWith(id + "/") && shown.endsWith("/src"), ink = inkOn?.id === id && here(inkOn.box);
-  if (!id || bdStale.has(id) || !(ink ? inkOn.stale : bd?.art === id && here(bd.box))) return; // a whiteboard only looked at: nothing to stop
+  if (bdStale.has(id) || !(ink ? inkOn.stale : bd?.art === id && here(bd.box))) return; // a whiteboard only looked at: nothing to stop
   bdStale.add(id);
   if (ink) inkOn.stale();
   else if (bd.writing || bd.drag || bd.rewire) { bd.later = true; bdBars(); } // drawn once it's done
@@ -819,7 +820,7 @@ function bdWrite(nid, added, lid) {
     set(b, ta.value);
     noted = true;
     bdStore(bd.art, ta.value === was ? bd.draft : bdDraftOf(bd.draft, b, canon(bd.data)));
-    if (bdUnstored.has(bd.art)) bdBars(); // says so
+    bdBars(); // says when it can't be
   };
   const hide = () => { if (document.visibilityState === "hidden") note(); };
   document.addEventListener("visibilitychange", hide);

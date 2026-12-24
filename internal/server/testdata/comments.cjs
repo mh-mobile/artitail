@@ -7,11 +7,11 @@ const $=k=>{if(!elements.has(k))elements.set(k,new Element());return elements.ge
 const ctx=vm.createContext({$,el:(...a)=>{const e=new Element(...a);if(e.id)elements.set('#'+e.id,e);return e},t:(s,...args)=>s.replace(/\{(\d+)\}/g,(_,n)=>args[+n]),ago:s=>s,mmss:s=>s,cur:null,aiSt:{owner:true},document:{visibilityState:'visible'},setInterval:f=>{poll=f},AbortController,matchMedia:()=>({matches:false}),videoAt:()=>null,player:()=>null,navigator:{},fetch:(url,opts)=>new Promise(resolve=>pending.push({url,opts,resolve})),Set,console,aiFor:'',bd:null,idOf:s=>s.split('/')[0],bdNode:(b,id)=>b.nodes.find(n=>n.id===id),bdLine:(b,id)=>b.edges.find(e=>e.id===id),bdSpot:c=>c.node?'メモ「'+c.node+'」':'線',bdOnLatest:()=>ctx.bd.want===ctx.bd.latest,bdNewID:()=>(++ids).toString(16).padStart(8,'0').padEnd(16,'0')});
 let ids=0;
 // What is typed and not sent, kept by the browser: 12-ask.js's part of it
-const store=new Map(), idb=new Map();
+const store=new Map(), idb=new Map(); let full=false;
 ctx.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
 const ask=fs.readFileSync('ui/js/12-ask.js','utf8'), part=ask.match(/^const drafts = new Map[^]*?^for \(const q of .*addEventListener\("input".*$/m)[0].replace(/^const idOf.*$/m,'').replace('const drafts','var drafts');
 vm.runInContext(part,ctx);vm.runInContext(ask.match(/^function aiLong[^]*?^}$/m)[0],ctx);vm.runInContext(ask.match(/^function aiReset[^]*?^}$/m)[0],ctx);
-ctx.indexedDB={open(){const o={};setImmediate(()=>{o.result={close(){},transaction(){const tx={objectStore:()=>({get:k=>({result:idb.get(k)}),put:(v,k)=>{idb.set(k,v);return {}},delete:k=>{idb.delete(k);return {}}})};setImmediate(()=>tx.oncomplete());return tx}};o.onsuccess()});return o}};
+ctx.indexedDB={open(){const o={};setImmediate(()=>{o.result={close(){},transaction(){const tx={objectStore:()=>({get:k=>({result:idb.get(k)}),put:(v,k)=>{idb.set(k,v);return {result:full?undefined:k}},delete:k=>{idb.delete(k);return {}}})};setImmediate(()=>tx.oncomplete());return tx}};o.onsuccess()});return o}};
 vm.runInContext(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const errWords[^]*?^const reach.*$/m)[0],ctx);
 vm.runInContext(fs.readFileSync('ui/js/13-comments.js','utf8'),ctx);
 const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r));
@@ -98,6 +98,10 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  evalJS('cmPicsShow()');await settle();assert.equal(strip(),'q1,q2','the pictures too');
  pending.length=0;adding=evalJS('cmAdd()');pending.pop().resolve({ok:true,json:async()=>({artifact:ctx.cur})});await adding;await settle();again();
  assert.equal(evalJS('drafted("k","#cm-q")'),'','sent');evalJS('cmPicsShow()');await settle();assert.equal(strip(),'');
+ // Pictures this browser has no room for: said, till they are taken off or kept
+ const mode=$('#ai').dataset.mode;$('#ai').dataset.mode='cm';full=true;ctx.files=[file('q3')];await evalJS('cmPicAdd(files)');await settle();assert.equal($('#ai-long').hidden,false,'not kept: said');
+ full=false;evalJS('cmPicsSet("k",[...cmPics.get("k")])');await settle();assert.equal($('#ai-long').hidden,true,'kept');
+ full=true;evalJS('cmPicsSet("k",[...cmPics.get("k")])');await settle();full=false;evalJS('cmPicsSet("k",[])');await settle();assert.equal($('#ai-long').hidden,true,'taken off');$('#ai').dataset.mode=mode;
  // Another tab's: written there, it stays when this one goes to another artifact; sent there, it doesn't come back; its pictures stay when a comment without any goes from here
  $('#ai-log');ctx.aiCtl=null;ctx.aiHist=[];const reset=k=>evalJS('aiReset('+JSON.stringify(k)+')'), key='artitail.text.k#cm-q';
  ctx.aiFor='k/2';$('#cm-q').value='';store.set(key,'other tab');reset('a/2');assert.equal(store.get(key),'other tab');

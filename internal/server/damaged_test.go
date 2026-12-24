@@ -68,6 +68,14 @@ func TestDamagedSaidOverHTTP(t *testing.T) {
 			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
 		}
 	}
+	a.Share = testShareNode(f)
+	a.Shares, _ = LoadShares(filepath.Join(t.TempDir(), "shares.json"))
+	app = a.Handler(nil)
+	for _, on := range []string{"true", "false"} { // off: it is off, and the file is what to mend
+		if rec := do(app, "POST", "/api/share", `{"on":`+on+`}`, "Content-Type", "application/json", "Sec-Fetch-Site", "same-origin"); rec.Code != 400 || !strings.Contains(rec.Body.String(), ".settings.json") || a.Share.Status().State != "off" {
+			t.Errorf("share %s: %d %s", on, rec.Code, rec.Body)
+		}
+	}
 	if b, _ := os.ReadFile(f); !bytes.Equal(b, []byte("{")) {
 		t.Errorf("written: %s", b)
 	}

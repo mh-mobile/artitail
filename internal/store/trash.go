@@ -120,13 +120,9 @@ func (s *Store) Restore(key string) (*Meta, error) {
 		log.Printf("restore %s: %v", key, err)
 		return nil, ErrTrashMeta
 	}
-	os.Remove(dir) // an empty folder a crash left, only
-	if _, err := os.Lstat(dir); err == nil {
-		if err := s.inTheWay(id); err != nil {
-			return nil, err
-		}
+	if _, err := s.get(id); err == nil {
 		return nil, ErrBack
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	} else if err := s.inTheWay(id); err != nil {
 		return nil, err
 	}
 	// Numbers used since under its id (a backup of it read in, published to and deleted) stay used
@@ -157,6 +153,12 @@ func (s *Store) Restore(key string) (*Meta, error) {
 		if err := writeMetaSynced(filepath.Join(from, "meta.json"), m); err != nil && !errors.Is(err, ErrUnsynced) {
 			return nil, err
 		}
+	}
+	if err := s.forget(id, 0); err != nil { // of a folder of it moved out by hand: they'd show versions published from here on
+		return nil, err
+	}
+	if err := os.RemoveAll(dir); err != nil { // empty folders a crash left, only (inTheWay)
+		return nil, err
 	}
 	if err := os.Rename(from, dir); err != nil {
 		return nil, err
@@ -269,6 +271,10 @@ func (s *Store) LogDamaged() {
 		}
 		if _, err := s.get(e.Name()); err != nil && !errors.Is(err, ErrNotFound) {
 			log.Printf("%s: its meta.json can't be read, so it isn't listed (its files are still there): %v", e.Name(), err)
+		}
+		aside, _ := filepath.Glob(filepath.Join(s.dir, e.Name(), "v*"+asideExt+"*"))
+		for _, a := range aside {
+			log.Printf("%s/%s: a version its meta.json doesn't know, set aside: not listed, nor in a backup. Publish its files again, or remove that folder", e.Name(), filepath.Base(a))
 		}
 	}
 }

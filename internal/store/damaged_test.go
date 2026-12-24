@@ -3,6 +3,8 @@ package store
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,6 +70,44 @@ func TestOlderMetaPutBack(t *testing.T) {
 	if got, err := s.Get(m.ID); err != nil || got.Version != 4 || got.LastVersion != 5 || len(got.Versions) != 2 {
 		t.Errorf("%+v %v", got, err)
 	}
+	if s.LogDamaged(); strings.Count(l.String(), m.ID+"/v2.unlisted: ") != 1 {
+		t.Errorf("not said daily: %s", l)
+	}
+}
+
+// Set aside, and the number not written (a crash there, a publish refused after it): it isn't used again all the same.
+func TestSetAsideNumberStays(t *testing.T) {
+	s := newTestStore(t)
+	m := publish(t, s, "", map[string]string{"a.html": "one"})
+	dir := filepath.Join(s.dir, m.ID)
+	old := readFile(t, dir, "meta.json")
+	publish(t, s, m.ID, map[string]string{"a.html": "two"})
+	os.WriteFile(filepath.Join(dir, "meta.json"), []byte(old), 0o600)
+	_, err := s.Publish(&Meta{ID: m.ID, Title: strings.Repeat("x", MetaMaxText+1)}, func(put func(string, io.Reader) error) error { return put("a.html", strings.NewReader("x")) })
+	if err == nil {
+		t.Fatal("published")
+	}
+	if got, _ := s.Get(m.ID); got.LastVersion != 2 {
+		t.Errorf("last version %d", got.LastVersion)
+	}
+	os.WriteFile(filepath.Join(dir, "meta.json"), []byte(old), 0o600) // as before the number was written
+	if got := publish(t, s, m.ID, map[string]string{"a.html": "three"}); got.Version != 3 {
+		t.Errorf("v%d, after v2 was used", got.Version)
+	}
+}
+
+// A publish cut off whose folder couldn't be removed: gone with the next publish, which takes its number.
+func TestCutOffPublishRemoved(t *testing.T) {
+	s := newTestStore(t)
+	m := publish(t, s, "", map[string]string{"a.html": "one"})
+	os.Mkdir(filepath.Join(s.dir, m.ID, "v2"), 0o700)
+	os.WriteFile(filepath.Join(s.dir, ".tmp", placing(m.ID, 2)), nil, 0o600)
+	if got := publish(t, s, m.ID, map[string]string{"a.html": "two"}); got.Version != 2 {
+		t.Errorf("v%d", got.Version)
+	}
+	if ents, _ := os.ReadDir(filepath.Join(s.dir, ".tmp")); len(ents) != 0 {
+		t.Errorf("in .tmp: %v", ents)
+	}
 }
 
 // A folder copied by hand under another id: one row, and a backup that says it left the copy out.
@@ -124,8 +164,16 @@ func TestDamagedInTheWay(t *testing.T) {
 		if err := os.Rename(filepath.Join(s.dir, m.ID), filepath.Join(t.TempDir(), "x")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.Restore(tr[0].Key); err != nil {
-			t.Errorf("%s: restore, once moved: %v", name, err)
+		// Its links would show the versions published from here on, under the numbers of those moved away
+		revoked := ""
+		s.Deleted = func(id string, v int) error { revoked += fmt.Sprint(id, v, " "); return nil }
+		if res := in(); len(res.Added) != 1 || revoked != fmt.Sprint(m.ID, 0, " ") {
+			t.Errorf("%s: import, once moved: %+v, links revoked %q", name, res, revoked)
+		}
+		os.RemoveAll(filepath.Join(s.dir, m.ID))
+		os.MkdirAll(filepath.Join(s.dir, m.ID, "v1"), 0o700) // no files: nothing to move
+		if _, err := s.Restore(tr[0].Key); err != nil || revoked != strings.Repeat(fmt.Sprint(m.ID, 0, " "), 2) {
+			t.Errorf("%s: restore, once moved: %v, links revoked %q", name, err, revoked)
 		}
 	}
 }
@@ -180,5 +228,15 @@ func TestDamagedAsideFiles(t *testing.T) {
 	tr, _ := s.Trash()
 	if _, err := s.Restore(tr[0].Key); err == nil || !strings.Contains(err.Error(), ".deleted/"+m.ID) {
 		t.Errorf("%v", err)
+	}
+	other := newTestStore(t)
+	o := publish(t, other, "", map[string]string{"a.html": "one"})
+	var z bytes.Buffer
+	other.Export(&z)
+	os.WriteFile(filepath.Join(s.dir, ".deleted", o.ID), []byte("x"), 0o600)
+	os.Chmod(filepath.Join(s.dir, ".tmp"), 0o500) // copying anything out fails
+	defer os.Chmod(filepath.Join(s.dir, ".tmp"), 0o700)
+	if res, err := s.Import(bytes.NewReader(z.Bytes()), int64(z.Len()), true); err != nil || !strings.Contains(res.Failed[o.ID], ".deleted/"+o.ID) {
+		t.Errorf("%+v %v", res, err)
 	}
 }

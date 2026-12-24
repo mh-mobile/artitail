@@ -41,15 +41,17 @@ import UserNotifications
     /// The drafts sent whose answer wasn't heard (the line cut, the app closed): sent again as they were, with their
     /// key, before anything else is, so the version one made isn't taken for another's
     @ObservationIgnored private(set) var unheard: [String: SentBoard] = [:]
-    /// The in-memory edits/removals have not reached the phone. Cleared only by a successful write or removal.
-    private(set) var draftsSaveFailed = false
+    /// The in-memory edits/removals (or what was sent and not heard) have not reached the phone. Cleared only by a
+    /// successful write or removal.
+    var draftsSaveFailed: Bool { draftsUnsaved || unheardUnsaved }
+    private var draftsUnsaved = false
+    private var unheardUnsaved = false
     /// What is written and not sent hasn't either
     private(set) var unsentSaveFailed = false
-    /// Nor the drafts sent and not heard (unheard)
-    @ObservationIgnored private var unheardUnsaved = false
     /// Where this server's drafts are kept on the phone (nil: not kept), and what is written and not sent
     @ObservationIgnored private let draftsFile: URL?
     @ObservationIgnored private let unsentFile: URL?
+    @ObservationIgnored private let sentFile: URL?
 
     @ObservationIgnored let api: API
     /// The newest read of the list: an older one's answer (another filter, or overtaken) is dropped
@@ -83,13 +85,16 @@ import UserNotifications
         unsentFile = texts?.good == nil ? nil : typed
         drafts = boards?.good ?? [:]
         unsent = texts?.good ?? [:]
+        // Not read while the drafts can't be: settled, the draft on the phone would keep its old base
+        let to = draftsFile?.appendingPathExtension("sent")
+        let sent = to.flatMap { f in Self.kept(f) { try JSONDecoder().decode([String: Readable<SentBoard>].self, from: $0) } }
+        sentFile = sent?.good == nil ? nil : to
+        unheard = sent?.good ?? [:]
+        unheardUnsaved = to != nil && sentFile == nil
+        unsentSaveFailed = typed != nil && unsentFile == nil
+        draftsUnsaved = file != nil && draftsFile == nil // said: what is drawn now won't be kept
         // Asked, and the app closed before a word of the answer: to ask again
         for (id, u) in unsent { if let q = u.asked { unsent[id]?.asked = nil; if u.question.isEmpty { unsent[id]?.question = q } } }
-        // Not read while the drafts can't be: settled, the draft on the phone would keep its old base
-        let sent = sentFile.flatMap { f in Self.kept(f) { try JSONDecoder().decode([String: Readable<SentBoard>].self, from: $0) } }
-        unheard = sent?.good ?? [:]
-        unsentSaveFailed = typed != nil && unsentFile == nil
-        draftsSaveFailed = file != nil && draftsFile == nil // said: what is drawn now won't be kept
         if boards?.aside == true { keepDrafts() }
         if texts?.aside == true { keepUnsent() }
         if sent?.aside == true { keepUnheard() }
@@ -496,13 +501,11 @@ import UserNotifications
                 try writeDrafts(try JSONEncoder().encode(drafts), to: draftsFile)
             }
             if unheardUnsaved { keepUnheard() }
-            draftsSaveFailed = unheardUnsaved
+            draftsUnsaved = false
         } catch {
-            draftsSaveFailed = true // edits stay in drafts, including changes made after this failure
+            draftsUnsaved = true // edits stay in drafts, including changes made after this failure
         }
     }
-
-    private var sentFile: URL? { draftsFile?.appendingPathExtension("sent") }
 
     private func hear(_ id: String, _ s: SentBoard?) {
         unheard[id] = s
@@ -514,7 +517,7 @@ import UserNotifications
         do {
             if unheard.isEmpty { try remove(sentFile) } else { try writeDrafts(try JSONEncoder().encode(unheard), to: sentFile) }
             unheardUnsaved = false
-        } catch { (unheardUnsaved, draftsSaveFailed) = (true, true) }
+        } catch { unheardUnsaved = true }
     }
 
     private func writeDrafts(_ d: Data, to file: URL) throws {

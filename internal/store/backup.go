@@ -364,6 +364,9 @@ func (s *Store) ImportContext(ctx context.Context, r io.ReaderAt, size int64, ke
 		}
 		err := s.inTheWay(id) // now, not once its files (gigabytes, maybe) are copied out
 		if err == nil {
+			_, err = s.used(id)
+		}
+		if err == nil {
 			err = s.importOne(ctx, id, byName, keepComments)
 		}
 		if err != nil {
@@ -578,6 +581,9 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 	}
 	// A folder without meta and without files is what a crash mid-publish once left. One with files is left
 	if err := s.inTheWay(id); err != nil {
+		return err
+	}
+	if err := s.forget(id, 0); err != nil { // of a folder of it moved out by hand: they'd show versions published from here on
 		return err
 	}
 	if err := os.RemoveAll(dir); err != nil {

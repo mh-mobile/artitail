@@ -124,17 +124,19 @@ struct AskView: View {
             }
             .defaultScrollAnchor(.bottom)
             .safeAreaBar(edge: .bottom) {
-                if library.unsentSaveFailed { DraftWarning() }
-                ComposeBar(text: Binding { q } set: { t in library.write(id) { $0.question = t } }, prompt: Text("この成果物について質問")) {
-                    if talk.answering {
-                        RoundButton(symbol: "stop.fill", label: "止める") { talk.stop() }
-                    } else {
-                        RoundButton(symbol: "arrow.up", label: "送る", action: send)
-                            .disabled(q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                VStack(spacing: 0) {
+                    if library.unsentSaveFailed { DraftWarning() }
+                    ComposeBar(text: Binding { q } set: { t in library.write(id) { $0.question = t } }, prompt: Text("この成果物について質問")) {
+                        if talk.answering {
+                            RoundButton(symbol: "stop.fill", label: "止める") { talk.stop() }
+                        } else {
+                            RoundButton(symbol: "arrow.up", label: "送る", action: send)
+                                .disabled(q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
                     }
+                    .focused($typing)
+                    .onChange(of: typing) { if typing { playhead?.player?.pause() } } // as the page: the moment it is about stays
                 }
-                .focused($typing)
-                .onChange(of: typing) { if typing { playhead?.player?.pause() } } // as the page: the moment it is about stays
             }
             .navigationTitle("AI に聞く")
             .navigationBarTitleDisplayMode(.inline)

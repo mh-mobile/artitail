@@ -92,7 +92,7 @@ for i in $(seq 1 30); do
   R=
   sleep 2
 done
-[ -n "$R" ] || { echo "not live as v$V after a minute: brew services info artitail, and the service's log"; exit 1; }
+[ -n "$R" ] || { echo "not live as v$V after 30 tries: brew services info artitail, and the service's log"; exit 1; }
 echo "live: $R"
 # A GitHub release for the tag, its notes the commits since the last one; the release is out even if this fails
 PREV=$(git describe --tags --abbrev=0 "v$V^" 2>/dev/null || true)

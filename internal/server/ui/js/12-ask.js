@@ -66,7 +66,7 @@ for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("input", () => { draft
 function aiLong() {
   const name = $("#ai").dataset.mode === "cm" ? "#cm-q" : "#ai-q", q = $(name), max = +q.dataset.max, n = [...q.value.trim()].length;
   const say = n > max ? t("{0} 文字までです（いま {1} 文字）。短くしてください", max, n)
-    : n && drafts.get(idOf(aiFor) + name) ? t("このブラウザの空きが足りず、書きかけを残せません。送る前にページを閉じると消えます") : "";
+    : n && drafts.get(idOf(aiFor) + name) || name === "#cm-q" && cmUnkept.has(idOf(aiFor)) ? t("このブラウザの空きが足りず、書きかけを残せません。送る前にページを閉じると消えます") : "";
   $("#ai-long").hidden = !say;
   $("#ai-long").textContent = say;
   return n > max;
@@ -185,7 +185,7 @@ async function aiAsk() {
   }
   if (err && !text) { // nothing came: no retyping, here or when its artifact is opened again
     if (!drafted(id, "#ai-q")) draft(id, "#ai-q", q);
-    if (idOf(aiFor) === id && !$("#ai-q").value) { $("#ai-q").value = drafted(id, "#ai-q"); aiLong(); }
+    if (idOf(aiFor) === id && !$("#ai-q").value) { $("#ai-q").value = q; aiLong(); }
   }
   if (err) ans.append(el("span", { className: "err", textContent: err }));
   else if (aiFor === key) aiHist.push({ q: at === null ? q : t("（{0} の場面）", mmss(at)) + q, a: text });
