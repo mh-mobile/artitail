@@ -32,8 +32,8 @@ const (
 )
 
 // How long a request waits for a slot: a few people opening a page of many pictures at once take more than its link
-// has, and a browser doesn't ask again for a picture it was refused
-var shareWait = 5 * time.Second
+// has, on a slow line each for many seconds, and a browser doesn't ask again for a picture it was refused. Under the server's ReadTimeout (30 s), at which the request's context ends
+var shareWait = 20 * time.Second
 
 // publicKey: in the context of a request on the share origin (isPublic)
 type publicKey struct{}
@@ -53,7 +53,7 @@ const shareStall = 30 * time.Second
 func (a *App) ShareHandler(base string) http.Handler {
 	sem, assets := make(chan struct{}, shareSlots), make(chan struct{}, assetSlots)
 	var mu sync.Mutex
-	per, all := map[string]*linkLoad{}, 0
+	per, all, longest := map[string]*linkLoad{}, 0, shareWait
 	guarded := hostGuard(base, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A shared page's own fetch comes from "null" (its sandbox). Public anyway; a file it doesn't have is read as a 404
 		w.Header().Set("Vary", "Origin")
@@ -102,7 +102,7 @@ func (a *App) ShareHandler(base string) http.Handler {
 			}
 			mu.Unlock()
 		}()
-		wait := time.NewTimer(shareWait)
+		wait := time.NewTimer(longest)
 		defer wait.Stop()
 		for _, slots := range []chan struct{}{l.slots, sem} { // its link's first: those waiting for one hold none of the others'
 			if !full {

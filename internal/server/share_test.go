@@ -766,19 +766,22 @@ func TestShareWaitsForASlot(t *testing.T) {
 	a, app, _ := newShareApp(t)
 	m := publish(t, app, "", map[string]string{"a.txt": "x"})
 	o, other := makeShare(t, app, m.ID, `{"days":7}`), makeShare(t, app, m.ID, `{"days":7}`)
-	h := a.ShareHandler(shareBase)
 	block, held := make(chan struct{}), sync.WaitGroup{}
-	for range shareSlotsPer {
-		held.Go(func() {
-			h.ServeHTTP(stuckWriter{httptest.NewRecorder(), block}, httptest.NewRequest("GET", "/s/"+o.Token+"/a.txt", nil))
-		})
+	full := func(wait time.Duration) http.Handler { // a handler whose link has every slot taken
+		shareWait = wait
+		h := a.ShareHandler(shareBase)
+		for range shareSlotsPer {
+			held.Go(func() {
+				h.ServeHTTP(stuckWriter{httptest.NewRecorder(), block}, httptest.NewRequest("GET", "/s/"+o.Token+"/a.txt", nil))
+			})
+		}
+		time.Sleep(100 * time.Millisecond)
+		return h
 	}
-	time.Sleep(100 * time.Millisecond)
-	shareWait = 50 * time.Millisecond
-	if rec := do(h, "GET", "/s/"+o.Token+"/a.txt", ""); rec.Code != 503 {
+	if rec := do(full(50*time.Millisecond), "GET", "/s/"+o.Token+"/a.txt", ""); rec.Code != 503 {
 		t.Errorf("waited for good: %d", rec.Code)
 	}
-	shareWait = 20 * time.Second
+	h := full(20 * time.Second)
 	codes := make(chan int, 2*shareQueuePer)
 	for range 2 * shareQueuePer {
 		go func() { codes <- do(h, "GET", "/s/"+o.Token+"/a.txt", "").Code }()

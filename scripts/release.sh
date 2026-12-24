@@ -17,7 +17,7 @@ LOG=$(mktemp -d)
 HEAD_SHA=$(git rev-parse HEAD) # what is tested, pushed and tagged: a commit made meanwhile isn't
 TAG_SHA=$(git rev-parse -q --verify "refs/tags/v$V^{commit}" || true) # made by a run of this that failed after it
 [ -z "$TAG_SHA" ] || [ "$TAG_SHA" = "$HEAD_SHA" ] || { echo "v$V exists, on another commit ($TAG_SHA)"; exit 1; }
-if [ -n "$TAG_SHA" ]; then echo "v$V exists on this commit: going on from it"; else
+if [ -n "$TAG_SHA" ] && [ -z "$GATE_ONLY" ]; then echo "v$V exists on this commit: going on from it"; else
 SRC=$(mktemp -d)
 git archive "$HEAD_SHA" | tar -x -C "$SRC"
 (
@@ -64,7 +64,7 @@ DATA=${ARTITAIL_DATA:-$HOME/Library/Application Support/artitail/data}
 BACKUPS=${ARTITAIL_BACKUPS:-$HOME/Library/Application Support/artitail-backups}
 BIN=$(brew --prefix)/opt/artitail/bin/artitail
 [ -x "$BIN" ] || { echo "no artitail installed at $BIN"; exit 1; }
-if [ -z "$TAG_SHA" ]; then # else made by the run before, with the version before still installed
+if [ "$("$BIN" -version | cut -d' ' -f2)" != "v$V" ]; then # else a run before has put it in, its copy made just before that
 mkdir -p "$BACKUPS"
 if tmutil isexcluded "$DATA" 2>/dev/null | grep -q '^\[Excluded\]'; then tmutil addexclusion "$BACKUPS"; fi
 COPY="$BACKUPS/data-$("$BIN" -version | cut -d' ' -f2)-$(date +%Y%m%d-%H%M%S)"
@@ -90,7 +90,7 @@ for i in $(seq 1 20); do S=$(curl -sfL --max-time 60 "$URL" | shasum -a 256 | cu
 sed -E -i '' "s|^  url \".*\"|  url \"$URL\"|; s|^  sha256 \".*\"|  sha256 \"$SHA\"|" "$TAP/Formula/artitail.rb"
 grep -qF "  url \"$URL\"" "$TAP/Formula/artitail.rb" && grep -qF "  sha256 \"$SHA\"" "$TAP/Formula/artitail.rb" || { echo "the formula didn't take the new url and sha256: $TAP/Formula/artitail.rb"; exit 1; }
 brew upgrade mh-mobile/tap/artitail > "$LOG/brew.log" 2>&1 || { echo "brew upgrade: $LOG/brew.log"; exit 1; }
-"$BIN" -version | grep -qF "$V" || { echo "brew upgrade left $("$BIN" -version): $LOG/brew.log"; exit 1; }
+[ "$("$BIN" -version | cut -d' ' -f2)" = "v$V" ] || { echo "brew upgrade left $("$BIN" -version): $LOG/brew.log"; exit 1; }
 brew test mh-mobile/tap/artitail > "$LOG/brewtest.log" 2>&1 || { echo "brew test: $LOG/brewtest.log"; exit 1; }
 # The formula built and passed: it goes out whatever the service does next
 (cd "$TAP" && git add Formula/artitail.rb && { git diff --cached --quiet || git -c user.email="$(git -C "$OLDPWD" config user.email)" commit -q -m "artitail $V"; } && git push -q)

@@ -165,6 +165,10 @@ esac`)
 		if gate := strings.Contains(calls, "go vet"); gate != (i == 0) {
 			t.Errorf("%s: the gate run: %v", fail, gate)
 		}
+		// Copied again till the new version is in: a run gone on with days later would leave what came since in no copy
+		if copied := strings.Contains(out, "backup: "); copied != (i <= 2) { // in as "brew upgrade" went through, at the third
+			t.Errorf("%s: the data copied: %v", fail, copied)
+		}
 	}
 	if out, _, err := release(""); err != nil || !strings.Contains(out, "live: v1.2.3") || !strings.Contains(out, "github: release v1.2.3") {
 		t.Errorf("in the end: %v %s", err, out)
@@ -172,9 +176,11 @@ esac`)
 	if out, _, err := release(""); err != nil {
 		t.Errorf("all out, run again: %v %s", err, out)
 	}
-	if l, _ := os.ReadDir(at("backups")); len(l) != 1 {
-		t.Errorf("%d backups", len(l))
+	env = append(env, "GATE_ONLY=1")
+	if out, calls, err := release(""); err != nil || !strings.Contains(out, "gate: ok") || !strings.Contains(calls, "go vet") || strings.Contains(calls, "brew") {
+		t.Errorf("the gate alone, on a tagged commit: %v %s", err, out)
 	}
+	env = append(env, "GATE_ONLY=")
 	if n := must(at("tap.git"), "git", "log", "--format=%s", "main"); n != "artitail 1.2.3\nfirst" {
 		t.Errorf("the tap: %q", n)
 	}

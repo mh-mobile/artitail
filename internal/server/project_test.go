@@ -40,16 +40,25 @@ func TestProjectCommand(t *testing.T) {
 	git(tree, "submodule", "update", "-q", "--init")
 	subTree := filepath.Join(top, "wt2")
 	git(filepath.Join(main, "lib/sub"), "worktree", "add", "-q", subTree)
-	for dir, want := range map[string]string{main: "main", tree: "main", filepath.Join(main, "lib"): "main", filepath.Join(main, "lib/sub"): "sub", filepath.Join(tree, "lib/sub"): "sub", subTree: "sub", top: ""} {
-		for _, sh := range []string{"bash", "zsh"} {
+	// A bare repository in the project's folder, its worktrees beside it; and a path that looks like a submodule's
+	proj, plain := filepath.Join(top, "proj"), filepath.Join(top, "worktrees/x/modules/plain")
+	git(top, "clone", "-q", "--bare", main, filepath.Join(proj, ".bare"))
+	bareTree := filepath.Join(proj, "wt")
+	git(filepath.Join(proj, ".bare"), "worktree", "add", "-q", bareTree)
+	git(bareTree, "submodule", "update", "-q", "--init")
+	git(top, "init", "-q", plain)
+	for dir, want := range map[string]string{bareTree: "proj", filepath.Join(bareTree, "lib/sub"): "sub", plain: "plain", main: "main", tree: "main", filepath.Join(main, "lib"): "main", filepath.Join(main, "lib/sub"): "sub", filepath.Join(tree, "lib/sub"): "sub", subTree: "sub", top: ""} {
+		for _, sh := range []string{"/bin/bash", "/bin/sh", "bash", "zsh"} { // macOS's own bash is 3.2
 			if _, err := exec.LookPath(sh); err != nil {
 				continue
 			}
-			c := exec.Command(sh, "-c", cmd)
-			c.Dir = dir
-			out, _ := c.Output()
-			if got := strings.TrimSpace(string(out)); got != want {
-				t.Errorf("%s in %s: %q, want %q", sh, dir, got, want)
+			for _, line := range []string{cmd, `p="$(` + cmd + `)"; echo "$p"`} { // an agent puts it in another command, too
+				c := exec.Command(sh, "-c", line)
+				c.Dir = dir
+				out, _ := c.Output()
+				if got := strings.TrimSpace(string(out)); got != want {
+					t.Errorf("%s in %s: %q, want %q (%s)", sh, dir, got, want, line)
+				}
 			}
 		}
 	}

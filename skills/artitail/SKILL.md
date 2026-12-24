@@ -30,7 +30,7 @@ codex mcp add artitail --url https://artitail.<tailnet>.ts.net/mcp
 
 - Give the user the `view_url` from the answer.
 - `project`: the repository you work in, the same in every worktree:
-  `d=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && case $d in */.git/*) basename "$d";; *) basename "$(dirname "$d")";; esac` (prints nothing outside a repository: then `""`).
+  `d=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && case $d in (*/.git) basename "$(dirname "$d")";; (*/.git/*|*/worktrees/*/modules/*) basename "$d";; (*) basename "$(dirname "$d")";; esac` (prints nothing outside a repository: then `""`).
 - `change_note`: briefly describe what changed in this version (one line, at most 200 characters). Also accepted by `patch_artifact` and `edit_board`; HTTP uses `--form-string change_note="..."`. Omit if an older server refuses this field.
 - `request_id`: a new UUID for each publish, the same one when you retry it.
 - `related`: ids of artifacts about the same thing (the page a video explains).
