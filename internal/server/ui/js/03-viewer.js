@@ -136,6 +136,10 @@ function show() {
   $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? t("画像 {0} 枚", pics) : t(kind(ver.entry)), `v${ver.version}`, ago(ver.created), ver.created_by && (ver.bot ? t("{0}（{1}）", ver.created_by, t("ボット")) : ver.created_by), a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
   // The files origin comes with the list: nothing is built before it (a frame of "" is refused, and shown would keep it)
   if (!filesURL) return emptyViewer(t("読み込み中…"));
+  const ink = kind(ver.entry) === "ホワイトボード";
+  // Another kind over a whiteboard a line is being drawn on: once it ends (its draft is kept then: bdHome)
+  if (!ink && inkOn?.id === a.id && inkOn.box.isConnected && inkOn.p?.drawing) return void setTimeout(show, 100);
+  if (!ink && !want) inkTell("artitail.ink." + a.id, inkDraft(a.id)); // no whiteboard's page to tell the app
   // A board is drawn here (14-board.js), on every show: it keeps where it was looked at, and takes a new version
   if (kind(ver.entry) === "ボード" && !src) {
     $("#full").href = fileURL(a.id, ver.version, ver.entry) + "?render";
@@ -146,10 +150,10 @@ function show() {
   }
   // Don't rebuild the viewer on refresh (would restart a playing video) unless the version changed.
   // A whiteboard's: by the latest's too (bdHome), as it is drawn on only there: a page put over its draft leaves it as it is
-  const key = a.id + "/" + ver.version + (src ? "/src" : kind(ver.entry) === "ホワイトボード" ? "/" + bdHome(a) : "");
+  const key = a.id + "/" + ver.version + (src ? "/src" : ink ? "/" + bdHome(a) : "");
   if (shown === key) return;
   if (src) park(a);
-  else if (kind(ver.entry) === "ホワイトボード" && unpark(a) && shown === key) return void ($("#full").href = fileURL(a.id, ver.version, ver.entry) + "?render");
+  else if (ink && unpark(a) && shown === key) return void ($("#full").href = fileURL(a.id, ver.version, ver.entry) + "?render");
   shown = key;
   if (src) {
     // The server's page of the escaped text: no scripts, nothing of the artifact runs
@@ -163,7 +167,7 @@ function show() {
   // Markdown is viewed through the server's script-free rendering.
   const url = fileURL(a.id, ver.version, ver.entry) + (kind(ver.entry) === "Markdown" ? "?render" : "");
   $("#full").href = url;
-  if (kind(ver.entry) === "ホワイトボード") return void whiteboard(a, ver); // drawn here (15-ink.js)
+  if (ink) return void whiteboard(a, ver); // drawn here (15-ink.js)
   let v;
   switch (kind(ver.entry)) {
     // A link it opens in a new tab is an ordinary page there, not one in this sandbox (blank or broken). Safe: a page

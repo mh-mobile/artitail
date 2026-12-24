@@ -703,14 +703,36 @@ func TestPageInBrowser(t *testing.T) {
 		p.waitFor(`!inkOn.save.disabled`)
 		p.eval(`window.was = inkOn; 0`)
 		pub(t, s.curl, map[string]string{"id": m.ID}, map[string]string{"index.html": "<p>2</p>"})
+		p.eval(`fetchOne(cur.id)`)
 		p.waitFor(`cur.version === 2 && !$("#vnote").hidden && $("#vnote").textContent.includes("v2")`)
 		if !p.is(`inkOn === was && was.box.isConnected && !inkOn.save.disabled`) {
 			t.Error("the whiteboard was built again")
 		}
+		p.eval(`[...document.querySelectorAll(".inkv button")].find(b => b.ariaLabel === t("取り消し")).click()`) // undone: the board stays, to go on
+		p.eval(`show(); 0`)
+		if !p.is(`inkOn === was && was.box.isConnected && !!inkDraft(cur.id)`) {
+			t.Error("undone, the page took the whiteboard's place")
+		}
+		p.eval(`[...document.querySelectorAll(".inkv button")].find(b => b.ariaLabel === t("やり直す")).click()`)
 		p.eval(`$("#vnote button").click()`)
 		p.waitFor(`$("#body iframe") && $("#vnote").hidden && location.hash.endsWith("/v2")`)
 		p.eval(`location.hash = cur.id`)
 		p.waitFor(`inkOn?.save && !inkOn.save.disabled && !$("#vnote").hidden`)
+		// Its first line being drawn as the page comes: kept too
+		m = pub(t, s.curl, map[string]string{"title": "ink"}, map[string]string{"w.ink": `{"ink":1,"strokes":[]}`})
+		p.eval(`location.hash = ` + jsString(m.ID))
+		p.waitFor(`cur?.id === ` + jsString(m.ID) + ` && inkOn?.id === cur.id && inkOn.save?.disabled`)
+		line := func(typ string, d float64) {
+			p.do("Input.dispatchMouseEvent", map[string]any{"type": typ, "x": at[0].(float64) + d, "y": at[1].(float64), "button": "left", "buttons": 1, "clickCount": 1})
+		}
+		line("mousePressed", 0)
+		line("mouseMoved", 20)
+		pub(t, s.curl, map[string]string{"id": m.ID}, map[string]string{"index.html": "<p>2</p>"})
+		p.eval(`fetchOne(cur.id)`)
+		p.waitFor(`cur.version === 2`)
+		line("mouseMoved", 40)
+		line("mouseReleased", 40)
+		p.waitFor(`inkOn.box.isConnected && !inkOn.save.disabled && inkDraft(cur.id)?.strokes.length === 1 && !$("#vnote").hidden`)
 	})
 	t.Run("AddedAnswerLost", func(t *testing.T) {
 		s := newSite(t)
@@ -1300,6 +1322,72 @@ func TestPageInBrowser(t *testing.T) {
 		}
 		mouse("mouseReleased", 60, 0) // a new note there, joined: on the version it was begun on, whose draft it makes
 		p.waitFor(`!bd.link && !bd.later && bd.draft?.base === 1 && bd.data.edges.length === 1 && bd.latest === 2`)
+	})
+
+	// By touch, on a board: what is written in a note stays, on the version it was begun on, as another comes and two
+	// fingers pinch (or one touches another note); a pinch, or a hand under the pencil, joins and zooms nothing
+	t.Run("PinchWhileWritingAndJoining", func(t *testing.T) {
+		s := newSite(t)
+		two := strings.Replace(board, `}],`, `},{"id":"n2","type":"text","text":"two","x":0,"y":200,"width":200,"height":80}],`, 1)
+		m := pub(t, s.curl, map[string]string{"title": "board"}, map[string]string{"board.canvas": two})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.do("Emulation.setTouchEmulationEnabled", map[string]any{"enabled": true, "maxTouchPoints": 5})
+		p.waitFor(boardReady)
+		touch := func(typ string, at ...map[string]any) {
+			p.do("Input.dispatchTouchEvent", map[string]any{"type": typ, "touchPoints": append([]map[string]any{}, at...)})
+		}
+		on := func(id string, n int) map[string]any {
+			c := p.eval(`(() => { const r = bd.els.get(` + jsString(id) + `).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height - 8]; })()`).([]any)
+			return map[string]any{"x": c[0], "y": c[1], "id": n}
+		}
+		off := func(f map[string]any, dx float64) map[string]any {
+			return map[string]any{"x": f["x"].(float64) + dx, "y": f["y"].(float64) + 30, "id": 2}
+		}
+		p.eval(`bdSelect("n1"); [...document.querySelectorAll(".board .tools button")].find(b => b.textContent === t("つなぐ")).click()`)
+		p.waitFor(`bd.joining`)
+		f := on("n2", 1)
+		touch("touchStart", f)
+		touch("touchStart", f, off(f, 40))
+		touch("touchMove", f, off(f, 80))
+		touch("touchEnd")
+		if !p.is(`!(bd.data.edges || []).length && bd.joining === "n1" && !bd.draft`) {
+			t.Error("a pinch joined the note its first finger landed on")
+		}
+		f = on("n2", 1)
+		touch("touchStart", f)
+		touch("touchMove", map[string]any{"x": f["x"].(float64) + 40, "y": f["y"], "id": 1}) // the board moved, by one finger from a note
+		touch("touchEnd")
+		if !p.is(`!(bd.data.edges || []).length && bd.joining === "n1"`) {
+			t.Error("a drag joined the note it began on")
+		}
+		if !p.is(`(() => { const k = bd.view.k, r = bd.box.getBoundingClientRect(), at = { clientX: r.x + 5, clientY: r.y + r.height / 2, bubbles: true, cancelable: true };
+			const g = (type, scale) => bd.box.dispatchEvent(Object.assign(new MouseEvent(type, at), { scale }));
+			bd.box.dispatchEvent(new PointerEvent("pointerdown", { ...at, pointerId: 77, pointerType: "pen", button: 0, buttons: 1 }));
+			g("gesturestart", 1); g("gesturechange", 1.4);
+			const still = bd.view.k === k;
+			bd.box.dispatchEvent(new PointerEvent("pointerup", { ...at, pointerId: 77, pointerType: "pen" }));
+			g("gesturestart", 1); g("gesturechange", 1.4);
+			return still && bd.view.k > k; })()`) {
+			t.Error("a hand under the pencil zoomed it, or Safari's pinch doesn't")
+		}
+		p.eval(`bdSelect(null); bdFit(); bdWrite("n1"); 0`)
+		p.typeText(" mine")
+		pub(t, s.curl, map[string]string{"id": m.ID}, map[string]string{"board.canvas": strings.Replace(two, "one", "uno", 1)})
+		p.eval(`fetchOne(cur.id)`)
+		p.waitFor(`bd.v === 2 && bd.later`)
+		f = on("n2", 1)
+		touch("touchStart", f)
+		touch("touchStart", f, off(f, 40))
+		touch("touchMove", f, off(f, 80))
+		touch("touchEnd")
+		if !p.is(`bd.writing && document.querySelector("textarea.write")?.value.endsWith(" mine")`) {
+			t.Fatal("the pinch took what was being written")
+		}
+		p.eval(`bdEdit(b => { b.nodes.find(n => n.id === "n2").x += 5; }); 0`) // done meanwhile, kept with it
+		p.eval(`bd.writing(true); 0`)
+		if !p.is(`!bd.writing && bd.draft?.base === 1 && bd.data.nodes.find(n => n.id === "n1").text === "one mine" && bd.data.nodes.find(n => n.id === "n2").x === 5 && bd.past.length === 2`) {
+			t.Errorf("after it: %v", p.eval(`JSON.stringify([bd.draft, bd.data.nodes, bd.past.length])`))
+		}
 	})
 
 	// iOS drops a page in the background without telling it: a note being written is in the draft by then, and as it is

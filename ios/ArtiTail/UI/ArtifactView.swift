@@ -66,7 +66,7 @@ struct ArtifactView: View {
                 lead(other)
                 return .handled
             })
-            .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, newest: view.beside(s, ver, latest: a.version) ? { view.pick(a.version, by: .menu, home: home(a), latest: a.version) } : nil, select: select) } }
+            .safeAreaBar(edge: .top) { if !full { Header(artifact: a, ver: ver, newest: newer(a, ver, s), select: select) } }
             .onChange(of: ver.version, initial: true) { _, v in view.drew(v) }
             .onChange(of: view.upTo(s, latest: a.version), initial: true) { _, v in upTo(v) }
             .onChange(of: place, initial: true) { _, p in if let p, p.id == id { place = nil; go(p) } }
@@ -81,6 +81,11 @@ struct ArtifactView: View {
             .onChange(of: looked) { readNow = "" }
     }
 
+    /// Opens the latest, when one before it is shown unasked (ViewState.beside)
+    private func newer(_ a: Artifact, _ ver: VersionInfo, _ s: (version: Int, why: ViewState.Why)) -> (() -> Void)? {
+        view.beside(s, ver, latest: a.version) ? { view.pick(a.version, by: .menu, home: home(a), latest: a.version) } : nil
+    }
+
     private func bars(_ page: some View, _ a: Artifact, _ ver: VersionInfo, _ s: (version: Int, why: ViewState.Why)) -> some View {
         page
             .navigationSubtitle(subtitle(a, ver)) // under the title, as Mail's: the page gets the rest
@@ -91,6 +96,7 @@ struct ArtifactView: View {
             .safeAreaInset(edge: .top, spacing: 0) { // a strip of its own: over the page it covered the page's title
                 if full {
                     HStack {
+                        if let open = newer(a, ver, s) { NewerVersion(version: a.version, open: open).padding(.leading) }
                         Spacer()
                         Button { withAnimation { full = false } } label: { Label("全画面を終える", systemImage: "xmark").labelStyle(.iconOnly).frame(width: 44, height: 32) }
                     }
@@ -314,6 +320,19 @@ private func subtitle(_ a: Artifact, _ ver: VersionInfo) -> String {
     return parts.joined(separator: " · ")
 }
 
+/// Beside a version that stays as a newer one came
+private struct NewerVersion: View {
+    let version: Int
+    let open: () -> Void
+
+    var body: some View {
+        HStack {
+            Text("新しい版 v\(version) が出ています").font(.footnote).foregroundStyle(.orange)
+            Button("開く", action: open).font(.footnote).buttonStyle(.bordered).buttonBorderShape(.capsule)
+        }
+    }
+}
+
 /// Over the page, when it has them: its description (two lines; a tap shows all) and the artifacts related to it.
 private struct Header: View {
     @Environment(Library.self) private var library
@@ -332,10 +351,7 @@ private struct Header: View {
         if !d.isEmpty || !related.isEmpty || !note.isEmpty || newest != nil {
             VStack(alignment: .leading, spacing: 6) {
                 if let newest {
-                    HStack {
-                        Text("新しい版 v\(a.version) が出ています").font(.footnote).foregroundStyle(.orange)
-                        Button("開く", action: newest).font(.footnote).buttonStyle(.bordered).buttonBorderShape(.capsule)
-                    }
+                    NewerVersion(version: a.version, open: newest)
                 }
                 if !d.isEmpty {
                     Text(d).font(.footnote).foregroundStyle(.secondary).lineLimit(expanded ? nil : 2)

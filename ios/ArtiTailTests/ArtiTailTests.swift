@@ -243,7 +243,9 @@ private func formSum(_ r: URLRequest) -> [String] {
     #expect(Pasted("just words").title == "")
     // Its character references read, each once; the page's own title, not a picture's in it
     for (html, want) in [("<title>Q&amp;A &#x2014; &#8220;x&#8221; &amp;lt; &nope; &#xFFFFFF;</title>", "Q&A — “x” &lt; &nope; &#xFFFFFF;"),
-                         ("<div><svg viewBox='0 0 1 1'><title>icon</title></svg></div>", ""), ("<head><title>a</title></head><body><svg><title>icon</title></svg>", "a"), ("<body><title>x</title>", "")] {
+                         ("<div><svg viewBox='0 0 1 1'><title>icon</title></svg></div>", ""), ("<head><title>a</title></head><body><svg><title>icon</title></svg>", "a"), ("<body><title>x</title>", ""),
+                         ("<head><!-- <body> --><link rel=\"icon\" href=\"data:image/svg+xml,<svg xmlns='x'><title>i</title></svg>\"><script>s = '<svg >'</script><style>/* <svg > */</style><title>Report</title>", "Report"),
+                         ("a < b <meta x=\"open><title>t</title>", "t")] {
         #expect(Pasted(html, as: .html).title == want)
     }
     #expect(Pasted("<svg><title>A &amp; B</title></svg>").title == "A & B")
@@ -637,6 +639,18 @@ private func seen(_ v: Int) -> Seen { .row(row(v)) }
 
 /// A page an agent put over a whiteboard or a board with a draft: the draft's version is shown, as on the page. What the
 /// whiteboard's page says of its draft is kept for the next launch, and let go of once the version it became is read
+/// Answers each request when told to
+private final class LateAnswer: Transport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    var asked: Int { lock.withLock { waiting.count } }
+    func answer(_ i: Int) { lock.withLock { waiting[i] }.resume() }
+    func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        await withCheckedContinuation { c in lock.withLock { waiting.append(c) } }
+        return (Data(#"{"artifact":{"id":"a","title":"a","entry":"w.ink","version":4,"versions":[]}}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
 @MainActor @Test func draftUnderAPage() async throws {
     final class Server: Transport, @unchecked Sendable {
         var asked = 0
@@ -669,6 +683,18 @@ private func seen(_ v: Int) -> Seen { .row(row(v)) }
     #expect(server.asked == 0)
     await lib.ink("a", draft: ink(1))
     #expect(Library(api: api, drafts: file).inkDrafts == ["a": ink(1)])
+    // Saved: the page says so just after, read too, and that answer comes later: the version saved is known by then all the same
+    let late = LateAnswer(), slow = Library(api: API(base: URL(string: "https://a.example")!, transport: late))
+    await slow.ink("a", draft: ink(1))
+    let none = Task { await slow.ink("a", draft: nil) }
+    while late.asked < 1 { await Task.yield() }
+    let saved = Task { await slow.open("a") }
+    while late.asked < 2 { await Task.yield() }
+    late.answer(0)
+    await none.value
+    #expect(slow.inkDrafts.isEmpty && slow.details["a"]?.version == 4)
+    late.answer(1)
+    _ = await saved.value
     await lib.ink("a", draft: nil)
     #expect(server.asked == 1 && lib.details["a"]?.version == 4 && lib.inkDrafts.isEmpty && Library(api: api, drafts: file).inkDrafts.isEmpty)
 }

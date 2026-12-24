@@ -103,7 +103,11 @@ func (a *App) FilesHandler() http.Handler {
 		if name == "" {
 			if m, err := a.Store.Get(id); err == nil {
 				if v, ok := m.At(n); ok {
-					http.Redirect(w, r, "/"+id+"/"+ver+"/"+escapePath(v.Entry), http.StatusFound)
+					at := "/" + id
+					if own { // what is asked for by its key is read by it there too
+						at += "~" + key
+					}
+					http.Redirect(w, r, at+"/"+ver+"/"+escapePath(v.Entry), http.StatusFound)
 					return
 				}
 			}

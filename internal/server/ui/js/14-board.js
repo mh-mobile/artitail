@@ -174,9 +174,16 @@ function bdHome(a) {
 const bdOnLatest = () => bd.want === bd.latest;
 // A draft shown under a page (bdHome): it stays till saved or thrown away, its board the base's again too
 const bdUnderPage = () => bd.newest > bd.latest;
-// What is drawn: the draft on the latest version, else the version as read
+// What is drawn: the draft on the latest version, else the version as read. Not while a note is being written: drawn
+// anew, what is written in it would go. It goes on what it was begun on, with what else is done there meanwhile (a touch
+// elsewhere doesn't end it), and is drawn as it ends
 function bdShow() {
   const d = bdOnLatest() && bd.draft;
+  if (bd.writing) {
+    if ((d ? d.base : bd.v) === bd.dataV) bd.data = d ? d.board : bd.read;
+    bd.later = true;
+    return bdBars();
+  }
   bd.data = d ? d.board : bd.read;
   bd.dataV = d ? d.base : bd.v;
   bdDraw();
@@ -322,12 +329,7 @@ function bdMount() {
         if (!now.delete(nid)) now.add(nid);
         return bdPick([...now]);
       }
-      if (bd.joining) { // つなぐ: this is the other end
-        const from = bd.joining;
-        bd.joining = null;
-        if (from !== nid) bdEdit(b => { if (!(b.edges || []).some(x => x?.fromNode === from && x?.toNode === nid)) (b.edges ||= []).push({ id: bdNewID(), fromNode: from, toNode: nid }); });
-        return bdSelect(nid);
-      }
+      if (bd.joining) return void (pan = { pointer: e.pointerId, from: at(e), view: { ...bd.view }, moved: false, join: nid }); // つなぐ: the other end, if it is a click (not a pinch, nor a palm)
       const many = bd.many.has(nid); // all of them move
       if (!many && bd.sel !== nid) bdSelect(nid);
       bd.drag = { pointer: e.pointerId, from: at(e), size: !!e.target.closest(".handle"), nid, ids: many ? [...bd.many] : [nid], moved: false };
@@ -449,7 +451,12 @@ function bdMount() {
       pan = null;
     } else if (pan?.pointer === e.pointerId) {
       if (!pan.moved && e.type === "pointerup") { // a click on a line: it is selected; on the board: nothing is
-        if (pan.line !== undefined) bdPickLine(pan.line);
+        if (pan.join !== undefined) {
+          const from = bd.joining, nid = pan.join;
+          bd.joining = null;
+          if (from && from !== nid) bdEdit(b => { if (!(b.edges || []).some(x => x?.fromNode === from && x?.toNode === nid)) (b.edges ||= []).push({ id: bdNewID(), fromNode: from, toNode: nid }); });
+          bdSelect(nid);
+        } else if (pan.line !== undefined) bdPickLine(pan.line);
         else if (bd.sel || bd.many.size || bd.joining || bd.line != null || bd.cutting) { bd.joining = null; bdSelect(null); }
       }
       pan = null;
@@ -471,8 +478,12 @@ function bdMount() {
     else bdView(bd.view.x - e.deltaX * px, bd.view.y - e.deltaY * px, bd.view.k);
   }, { passive: false });
   let gs = 1; // Safari's own pinch
-  box.addEventListener("gesturestart", e => { e.preventDefault(); bdCancelReconnect(); gs = 1; });
-  box.addEventListener("gesturechange", e => { e.preventDefault(); bdCancelReconnect(); if (!pinch) bdZoom(...at(e), e.scale / gs); gs = e.scale; }); // on a phone, with the pointers' pinch: once
+  box.addEventListener("gesturestart", e => { e.preventDefault(); if (pen === null) bdCancelReconnect(); gs = 1; });
+  box.addEventListener("gesturechange", e => { // on a phone, with the pointers' pinch: once; not a hand's under the pencil
+    e.preventDefault();
+    if (pen === null) { bdCancelReconnect(); if (!pinch) bdZoom(...at(e), e.scale / gs); }
+    gs = e.scale;
+  });
   box.addEventListener("dblclick", e => {
     const lid = bd.lines.get(e.target);
     if (lid !== undefined) return void (bdEditable() && bdWrite(null, false, lid)); // a line: its words

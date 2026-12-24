@@ -88,7 +88,7 @@ import UserNotifications
         let told = inkTold[id]
         if draft == nil {
             guard inkDrafts[id] != nil else { return }
-            await open(id)
+            try? await read(id) // not open: the page's "saved" just after it reads too, and an answer overtaken is dropped
             guard told == inkTold[id] else { return } // drawn on again meanwhile
         }
         guard inkDrafts[id] != draft else { return }

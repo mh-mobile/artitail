@@ -100,6 +100,12 @@ func TestFilesCORS(t *testing.T) {
 			t.Errorf("%s %s from %q (%q): %d, allowed %q, headers %q: %s", c.method, c.path, c.origin, c.referer, rec.Code, got, asked, rec.Body)
 		}
 	}
+	// Its version's address alone leads to the entry, asked for by the key there too, or it would read nothing
+	for from, want := range map[string]string{own + "/v1/": own + "/v1/", own + "/latest": own + "/latest/", bare + "/v1/": bare + "/v1/"} {
+		if rec := do(files, "GET", from, "", "Origin", "null"); rec.Code != 302 || !strings.HasPrefix(rec.Header().Get("Location"), want) {
+			t.Errorf("%s: %d, to %s", from, rec.Code, rec.Header().Get("Location"))
+		}
+	}
 }
 
 // A page shown is sent to the address with its key, and only a page shown: what asks for it otherwise (the app to send

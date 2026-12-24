@@ -52,6 +52,7 @@ struct BoardView: View {
     @State private var next: [BoardDraft] = [] // undone: done again (やり直す) till another change, on the draft undone
     @State private var linking: (from: String, side: String, at: CGPoint)? // a line being drawn from a dot, to where the finger is
     @GestureState private var drawing = false
+    @State private var drawingCancelled = false // a second finger came: no line, the rest is a pinch
     @State private var selected: String?
     @State private var many: Set<String> = [] // nodes selected together (more than one): moved, colored or deleted as one
     @State private var lassoing = false // 囲む: a drag around nodes asked for
@@ -169,7 +170,7 @@ struct BoardView: View {
         .onChange(of: dragging) { _, on in if !on { ended() } }
         .onChange(of: reconnectingGesture) { _, on in if !on { reconnecting = nil; reconnectCancelled = false } }
         .onChange(of: ver.version) { _, _ in if reconnectingGesture { reconnectCancelled = true }; reconnecting = nil }
-        .onChange(of: drawing) { _, on in if !on { linking = nil } } // cancelled (a call, a swipe from the edge): no onEnded
+        .onChange(of: drawing) { _, on in if !on { linking = nil; drawingCancelled = false } } // cancelled (a call, a swipe from the edge): no onEnded
         .onChange(of: pinching) { _, on in if !on { pinchStart = nil; panStart = nil } } // a finger left on: the pan goes on from here
         .onChange(of: panning) { _, on in if !on { panStart = nil; if let l = lasso { around(l) } } }
         // saved or thrown away: nothing to undo to (undone back to the version itself: what was can be done again)
@@ -421,7 +422,7 @@ struct BoardView: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("board"))
                 .updating($drawing) { _, on, _ in on = true }
-                .onChanged { v in if pinchStart == nil { linking = (n.id, side, v.location) } }
+                .onChanged { v in if pinchStart == nil, !drawingCancelled { linking = (n.id, side, v.location) } }
                 .onEnded { v in linked(n.id, side, v.location, far: hypot(v.translation.width, v.translation.height) > 20) })
             // a little out from the side: over a small node they hid it (it is moved by a drag on it)
             .position(x: p.x * scale + offset.x + (side == "right" ? 14 : side == "left" ? -14 : 0),
@@ -433,7 +434,7 @@ struct BoardView: View {
     /// the dot, on nothing) to a new note there, to write at once (taken back with its line if nothing is written)
     private func linked(_ from: String, _ side: String, _ at: CGPoint, far: Bool) {
         linking = nil
-        guard pinchStart == nil, let b = current?.board else { return }
+        guard pinchStart == nil, !drawingCancelled, let b = current?.board else { return }
         let p = CGPoint(x: (at.x - offset.x) / scale, y: (at.y - offset.y) / scale)
         if let to = b.joinable(from: from, at: p) {
             edit { $0.connect(from, to.id, fromSide: side) }
@@ -471,6 +472,7 @@ struct BoardView: View {
             .updating($pinching) { _, on, _ in on = true }
             .onChanged { v in
                 if reconnectingGesture { reconnecting = nil; reconnectCancelled = true }
+                if drawing { linking = nil; drawingCancelled = true }
                 lasso = nil // a second finger: not a drag around nodes
                 if pinchStart == nil, let m = moving { // a finger on a node first: it isn't moved
                     put(m)

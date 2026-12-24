@@ -520,10 +520,12 @@ async function whiteboard(a, ver) {
   const from = kept ? { base: kept.base, strokes: kept.base === ver.version ? strokes : null } : { base: ver.version, strokes };
   const body = el("div", { className: "inkbody" }), me = inkOn = { id: a.id, box, v: ver.version, busy: false };
   let orig = inkText(strokes), unkept = false, drafted = !!kept;
+  // A page is over it: its draft stays till saved or thrown away, as saved again too (bdUnderPage), or the page would take its place, and the undo with it
+  const under = () => cur?.id === a.id && cur.version > me.v && kind(cur.versions.find(x => x.version === cur.version)?.entry) !== "ホワイトボード";
   const keep = ss => {
     if (bdStale.has(a.id)) return; // another tab's: nothing said of storage
     const text = inkText(ss);
-    drafted = text !== orig || from.base !== me.v || !!inkKept(inkRecKey(a.id)); // drawn back to what is saved: no draft (but a save not answered: it may be saved, and then this takes it back)
+    drafted = text !== orig || from.base !== me.v || under() || !!inkKept(inkRecKey(a.id)); // drawn back to what is saved: no draft (but a save not answered: it may be saved, and then this takes it back)
     if (!inkStore(key, drafted ? { base: from.base, entry: ver.entry, text } : null) && drafted && !unkept) { // held here: kept through a version coming
       alert(t("このブラウザに下書きを残せません。閉じる前に保存してください。"));
       unkept = true;

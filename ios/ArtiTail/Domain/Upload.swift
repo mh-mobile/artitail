@@ -204,12 +204,16 @@ struct Pasted: Equatable, Sendable {
 
     var title: String {
         let found: String? = switch kind {
-        case .html: Pasted.first(#"(?is)^(?:(?!<body[\s>]|<svg[\s>]).)*?<title[^>]*>(.*?)</title>"#, in: text).map(Pasted.plain) // the page's, not a picture's in it
+        case .html: Pasted.first(Pasted.pageTitle, in: text).map(Pasted.plain)
         case .md: Pasted.first(#"(?m)^#\s+(.+)$"#, in: text)
         case .svg: Pasted.first(#"(?is)<title[^>]*>(.*?)</title>"#, in: text).map(Pasted.plain)
         }
         return (found ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    /// The page's title, not a picture's in it: the first before its body or an svg. What comes before is passed over a
+    /// comment, a script, a style or a tag at a time (each one way only: *+), as any of them may have "<svg" or "<body>" in its text
+    private static let pageTitle = #"(?is)^(?:[^<]++|<!--.*?-->|<script\b.*?</script\s*>|<style\b.*?</style\s*>|<(?!(?:body|svg|title)[\s>])[a-z/!](?:[^>"']++|"[^"]*+"|'[^']*+')*+>|<(?!(?:body|svg|title)[\s>]))*+<title[^>]*>(.*?)</title>"#
 
     /// A title's words, its character references read (each once: &amp;lt; is &lt;)
     static func plain(_ s: String) -> String {
