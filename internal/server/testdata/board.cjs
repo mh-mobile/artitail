@@ -963,6 +963,7 @@ async function inkTests() {
   for (let i = 0; i < 5; i++) run('bdNudge(1, 0)');
   assert.equal(run('madeInks + parses'), 0, 'a move reads and makes no handwriting again');
   assert.deepEqual(run('bd.plane').querySelectorAll('.ink').map(x => x.children[0]?.children.length), [2, 2], 'both drawn');
+  assert.equal(new Set(run('bd.plane').querySelectorAll('.ink').map(x => x.children[0])).size, 2, 'each its own');
   run('inkPicture = inkPictureWas; inkRead = inkReadWas');
   // Heavy handwriting: the server's picture of it, not thousands of paths
   ctx.heavy = [{id:'k', tool:'pen', color:'ink', width:4, pts:Array.from({length:6000}, (_, i) => [i, i % 7])}];
