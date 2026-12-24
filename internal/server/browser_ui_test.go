@@ -1406,6 +1406,9 @@ func TestPageInBrowser(t *testing.T) {
 			t.Error("another tab's edit is gone")
 		}
 
+		p.eval(`$("#edit").click(); $("#ed").close(); $("#edit").click(); $("#ed").close()`) // its two close events come after both: the second finds it done with
+		p.waitFor(`!edId`)
+
 		p.eval(`picDB("readwrite", s => s.put(["T", ""], "paste"))`)
 		p.eval(`$("#addm-paste").click(); $("#pa-kind").value = "svg"; $("#pa-kind").dispatchEvent(new Event("change")); $("#pa-no").click()`)
 		if got := p.eval(kept); got != "T|" {

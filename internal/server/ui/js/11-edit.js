@@ -69,7 +69,7 @@ $("#ed-no").addEventListener("click", edLeave);
 onEsc($("#ed"), edLeave);
 for (const i of ["#ed-title", "#ed-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
 $("#ed").addEventListener("close", () => {
-  if ($("#ed").open) return;
+  if ($("#ed").open || !edId) return; // opened again already, or closed twice before this came
   if (edChanged(edNow()).length) draft(edId, "#ed", ""); // nothing changed here: another tab's is let be
   edId = edWas = null;
 });
