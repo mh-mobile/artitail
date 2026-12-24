@@ -1411,7 +1411,7 @@ func TestPageInBrowser(t *testing.T) {
 		p.waitFor(`document.querySelectorAll("#cm-log .cmt.done").length === 1 && !cmBusy.size`)
 		has("written in meanwhile: left there", `document.activeElement === $("#cm-q")`)
 		// Gone on to another comment's while the answer is waited for: on that one after it
-		p.eval(`window.of = window.fetch; window.fetch = async (...a) => { const r = await of(...a); await new Promise(r => { window.go = r; }); return r; }
+		p.eval(`window.of = window.fetch; window.fetch = async (...a) => { const r = await of(...a); if (a[1]?.method) await new Promise(r => { window.go = r; }); return r; }
 			{ const b = document.querySelectorAll("#cm-log .cmt")[1].querySelector(".cm-a button"); b.focus(); b.click(); }`)
 		p.waitFor(`cmBusy.size && window.go`)
 		p.eval(`window.fetch = of; { const b = document.querySelectorAll("#cm-log .cmt")[0].querySelectorAll(".cm-a button")[1]; window.on = b.closest(".cmt").rowKey; b.focus(); } go()`)
@@ -1796,7 +1796,11 @@ func TestPageInBrowser(t *testing.T) {
 		m, o := pub(t, s.curl, map[string]string{"title": "one"}, map[string]string{"a.html": "x"}), pub(t, s.curl, map[string]string{"title": "two"}, map[string]string{"a.html": "y"})
 		p := b.open(t, s.url+"/#"+m.ID)
 		p.waitFor(`cur && !$("#more").hidden`)
-		p.eval(`window.real = window.fetch; window.fetch = (u, o) => String(u).endsWith("/ask") ? new Promise((ok, no) => { window.say = ok; o.signal.addEventListener("abort", () => no(o.signal.reason)); }) : real(u, o);
+		// Asking on, as the server says it each time: off, the panel is closed (and the question stopped) once that is known
+		p.waitFor(`aiSt`)
+		p.eval(`window.real = window.fetch; window.fetch = async (u, o) => u !== "/api/ask" ? real(u, o) : new Response(JSON.stringify({ ...await (await real(u, o)).json(), on: true, available: true })); aiStatus()`)
+		p.waitFor(`!$("#ask").hidden`)
+		p.eval(`window.said = window.fetch; window.fetch = (u, o) => String(u).endsWith("/versions/1/ask") ? new Promise((ok, no) => { window.say = ok; o.signal.addEventListener("abort", () => no(o.signal.reason)); }) : said(u, o);
 			openPanel("ask"); $("#ai-q").value = "why"; $("#ai-q").dispatchEvent(new Event("input")); void aiAsk()`)
 		if !p.is(`$("#ai-q").value === "" && drafted(` + jsString(m.ID) + `, "#ai-q") === "why"`) {
 			t.Error("sent, and nothing kept while it waits")
