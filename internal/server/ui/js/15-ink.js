@@ -291,6 +291,7 @@ function inkPlane(host, strokes, { readOnly = false, change = () => {}, at = nul
     // Space held moves the plane; let go of elsewhere (another window), its keyup never comes here
     hold: on => { space = on; if (on) addEventListener("blur", () => { space = false; }, { once: true }); },
     get drawing() { return !!act; },
+    get marking() { return ["draw", "erase", "move"].includes(act?.kind); }, // not looked around in
     reset: ss => { Object.assign(P, { strokes: ss, past: [], next: [] }); P.sel.clear(); draw(); }, // others' strokes: no undo back past them
     deleteSel: () => edit(ss => ss.filter(s => !P.sel.has(s.id))),
     duplicateSel: () => {
@@ -538,6 +539,10 @@ async function whiteboard(a, ver) {
   };
   const { p, keys, btn, bars } = inkTools(body, kept?.strokes || strokes, keep, on?.p.P);
   me.p = p;
+  // The first line in hand: the app told as it is drawn, not as it ends, or a page come meanwhile would be put over it there
+  // (here show() waits). Once it moves (a pinch's first finger is let go before), and as it is let go with nothing kept
+  body.addEventListener("pointermove", () => { if (p.marking && !drafted && !bdStale.has(a.id)) inkTell(key, { base: from.base, entry: ver.entry }); });
+  for (const ev of ["pointerup", "pointercancel", "touchend", "touchcancel"]) body.addEventListener(ev, () => { if (!p.marking && !drafted) inkTell(key, inkDraft(a.id)); });
   const save = me.save = btn(t("保存"), () => saveBy(() => inkSave(a.id, ver.entry, from, p.P.strokes)), "go");
   async function saveBy(send, auto) { // auto: only the save sent before
     if (me.busy || !drafted) return;

@@ -32,6 +32,8 @@ const EN = {
   "線ごと消す": "Erase whole strokes",
   "なぞった所だけ消す": "Erase what you trace",
   "色を変える": "Change color",
+  "書きかけの内容を戻しました": "What you were writing is back",
+  "書きかけの内容を戻しました。その間に、ほかで変更されています": "What you were writing is back. It was changed elsewhere meanwhile",
   "書いたものを捨てますか？": "Discard what you drew?",
   "入力したものを捨てますか？": "Discard what you entered?",
   "書きかけの手書きがあります": "There is handwriting you haven't finished",

@@ -767,6 +767,47 @@ func TestPageInBrowser(t *testing.T) {
 		line("mouseMoved", 40)
 		line("mouseReleased", 40)
 		p.waitFor(`inkOn.box.isConnected && !inkOn.save.disabled && inkDraft(cur.id)?.strokes.length === 1 && !$("#vnote").hidden`)
+		// The app is told as the first line is drawn, not once it ends (it would put the page over it); and as it is let go of
+		// with nothing kept. Looking around, or a pinch, tells it nothing
+		m = pub(t, s.curl, map[string]string{"title": "ink"}, map[string]string{"w.ink": `{"ink":1,"strokes":[]}`})
+		p.eval(`window.told = []; window.webkit = { messageHandlers: { artitail: { postMessage: m => told.push(m.draft === cur?.id ? m.base : "other") } } }; location.hash = ` + jsString(m.ID))
+		p.waitFor(`cur?.id === ` + jsString(m.ID) + ` && inkOn?.id === cur.id && inkOn.save?.disabled`)
+		tells := func(when, want string) {
+			t.Helper()
+			if got := p.eval(`JSON.stringify(told.splice(0))`); got != want {
+				t.Errorf("%s: told %v, not %s", when, got, want)
+			}
+		}
+		p.eval(`told.length = 0`)
+		p.eval(`inkOn.p.tool = "hand"; 0`)
+		line("mousePressed", 0)
+		line("mouseMoved", 20)
+		line("mouseReleased", 20)
+		tells("moved around", "[]")
+		p.eval(`inkOn.p.tool = "pen"; 0`)
+		p.do("Emulation.setTouchEmulationEnabled", map[string]any{"enabled": true, "maxTouchPoints": 5})
+		touch := func(typ string, ds ...float64) {
+			pts := []map[string]any{}
+			for i, d := range ds {
+				pts = append(pts, map[string]any{"x": at[0].(float64) + d, "y": at[1], "id": i + 1})
+			}
+			p.do("Input.dispatchTouchEvent", map[string]any{"type": typ, "touchPoints": pts})
+		}
+		touch("touchStart", 0)
+		touch("touchStart", 0, 60)
+		touch("touchMove", 0, 90)
+		touch("touchEnd")
+		tells("pinched", "[]")
+		touch("touchStart", 0)
+		touch("touchMove", 30)
+		tells("a line in hand", "[1]")
+		touch("touchCancel")
+		tells("let go", "[null]")
+		touch("touchStart", 0)
+		touch("touchMove", 30)
+		touch("touchMove", 60)
+		touch("touchEnd")
+		tells("drawn", "[1]")
 	})
 	t.Run("AddedAnswerLost", func(t *testing.T) {
 		s := newSite(t)
@@ -1143,6 +1184,122 @@ func TestPageInBrowser(t *testing.T) {
 		if got, _ := s.Store.Get(m.ID); strings.Join(got.Tags, ",") != "b,bot,c" {
 			t.Errorf("tags %q", got.Tags)
 		}
+	})
+
+	// What is typed in a dialog and not sent is there again, the page closed (or dropped by iOS) and opened: the paste's
+	// text, the title and tags of the same files, what is edited, a link's note. Added, saved or thrown away, it isn't
+	t.Run("TypedAndThePageGone", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "page", "tags": "a,b", "description": "old"}, map[string]string{"index.html": "<p>1</p>"})
+		p := b.open(t, s.url+"/#"+m.ID)
+		again := func() {
+			p.t.Helper()
+			p.eval(`window.before = true; void setTimeout(() => location.reload())`)
+			p.waitFor(`!window.before && typeof loaded !== "undefined" && loaded && cur && aiSt`)
+		}
+		typed := func(at, text string) {
+			p.t.Helper()
+			p.eval(`$("` + at + `").focus(); $("` + at + `").select()`)
+			p.typeText(text)
+		}
+		kept := func(want string) { // of the paste's, as the browser has it (written a moment after it is typed)
+			p.t.Helper()
+			var got any
+			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(30 * time.Millisecond) {
+				if got = p.eval(`picDB("readonly", s => s.get("paste")).then(k => k?.join("|") || "")`); got == want {
+					return
+				}
+			}
+			p.t.Fatalf("kept %q, not %q", got, want)
+		}
+		p.waitFor(`cur && aiSt`)
+
+		p.eval(`$("#addm-paste").click()`)
+		typed("#pa-text", "# notes\n\nwords")
+		p.eval(`$("#pa-kind").value = "html"; $("#pa-kind").dispatchEvent(new Event("change"))`)
+		kept("# notes\n\nwords|html")
+		again()
+		p.eval(`$("#addm-paste").click()`)
+		p.waitFor(`$("#pa-text").value === "# notes\n\nwords" && $("#pa-kind").value === "html"`)
+		p.eval(`$("#pa-kind").value = "md"; $("#pa-kind").dispatchEvent(new Event("change")); $("#pa-go").click()`)
+		p.waitFor(`$("#up").open && $("#up-title").value === "notes"`)
+		typed("#up-title", "mine")
+		typed("#up-tags", "x,")
+		typed("#up-tags", "half")
+		if got := p.eval(`$("#up-tags").value`); got != "half" {
+			t.Errorf("a tag still being typed was taken: %q left", got)
+		}
+		again()
+		p.eval(`ask([{ file: new File(["other"], "note.md"), name: "note.md" }], "notes")`)
+		if got := p.eval(`$("#up-title").value`); got != "notes" {
+			t.Errorf("another file got the title typed for the first: %q", got)
+		}
+		p.eval(`upBack = null; $("#up").close()`)
+		p.waitFor(`!drafted("up", "")`)
+		p.eval(`$("#addm-paste").click()`)
+		p.waitFor(`$("#pa-text").value`)
+		p.eval(`$("#pa-go").click()`)
+		p.waitFor(`$("#up").open`)
+		typed("#up-title", "mine")
+		typed("#up-tags", "x,")
+		again()
+		p.eval(`$("#addm-paste").click()`)
+		p.waitFor(`$("#pa-text").value`)
+		p.eval(`$("#pa-go").click()`)
+		p.waitFor(`$("#up").open && $("#up-title").value === "mine"`)
+		p.eval(`$("#up-go").click()`)
+		p.waitFor(`!$("#up").open && cur?.title === "mine" && cur.tags.join() === "x"`)
+		kept("")
+		p.waitFor(`!drafted("up", "")`)
+		p.eval(`$("#addm-paste").click()`)
+		typed("#pa-text", "no")
+		kept("no|")
+		p.eval(`$("#pa-no").click()`)
+		p.waitFor(`!$("#pa").open`)
+		kept("")
+
+		p.eval(`location.hash = ` + jsString(m.ID))
+		p.waitFor(`cur?.id === ` + jsString(m.ID))
+		p.eval(`$("#edit").click()`)
+		typed("#ed-title", "mine")
+		p.eval(`[...document.querySelectorAll("#ed .tagbox button")].find(b => b.textContent.includes("#a")).click()`) // taken off
+		typed("#ed-tags", "half")
+		if !p.is(`$("#ed-tags").value === "half" && $("#ed-again").hidden`) {
+			t.Error("the tag still being typed was taken, or said to be back")
+		}
+		tags, desc := []string{"a", "b", "bot"}, "new"
+		s.Store.Edit(m.ID, store.Device{}, nil, &desc, &tags, nil, nil)
+		again()
+		p.eval(`$("#edit").click()`)
+		if !p.is(`$("#ed-title").value === "mine" && $("#ed-desc").value === "new" && !$("#ed-again").hidden && $("#ed-again").textContent === t("書きかけの内容を戻しました。その間に、ほかで変更されています")`) {
+			t.Errorf("not back as it was typed: %v", p.eval(`JSON.stringify([edRead(edTags.peek()), $("#ed-again").textContent])`))
+		}
+		p.eval(`$("#ed-go").click()`)
+		p.waitFor(`!$("#ed").open`)
+		if got, _ := s.Store.Get(m.ID); strings.Join(got.Tags, ",") != "b,bot,half" || got.Title != "mine" || got.Description != "new" {
+			t.Errorf("saved: %q %q %q", got.Title, got.Description, got.Tags)
+		}
+		p.waitFor(`!drafted(cur.id, "#ed") && cur.title === "mine"`)
+		p.eval(`$("#edit").click()`)
+		typed("#ed-title", "no")
+		p.eval(`$("#ed-no").click()`)
+		p.waitFor(`!$("#ed").open`)
+		p.waitFor(`!drafted(cur.id, "#ed")`)
+
+		link := func() {
+			p.t.Helper()
+			p.eval(`$("#share").click(); $("#shm-link").click()`)
+			p.waitFor(`$("#sh").open && !$("#sh-make").disabled`)
+		}
+		link()
+		typed("#sh-note", "for them")
+		again()
+		link()
+		if got := p.eval(`$("#sh-note").value`); got != "for them" {
+			t.Errorf("a link's note: %q", got)
+		}
+		p.eval(`$("#sh-make").click()`)
+		p.waitFor(`$("#sh-list li")?.textContent.includes("for them") && !$("#sh-note").value && !drafted(cur.id, "#sh-note")`)
 	})
 
 	// ソース and back: the board as it was (undo, selection, where it was looked at); the whiteboard's too. Another tab
@@ -1584,6 +1741,18 @@ func TestPageInBrowser(t *testing.T) {
 		}
 		mouse("mouseReleased", 60, 0) // a new note there, joined: on the version it was begun on, whose draft it makes
 		p.waitFor(`!bd.link && !bd.later && bd.draft?.base === 1 && bd.data.edges.length === 1 && bd.latest === 2`)
+		// A page come over it: the same (it took the board's place, and the line with it)
+		m = pub(t, s.curl, map[string]string{"title": "board"}, map[string]string{"board.canvas": board})
+		p.eval(`location.hash = ` + jsString(m.ID))
+		p.waitFor(boardReady + ` && bd.art === ` + jsString(m.ID))
+		p.eval(`bdSelect("n1")`)
+		mouse("mousePressed", 0, 1)
+		mouse("mouseMoved", 3, 1)
+		pub(t, s.curl, map[string]string{"id": m.ID}, map[string]string{"index.html": "<p>2</p>"})
+		p.eval(`fetchOne(cur.id)`)
+		p.waitFor(`cur.version === 2`)
+		mouse("mouseReleased", 60, 0)
+		p.waitFor(`bd?.box.isConnected && bd.draft?.base === 1 && bd.data.edges.length === 1`)
 	})
 
 	// By touch, on a board: what is written in a note stays, on the version it was begun on, as another comes and two
@@ -1814,6 +1983,12 @@ func TestPageInBrowser(t *testing.T) {
 			openPanel("ask"); $("#ai-q").value = "why"; $("#ai-q").dispatchEvent(new Event("input")); void aiAsk()`)
 		if !p.is(`$("#ai-q").value === "" && drafted(` + jsString(m.ID) + `, "#ai-q") === "why"`) {
 			t.Error("sent, and nothing kept while it waits")
+		}
+		p.eval(`$("#ai-q").focus()`)
+		p.typeText("x")
+		p.key("Backspace", 8)
+		if got := p.eval(`$("#ai-q").value + "|" + drafted(cur.id, "#ai-q")`); got != "|why" { // the page may go now
+			t.Errorf("a character typed and deleted while it waits: %q", got)
 		}
 		p.eval(`location.hash = ` + jsString(o.ID))
 		p.waitFor(`cur?.id === ` + jsString(o.ID) + ` && idOf(aiFor) === cur.id`)

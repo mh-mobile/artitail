@@ -2,7 +2,26 @@
 // Edit title, tags and description: no new version. The artifact is fixed when the dialog opens,
 // and so is what it showed: only the fields changed here are sent (an agent may change the others meanwhile).
 let edId = null, edWas = null;
-const edNow = () => ({ title: $("#ed-title").value, description: $("#ed-desc").value, tags: [...edTags.get()], project: $("#ed-proj").value });
+const edRead = tags => ({ title: $("#ed-title").value, description: $("#ed-desc").value, tags, project: $("#ed-proj").value }), edNow = () => edRead([...edTags.get()]);
+const edChanged = now => Object.keys(now).filter(k => JSON.stringify(now[k]) !== JSON.stringify(edWas[k]));
+// What is changed there, kept in this browser till it is saved or thrown away: each field as it was found and as it is now
+function edKeep() {
+  if (!edId) return;
+  const now = edRead(edTags.peek()), ks = edChanged(now);
+  draft(edId, "#ed", ks.length ? JSON.stringify(Object.fromEntries(ks.map(k => [k, [edWas[k], now[k]]]))) : "");
+  if (drafts.get(edId + "#ed")) $("#ed-err").textContent = unkeptWords();
+}
+for (const ev of ["input", "click", "keydown", "compositionend"]) $("#ed").addEventListener(ev, edKeep); // a tag taken off, or one there picked, is a click
+// Put back over what the artifact has now, and said: only those fields, each from what it was found as (a tag an agent
+// added meanwhile isn't one taken off here)
+function edAgain() {
+  const kept = JSON.parse(drafted(edId, "#ed") || "{}"), ks = edChanged(Object.fromEntries(Object.entries(kept).map(([k, [, now]]) => [k, now])));
+  const set = { title: v => $("#ed-title").value = v, description: v => $("#ed-desc").value = v, tags: v => edTags.set(v), project: edProj };
+  const newer = ks.some(k => JSON.stringify(kept[k][0]) !== JSON.stringify(edWas[k]));
+  for (const k of ks) { edWas[k] = kept[k][0]; set[k](kept[k][1]); }
+  $("#ed-again").hidden = !ks.length;
+  $("#ed-again").textContent = t(newer ? "書きかけの内容を戻しました。その間に、ほかで変更されています" : "書きかけの内容を戻しました");
+}
 $("#edit").addEventListener("click", () => {
   if (!cur) return;
   edId = cur.id;
@@ -12,12 +31,13 @@ $("#edit").addEventListener("click", () => {
   edProj(cur.project || "");
   edWas = edNow();
   $("#ed-err").textContent = "";
+  edAgain();
   $("#ed-go").disabled = false;
   $("#ed").showModal();
 });
 async function save() {
   if ($("#ed-go").disabled || !edId) return;
-  const body = Object.fromEntries(Object.entries(edNow()).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(edWas[k])));
+  const now = edNow(), body = Object.fromEntries(edChanged(now).map(k => [k, now[k]]));
   if (!Object.keys(body).length) return $("#ed").close();
   if (body.tags) body.tags_was = edWas.tags; // what was added and taken off, not the list: an agent may have added one meanwhile
   $("#ed-go").disabled = true;
@@ -35,8 +55,8 @@ async function save() {
 }
 $("#ed-go").addEventListener("click", save);
 // Left with something changed: asked first
-const edLeave = () => { if (JSON.stringify(edNow()) === JSON.stringify(edWas) || confirm(t("入力したものを捨てますか？"))) $("#ed").close(); };
+const edLeave = () => { if (!edChanged(edNow()).length || confirm(t("入力したものを捨てますか？"))) $("#ed").close(); };
 $("#ed-no").addEventListener("click", edLeave);
 onEsc($("#ed"), edLeave);
 for (const i of ["#ed-title", "#ed-proj"]) $(i).addEventListener("keydown", e => { if (enter(e)) { e.preventDefault(); save(); } });
-$("#ed").addEventListener("close", () => { if (!$("#ed").open) edId = null; });
+$("#ed").addEventListener("close", () => { if (!$("#ed").open) { draft(edId, "#ed", ""); edId = null; } });

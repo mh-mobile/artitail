@@ -45,6 +45,7 @@ function tagBox(input) {
   return {
     set(list) { tags = [...list]; input.value = ""; known = (facets?.tags || []).map(x => x.name).sort(); draw(); }, // known: the server's count of them all (the list holds a page)
     get() { commit(); return tags; }, // what is still typed counts too
+    peek: () => [...tags, input.value.trim()].filter(Boolean), // the same, the field let be (a word still being written)
   };
 }
 const upTags = tagBox($("#up-tags")), edTags = tagBox($("#ed-tags"));
@@ -123,6 +124,25 @@ async function withoutPlace(f) {
   return hi ? new File([f.slice(0, lo), b.slice(lo, hi), f.slice(hi)], f.name, { type: f.type, lastModified: f.lastModified }) : f;
 }
 let upWas = ""; const upNow = () => JSON.stringify([$("#up-title").value, upTags.get(), $("#up-proj").value]); // as the dialog opened, and now
+// What is typed there, kept in this browser till it is added or thrown away: for the same files picked again (by name and
+// size), as the files themselves can't be kept
+let upOfFiles = "", upSeen = "";
+const upPeek = () => JSON.stringify([$("#up-title").value, upTags.peek(), $("#up-proj").value]);
+function upKeep() {
+  if (upPeek() === upSeen) return;
+  upSeen = upPeek();
+  draft("up", "", upSeen === upWas ? "" : JSON.stringify([upOfFiles, ...JSON.parse(upSeen)]));
+  if (drafts.has("up")) $("#up-err").textContent = unkeptWords();
+}
+for (const ev of ["input", "click", "keydown", "compositionend"]) $("#up-meta").addEventListener(ev, upKeep); // a tag taken off, or one there picked, is a click
+function upAgain() {
+  const [of, title, tags, project] = JSON.parse(drafted("up", "") || "[]");
+  if (of !== upOfFiles) return;
+  $("#up-title").value = title;
+  upTags.set(tags);
+  upProj(project);
+  upSeen = upPeek();
+}
 let upReading = false; // photos being read: sent once they are
 // A new version of a, sent only if none newer came than what the screen was up to (base: 完了's, viewOf's upTo)
 const upOf = a => ({ id: a.id, title: a.title, base: viewNow(a).upTo });
@@ -138,7 +158,9 @@ function ask(list, title, forV) {
   $("#up-title").value = title || (list.length === 1 ? list[0].name.replace(/\.[^.]*$/, "") : "");
   upTags.set([]);
   upProj(proj === NONE ? "" : proj);
-  upWas = upNow();
+  upSeen = upWas = upNow();
+  upOfFiles = JSON.stringify(list.map(x => [x.name, x.file.size]));
+  upAgain();
   $("#up-files").textContent = list.length === 1 ? list[0].name : t("{0} 個のファイル：", list.length) + list.slice(0, 3).map(x => x.name).join(t("、")) + (list.length > 3 ? t(" ほか") : "");
   $("#up-mode").hidden = !upTarget;
   // A board replaced too: said so (a drop on a board that isn't all pictures comes here)
@@ -190,7 +212,9 @@ function send() {
       fetchOne(art);
     }
     if (!ok) return failed(why, x.status >= 500 || x.status === 408); // 408: its body cut short on the way, not answered
-    xhr = null; if (!upBack?.keep) upBack = null; // keep: a text not added with it
+    xhr = null;
+    if (upBack === paste) paDone();
+    if (!upBack?.keep) upBack = null; // keep: a text not added with it
     $("#up").close();
     const j = JSON.parse(x.responseText), m = j.artifact;
     if (p) return bdPutDone(art, j, p);
@@ -225,6 +249,7 @@ for (const i of ["#up-title", "#up-proj"]) $(i).addEventListener("keydown", e =>
 // Esc, やめる and closing all end here: an upload under way stops (the server drops what it got)
 $("#up").addEventListener("close", () => {
   if ($("#up").open) return; // opened again already
+  draft("up", "", "");
   if (xhr?.sent && upPut && $("#up-put").checked) xhr.closed = true; // a put closed after it was sent: its answer still taken (maybe saved)
   else xhr?.abort(); xhr = null; upFiles = []; bdDropAt = null;
   upBack?.(); upBack = null;

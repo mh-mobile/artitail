@@ -1,18 +1,34 @@
 // ==== Add: paste text, pick or drop files ====
-$("#addm-paste").addEventListener("click", () => {
+$("#addm-paste").addEventListener("click", async () => {
   $("#addm").close();
   $("#pa-text").value = "";
   $("#pa-kind").value = "html";
   paPicked = false;
   paste();
+  const [text, by] = await picDB("readonly", s => s.get("paste")) || [];
+  if (!text || !$("#pa").open) return;
+  const now = $("#pa-text").value; // pasted meanwhile: after it
+  $("#pa-text").value = text + (now && "\n" + now);
+  paPicked = !!by;
+  $("#pa-kind").value = by || kindOf(unfence($("#pa-text").value));
+  if (now) paKeep();
 });
+// What is written there, kept in this browser till it is added or thrown away (the page closed, or dropped by iOS):
+// beside the comments' pictures, as a page may be past what localStorage holds, or take the room of the boards' drafts
+let paSeq = 0;
+function paKeep() {
+  const text = $("#pa-text").value, by = paPicked ? $("#pa-kind").value : "", seq = ++paSeq;
+  picDB("readwrite", s => text.trim() ? s.put([text, by], "paste") : s.delete("paste"))
+    .then(kept => { if (seq === paSeq) $("#pa-err").textContent = text.trim() && kept === undefined ? unkeptWords() : ""; });
+}
+const paDone = () => { $("#pa-text").value = ""; paKeep(); };
 function paste() {
   $("#pa-err").textContent = "";
   $("#pa").showModal();
   $("#pa-text").focus();
 }
 // Left with a text in it: asked first
-const paLeave = () => { if (!$("#pa-text").value.trim() || confirm(t("入力したものを捨てますか？"))) $("#pa").close(); };
+const paLeave = () => { if (!$("#pa-text").value.trim() || confirm(t("入力したものを捨てますか？"))) { paDone(); $("#pa").close(); } };
 $("#pa-no").addEventListener("click", paLeave);
 onEsc($("#pa"), paLeave);
 // An empty board, a new artifact (not a version of the one open), to write on at once
@@ -54,8 +70,8 @@ $("#pa-text").addEventListener("paste", e => {
 });
 // The kind is told by the text, till one is picked by hand
 let paPicked = false;
-$("#pa-kind").addEventListener("change", () => { paPicked = true; });
-$("#pa-text").addEventListener("input", () => { if (!paPicked) $("#pa-kind").value = kindOf(unfence($("#pa-text").value)); });
+$("#pa-kind").addEventListener("change", () => { paPicked = true; paKeep(); });
+$("#pa-text").addEventListener("input", () => { if (!paPicked) $("#pa-kind").value = kindOf(unfence($("#pa-text").value)); paKeep(); });
 $("#pa-go").addEventListener("click", () => {
   const text = unfence($("#pa-text").value), k = $("#pa-kind").value;
   if (!text) return void ($("#pa-err").textContent = t("何も貼り付けられていません"));

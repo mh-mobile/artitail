@@ -142,6 +142,8 @@ function show() {
   const ink = kind(ver.entry) === "ホワイトボード";
   // Another kind over a whiteboard a line is being drawn on: once it ends (its draft is kept then: bdHome)
   if (!ink && inkOn?.id === a.id && inkOn.box.isConnected && inkOn.p?.drawing) return void setTimeout(show, 100);
+  // The same over a board something on it is held on: made its draft as it ends, it stays under the page
+  if (kind(ver.entry) !== "ボード" && !want && bd?.art === a.id && bd.box.isConnected && (bd.drag || bd.rewire || bd.link)) return void setTimeout(show, 100);
   if (!ink && !want) inkTell("artitail.ink." + a.id, inkDraft(a.id)); // no whiteboard's page to tell the app
   // A board is drawn here (14-board.js), on every show: it keeps where it was looked at, and takes a new version
   if (kind(ver.entry) === "ボード" && !src) {

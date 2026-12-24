@@ -14,9 +14,10 @@ const shareRow = (o, withTitle) => {
       live ? btn(t("コピー"), e => copyFrom(e.target, o.url)) : "",
       live && navigator.share ? btn(t("送る"), () => navigator.share({ url: o.url }).catch(() => {})) : "",
       btn(t("メモ"), async () => {
-        const note = prompt(t("メモ（だれに渡すか など。相手には見えません）"), o.note || "");
-        if (note === null) return;
+        const note = prompt(t("メモ（だれに渡すか など。相手には見えません）"), drafted(o.token, "#note") || o.note || ""); // one not saved before: that
+        if (note === null) return void draft(o.token, "#note", "");
         const r = await fetch("/api/shares/" + encodeURIComponent(o.token), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }).catch(() => null);
+        draft(o.token, "#note", r?.ok || r?.status === 404 ? "" : note);
         say(r?.ok ? "" : t("メモを保存できませんでした：") + await whyNot(r));
         refreshShares();
       }),
@@ -176,24 +177,31 @@ $("#shm-link").addEventListener("click", () => {
     : t(page ? "リンクからは、この版のファイル {0} 個すべてが開けます（ページがほかのファイルを読み込むことがあるため）。"
       : "リンクから開けるのは、この版の画像 {0} 枚です。", reach.length);
   $("#sh-err").textContent = "";
-  $("#sh-note").value = "";
+  $("#sh-note").value = drafted(shareFor.id, "#sh-note"); // written, and no link made with it yet
   if (shMade) shMade.seen = true; // till its list is read, which shows what was made: another asked for then is another
   $("#sh-list").replaceChildren();
   $("#sh").showModal();
   $("#sh").focus(); // the dialog, not the note field (on iPhone that would open the keyboard)
   refreshShares();
 });
+$("#sh-note").addEventListener("input", () => {
+  draft(shareFor.id, "#sh-note", $("#sh-note").value);
+  if (drafts.get(shareFor.id + "#sh-note")) $("#sh-err").textContent = unkeptWords();
+});
 let shMade = null; // one asked for, no answer heard: { sig, key }, sent again as it was while it asks the same
 $("#sh-make").addEventListener("click", async () => {
   const b = $("#sh-make");
   if (b.disabled || !shareFor) return;
   b.disabled = true;
-  const url = `/api/artifacts/${shareFor.id}/shares`, body = JSON.stringify({ version: shareFor.v, days: +$("#sh-days").value, note: $("#sh-note").value });
+  const id = shareFor.id, note = $("#sh-note").value, url = `/api/artifacts/${id}/shares`, body = JSON.stringify({ version: shareFor.v, days: +$("#sh-days").value, note });
   if (shMade?.sig !== url + body) shMade = { sig: url + body, key: bdNewID() };
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": shMade.key }, body }).catch(() => null);
   if (r?.ok) shMade = null; // refused (not ready, say) tells nothing of one sent before it: kept
   b.disabled = false;
-  if (r?.ok) $("#sh-note").value = "";
+  if (r?.ok) { // written on meanwhile, or another's dialog by now: kept
+    if (drafted(id, "#sh-note") === note) draft(id, "#sh-note", "");
+    if (shareFor.id === id && $("#sh-note").value === note) $("#sh-note").value = "";
+  }
   $("#sh-err").textContent = r?.ok ? "" : t("作れませんでした：") + await whyNot(r);
   refreshShares();
 });

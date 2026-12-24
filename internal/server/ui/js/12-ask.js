@@ -50,6 +50,7 @@ for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("focus", () => { playe
 // keeps it (a comment is for the next version anyway). Kept in this browser as it is typed, till it is sent: a page
 // closed, or dropped by iOS, loses none of it (a browser that won't keep it: till the page goes).
 const drafts = new Map();
+const unkeptWords = () => t("このブラウザの空きが足りず、書きかけを残せません。送る前にページを閉じると消えます");
 const idOf = key => key.split("/")[0];
 function draft(id, q, text) {
   if (!id) return;
@@ -60,13 +61,15 @@ function drafted(id, q) {
   if (drafts.has(id + q)) return drafts.get(id + q);
   try { return localStorage.getItem("artitail.text." + id + q) || ""; } catch { return ""; }
 }
-for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("input", () => { draft(idOf(aiFor), q, $(q).value); if (q === "#cm-q") cmAbout(); aiLong(); });
+// Emptied while a question waits for its first word: that one is kept still, not nothing
+let aiWaits = null; // {id, q}
+for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("input", () => { draft(idOf(aiFor), q, $(q).value || (q === "#ai-q" && aiWaits?.id === idOf(aiFor) ? aiWaits.q : "")); if (q === "#cm-q") cmAbout(); aiLong(); });
 // More written than the server takes: said, and not sent (true). Not cut as it is pasted (maxlength does, without a word).
 // Said too: what is written isn't kept by this browser
 function aiLong() {
   const name = $("#ai").dataset.mode === "cm" ? "#cm-q" : "#ai-q", q = $(name), max = +q.dataset.max, n = [...q.value.trim()].length;
   const say = n > max ? t("{0} 文字までです（いま {1} 文字）。短くしてください", max, n)
-    : n && drafts.get(idOf(aiFor) + name) || name === "#cm-q" && cmUnkept.has(idOf(aiFor)) ? t("このブラウザの空きが足りず、書きかけを残せません。送る前にページを閉じると消えます") : "";
+    : n && drafts.get(idOf(aiFor) + name) || name === "#cm-q" && cmUnkept.has(idOf(aiFor)) ? unkeptWords() : "";
   $("#ai-long").hidden = !say;
   $("#ai-long").textContent = say;
   return n > max;
@@ -142,6 +145,7 @@ async function aiAsk() {
   // Kept in this browser till a word of the answer comes: the page gone, or on another artifact, before that, it is
   // there again; written over by the next question meanwhile
   draft(idOf(key), "#ai-q", q);
+  const waits = aiWaits = { id, q };
   $("#ai-q").value = ""; aiLong();
   const log = $("#ai-log"), down = () => { log.scrollTop = log.scrollHeight; };
   down();
@@ -166,7 +170,10 @@ async function aiAsk() {
         for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) {
           let ev;
           try { ev = JSON.parse(buf.slice(0, i)); } catch { err = t("答えを読めませんでした"); ctl.abort(); break read; } // not the server's line
-          if (ev.t && !text && drafted(id, "#ai-q") === q) draft(id, "#ai-q", "");
+          if (ev.t && !text) {
+            if (drafted(id, "#ai-q") === q) draft(id, "#ai-q", "");
+            if (aiWaits === waits) aiWaits = null;
+          }
           if (ev.t) { const at = log.scrollTop + log.clientHeight > log.scrollHeight - 40; text += ev.t; ans.append(ev.t); if (at) down(); }
           if (ev.error) err = ev.error;
           if (ev.done) finished = true;
@@ -176,6 +183,7 @@ async function aiAsk() {
   } catch (e) {
     err = t(e.name === "AbortError" ? "止めました" : came ? "途中で切れました" : "送れませんでした。Tailscale の接続を確認してください。");
   }
+  if (aiWaits === waits) aiWaits = null;
   if (!err && !finished) err = t("途中で切れました");
   if (!err && !text) err = t("答えがありませんでした");
   if (aiCtl === ctl) {
