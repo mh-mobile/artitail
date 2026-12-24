@@ -67,13 +67,23 @@ func launch(t *testing.T) *browser {
 	} else if bin == "" {
 		t.Skip("no Chromium: npx playwright install chromium")
 	}
-	dir := t.TempDir()
+	// Not t.TempDir: the browser's helpers, ending a moment after it, may write there as it is removed, which fails the test
+	dir, err := os.MkdirTemp("", "artitail-chromium")
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.Command(bin, "--headless", "--remote-debugging-port=0", "--remote-allow-origins=*", "--user-data-dir="+dir,
 		"--no-first-run", "--no-default-browser-check", "--disable-extensions", "about:blank")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() }) // before its folder goes (cleanups run last first)
+	t.Cleanup(func() {
+		cmd.Process.Kill()
+		cmd.Wait()
+		for i := 0; os.RemoveAll(dir) != nil && i < 50; i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
 	var ws string
 	for end := time.Now().Add(20 * time.Second); ws == ""; time.Sleep(20 * time.Millisecond) {
 		// the port it took, and the browser's path: written once it listens
