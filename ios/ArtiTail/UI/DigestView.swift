@@ -156,7 +156,12 @@ struct DigestView: View {
                         .accessibilityAction(named: Text("あとで")) { pass(.later) }
                 }
             }
-            HStack(spacing: 16) { choices }
+            // Three: on a narrow screen the words alone, at the largest text sizes the icons (each still says its name)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { choices }.fixedSize()
+                HStack(spacing: 8) { choices }.labelStyle(.titleOnly).fixedSize()
+                HStack(spacing: 16) { choices }.labelStyle(.iconOnly)
+            }
                 .buttonStyle(.glass).controlSize(.large)
                 .opacity(rows.isEmpty ? 0 : 1)
                 .accessibilityHidden(rows.isEmpty)

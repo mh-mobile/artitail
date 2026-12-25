@@ -174,12 +174,12 @@ struct ListView: View {
     @ViewBuilder
     private var filters: some View {
         let facets = library.facets
-        VStack(spacing: 4) {
+        VStack(spacing: 8) {
             if facets.done > 0 || facets.count(.kept) > 0 || shelf != .inbox {
                 Picker("置き場所", selection: Binding(get: { shelf }, set: { s in still { shelf = s } })) {
                     ForEach(Shelf.allCases.filter { $0 != .kept || library.keeps }, id: \.self) { s in
                         let new = s == .kept ? facets.keptUnread ?? 0 : 0
-                        Text(verbatim: "\(s.label) \(facets.count(s))" + (new > 0 ? " ●" : ""))
+                        Text(verbatim: "\(s.label) \(facets.count(s))" + (new > 0 ? " •" : ""))
                             .accessibilityLabel(new > 0 ? Text("\(s.label) \(facets.count(s))、未読 \(new)") : Text(verbatim: "\(s.label) \(facets.count(s))"))
                             .tag(s)
                     }
