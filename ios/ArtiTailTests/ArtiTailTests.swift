@@ -567,9 +567,12 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
 private final class Places: Transport, @unchecked Sendable {
     struct Item { var id: String, shelf = Shelf.inbox, unread = false }
     var items: [Item], cut = false // cut: nothing answered after a move
+    var silent = false, unanswered = 0 // silent: an artifact asked for by itself isn't
+    private(set) var asked = ""
     private var moved = false
     init(_ items: [Item]) { self.items = items }
     func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        asked += (r.url?.absoluteString ?? "") + "\n"
         if cut, moved { throw URLError(.notConnectedToInternet) }
         let c = URLComponents(url: r.url!, resolvingAgainstBaseURL: false)!, parts = c.path.split(separator: "/").map(String.init)
         func q(_ n: String) -> String { c.queryItems?.first { $0.name == n }?.value ?? "" }
@@ -581,7 +584,8 @@ private final class Places: Transport, @unchecked Sendable {
             let kept = items.filter { $0.shelf == .kept }
             return json(#"{"files_url":"https://f.example","artifacts":[\#(rows.map { "{" + fields($0) + ($0.unread ? #","unread":true}"# : "}") }.joined(separator: ","))],"facets":{"all":\#(rows.count),"projects":[],"no_project":0,"devices":[],"tags":[],"open":\#(items.count { $0.shelf != .done }),"done":\#(items.count { $0.shelf == .done }),"kept":\#(kept.count),"kept_unread":\#(kept.count(where: \.unread))}}"#)
         }
-        let i = items.firstIndex { $0.id == parts[2] }!
+        if silent { unanswered += 1; throw URLError(.timedOut) }
+        guard let i = items.firstIndex(where: { $0.id == parts[2] }) else { return (Data("no".utf8), HTTPURLResponse(url: r.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!) }
         let body = r.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
         if parts.count > 3 {
             if parts[3] == "seen" { items[i].unread = body["unread"] as? Bool ?? false } else {
@@ -648,12 +652,19 @@ private final class Places: Transport, @unchecked Sendable {
 /// of one still unread, or not told of, nothing is asked
 @MainActor @Test func notificationsOfTheKept() async {
     let a = "aaaaaaaaaaaa", b = "bbbbbbbbbbbb", c = "cccccccccccc"
+    let gone = "dddddddddddd"
     let server = Places([.init(id: a), .init(id: b, shelf: .kept), .init(id: c, shelf: .kept, unread: true)]), lib = await server.library()
     var off: [[String: Int]] = []
     lib.takeOff = { off.append($0) }
-    lib.delivered = { [a, b, c, "../export"] }
+    lib.delivered = { [a, b, c, gone, "../export"] }
     await lib.refresh()
-    #expect(off == [[a: 2, b: 2]])
+    #expect(off == [[a: 2, b: 2, gone: .max]] && !server.asked.contains("export"))
+
+    // No answer to one: the others aren't waited for in turn
+    server.silent = true
+    lib.delivered = { ["eeeeeeeeeeee", "ffffffffffff", gone] }
+    await lib.refresh()
+    #expect(server.unanswered == 1)
 }
 
 /// VoiceOver says each place, how many are in it and how many of the kept are unread, before the filters under them
@@ -665,13 +676,17 @@ private final class Places: Transport, @unchecked Sendable {
         let library: Library
         var body: some View { NavigationStack { ListView(selected: $selected, digesting: $digesting, zoom: zoom) }.environment(library) }
     }
-    func spoken(_ o: NSObject) -> [(String, Bool)] {
-        if o.isAccessibilityElement { return [(o.accessibilityLabel ?? "", o.accessibilityTraits.contains(.selected))] }
+    func spoken(_ o: NSObject) -> [(String, Bool, CGRect)] {
+        if o.isAccessibilityElement { return [(o.accessibilityLabel ?? "", o.accessibilityTraits.contains(.selected), o.accessibilityFrame)] }
         var inside = o.accessibilityElements as? [NSObject] ?? []
         if inside.isEmpty, case let n = o.accessibilityElementCount(), n != NSNotFound { inside = (0..<n).compactMap { o.accessibilityElement(at: $0) as? NSObject } }
         if inside.isEmpty { inside = (o as? UIView)?.subviews ?? [] }
         return inside.flatMap(spoken)
     }
+    // SwiftUI says nothing to anyone till an assistive technology is on: on a new simulator (CI's) none has been
+    let lib = "/usr/lib/libAccessibility.dylib", root = ProcessInfo.processInfo.environment["IPHONE_SIMULATOR_ROOT"] ?? ""
+    let on = try #require(dlsym(try #require(dlopen(lib, RTLD_NOW) ?? dlopen(root + lib, RTLD_NOW)), "_AXSSetAutomationEnabled"))
+    unsafeBitCast(on, to: (@convention(c) (Int32) -> Void).self)(1)
     let library = await Places([.init(id: "a"), .init(id: "b", shelf: .kept, unread: true), .init(id: "c", shelf: .kept)]).library()
     let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
     window.frame = CGRect(x: 0, y: 0, width: 393, height: 700)
@@ -684,6 +699,8 @@ private final class Places: Transport, @unchecked Sendable {
     let at = [Shelf.inbox.label + " 1", kept, Shelf.done.label + " 0", project].map { w in said.firstIndex { $0.0 == w } ?? -1 }
     #expect(at == at.sorted() && !at.contains(-1), "\(said)")
     #expect(said.filter(\.1).map(\.0) == [Shelf.inbox.label + " 1"])
+    guard !at.contains(-1) else { return }
+    for i in at.prefix(3) { #expect((30...50).contains(said[i].2.height) && said[i].2.width > 60 && !said[i].2.insetBy(dx: 1, dy: 1).intersects(said[at[3]].2), "a touch finds each where it is: \(said[i])") }
 }
 
 /// How many are in each place, as the server counts them; one from before 0.108 has no place for the kept, and what
@@ -1012,6 +1029,7 @@ private final class LateAnswer: Transport, @unchecked Sendable {
     }
     let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: Server()))
     var off: [[String: Int]] = []
+    lib.delivered = { [] }
     lib.takeOff = { off.append($0) }
     await lib.refresh() // the app opened
     #expect(off == [["a": 2]], "read elsewhere; b not")
@@ -1210,7 +1228,7 @@ private final class LateAnswer: Transport, @unchecked Sendable {
             #expect(contrast(accent.resolvedColor(with: t), under.resolvedColor(with: t)) >= 4.5, "\(style.rawValue) \(under)")
             #expect(contrast(UIColor(Color.saved).resolvedColor(with: t), under.resolvedColor(with: t)) >= 4.5, "green, \(style.rawValue)")
         }
-        for fill in [Color.filled, .filledGreen] { #expect(contrast(.white, UIColor(fill).resolvedColor(with: t)) >= 4.5) }
+        for fill in [Color.filled, .filledGreen, .filledBlue, .filledIndigo] { #expect(contrast(.white, UIColor(fill).resolvedColor(with: t)) >= 4.5) }
     }
 }
 
@@ -1548,6 +1566,7 @@ private final class LateAnswer: Transport, @unchecked Sendable {
     for (release, owner, over) in [("v0.106.0", true, false), ("v0.107.0", true, true), ("dev", true, true), ("0.110.2", true, true), ("v0.107.0", false, false)] {
         let server = Server(release, owner: owner)
         let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
+        lib.delivered = { [] } // the real ones took a minute each on a new simulator
         await lib.refresh()
         let d = BoardDraft(base: 1, name: "b.canvas", board: try Board(Data(#"{"nodes":[]}"#.utf8)))
         _ = try await lib.save("a", d) // not over: its own base, nothing opened again

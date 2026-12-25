@@ -224,7 +224,11 @@ import UserNotifications
         guard isOwner else { return }
         var seen = Dictionary(rows.filter { $0.unread != true }.map { ($0.id, $0.version) }) { max($0, $1) }
         for id in await delivered().subtracting(rows.map(\.id)) where Row.isID(id) {
-            if let r = try? await api.artifact(id), r.unread != true { seen[id] = r.artifact.version }
+            do {
+                let r = try await api.artifact(id)
+                if r.unread != true { seen[id] = r.artifact.version }
+            } catch let e as APIError where e.status == 404 { seen[id] = .max // deleted
+            } catch { break } // no answer: not each one's wait in turn
         }
         await unnotify(seen)
     }

@@ -182,23 +182,29 @@ struct ListView: View {
     @ViewBuilder
     private func places(_ facets: Facets) -> some View {
         let all = Shelf.allCases.filter { $0 != .kept || library.keeps }
-        let picker = Picker("置き場所", selection: Binding(get: { shelf }, set: { s in still { shelf = s } })) {
-            ForEach(all, id: \.self) { s in
-                Text(verbatim: "\(s.label) \(facets.count(s))" + (s == .kept && facets.keptUnread ?? 0 > 0 ? " •" : "")).tag(s)
-            }
+        let words = { (s: Shelf) in
+            let new = s == .kept ? facets.keptUnread ?? 0 : 0
+            return new > 0 ? String(localized: "\(s.label) \(facets.count(s))、未読 \(new)") : "\(s.label) \(facets.count(s))"
         }
+        let picked = Binding(get: { shelf }, set: { s in still { shelf = s } })
         if textSize.isAccessibilitySize { // the segments' letters stay small
-            picker.pickerStyle(.menu).buttonStyle(.glass)
+            Picker("置き場所", selection: picked) { ForEach(all, id: \.self) { Text(verbatim: words($0)).tag($0) } }
+                .pickerStyle(.menu).buttonStyle(.glass)
         } else {
             // The segments say their letters alone: spoken, how many are unread in place of the dot
-            picker.pickerStyle(.segmented).accessibilityRepresentation {
-                HStack {
+            Picker("置き場所", selection: picked) {
+                ForEach(all, id: \.self) { s in
+                    Text(verbatim: "\(s.label) \(facets.count(s))" + (s == .kept && facets.keptUnread ?? 0 > 0 ? " •" : "")).tag(s)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityRepresentation {
+                HStack(spacing: 0) {
                     ForEach(all, id: \.self) { s in
-                        let new = s == .kept ? facets.keptUnread ?? 0 : 0
-                        Button { still { shelf = s } } label: {
-                            new > 0 ? Text("\(s.label) \(facets.count(s))、未読 \(new)") : Text(verbatim: "\(s.label) \(facets.count(s))")
-                        }
-                        .accessibilityAddTraits(s == shelf ? .isSelected : [])
+                        Button { picked.wrappedValue = s } label: { Text(verbatim: words(s)).lineLimit(1) }
+                            .buttonStyle(.plain)
+                            .frame(maxWidth: .infinity, minHeight: 32).contentShape(.accessibility, .rect) // as the segments are: else over what is under them
+                            .accessibilityAddTraits(s == shelf ? .isSelected : [])
                     }
                 }
             }
