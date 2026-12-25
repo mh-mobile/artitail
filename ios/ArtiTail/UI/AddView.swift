@@ -154,8 +154,11 @@ private struct AddFlow: ViewModifier {
             let files = uploadable(try await get())
             guard !files.isEmpty else { error = left ?? String(localized: "追加できるファイルがありません（. で始まる名前は送りません）"); return }
             let t = defaultTitle(files, pasted: title)
-            try? await Task.sleep(for: .milliseconds(400)) // the picker's sheet goes first: one sheet at a time
-            while !copies.isEmpty { try await Task.sleep(for: .milliseconds(400)) } // another's sheet up (these were slow to come): after it
+            // One sheet at a time: the picker's goes first; and one up by now, or coming (these were slow to come)
+            repeat {
+                while !copies.isEmpty || source != nil { try await Task.sleep(for: .milliseconds(400)) }
+                try await Task.sleep(for: .milliseconds(400))
+            } while !copies.isEmpty || source != nil
             copies = files
             adding = Adding(files: files, title: t, ofText: ofText, left: left)
         } catch {
@@ -429,6 +432,7 @@ private struct UploadSheet: View {
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
+                    .disabled(sending != nil)
                 }
                 if !asVersion {
                     Group { Section {

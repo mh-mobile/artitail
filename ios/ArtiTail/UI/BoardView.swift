@@ -732,9 +732,13 @@ struct BoardView: View {
     private func put(_ d: BoardDraft, was before: Board? = nil, undone: BoardDraft? = nil) {
         let files = d.files.merging(pics.filter { d.board.shows($0.key) }) { a, _ in a }
         let next = BoardDraft(d, files: files, on: draft ?? undone, before: before)
-        library.edited(id, next, stored: stored?.board, underPage: (library.details[id]?.version ?? latest) > latest)
+        library.edited(id, next, stored: stored?.board, underPage: Self.underPage(library.details[id]))
         saved = nil
     }
+
+    /// The newest is a page (or another kind), and this board is under it. Told by its kind, not by its number: a board's
+    /// number is past the one shown too, while something is in hand (Held)
+    nonisolated static func underPage(_ a: Artifact?) -> Bool { a.map { Kind(of: $0.at(nil)?.entry ?? "") != .board } ?? false }
 
     private func undo() {
         guard var d = current, let b = past.popLast() else { return }

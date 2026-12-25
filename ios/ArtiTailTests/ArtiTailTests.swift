@@ -1546,6 +1546,42 @@ private func edited(title: String = "T", description: String? = "old", tags: [St
     #expect(!BoardView.newest(read: 1, latest: 2) && !BoardView.newest(read: nil, latest: 1))
 }
 
+/// A board is under a page by what the newest is, not by its number (past the one shown while something is in hand)
+@Test func boardUnderAPage() throws {
+    func a(_ newest: String) throws -> Artifact {
+        try API.decoder.decode(Artifact.self, from: Data(#"{"id":"a","title":"a","entry":"\#(newest)","version":2,"versions":[{"version":1,"entry":"b.canvas","files":["b.canvas"],"created":"2026-12-07T00:00:00Z"},{"version":2,"entry":"\#(newest)","files":["\#(newest)"],"created":"2026-12-07T00:00:00Z"}]}"#.utf8))
+    }
+    #expect(try BoardView.underPage(a("i.html")) && !BoardView.underPage(a("b.canvas")) && !BoardView.underPage(nil))
+}
+
+/// Files that come as the page's next picker is opening: their sheet after it, and none is waited for for good
+@MainActor @Test func filesComeAsAPickerOpens() async throws {
+    struct Off: Transport { func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) } }
+    struct Page: View {
+        @State private var source: AddSource?
+        var body: some View {
+            Color.clear.adding($source) { _ in }
+                .task { source = .whiteboard; try? await Task.sleep(for: .milliseconds(350)); source = .files; try? await Task.sleep(for: .seconds(2)); source = nil }
+        }
+    }
+    let tmp = FileManager.default.temporaryDirectory
+    func files() throws -> [String] {
+        try FileManager.default.subpathsOfDirectory(atPath: tmp.path(percentEncoded: false)).filter { $0.hasPrefix("add-") && $0.contains("/") }
+    }
+    let before = Set(try files())
+    func now() throws -> Int { try files().filter { !before.contains($0) }.count }
+    let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene), w = UIWindow(windowScene: scene)
+    let host = UIHostingController(rootView: Page().environment(Library(api: API(base: URL(string: "https://a.example")!, transport: Off()))))
+    w.rootViewController = host
+    w.isHidden = false
+    defer { w.isHidden = true }
+    try await Task.sleep(for: .seconds(5)) // the picker opened and closed, then the sheet
+    #expect(try now() == 1 && host.presentedViewController != nil)
+    host.presentedViewController?.dismiss(animated: false)
+    for _ in 0..<50 where try now() > 0 { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(try now() == 0, "its sheet never came")
+}
+
 /// Files slow to come, another's sheet up by then: that sheet and its file stay, and these come after it
 @MainActor @Test func filesComeAfterAnothersSheet() async throws {
     struct Off: Transport { func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) } }
