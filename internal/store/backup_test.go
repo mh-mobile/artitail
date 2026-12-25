@@ -744,6 +744,16 @@ func TestOnePlace(t *testing.T) {
 	if m, _ := s.Get(id); !m.Unread() {
 		t.Error("a new version of a kept one isn't unread")
 	}
+	// A meta.json that says both (edited by hand)
+	keep(true)()
+	f := filepath.Join(s.Dir(), id, "meta.json")
+	b, _ := os.ReadFile(f)
+	if err := os.WriteFile(f, bytes.Replace(b, []byte(`"kept"`), []byte(`"done":true,"kept"`), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ = NewStore(s.Dir()); place() != "kept" {
+		t.Errorf("a file saying both: %s", place())
+	}
 }
 
 // A backup's comment is held to what writing one is: a node or an edge, not both, and a short id

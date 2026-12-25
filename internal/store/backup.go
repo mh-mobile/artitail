@@ -431,8 +431,6 @@ func (s *Store) importOne(ctx context.Context, id string, byName map[string]*zip
 		m.Comments = nil
 		m.Done, m.Kept = false, false // the owner's too: an artifact read in by someone else comes in on their list
 	}
-	// In one place, whatever the file says
-	m.Done = m.Done && !m.Kept
 	if err := checkMeta(&m); err != nil { // what publishing allows: List reads every meta
 		return err
 	}

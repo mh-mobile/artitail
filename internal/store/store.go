@@ -1311,8 +1311,9 @@ func readMeta(dir string) (*Meta, error) {
 			m.requests[i].At = time.Now()
 		}
 	}
-	m.OpenComments = 0        // counted for list_artifacts only; one in a meta.json (a backup's) isn't believed
-	if len(m.Versions) == 0 { // written before version history existed (all were v1)
+	m.Done = m.Done && !m.Kept // in one place, whatever the file (a backup's, too) says
+	m.OpenComments = 0         // counted for list_artifacts only; one in a meta.json (a backup's) isn't believed
+	if len(m.Versions) == 0 {  // written before version history existed (all were v1)
 		m.Versions = []VersionInfo{{Version: m.Version, Entry: m.Entry, Files: m.Files, Created: m.Updated}}
 	}
 	m.CreatorBot = f.CreatorBot || m.Versions[0].Bot // one written before creator_bot (or a backup's): its first version's

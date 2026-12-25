@@ -115,22 +115,23 @@ func TestListFacets(t *testing.T) {
 		row("c", "x", t0, "", "mac", false),
 		row("d", "x", t0, "demo", "iphone", false, "done"),
 		row("k", "x", t0, "shelf", "ipad", false, "kept"),
+		row("r", "x", t0, "shelf", "ipad", false, "kept"),
 	}
-	list[3].Done, list[4].Kept, list[4].Unseen = true, true, 1
+	list[3].Done, list[4].Kept, list[4].Unseen, list[5].Kept = true, true, 1, true
 	f := facetsOf(list, listQuery{Status: "inbox", Project: "demo", Tags: []string{"x"}})
 	b, _ := json.Marshal(f)
 	want := `{"all":3,"projects":[{"name":"ArtiTail","n":2}],"no_project":1,"devices":[{"name":"mac","n":2},{"name":"grokbot","n":1}],` +
-		`"tags":[{"name":"memo","n":2},{"name":"ios","n":1}],"open":4,"done":1,"kept":1,"kept_unread":1}`
+		`"tags":[{"name":"memo","n":2},{"name":"ios","n":1}],"open":5,"done":1,"kept":2,"kept_unread":1}`
 	if string(b) != want {
 		t.Errorf("facets\n%s\nwant\n%s", b, want)
 	}
 	if f := facetsOf(list, listQuery{Status: "done"}); f.All != 1 || len(f.Projects) != 1 || f.Projects[0].Name != "demo" {
 		t.Errorf("done facets: %+v", f)
 	}
-	if f := facetsOf(list, listQuery{Status: "kept"}); f.All != 1 || len(f.Projects) != 1 || f.Projects[0].Name != "shelf" {
+	if f := facetsOf(list, listQuery{Status: "kept"}); f.All != 2 || len(f.Projects) != 1 || f.Projects[0].Name != "shelf" {
 		t.Errorf("kept facets: %+v", f)
 	}
-	if f := facetsOf(list, listQuery{}); f.All != 4 || len(f.Projects) != 2 {
+	if f := facetsOf(list, listQuery{}); f.All != 5 || len(f.Projects) != 2 {
 		t.Errorf("facets as apps before 0.108 ask: %+v", f)
 	}
 }
