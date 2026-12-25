@@ -655,6 +655,97 @@ func TestDoneRestored(t *testing.T) {
 	}
 }
 
+// Kept, as done: with the owner's backup only
+func TestKeptRestored(t *testing.T) {
+	s := newTestStore(t)
+	m, err := s.Publish(&Meta{Title: "t"}, func(put func(string, io.Reader) error) error { return put("a.html", strings.NewReader("x")) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetKept(m.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if _, err := s.Export(&buf); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []bool{true, false} {
+		s2 := newTestStore(t)
+		if _, err := s2.Import(bytes.NewReader(buf.Bytes()), int64(buf.Len()), owner); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := s2.Get(m.ID); got.Kept != owner {
+			t.Errorf("read in by the owner %v: kept %v", owner, got.Kept)
+		}
+	}
+}
+
+// An artifact is in one place: every move, from each, and a new version (a kept one stays, a done one is back)
+func TestOnePlace(t *testing.T) {
+	s := newTestStore(t)
+	pub := func(id string) *Meta {
+		t.Helper()
+		m, err := s.Publish(&Meta{ID: id, Title: "t"}, func(put func(string, io.Reader) error) error { return put("a.html", strings.NewReader(id)) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	id := pub("").ID
+	place := func() string {
+		m, err := s.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case m.Done && m.Kept:
+			return "two places"
+		case m.Done:
+			return "done"
+		case m.Kept:
+			return "kept"
+		}
+		return "inbox"
+	}
+	done := func(on bool) func() {
+		return func() {
+			m, _ := s.Get(id)
+			if _, err := s.SetDone(id, m.Version, on); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	keep := func(on bool) func() {
+		return func() {
+			if _, err := s.SetKept(id, on); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	at := map[string]func(){"inbox": func() { done(false)(); keep(false)() }, "kept": keep(true), "done": done(true)}
+	for _, c := range []struct {
+		what string
+		do   func()
+		want map[string]string // from: to
+	}{
+		{"done", done(true), map[string]string{"inbox": "done", "kept": "done", "done": "done"}},
+		{"not done", done(false), map[string]string{"inbox": "inbox", "kept": "kept", "done": "inbox"}},
+		{"keep", keep(true), map[string]string{"inbox": "kept", "kept": "kept", "done": "kept"}},
+		{"don't keep", keep(false), map[string]string{"inbox": "inbox", "kept": "inbox", "done": "done"}},
+		{"a new version", func() { pub(id) }, map[string]string{"inbox": "inbox", "kept": "kept", "done": "inbox"}},
+	} {
+		for from, to := range c.want {
+			at[from]()
+			if c.do(); place() != to {
+				t.Errorf("%s, from %s: %s, want %s", c.what, from, place(), to)
+			}
+		}
+	}
+	if m, _ := s.Get(id); !m.Unread() {
+		t.Error("a new version of a kept one isn't unread")
+	}
+}
+
 // A backup's comment is held to what writing one is: a node or an edge, not both, and a short id
 func TestCheckCommentsSpot(t *testing.T) {
 	for name, c := range map[string]Comment{

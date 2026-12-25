@@ -56,6 +56,9 @@ type Meta struct {
 	Related []string `json:"related,omitempty"`
 	// Done: the owner has finished with it. Off their list until a new version, which clears it (SetDone)
 	Done bool `json:"done,omitempty"`
+	// Kept: the owner keeps it to come back to (ストック): off their inbox, and a new version stays there, unread. Never
+	// with Done (SetKept, SetDone): an artifact is in one place
+	Kept bool `json:"kept,omitempty"`
 	// Resolves: ids of comments a new version addresses (set by an owner's publish; never stored)
 	Resolves []string `json:"-"`
 	// OpenComments counts the open comments, in what MCP's list_artifacts returns (instead of them)

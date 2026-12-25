@@ -64,28 +64,34 @@ func TestListFilters(t *testing.T) {
 		row("c", "動画", t0.Add(-2), "", "grokbot", true),
 		row("e", "News", t0.Add(-4), "x", "ipad", false),
 		row("d", "Done one", t0.Add(-3), "demo", "mac", false, "memo"),
+		row("k", "Kept one", t0.Add(-5), "keep", "watch", false, "keep"),
 	}
 	list[2].Entry = "clip.mp4"
-	list[3].Entry, list[4].Done = "news.MP3", true
+	list[3].Entry, list[4].Done, list[5].Kept = "news.MP3", true, true
 	for name, c := range map[string]struct {
 		q    listQuery
 		want string
 	}{
-		"open":                 {listQuery{}, "a,b,c,e"},
-		"done":                 {listQuery{Done: true}, "d"},
-		"project, any case":    {listQuery{Project: "ARTITAIL"}, "a,b"},
-		"no project":           {listQuery{Project: listNone}, "c"},
-		"device":               {listQuery{Device: "Mac"}, "a"},
-		"tags, all of them":    {listQuery{Tags: []string{"memo"}}, "b"},
-		"two tags":             {listQuery{Tags: []string{"図解", "memo"}}, ""},
-		"#: tags only":         {listQuery{Q: "#mem"}, "b,d"},
-		"#: not the title":     {listQuery{Q: "#rails の"}, ""},
-		"@: the device":        {listQuery{Q: "@grok"}, "c"},
-		"text, finds done too": {listQuery{Q: "done"}, "d"},
-		"the kind, Japanese":   {listQuery{Q: "動画"}, "c"},
-		"the kind, English":    {listQuery{Q: "video"}, "c"},
-		"a sound":              {listQuery{Q: "音声"}, "e"},
-		"done, searched":       {listQuery{Done: true, Q: "rails"}, ""},
+		// As apps before 0.108 ask: a kept one is on their list, which has no other place for it
+		"no status":             {listQuery{}, "a,b,c,e,k"},
+		"inbox":                 {listQuery{Status: "inbox"}, "a,b,c,e"},
+		"kept":                  {listQuery{Status: "kept"}, "k"},
+		"inbox, finds the rest": {listQuery{Status: "inbox", Q: "one"}, "d,k"},
+		"kept, searched":        {listQuery{Status: "kept", Q: "done"}, ""},
+		"done":                  {listQuery{Status: "done"}, "d"},
+		"project, any case":     {listQuery{Project: "ARTITAIL"}, "a,b"},
+		"no project":            {listQuery{Project: listNone}, "c"},
+		"device":                {listQuery{Device: "Mac"}, "a"},
+		"tags, all of them":     {listQuery{Tags: []string{"memo"}}, "b"},
+		"two tags":              {listQuery{Tags: []string{"図解", "memo"}}, ""},
+		"#: tags only":          {listQuery{Q: "#mem"}, "b,d"},
+		"#: not the title":      {listQuery{Q: "#rails の"}, ""},
+		"@: the device":         {listQuery{Q: "@grok"}, "c"},
+		"text, finds done too":  {listQuery{Q: "done"}, "d"},
+		"the kind, Japanese":    {listQuery{Q: "動画"}, "c"},
+		"the kind, English":     {listQuery{Q: "video"}, "c"},
+		"a sound":               {listQuery{Q: "音声"}, "e"},
+		"done, searched":        {listQuery{Status: "done", Q: "rails"}, ""},
 	} {
 		c.q.Limit = 50
 		if got := ids(pageOf(nil, list, c.q, nil).Rows); got != c.want {
@@ -107,17 +113,24 @@ func TestListFacets(t *testing.T) {
 		row("b", "x", t0, "ArtiTail", "mac", false, "memo", "ios"),
 		row("c", "x", t0, "", "mac", false),
 		row("d", "x", t0, "demo", "iphone", false, "done"),
+		row("k", "x", t0, "shelf", "ipad", false, "kept"),
 	}
-	list[3].Done = true
-	f := facetsOf(list, listQuery{Project: "demo", Tags: []string{"x"}})
+	list[3].Done, list[4].Kept, list[4].Unseen = true, true, 1
+	f := facetsOf(list, listQuery{Status: "inbox", Project: "demo", Tags: []string{"x"}})
 	b, _ := json.Marshal(f)
 	want := `{"all":3,"projects":[{"name":"ArtiTail","n":2}],"no_project":1,"devices":[{"name":"mac","n":2},{"name":"grokbot","n":1}],` +
-		`"tags":[{"name":"memo","n":2},{"name":"ios","n":1}],"open":3,"done":1}`
+		`"tags":[{"name":"memo","n":2},{"name":"ios","n":1}],"open":4,"done":1,"kept":1,"kept_unread":1}`
 	if string(b) != want {
 		t.Errorf("facets\n%s\nwant\n%s", b, want)
 	}
-	if f := facetsOf(list, listQuery{Done: true}); f.All != 1 || len(f.Projects) != 1 || f.Projects[0].Name != "demo" {
+	if f := facetsOf(list, listQuery{Status: "done"}); f.All != 1 || len(f.Projects) != 1 || f.Projects[0].Name != "demo" {
 		t.Errorf("done facets: %+v", f)
+	}
+	if f := facetsOf(list, listQuery{Status: "kept"}); f.All != 1 || len(f.Projects) != 1 || f.Projects[0].Name != "shelf" {
+		t.Errorf("kept facets: %+v", f)
+	}
+	if f := facetsOf(list, listQuery{}); f.All != 4 || len(f.Projects) != 2 {
+		t.Errorf("facets as apps before 0.108 ask: %+v", f)
 	}
 }
 
@@ -193,6 +206,53 @@ func TestDone(t *testing.T) {
 	post(app, body, ct, bot1...)
 	if got, _ := a.Store.Get(m.ID); got.Done || got.Version != 2 {
 		t.Errorf("a new version: done %v v%d", got.Done, got.Version)
+	}
+}
+
+// Kept is the owner's, as done. A new version stays there, unread, and only the owner is told how many are.
+func TestKept(t *testing.T) {
+	a, app := botApp(t)
+	body, ct := multipartBody(t, nil, map[string]string{"a.html": "x"})
+	var out struct{ Artifact *store.Meta }
+	if rec := post(app, body, ct, bot1...); json.Unmarshal(rec.Body.Bytes(), &out) != nil || out.Artifact == nil {
+		t.Fatal(rec.Body)
+	}
+	m := out.Artifact
+	p := "/api/artifacts/" + m.ID + "/kept"
+	for name, c := range map[string]struct {
+		body string
+		hdr  []string
+		code int
+	}{
+		"a bot, even its own": {`{"kept":true}`, append(slices.Clone(bot1), page...), 403},
+		"not the page":        {`{"kept":true}`, nil, 403},
+		"no kept":             {`{}`, page, 400},
+	} {
+		if rec := do(app, "PATCH", p, c.body, c.hdr...); rec.Code != c.code {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	if rec := do(app, "PATCH", p, `{"kept":true}`, page...); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"kept":true`) {
+		t.Fatalf("kept: %d %s", rec.Code, rec.Body)
+	}
+	body, ct = multipartBody(t, map[string]string{"id": m.ID}, map[string]string{"a.html": "y"})
+	post(app, body, ct, bot1...)
+	if got, _ := a.Store.Get(m.ID); !got.Kept || got.Version != 2 {
+		t.Errorf("a new version: kept %v v%d", got.Kept, got.Version)
+	}
+	for u, want := range map[string]string{"": `"total":1`, "&status=inbox": `"total":0`, "&status=kept": `"total":1`, "&status=done": `"total":0`} {
+		if rec := do(app, "GET", "/api/artifacts?limit=50"+u, ""); !strings.Contains(rec.Body.String(), want) || !strings.Contains(rec.Body.String(), `"kept_unread":1`) {
+			t.Errorf("%q: %s", u, rec.Body)
+		}
+	}
+	if rec := do(app, "GET", "/api/artifacts?limit=50&status=kept", "", bot1...); !strings.Contains(rec.Body.String(), `"kept":true`) || strings.Contains(rec.Body.String(), "unread") {
+		t.Errorf("a bot is told what is unread: %s", rec.Body)
+	}
+	if text, _ := call(t, mcpClient(t, a), "list_artifacts", map[string]any{}); !strings.Contains(text, `"kept":true`) {
+		t.Errorf("MCP: %s", text)
+	}
+	if rec := do(app, "PATCH", p, `{"kept":false}`, page...); rec.Code != 200 || strings.Contains(rec.Body.String(), `"kept":true`) {
+		t.Errorf("back: %d %s", rec.Code, rec.Body)
 	}
 }
 

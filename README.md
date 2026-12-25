@@ -46,7 +46,7 @@ On Linux, build it from source as [Development › Linux](docs/development.md#li
 
 ## What it does
 
-- **Browse**: a list by day, narrowed by project, device or tag, and searched by title or by the files' text; every version, the changes between two, and "done" to clear the list. [Using ArtiTail](docs/usage.md)
+- **Browse**: a list by day, narrowed by project, device or tag, and searched by title or by the files' text; every version, the changes between two, and three places: the inbox, what you keep to come back to, and what is done. [Using ArtiTail](docs/usage.md)
 - **Publish from agents** over MCP or HTTP; with `base_version`, a new version doesn't overwrite one published meanwhile. [Agents and the API](docs/api.md)
 - **Boards** (notes, images and links joined by arrows, in JSON Canvas) that you edit on the web and in the iPhone app, and agents change with `edit_board`. [Boards](docs/usage.md#boards)
 - **Whiteboards**: freehand strokes you draw, erase and edit again, versioned like the rest; the same editor writes a board's handwriting. Agents see them as pictures. [Whiteboards](docs/usage.md#whiteboards)

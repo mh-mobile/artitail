@@ -54,7 +54,7 @@ const px = vm.createContext({ encodeURIComponent, JSON, aiSt: { owner: true }, i
   player: () => film, entryPlayer: () => film, setTimeout: f => f(), openDiff() {}, show() { built.push(px.shown); px.shown = 'a/2'; film = { readyState: 1, currentTime: 0 }; } });
 const viewer = src('03-viewer.js');
 vm.runInContext(src('03-view.js') + viewer.match(/^const viewNow = .*$/m)[0] + viewer.match(/^function viewGo[^]*?^}$/m)[0] + src('06-versions.js') +
-  src('13-comments.js').match(/^function seekTo[^]*?^}$/m)[0] + src('05-keys.js').match(/^function doneKey[^]*?^}$/m)[0] + src('13-comments.js').match(/^\$\("#vdone"\)[^]*?^async function setDoneOf[^]*?^}$/m)[0] + ';globalThis.rm = () => rmTarget', px);
+  src('13-comments.js').match(/^function seekTo[^]*?^}$/m)[0] + src('05-keys.js').match(/^function doneKey[^]*?^}$/m)[0] + src('13-comments.js').match(/^\$\("#vdone"\)[^]*?^async function moveTo[^]*?^}$/m)[0] + ';globalThis.rm = () => rmTarget', px);
 const held = () => { px.shown = 'a/1'; px.location.hash = '#a'; film = { ended: true, paused: true, currentTime: 60, readyState: 1 }; built = []; return film; };
 held(); on['#del click'](); assert.deepEqual([px.rm().v, px.rm().latest], [1, 1], 'delete: v1, the one on the screen, and all only up to it');
 // 完了 (the button, e) too; and at /v1, opened as v2 was the latest: v3 come since isn't done with it, nor deleted

@@ -413,6 +413,59 @@ func TestPageInBrowser(t *testing.T) {
 		}
 	})
 
+	// The three places: ストック takes it off the inbox, a new version leaves it there with a dot on it (gone once it is
+	// read), 完了 takes it on, and back. A search in the inbox says where each is
+	t.Run("ThreePlaces", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "weather"}, map[string]string{"index.html": "<p>one</p>"})
+		o := pub(t, s.curl, map[string]string{"title": "news"}, map[string]string{"index.html": "<p>news</p>"})
+		p := b.open(t, s.url+"/#"+m.ID)
+		rows := func(want string) {
+			t.Helper()
+			p.waitFor(`[...document.querySelectorAll("#items .t")].map(e => e.textContent).join() === ` + jsString(want))
+		}
+		at := func(n string) string {
+			return `[...document.querySelectorAll("#places button")].map(b => b.querySelector(".n").textContent + (b.querySelector(".unread") ? "*" : "") + (b.getAttribute("aria-pressed") === "true" ? "<" : "")).join() === ` + jsString(n)
+		}
+		rows("news,weather")
+		if !p.is(`$("#places").hidden`) {
+			t.Error("the places are offered with everything in the inbox")
+		}
+		p.waitFor(`cur && !cur.unread && !$("#vkept").hidden`)
+		p.eval(`$("#vkept").click()`)
+		rows("news")
+		p.waitFor(`!$("#places").hidden && ` + at("1<,1,0") + ` && $("#vkept").getAttribute("aria-pressed") === "true"`)
+		p.eval(`location.hash = "` + o.ID + `"`)
+		p.waitFor(`cur?.id === "` + o.ID + `"`)
+		publish(t, s.curl, m.ID, map[string]string{"index.html": "<p>two</p>"})
+		p.eval(`load()`) // as the server's word of it does
+		p.waitFor(at("1<,1*,0"))
+		rows("news")
+		p.eval(`$("#p-kept").focus(); $("#p-kept").click()`)
+		rows("weather")
+		if !p.is(at("1,1*<,0") + ` && document.activeElement === $("#p-kept") && document.querySelector("#items .unread")`) {
+			t.Error("ストック: its one unread, and the button still focused")
+		}
+		p.eval(`location.hash = "` + m.ID + `"`)
+		p.waitFor(at("1,1<,0") + ` && !document.querySelector("#items .unread")`) // read: the dot on the place too
+		p.eval(`markUnread(cur)`)
+		p.waitFor(at("1,1*<,0"))
+		p.eval(`$("#vdone").click()`)
+		p.waitFor(at("1,0<,1") + ` && $("#vkept").getAttribute("aria-pressed") === "false" && $("#items .empty")`)
+		p.eval(`$("#p-inbox").click()`)
+		rows("news")
+		p.eval(`$("#q").value = "weather"; $("#q").dispatchEvent(new Event("input"))`)
+		rows("weather")
+		p.waitFor(`$("#items .donem").textContent === t("完了")`)
+		p.eval(`$("#vkept").click()`) // from 完了
+		p.waitFor(`$("#items .donem").textContent === t("ストック")`)
+		p.eval(`$("#q").value = ""; $("#q").dispatchEvent(new Event("input"))`)
+		rows("news")
+		p.eval(`$("#vkept").click()`)
+		rows("weather,news") // back, where its version puts it
+		p.waitFor(`$("#places").hidden`)
+	})
+
 	// An answer is added to as it comes: set again whole each time, a screen reader reads it from the start each time
 	t.Run("AnswerAddedTo", func(t *testing.T) {
 		s := newSite(t)

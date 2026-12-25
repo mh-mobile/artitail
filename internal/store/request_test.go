@@ -251,8 +251,8 @@ func jsonNames(t reflect.Type, pre string, out map[string]bool) {
 	}
 }
 
-// Rolled back to v0.106, a meta.json written now reads as it was: the request ids and who marked a comment
-// done are its only new fields, and only meta.json has the ids (not a backup, nor Meta as the API and MCP send it). Written by v0.106 again, it reads
+// Rolled back to v0.106, a meta.json written now reads as it was: the request ids, who marked a comment
+// done and what is kept (in the inbox again there) are its only new fields, and only meta.json has the ids (not a backup, nor Meta as the API and MCP send it). Written by v0.106 again, it reads
 // here, its ids gone.
 func TestMetaRollsBack(t *testing.T) {
 	s := newTestStore(t)
@@ -274,7 +274,7 @@ func TestMetaRollsBack(t *testing.T) {
 	jsonNames(reflect.TypeFor[metaFile](), "", now)
 	jsonNames(reflect.TypeFor[v0106File](), "", old)
 	for key := range now {
-		if !old[key] && key != "requests" && key != "comments.by_hand" && !strings.HasPrefix(key, "requests.") {
+		if !old[key] && key != "requests" && key != "comments.by_hand" && key != "kept" && !strings.HasPrefix(key, "requests.") {
 			t.Errorf("v0.106 doesn't know %q", key)
 		}
 	}

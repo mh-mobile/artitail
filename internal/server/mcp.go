@@ -408,7 +408,7 @@ Pass base_version (the version you read): if a newer one was published since (th
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_artifacts",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: new(false)},
-		Description: "List stored artifacts, newest first, 50 at a time (total says how many match; offset pages). Use to find earlier work to show or revise. open_comments counts the owner's comments waiting for a new version (read them with get_artifact, comments_only). done: the owner has finished with it (a new version takes it back to their list). The versions between the first and the latest, each version's files, files when there are over 50, and descriptions past 300 characters are left out here: get_artifact has them.",
+		Description: "List stored artifacts, newest first, 50 at a time (total says how many match; offset pages). Use to find earlier work to show or revise. open_comments counts the owner's comments waiting for a new version (read them with get_artifact, comments_only). done: the owner has finished with it (a new version takes it back to their list). kept: the owner keeps it to come back to (a new version stays there). The versions between the first and the latest, each version's files, files when there are over 50, and descriptions past 300 characters are left out here: get_artifact has them.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in ListIn) (*mcp.CallToolResult, ListOut, error) {
 		list, err := a.Store.List(in.Query, in.Tag, in.Project)
 		if err != nil {

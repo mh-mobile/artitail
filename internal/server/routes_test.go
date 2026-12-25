@@ -48,6 +48,9 @@ func TestWritesHappenOnce(t *testing.T) {
 		"PATCH /api/artifacts/{id}/done": func(t *testing.T, a *App, app http.Handler, m *store.Meta) req {
 			return req{"/api/artifacts/" + m.ID + "/done", `{"done":true,"latest":2}`, nil}
 		},
+		"PATCH /api/artifacts/{id}/kept": func(t *testing.T, a *App, app http.Handler, m *store.Meta) req {
+			return req{"/api/artifacts/" + m.ID + "/kept", `{"kept":true}`, nil}
+		},
 		"POST /api/artifacts/{id}/seen": func(t *testing.T, a *App, app http.Handler, m *store.Meta) req {
 			return req{"/api/artifacts/" + m.ID + "/seen", `{"version":2}`, nil}
 		},

@@ -7,13 +7,15 @@ let loadSeq = 0, all = [], sugs = [], next = "", total = 0, facets = null;
 let listCtl = new AbortController(); // the reads of the list (load) and its pages (more) under way: a newer read stops them
 const picked = new Set();
 // Project filter: "" all, NONE no project (a name can't hold a newline), else that project. Device filter: "" all, else
-// the device that first published it (a row's device). Both remembered on this device. done: the done ones, not the rest.
+// the device that first published it (a row's device). Both remembered on this device.
+// where: the place shown. An artifact is in one: the inbox (一覧), those kept to come back to (ストック) or the done ones (完了)
 const NONE = "\n";
-let proj = "", dev = "", done = false, loaded = false;
+let proj = "", dev = "", where = "inbox", loaded = false;
 try { proj = localStorage.getItem("artitail.project") || ""; dev = localStorage.getItem("artitail.device") || ""; } catch {}
 function setProj(p) { proj = p; try { localStorage.setItem("artitail.project", p); } catch {} load(true); }
 function setDev(d) { dev = d; try { localStorage.setItem("artitail.device", d); } catch {} load(true); }
-function setDone(on) { done = on; load(true); }
+const placeOf = a => a.done ? "done" : a.kept ? "kept" : "inbox";
+for (const w of ["inbox", "kept", "done"]) $("#p-" + w).addEventListener("click", () => { where = w; load(true); });
 // "tailscale_archifact" → TA, "sharp-vision" → SV, "artitail" → AR, "図解" → 図
 function projBadge(p) {
   const w = p.split(/[-_.\s]+/).filter(Boolean);
@@ -41,7 +43,7 @@ const follow = a => {
   if (q && !fields.some(f => folded(f || "").includes(q))) $("#q").value = "";
   if (!inDev(r)) { dev = r.device || ""; try { localStorage.setItem("artitail.device", dev); } catch {} }
   if (!inProj(r)) { proj = r.project || NONE; try { localStorage.setItem("artitail.project", proj); } catch {} }
-  if (!!r.done !== done) done = !!r.done;
+  where = placeOf(r);
   load(true);
 };
 // A menu opens under its button (fixed: the popover is in the top layer, outside the list's layout)
@@ -78,7 +80,7 @@ function apply() {
   const raw = folded($("#q").value);
   // "#foo" looks for tags only, "@foo" for the device that first published it
   const by = /^[#@]/.test(raw) ? raw[0] : "", q = raw.replace(/^[#@] ?/, "");
-  const f = facets || { all: 0, projects: [], no_project: 0, devices: [], tags: [], open: 0, done: 0 };
+  const f = facets || { all: 0, projects: [], no_project: 0, devices: [], tags: [], open: 0, done: 0, kept: 0 };
   spell = new Map(f.projects.map(x => [x.name.toLowerCase(), x.name]));
   if (proj && proj !== NONE) proj = spelled(proj);
   const pn = new Map([...f.projects.map(x => [x.name, x.n]), [NONE, f.no_project]]), dn = new Map(f.devices.map(x => [x.name, x.n]));
@@ -93,10 +95,14 @@ function apply() {
   if (dev && !dn.has(dev)) devs.push(dev);
   $("#dev").hidden = devs.length < 2 && !dev;
   menu($("#dev"), $("#devm"), dev, devs, dn, d => d ? projBadge(d) : allBadge(), d => d ? "@" + d : t("すべての端末"), setDev); // "@": as the search picks one
-  // The done ones: a switch, shown once there are any
-  $("#done").hidden = !f.done && !done;
-  $("#done").setAttribute("aria-pressed", String(done));
-  $("#done").replaceChildren(icon("check"), el("span", { textContent: t("完了（{0}）", f.done) }));
+  // The three places, once anything is out of the inbox
+  $("#places").hidden = !f.done && !f.kept && where === "inbox";
+  for (const [w, name, n] of [["inbox", "一覧", f.open - f.kept], ["kept", "ストック", f.kept], ["done", "完了", f.done]]) {
+    const fresh = w === "kept" && f.kept_unread || 0, b = $("#p-" + w);
+    b.setAttribute("aria-pressed", String(w === where));
+    refill(b, [n, fresh], () => [el("span", { textContent: t(name) }), el("span", { className: "n", textContent: n }),
+      ...(fresh ? [el("span", { className: "unread", role: "img", ariaLabel: t("未読 {0}", fresh), title: t("未読 {0}", fresh) })] : [])]);
+  }
   items = all;
   // Suggestions: tags, or with "@" the devices (picking one sets the device picker)
   const m = new Map((by === "@" ? f.devices : f.tags).map(x => [x.name, x.n]));
@@ -116,7 +122,7 @@ let hits = new Map(), hitQ = "", partial = false; // partial: not all the files 
 // The list's page for these filters: from its start (after ""), limit rows
 function listURL(after, limit) {
   const p = new URLSearchParams({ limit });
-  if (done) p.set("status", "done");
+  p.set("status", where);
   if (proj) p.set("project", proj);
   if (dev) p.set("device", dev);
   for (const tag of picked) p.append("tag", tag);
@@ -207,7 +213,7 @@ addEventListener("online", () => { if (!$("#offline").hidden) load(); });
 // A whole artifact as a list row, its keys in the server's order (05-keys.js compares the two as text) (what listRowOf in api.go makes of it: the image it leads with is leadImage's)
 const brief = m => ({ id: m.id, title: m.title, description: m.description || undefined, tags: m.tags, project: m.project || undefined,
   device: m.versions[0].created_by || undefined, bot: m.versions[0].bot || undefined, entry: m.entry,
-  version: m.version, updated: m.updated, image: leadOf(m), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined, related: m.related, done: m.done || undefined,
+  version: m.version, updated: m.updated, image: leadOf(m), open_comments: (m.comments || []).filter(c => !c.done_in).length || undefined, related: m.related, done: m.done || undefined, kept: m.kept || undefined,
   unread: m.unread || undefined });
 // The image a row leads with, as store.LeadImage picks it. A board's: the first picture it shows (its nodes in order: a
 // file's, a group's background), as the row read of this version says, or the board just saved here
@@ -235,6 +241,7 @@ async function markSeen(a) {
   if (cur?.id === a.id && cur.version === a.version) cur.unread = false;
   const i = all.findIndex(x => x.id === a.id);
   if (i >= 0 && all[i].unread) { all[i] = readHere(all[i]); apply(); }
+  if (a.kept) load(); // how many of them are unread
 }
 async function markUnread(a) {
   seenV.delete(a.id);
@@ -243,6 +250,7 @@ async function markUnread(a) {
   if (!r?.ok) return alert(r ? await whyNot(r) : t("送れませんでした"));
   const i = all.findIndex(x => x.id === a.id);
   if (i >= 0) { all[i] = { ...all[i], unread: true }; apply(); }
+  if (a.kept) load();
 }
 // A write's answer is the artifact as it is now: shown at once, even if the list refresh after it fails
 let puts = 0; // writes answered: a read sent before one may be older than it (fetchOne)
@@ -252,7 +260,7 @@ function put(a) {
   if (a.unread === undefined) a.unread = (cur?.id === a.id ? cur : all.find(x => x.id === a.id))?.unread;
   if (a.id === parseHash().id) cur = a;
   const i = all.findIndex(x => x.id === a.id), row = brief(a);
-  if (!!row.done !== done && !$("#q").value.trim()) { if (i >= 0) all.splice(i, 1); } // marked done (or back): off this list
+  if (placeOf(row) !== where && !$("#q").value.trim()) { if (i >= 0) all.splice(i, 1); } // moved: off this list
   else if (i < 0) all.unshift(row); else all[i] = row;
   apply();
 }
@@ -386,14 +394,14 @@ function render() {
           // with a device picked every row is from it: the mark would say nothing
           ...(a.bot && !dev ? [botMark()] : []),
           el("span", { textContent: `${t(kind(a.entry))}${a.version > 1 ? " · v" + a.version : ""}` }),
-          ...(a.done && !done ? [el("span", { className: "pill donem", textContent: t("完了") })] : []), // found by a search
+          ...(where === "inbox" && placeOf(a) !== where ? [el("span", { className: "pill donem", textContent: t(a.done ? "完了" : "ストック") })] : []), // found by a search
           ...tagPills(a.tags || [])),
         ...(hq && hits.has(a.id) ? [hitLine(hits.get(a.id), hq)] : []))));
   }
   if (!items.length && !sugs.length && loaded) rows.push(el("li", { className: "empty" }, capsule("ファイル"),
     el("div", { textContent: t($("#q").value.trim() ? "見つかりません" : picked.size ? "このタグの成果物はありません"
       : proj && dev ? "このプロジェクトにこの端末の成果物はありません" : proj ? "このプロジェクトの成果物はありません" : dev ? "この端末の成果物はありません"
-      : done ? "完了にした成果物はありません" : facets?.done ? "ほかはすべて完了です" : "エージェントに publish_artifact を頼むと、ここに並びます") })));
+      : where === "done" ? "完了にした成果物はありません" : where === "kept" ? "ストックした成果物はありません" : facets?.done || facets?.kept ? "一覧に成果物はありません。ほかはストックか完了にあります" : "エージェントに publish_artifact を頼むと、ここに並びます") })));
   if (next) rows.push(el("li", { className: "end", textContent: t("読み込み中…") })); // in sight: the next page
   else if (partial && hq) rows.push(el("li", { className: "end", textContent: t("ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、もっと探せることがあります。") }));
   $("#items").replaceChildren(...rows);

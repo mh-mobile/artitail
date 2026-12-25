@@ -18,7 +18,7 @@ import (
 
 // listQuery is what a page asks for.
 type listQuery struct {
-	Done    bool     // the done ones (else the rest)
+	Status  string   // where the owner has it: "inbox" (neither done nor kept), "kept" or "done"; else all but the done, as apps before 0.108 ask (one kept is on their list still)
 	Project string   // "" all, listNone none, else a project (any case)
 	Device  string   // "" all, else the device that first published it
 	Tags    []string // tags a row has all of
@@ -36,15 +36,18 @@ type facet struct {
 }
 
 // listFacets: what the pickers offer, counted over the artifacts of the status asked for (the project, device,
-// tag and search filters left out, so a picker shows what picking another would give). Open and Done count both.
+// tag and search filters left out, so a picker shows what picking another would give). The last four count every status.
 type listFacets struct {
 	All       int     `json:"all"`
 	Projects  []facet `json:"projects"`   // by name; spelled as a person spelled it
 	NoProject int     `json:"no_project"` // without a project
 	Devices   []facet `json:"devices"`    // most used first
 	Tags      []facet `json:"tags"`       // most used first
-	Open      int     `json:"open"`
+	Open      int     `json:"open"`       // all but the done, the kept ones too
 	Done      int     `json:"done"`
+	Kept      int     `json:"kept"`
+	// Of the kept, those with a version the owner hasn't seen; to the owner only, as a row's unread
+	KeptUnread int `json:"kept_unread,omitempty"`
 }
 
 type listPage struct {
@@ -60,7 +63,7 @@ type listPage struct {
 func parseListQuery(r *http.Request) listQuery {
 	v := r.URL.Query()
 	n, _ := strconv.Atoi(v.Get("limit"))
-	return listQuery{Done: v.Get("status") == "done", Project: v.Get("project"), Device: v.Get("device"), Tags: v["tag"],
+	return listQuery{Status: v.Get("status"), Project: v.Get("project"), Device: v.Get("device"), Tags: v["tag"],
 		Q: strings.TrimSpace(v.Get("q")), After: v.Get("after"), Limit: min(max(n, 1), 200)}
 }
 
@@ -129,13 +132,23 @@ func (q listQuery) matches(m *store.Meta) bool {
 	return strings.Contains(store.Fold(strings.Join([]string{m.Title, m.Description, strings.Join(m.Tags, " "), kindWords(m.Entry), m.Entry, m.Project}, "\x00")), t)
 }
 
-// inStatus: done or not as asked. A search finds both (what was finished is still looked for), unless it's of the
-// done ones.
-func (q listQuery) inStatus(m *store.Meta) bool {
-	if q.Done {
+// has: m is where the status asks
+func (q listQuery) has(m *store.Meta) bool {
+	switch q.Status {
+	case "done":
 		return m.Done
+	case "kept":
+		return m.Kept
+	case "inbox":
+		return !m.Done && !m.Kept
 	}
-	return !m.Done || q.Q != ""
+	return !m.Done
+}
+
+// inStatus: as asked, but a search finds all (what was finished is still looked for), unless it's of the done or
+// the kept ones.
+func (q listQuery) inStatus(m *store.Meta) bool {
+	return q.has(m) || q.Q != "" && q.Status != "done" && q.Status != "kept"
 }
 
 func (q listQuery) narrows(m *store.Meta) bool {
@@ -159,7 +172,13 @@ func facetsOf(list []*store.Meta, q listQuery) listFacets {
 		} else {
 			f.Open++
 		}
-		if m.Done != q.Done {
+		if m.Kept {
+			f.Kept++
+			if m.Unread() {
+				f.KeptUnread++
+			}
+		}
+		if !q.has(m) {
 			continue
 		}
 		f.All++

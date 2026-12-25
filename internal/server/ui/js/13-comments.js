@@ -335,13 +335,14 @@ $("#cm-stop").addEventListener("click", async () => {
 // Done: off the owner's list (until a new version), or back on it. latest: the server refuses it if a newer version
 // came than the one on the screen (viewOf's upTo)
 $("#vdone").addEventListener("click", () => cur && setDoneOf(cur));
-async function setDoneOf(a, latest = viewNow(a).upTo) {
-  const r = await fetch(`/api/artifacts/${encodeURIComponent(a.id)}/done`, { method: "PATCH", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ done: !a.done, latest }) }).catch(() => null);
+const setDoneOf = (a, latest = viewNow(a).upTo) => moveTo(a, "done", { done: !a.done, latest });
+// Kept to come back to (a new version stays there), or back on the list
+$("#vkept").addEventListener("click", () => cur && moveTo(cur, "kept", { kept: !cur.kept }));
+async function moveTo(a, to, body) {
+  const r = await fetch(`/api/artifacts/${encodeURIComponent(a.id)}/${to}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body) }).catch(() => null);
   const m = r?.ok && (await r.json().catch(() => null))?.artifact;
   if (m) put(m);
   else alert(!r ? t("送れませんでした") : r.ok ? halfHeard() : await whyNot(r));
   load();
 }
-// The done ones, or the rest
-$("#done").addEventListener("click", () => setDone(!done));

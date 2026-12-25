@@ -72,6 +72,7 @@ async function openDiff() {
   }), ...(same ? [el("li", { className: "files", textContent: t("同じファイル {0}", same) })] : []));
 }
 $("#df-no").addEventListener("click", () => $("#df").close());
+$("#srcm").addEventListener("click", () => { $("#morem").hidePopover(); $("#src").click(); });
 $("#src").addEventListener("click", () => { srcFor = srcFor === cur?.id ? "" : cur?.id || ""; show(); });
 // Several photos, one under another. Tap one: the viewer opens on it.
 function gallery(srcs, names) {

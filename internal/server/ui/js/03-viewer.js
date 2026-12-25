@@ -33,14 +33,6 @@ function viewGo(a, p) {
   show();
 }
 
-// e's children made anew only when what they say (k) changed: show() runs at every refresh, and a button made again loses
-// the keyboard's focus
-function refill(e, k, kids) {
-  if (e.said === (k = JSON.stringify(k))) return;
-  e.said = k;
-  e.replaceChildren(...kids());
-}
-
 function show() {
   const { id, v: want } = parseHash();
   const was = document.body.classList.contains("open");
@@ -87,7 +79,7 @@ function show() {
   }
   $("#ask").hidden = !ver || !(aiSt?.on && aiSt.available && aiSt.owner);
   $("#cmt").hidden = !ver || !aiSt?.owner; // only the owner's comments reach their agent
-  $("#vdone").hidden = $("#unr").hidden = !ver || !aiSt?.owner; // the owner's list
+  $("#vdone").hidden = $("#vkept").hidden = $("#unr").hidden = !ver || !aiSt?.owner; // the owner's list
   if ($(cm ? "#cmt" : "#ask").hidden && $("#ai").open) $("#ai").close();
   const open = (a?.comments || []).filter(c => !c.done_in).length;
   $("#cmt .n").hidden = !open; $("#cmt .n").textContent = open;
@@ -96,8 +88,7 @@ function show() {
   // HTML, Markdown, boards, whiteboards and SVG can also be read as text. On until another artifact is opened.
   const canSrc = ver && (["HTML", "Markdown", "ボード", "ホワイトボード"].includes(kind(ver.entry)) || /\.svg$/i.test(ver.entry));
   const src = canSrc && srcFor === a.id;
-  $("#src").hidden = !canSrc;
-  $("#src").setAttribute("aria-pressed", String(!!src));
+  for (const b of ["#src", "#srcm"]) { $(b).hidden = !canSrc; $(b).setAttribute("aria-pressed", String(!!src)); }
   // Rebuilt on every show so a version published while viewing an old one appears.
   $("#ver").hidden = !a || a.versions.length < 2;
   // A narrow viewer (one pane, or beside the list on an unfolded phone): the menu shares its row with every button,
@@ -135,6 +126,10 @@ function show() {
   $("#vdone").replaceChildren(icon("check"), el("span", { className: "long", textContent: t(a.done ? "完了を外す" : "完了にする") }),
     el("span", { className: "short", textContent: t("完了") }));
   $("#vdone").title = t(a.done ? "完了を外す（一覧に戻す）" : "完了にする（一覧から外す）") + " (E, ⌥E)";
+  $("#vkept").setAttribute("aria-pressed", String(!!a.kept));
+  $("#vkept").replaceChildren(icon("keep"), el("span", { className: "long", textContent: t(a.kept ? "ストックを外す" : "ストックする") }),
+    el("span", { className: "short", textContent: t("ストック") }));
+  $("#vkept").title = t(a.kept ? "ストックを外す（一覧に戻す）" : "ストックする（あとでまた見るもの。新しい版が出てもストックに残ります）");
   const pics = ver.files.filter(f => kind(f) === "画像").length;
   $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? t("画像 {0} 枚", pics) : t(kind(ver.entry)), `v${ver.version}`, ago(ver.created), ver.created_by && (ver.bot ? t("{0}（{1}）", ver.created_by, t("ボット")) : ver.created_by), a.project, ...(a.tags || [])].filter(Boolean).join(" · "));
   // The files origin comes with the list: nothing is built before it (a frame of "" is refused, and shown would keep it)

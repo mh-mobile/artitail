@@ -18,11 +18,11 @@
 <section id="list" aria-label="成果物一覧">
   <div class="lh"><h1>ArtiTail <small id="ver-app"></small></h1><button id="add" class="iconbtn" aria-label="追加" title="追加（ファイルやフォルダのドロップでも）"></button><button id="reload" class="iconbtn" aria-label="更新" title="更新"></button><button id="gear" class="iconbtn" aria-label="設定" title="設定"></button></div>
   <div class="search"><span class="ic" data-icon="search"></span><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="検索（#でタグ、@で端末）" aria-label="検索（タイトル・説明・タグ。#でタグ、@で端末）"></div>
+  <div id="places" role="group" aria-label="置き場所" hidden><button id="p-inbox" type="button"></button><button id="p-kept" type="button"></button><button id="p-done" type="button"></button></div>
   <button id="proj" type="button" popovertarget="projm" title="プロジェクトで絞り込み" hidden></button>
   <div id="projm" popover role="group" aria-label="プロジェクト"></div>
   <button id="dev" type="button" popovertarget="devm" title="最初の版を追加した端末で絞り込み" hidden></button>
   <div id="devm" popover role="group" aria-label="端末"></div>
-  <button id="done" type="button" title="完了にした成果物を表示" aria-pressed="false" hidden></button>
   <div id="tags" role="group" aria-label="絞り込み中のタグ" hidden></div>
   <ul id="items"></ul>
 </section>
@@ -35,6 +35,7 @@
     <div class="acts">
       <select id="ver" hidden aria-label="版"></select>
       <button id="src" class="pill" type="button" hidden aria-pressed="false" title="中身のテキストを表示">ソース</button>
+      <button id="vkept" class="pill" type="button" hidden aria-pressed="false"></button>
       <button id="vdone" class="pill" type="button" hidden aria-pressed="false" title="完了にする（一覧から外す）"></button>
       <button id="ask" class="iconbtn" hidden aria-label="AI に聞く" title="AI に聞く（サーバーの Claude Code が答えます）" aria-controls="ai"></button>
       <button id="cmt" class="iconbtn" type="button" hidden aria-label="コメント" title="コメント（次の版への要望。エージェントに頼むと読みます）" aria-controls="ai"><span class="n" hidden></span></button>
@@ -42,6 +43,7 @@
       <button id="more" class="iconbtn" type="button" hidden popovertarget="morem" aria-label="その他" title="その他"></button>
       <div id="morem" popover role="group" aria-label="その他">
         <a id="full" target="_blank" rel="noopener"><span>全画面で開く</span></a>
+        <button id="srcm" type="button" title="中身のテキストを表示"><span>ソース</span></button>
         <button id="edit" type="button" title="タイトル・タグ・説明を編集"><span>編集</span></button>
         <button id="addv" type="button" title="ファイルを選ぶか貼り付け"><span>新しい版を追加</span></button>
         <button id="unr" type="button" title="未読に戻して次へ（U、⌥U）" hidden><span>未読に戻す</span></button>

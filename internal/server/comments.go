@@ -155,6 +155,25 @@ func (a *App) commentRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, a.describe(r, m))
 	})))
+	// {kept}: among those the owner comes back to, or back on their list. Theirs alone, as done.
+	mux.HandleFunc("PATCH /api/artifacts/{id}/kept", uiOnly(a.ownerOnly(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Kept *bool `json:"kept"`
+		}
+		if !decodeBody(w, r, &in) {
+			return
+		}
+		if in.Kept == nil {
+			http.Error(w, words{"kept（true か false）がありません", "kept (true or false) is missing"}.in(r), http.StatusBadRequest)
+			return
+		}
+		m, err := a.Store.SetKept(r.PathValue("id"), *in.Kept)
+		if err != nil {
+			a.httpErr(w, r, err)
+			return
+		}
+		writeJSON(w, a.describe(r, m))
+	})))
 	// {version}: the owner saw that version (the viewer showed it). The latest, if unread, is read then; another
 	// device's dot goes on its next list. The owner's alone: another member looking doesn't make it read.
 	// {unread: true}: the latest unread again, as the owner asked (the app's list).

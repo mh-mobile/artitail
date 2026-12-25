@@ -150,6 +150,17 @@ func (s *Store) SetDone(id string, latest int, done bool) (*Meta, error) {
 			return ErrStaleDone
 		}
 		m.Done = done
+		m.Kept = m.Kept && !done // in one place; "not done", of one kept, leaves it there
+		return nil
+	})
+}
+
+// SetKept puts an artifact among those the owner comes back to (Meta.Kept), or takes it out, back on their list. No
+// latest to name, as SetDone has: a version not seen yet is unread there too.
+func (s *Store) SetKept(id string, kept bool) (*Meta, error) {
+	return s.change(id, func(m *Meta) error {
+		m.Kept = kept
+		m.Done = m.Done && !kept
 		return nil
 	})
 }

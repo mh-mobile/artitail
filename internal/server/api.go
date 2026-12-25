@@ -241,13 +241,14 @@ type listRow struct {
 	OpenComments int       `json:"open_comments,omitempty"`
 	Related      []string  `json:"related,omitempty"`
 	Done         bool      `json:"done,omitempty"`   // the owner finished with it (off their list until a new version)
+	Kept         bool      `json:"kept,omitempty"`   // the owner keeps it to come back to (store.Meta.Kept)
 	Unread       bool      `json:"unread,omitempty"` // the owner hasn't seen the latest version; to the owner only (ownersRows)
 }
 
 // listRowOf: s reads a board for the picture its row leads with (nil only where no row is a board: tests).
 func listRowOf(s *store.Store, m *store.Meta) listRow {
 	row := listRow{ID: m.ID, Title: m.Title, Description: m.Description, Tags: m.Tags, Project: m.Project, Device: m.Versions[0].CreatedBy, Bot: m.Versions[0].Bot, Entry: m.Entry,
-		Version: m.Version, Updated: m.Updated, OpenComments: len(store.OpenComments(m)), Related: m.Related, Done: m.Done, Unread: m.Unread()}
+		Version: m.Version, Updated: m.Updated, OpenComments: len(store.OpenComments(m)), Related: m.Related, Done: m.Done, Kept: m.Kept, Unread: m.Unread()}
 	if i := s.LeadImage(m.ID, store.VersionInfo{Version: m.Version, Entry: m.Entry, Files: m.Files}); i >= 0 {
 		row.Image = m.Files[i]
 	}
@@ -284,6 +285,9 @@ func (a *App) artifactRoutes(mux *http.ServeMux) {
 			p, err := a.listPageFor(r.Context(), a.visibleTo(r, list), parseListQuery(r))
 			if err != nil {
 				return // the page asked again, or left
+			}
+			if !a.isOwner(r) {
+				p.Facets.KeptUnread = 0 // as ownersRows
 			}
 			writeBigJSON(w, r, map[string]any{"files_url": a.FilesURL, "version": Version, "colors": a.Settings.Load().Colors,
 				"artifacts": a.ownersRows(r, p.Rows), "next": p.Next, "total": p.Total, "facets": p.Facets, "hits": p.Hits, "partial": p.Partial})

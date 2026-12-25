@@ -44,9 +44,9 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 .iconbtn { width:44px; height:44px; border-radius:10px; display:grid; place-items:center; color:var(--muted); transition:background .15s var(--ease), color .15s var(--ease); }
 #src { height:30px; padding:0 12px; margin:0 4px; border-radius:999px; font-size:12.5px; font-weight:600; color:var(--muted); background:var(--fill); cursor:pointer; flex:none; }
 #src[aria-pressed="true"] { color:#fff; background:var(--go); }
-#vdone { height:30px; padding:0 12px 0 9px; margin:0 4px; border-radius:999px; font-size:12.5px; font-weight:600; color:var(--muted); background:var(--fill); cursor:pointer; flex:none; display:inline-flex; align-items:center; gap:4px; }
-#vdone svg { width:15px; height:15px; }
-#vdone .short { display:none; }
+#vdone, #vkept { height:30px; padding:0 12px 0 9px; margin:0 4px; border-radius:999px; font-size:12.5px; font-weight:600; color:var(--muted); background:var(--fill); cursor:pointer; flex:none; display:inline-flex; align-items:center; gap:4px; }
+#vdone svg, #vkept svg { width:15px; height:15px; }
+#vdone .short, #vkept .short { display:none; }
 .iconbtn:hover { background:var(--hover); color:var(--fg); }
 #reload.spin svg, #vreload.spin svg { animation:spin .7s linear infinite; }
 #vreload { display:none; } /* one pane only: with two, the list's does it */
@@ -65,6 +65,8 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 #morem { position:fixed; inset:auto; margin:0; padding:6px; min-width:190px; border:0; border-radius:12px; background:var(--card); color:var(--fg); box-shadow:var(--card-shadow); }
 #morem a, #morem button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:6px 10px; border-radius:8px; font-size:14px; text-align:left; color:inherit; text-decoration:none; cursor:pointer; }
 #morem a:hover, #morem button:hover { background:var(--fill); }
+#morem #srcm { display:none; } /* where the row has no room for ソース */
+#morem #srcm[aria-pressed="true"] { color:var(--accent-fg); }
 #morem .ic { display:grid; color:var(--muted); }
 #morem .ic svg { width:18px; height:18px; }
 #morem .danger, #morem .danger .ic { color:var(--danger); }
@@ -72,12 +74,14 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 #projm button, #devm button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:6px 10px; border-radius:8px; font-size:14px; text-align:left; cursor:pointer; }
 #projm button:hover, #projm button[aria-current], #devm button:hover, #devm button[aria-current] { background:var(--fill); }
 #projm .n, #devm .n { margin-left:auto; padding-left:12px; color:var(--muted); font-size:12px; }
-/* The done ones: a switch under the pickers, filled while on */
-#done { display:flex; align-items:center; gap:6px; align-self:flex-start; margin:0 12px 8px; height:28px; padding:0 10px; border-radius:999px; background:var(--fill); color:var(--muted); font-size:12.5px; flex-shrink:0; cursor:pointer; }
-#done[hidden] { display:none; }
-#done .ic svg { width:15px; height:15px; }
-#done[aria-pressed="true"] { background:var(--go); color:#fff; }
-#vdone[aria-pressed="true"] { color:#fff; background:var(--go); } /* done: the words say how to undo it */
+/* The three places (一覧, ストック, 完了), the one shown raised; ストック with a dot while it holds an unread one */
+#places { display:flex; margin:0 12px 8px; padding:2px; border-radius:10px; background:var(--fill); flex-shrink:0; }
+#places[hidden] { display:none; }
+#places button { flex:1 1 auto; min-width:0; height:30px; padding:0 6px; border-radius:8px; color:var(--muted); font-size:12.5px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px; white-space:nowrap; }
+#places button[aria-pressed="true"] { background:var(--card); color:var(--fg); font-weight:600; box-shadow:0 1px 3px rgb(0 0 0 / .15); }
+#places .n { font-size:11.5px; font-weight:400; color:var(--muted); }
+#places .unread { flex:none; width:8px; height:8px; border-radius:50%; background:var(--accent-fg); }
+#vdone[aria-pressed="true"], #vkept[aria-pressed="true"] { color:#fff; background:var(--go); } /* done: the words say how to undo it */
 .pill.donem { color:var(--accent-fg); }
 li.end { padding:14px 18px; color:var(--muted); font-size:12px; text-align:center; }
 #proj .proj, #projm .proj, #dev .proj, #devm .proj { width:22px; padding:0; flex:none; }
@@ -187,15 +191,21 @@ li.row .t { white-space:normal; text-overflow:clip; overflow-wrap:anywhere; disp
 #vh .acts { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:inherit; margin-left:auto; min-width:0; }
 #vh .acts > * { flex:none; }
 #vh { container:vh / inline-size; }
-/* A narrow viewer (a phone, or beside the list): the row tighter, 完了 in one word, then the check alone */
+/* Beside the list on a laptop: ストック and 完了 in one word each, or the row goes under the title */
+@container vh (max-width:899px) {
+  #vdone .long, #vkept .long { display:none; }
+  #vdone .short, #vkept .short { display:inline; }
+}
+/* A narrow viewer (a phone, or beside the list): the row tighter, ストック and 完了 in one word, then their icons alone */
 @container vh (max-width:479px) {
   #vh .acts { gap:0; }
   #vh .iconbtn { width:36px; }
-  #src, #vdone { padding:0 9px; margin:0 2px; }
-  #vdone .long { display:none; }
-  #vdone .short { display:inline; }
+  #src, #vdone, #vkept { padding:0 9px; margin:0 2px; }
+  #vdone .ic, #vkept .ic { display:none; } /* the words alone: filled when on */
+  #src { display:none; } /* in ⋯ (#srcm): the room is ストック's */
+  #morem #srcm:not([hidden]) { display:flex; }
 }
-@container vh (max-width:379px) { #vdone .short { display:none; } #vdone { padding:0 7px; } }
+@container vh (max-width:379px) { #vdone .short, #vkept .short { display:none; } #vdone .ic, #vkept .ic { display:grid; } #vdone, #vkept { padding:0 7px; } }
 #vh .acts #ver { flex:none; } /* whole: "v2（最…" said nothing (the rarer buttons are in ⋯ to make room) */
 #vh .t { font-size:15px; }
 #vsub { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -271,7 +281,7 @@ body.embed { padding:0; gap:0; }
   /* Seven buttons and a title on a phone: narrower buttons (still 44px tall to tap) */
   #vh { gap:0; padding-left:4px; }
   #vh .iconbtn { width:36px; }
-  #src, #vdone { padding:0 9px; margin:0 2px; }
+  #src, #vdone, #vkept { padding:0 9px; margin:0 2px; }
   body.collapsed #list { width:100%; margin:0; opacity:1; pointer-events:auto; visibility:visible; } /* collapsing only applies to two panes */
 }
 /* Manual upload */

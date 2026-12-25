@@ -36,6 +36,7 @@ const ctx = vm.createContext({ console, $, el: (tag, props, ...kids) => node(pro
 const run = s => vm.runInContext(s, ctx), flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
 run('var items = [];');
 run(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^const errWords[^]*?^const reach.*$/m)[0]);
+run(fs.readFileSync('ui/js/01-shared.js', 'utf8').match(/^function refill[^]*?^}$/m)[0]);
 run(fs.readFileSync('ui/js/02-list.js', 'utf8'));
 run(fs.readFileSync('ui/js/14-board.js', 'utf8').match(/^const bdPath = [^]*?^};$/m)[0]);
 const keys = fs.readFileSync('ui/js/05-keys.js', 'utf8');
@@ -43,7 +44,7 @@ run(keys.match(/^.*\$\("#q"\)\.addEventListener.*typed.*$/m)[0]);
 run(keys.match(/^let events = null[^]*?^async function listChanged[^]*?^}$/m)[0]);
 const runTimers = ms => { for (const [id, x] of [...timers]) if (x.ms === ms) { timers.delete(id); x.f(); } };
 const row = (id, version = 1) => ({ id, title: id, version, updated: '2026-12-0' + version + 'T00:00:00Z', entry: 'index.html' });
-const facets = { all: 3, projects: [], no_project: 3, devices: [], tags: [], open: 3, done: 0 };
+const facets = { all: 3, projects: [], no_project: 3, devices: [], tags: [], open: 3, done: 0, kept: 0 };
 const page = (rows, next = '', more = {}) => ({ files_url: '/f', artifacts: rows, next, total: 3, facets, version: 'b1', ...more });
 const reply = (f, j) => f.res(j ? { ok: true, status: 200, json: async () => j } : { ok: false, status: 503, json: async () => ({}) });
 const q = f => new URL(f.url, 'http://x').searchParams;
@@ -162,7 +163,7 @@ const flat = e => [e.textContent || '', ...(e.kids || []).flatMap(flat)].join(' 
   assert.equal(leadOf({ id: 'p', version: 1, entry: 'index.html', files: ['index.html', 'b.png'] }), 'b.png', 'a page: its first image');
   // A row written here is the server's, key for key and in its order: another, and the whole list is drawn again at each read
   const go = f => fs.readFileSync(f, 'utf8'), order = [...go('api.go').match(/^type listRow struct[^]*?^}/m)[0].matchAll(/json:"(\w+)/g)].map(x => x[1]);
-  const whole = { id: 'w', title: 'w', description: 'd', tags: ['t'], project: 'p', entry: 'index.html', version: 1, updated: 'u', files: ['a.png'], comments: [{}], related: ['x'], done: true, unread: true, versions: [{ created_by: 'mac', bot: true }] };
+  const whole = { id: 'w', title: 'w', description: 'd', tags: ['t'], project: 'p', entry: 'index.html', version: 1, updated: 'u', files: ['a.png'], comments: [{}], related: ['x'], done: true, kept: true, unread: true, versions: [{ created_by: 'mac', bot: true }] };
   assert.deepEqual(Object.keys(run('brief')(whole)), order);
   // Found by its kind's word (動画, video), as the server finds it: the search stays as the artifact is edited
   run(go('ui/js/01-shared.js').match(/^const KINDS = .*\n^const kind = .*$/m)[0].replace('const kind =', 'kind =')); run(go('ui/en.js').replace('const EN', 'EN'));
