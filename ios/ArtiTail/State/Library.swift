@@ -18,6 +18,8 @@ import UserNotifications
     private(set) var next: String?
     /// What the pickers offer, of the status shown
     private(set) var facets = Facets()
+    /// The server has a place for what is kept (0.108 on)
+    var keeps: Bool { facets.kept != nil }
     /// The words a text search found in the files of rows read
     private(set) var hits: [String: Hit] = [:]
     private(set) var partial = false // the search didn't read all the files
@@ -365,6 +367,12 @@ import UserNotifications
     func markDone(_ id: String, latest: Seen, done: Bool, refresh: Bool = true) async throws {
         try await change(id) { try await api.markDone(id, latest: latest.version, done: done) }
         if done { await unnotify([id: latest.version]) }
+        if refresh { await self.refresh() }
+    }
+
+    /// Kept to come back to, or back in the inbox: off the list shown at once, as done
+    func keep(_ id: String, _ kept: Bool, refresh: Bool = true) async throws {
+        try await change(id) { try await api.keep(id, kept) }
         if refresh { await self.refresh() }
     }
 
@@ -860,7 +868,8 @@ import UserNotifications
     private func row(_ i: Int, _ a: Artifact) {
         rows[i].openComments = a.openComments
         rows[i].done = a.done
-        if (a.done ?? false) != filter.done, filter.query.trimmingCharacters(in: .whitespaces).isEmpty { rows.remove(at: i) }
+        rows[i].kept = a.kept
+        if a.shelf != filter.shelf, filter.query.trimmingCharacters(in: .whitespaces).isEmpty { rows.remove(at: i) }
     }
 
     /// What to tell the person: the server's words, or that the tailnet isn't reached

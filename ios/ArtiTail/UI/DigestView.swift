@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The unread, one card at a time: swiped right (or 完了) it's done, left (or あとで) it stays as it is; a tap reads it,
-/// with the same two under the page. Each goes on to the next card; ↩ takes the last one back.
+/// The inbox's unread, one card at a time: swiped right (or 完了) it's done, left (or あとで) it stays as it is, ストック
+/// keeps it to come back to; a tap reads it, with the same three under the page. Each goes on to the next card; ↩ takes the last one back.
 struct DigestView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -20,8 +20,8 @@ struct DigestView: View {
     /// The side the card going (or coming back) is on: 1 right (done), -1 left (later)
     @State private var side: CGFloat = 1
     @Namespace private var zoom // a card opens into its page
-    /// Passed, for the feel of it: how many, and the last done
-    @State private var passed = (count: 0, done: false)
+    /// Passed, for the feel of it: how many, and the last's way
+    @State private var passed = (count: 0, way: Deck.Way.later)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -87,18 +87,18 @@ struct DigestView: View {
     private func end(_ deck: Deck) -> some View {
         if deck.rows.isEmpty {
             ContentUnavailableView {
-                Label { Text("未読はありません") } icon: { DrawnCheck() }
+                Label { Text("一覧に未読はありません") } icon: { DrawnCheck() }
             } actions: {
                 Button("閉じる") { dismiss() }
             }
         } else { // all gone through: the later ones are unread still
-            let done = deck.past.filter { $0 }.count
+            let done = deck.past.filter { $0 == .done }.count, kept = deck.past.filter { $0 == .kept }.count, later = deck.past.count - done - kept
             ContentUnavailableView {
                 Label { Text("最後まで見ました") } icon: { DrawnCheck() }
             } description: {
-                Text("完了 \(done)・あとで \(deck.past.count - done)")
+                kept > 0 ? Text("完了 \(done)・ストック \(kept)・あとで \(later)") : Text("完了 \(done)・あとで \(later)")
             } actions: {
-                if done < deck.past.count {
+                if later > 0 {
                     Button("「あとで」にしたものをもう一度") { Task { await load() } }.buttonStyle(.borderedProminent).tint(.filled)
                 }
                 Button("閉じる") { dismiss() }
@@ -149,10 +149,11 @@ struct DigestView: View {
                             .updating($dragging) { _, on, _ in on = true }
                             .onChanged { drag = $0.translation }
                             .onEnded { v in
-                                if abs(v.translation.width) > 110 { pass(done: v.translation.width > 0) }
+                                if abs(v.translation.width) > 110 { pass(v.translation.width > 0 ? .done : .later) }
                             })
-                        .accessibilityAction(named: Text("完了")) { pass(done: true) }
-                        .accessibilityAction(named: Text("あとで")) { pass(done: false) }
+                        .accessibilityAction(named: Text("完了")) { pass(.done) }
+                        .accessibilityAction(named: Text("ストック")) { if library.keeps { pass(.kept) } }
+                        .accessibilityAction(named: Text("あとで")) { pass(.later) }
                 }
             }
             HStack(spacing: 16) { choices }
@@ -168,7 +169,7 @@ struct DigestView: View {
         .onChange(of: dragging) { _, on in if !on && drag != .zero { withAnimation(.snappy) { drag = .zero } } }
         // Past the point where letting go passes it: a tap; passed, done a success, later a tick
         .sensoryFeedback(.impact(weight: .light), trigger: abs(drag.width) > 110) { _, armed in armed }
-        .sensoryFeedback(trigger: passed.count) { _, _ in passed.done ? .success : .selection }
+        .sensoryFeedback(trigger: passed.count) { _, _ in passed.way == .later ? .selection : .success }
     }
 
     /// What letting go of the card now does
@@ -188,46 +189,49 @@ struct DigestView: View {
     @ViewBuilder
     private var choices: some View {
         // As the swipes: あとで on the left, 完了 on the right
-        Button { pass(done: false) } label: { Label("あとで", systemImage: "clock") }
-        Button { pass(done: true) } label: { Label("完了", systemImage: "checkmark") }
+        Button { pass(.later) } label: { Label("あとで", systemImage: "clock") }
+        if library.keeps { Button { pass(.kept) } label: { Label("ストック", systemImage: "bookmark") } }
+        Button { pass(.done) } label: { Label("完了", systemImage: "checkmark") }
     }
 
-    /// The card on top gone by, done or kept; done, the server's told (and it's back on top if it can't be)
-    private func pass(done: Bool) {
+    /// The card on top gone by; done or kept, the server's told (and it's back on top if it can't be)
+    private func pass(_ way: Deck.Way) {
         guard !busy, let row = deck?.top else { return }
         let seen = Seen.card(row, page: pages[row.id])
-        side = done ? 1 : -1 // before: the card leaves to it
+        side = way == .later ? -1 : 1 // before: the card leaves to it
         withAnimation(.snappy) {
-            deck?.pass(done: done)
+            deck?.pass(way)
             drag = .zero
         }
-        passed = (passed.count + 1, done)
+        passed = (passed.count + 1, way)
         reading = nil
-        if !done && opened.contains(row.id) { // its page made it read: later is unread still
+        if way == .later && opened.contains(row.id) { // its page made it read: later is unread still
             Task {
                 do { try await library.setRead(row, read: false) } catch { self.error = Library.say(error) }
             }
         }
-        guard done else { return }
-        mark(row, latest: seen, done: true) { _ = deck?.back() }
+        guard way != .later else { return }
+        tell({ way == .kept ? try await library.keep(row.id, true, refresh: false) : try await library.markDone(row.id, latest: seen, done: true, refresh: false) }) { _ = deck?.back() }
     }
 
-    /// The last card back on top; it was done: not any more. Left for later after its page was read: read again
+    /// The last card back on top; it was done or kept: not any more. Left for later after its page was read: read again
     private func undo() {
         guard !busy, let last = deck?.past.last else { return }
-        side = last ? 1 : -1 // it comes back from the side it went to
-        guard let (row, done) = withAnimation(.snappy, { deck?.back() }) else { return }
-        if done { mark(row, done: false) { deck?.pass(done: true) } } else if opened.contains(row.id) {
+        side = last == .later ? -1 : 1 // it comes back from the side it went to
+        guard let (row, way) = withAnimation(.snappy, { deck?.back() }) else { return }
+        if way != .later {
+            tell({ way == .kept ? try await library.keep(row.id, false, refresh: false) : try await library.markDone(row.id, latest: .row(row), done: false, refresh: false) }) { deck?.pass(way) }
+        } else if opened.contains(row.id) {
             Task {
                 do { try await library.setRead(row, read: true) } catch { self.error = Library.say(error) }
             }
         }
     }
 
-    private func mark(_ row: Row, latest: Seen? = nil, done: Bool, else undo: @escaping () -> Void) {
+    private func tell(_ f: @escaping () async throws -> Void, else undo: @escaping () -> Void) {
         busy = true
         Task {
-            do { try await library.markDone(row.id, latest: latest ?? .row(row), done: done, refresh: false) } catch {
+            do { try await f() } catch {
                 withAnimation(.snappy) { undo() }
                 self.error = Library.say(error)
             }

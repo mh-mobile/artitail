@@ -251,7 +251,13 @@ struct ArtifactView: View {
                 if ![.video, .audio, .file].contains(Kind(of: ver.entry)) { // a video has the player's own
                     Button { withAnimation { full = true } } label: { Label("全画面", systemImage: "arrow.up.left.and.arrow.down.right") }
                 }
-                if library.isOwner { // off the list until a new version (the list's 完了 shows it), or back
+                if library.isOwner { // to another place, or back in the inbox: a new version takes a done one back by itself
+                    if library.keeps {
+                        let kept = a.kept == true
+                        Button { run { try await library.keep(a.id, !kept) } } label: {
+                            Label(kept ? "ストックを外す" : "ストックする", systemImage: kept ? "bookmark.slash" : "bookmark")
+                        }
+                    }
                     let on = a.done == true
                     Button { run { try await library.markDone(a.id, latest: view.upTo(s, latest: a.version), done: !on) } } label: {
                         Label(on ? "完了を外す" : "完了にする", systemImage: on ? "arrow.uturn.backward.circle" : "checkmark.circle")
@@ -317,7 +323,7 @@ private func subtitle(_ a: Artifact, _ ver: VersionInfo) -> String {
                  ver.created.formatted(.relative(presentation: .named))]
     if let by = ver.createdBy { parts.append(ver.bot == true ? String(localized: "\(by)（ボット）") : by) }
     if let p = a.project { parts.append(p) }
-    if a.done == true { parts.append(String(localized: "完了")) }
+    if a.shelf != .inbox { parts.append(a.shelf.label) }
     parts += (a.tags ?? []).map { "#\($0)" }
     return parts.joined(separator: " · ")
 }

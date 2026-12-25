@@ -1,9 +1,10 @@
-/// The unread, one card at a time: each passed done or kept, and taken back in turn.
+/// The unread, one card at a time: each passed done, kept or left for later, and taken back in turn.
 struct Deck: Sendable {
+    enum Way: Sendable { case later, kept, done }
     private(set) var rows: [Row]
     private(set) var at = 0
-    /// What became of the cards passed, in turn: done or kept
-    private(set) var past: [Bool] = []
+    /// What became of the cards passed, in turn
+    private(set) var past: [Way] = []
 
     init(_ rows: [Row]) { self.rows = rows }
 
@@ -12,9 +13,9 @@ struct Deck: Sendable {
     var upcoming: ArraySlice<Row> { rows[at..<min(at + 3, rows.count)] }
     var left: Int { rows.count - at }
 
-    mutating func pass(done: Bool) {
+    mutating func pass(_ way: Way) {
         guard top != nil else { return }
-        past.append(done)
+        past.append(way)
         at += 1
     }
 
@@ -24,10 +25,10 @@ struct Deck: Sendable {
         rows.remove(at: at)
     }
 
-    /// The last card passed, back on top, and whether it was done (to be undone)
-    mutating func back() -> (row: Row, done: Bool)? {
-        guard let done = past.popLast() else { return nil }
+    /// The last card passed, back on top, and what became of it (to be undone)
+    mutating func back() -> (row: Row, way: Way)? {
+        guard let way = past.popLast() else { return nil }
         at -= 1
-        return (rows[at], done)
+        return (rows[at], way)
     }
 }

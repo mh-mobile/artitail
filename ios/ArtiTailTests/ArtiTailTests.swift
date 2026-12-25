@@ -466,8 +466,9 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
 @Test func listQuery() {
     let api = API(base: URL(string: "https://a.example")!)
     func q(_ f: Filter, after: String? = nil) -> String { api.url("api/artifacts", items: f.items(after: after, limit: 50)).query(percentEncoded: true) ?? "" }
-    #expect(q(Filter()) == "limit=50")
-    #expect(q(Filter(done: true, project: Filter.noProject, device: "mac", tags: ["c++", "図解"], query: " a&b "), after: "2026-12-07T00:00:00Z a1")
+    #expect(q(Filter()) == "limit=50&status=inbox")
+    #expect(q(Filter(shelf: .kept)) == "limit=50&status=kept")
+    #expect(q(Filter(shelf: .done, project: Filter.noProject, device: "mac", tags: ["c++", "図解"], query: " a&b "), after: "2026-12-07T00:00:00Z a1")
         == "limit=50&status=done&project=%0A&device=mac&tag=c%2B%2B&tag=%E5%9B%B3%E8%A7%A3&q=a%26b&after=2026-12-07T00%3A00%3A00Z%20a1")
 }
 
@@ -493,8 +494,8 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     #expect(lib.rows.map(\.id) == ["a", "b", "c"] && lib.next == nil)
     await lib.loadMore() // all read: nothing asked
     #expect(t.asked.count == 2)
-    await lib.load(Filter(done: true))
-    #expect(lib.rows.map(\.id) == ["d"] && lib.shown == Filter(done: true))
+    await lib.load(Filter(shelf: .done))
+    #expect(lib.rows.map(\.id) == ["d"] && lib.shown == Filter(shelf: .done))
 }
 
 /// Marking one done sends the version seen, and takes it off the list shown at once (the list read again after
@@ -524,6 +525,51 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
         #expect(lib.rows.map(\.id) == (kept ? ["a"] : []) && lib.details["a"]?.done == true)
         if kept { #expect(lib.rows[0].done == true) }
     }
+}
+
+/// An artifact is in one place: kept, it is off the list shown at once (the list read again after it fails here), and
+/// off the kept ones' as it goes back or is done; a search in the inbox keeps it, marked
+@MainActor @Test func keeping() async throws {
+    final class Server: Transport, @unchecked Sendable {
+        var patched: URLRequest?, was = "", now = ""
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            var body = #"{"files_url":"https://f.example","artifacts":[{"id":"a","title":"a","entry":"i.html","version":2,"updated":"2026-12-07T00:00:00Z"\#(was)}]}"#
+            if r.httpMethod == "PATCH" {
+                patched = r
+                body = #"{"artifact":{"id":"a","title":"a","entry":"i.html","version":2,"versions":[]\#(now)}}"#
+            } else if patched != nil {
+                throw URLError(.notConnectedToInternet)
+            }
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let kept = #","kept":true"#, done = #","done":true"#
+    for (f, was, now, stays) in [(Filter(), "", kept, false), (Filter(query: "a"), "", kept, true), (Filter(shelf: .kept), kept, "", false), (Filter(shelf: .kept), kept, done, false),
+                                 (Filter(shelf: .done), done, kept, false)] {
+        let server = Server()
+        server.was = was
+        server.now = now
+        let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: server))
+        await lib.load(f)
+        #expect(lib.rows.first?.shelf == Shelf(done: was == done, kept: was == kept))
+        if now == done { try await lib.markDone("a", latest: seen(2), done: true) } else { try await lib.keep("a", now == kept) }
+        let p = try #require(server.patched)
+        if now != done {
+            #expect(p.url?.path() == "/api/artifacts/a/kept" && p.httpMethod == "PATCH" && p.value(forHTTPHeaderField: "Artitail-App") == API.build)
+            #expect(try JSONSerialization.jsonObject(with: p.httpBody ?? Data()) as? [String: AnyHashable] == ["kept": now == kept])
+        }
+        #expect(lib.rows.map(\.id) == (stays ? ["a"] : []) && lib.details["a"]?.shelf == Shelf(done: now == done, kept: now == kept), "\(f.shelf) \(now)")
+        if stays { #expect(lib.rows[0].shelf == .kept) }
+    }
+}
+
+/// How many are in each place, as the server counts them; one from before 0.108 has no place for the kept, and what
+/// it calls open is the inbox
+@Test func placesCounted() throws {
+    let now = try API.decoder.decode(Facets.self, from: Data(#"{"all":3,"projects":[],"no_project":3,"devices":[],"tags":[],"open":5,"done":7,"kept":2,"kept_unread":1}"#.utf8))
+    #expect(Shelf.allCases.map(now.count) == [3, 2, 7] && now.keptUnread == 1)
+    let before = try API.decoder.decode(Facets.self, from: Data(#"{"all":3,"projects":[],"no_project":3,"devices":[],"tags":[],"open":5,"done":7}"#.utf8))
+    #expect(Shelf.allCases.map(before.count) == [5, 0, 7] && before.kept == nil && before.keptUnread == nil)
 }
 
 /// The version a page shows and why, as links, the menu, new versions and players come and go; what is read, and what
@@ -1246,20 +1292,20 @@ private final class LateAnswer: Transport, @unchecked Sendable {
     var d = Deck(rows)
     #expect(d.top?.id == "a" && d.upcoming.map(\.id) == ["a", "b", "c"] && d.left == 3)
     #expect(Deck(rows + [Row(id: "d", title: "d", entry: "index.html", version: 1, updated: .now)]).upcoming.map(\.id) == ["a", "b", "c"]) // three shown at most
-    d.pass(done: true)
-    d.pass(done: false)
+    d.pass(.kept)
+    d.pass(.later)
     #expect(d.top?.id == "c" && d.upcoming.map(\.id) == ["c"] && d.left == 1)
     let b = d.back()
-    #expect(b?.row.id == "b" && b?.done == false && d.top?.id == "b")
+    #expect(b?.row.id == "b" && b?.way == .later && d.top?.id == "b")
     let a = d.back()
-    #expect(a?.row.id == "a" && a?.done == true && d.top?.id == "a")
+    #expect(a?.row.id == "a" && a?.way == .kept && d.top?.id == "a")
     #expect(d.back() == nil)
-    for _ in 0..<5 { d.pass(done: true) }
+    for _ in 0..<5 { d.pass(.done) }
     #expect(d.top == nil && d.left == 0 && d.past.count == 3)
 
     // One deleted on top: the next on top, and taking back skips it
     var e = Deck(rows)
-    e.pass(done: false)
+    e.pass(.later)
     e.drop()
     #expect(e.top?.id == "c" && e.left == 1 && e.past.count == 1)
     #expect(e.back()?.row.id == "a" && e.top?.id == "a")
@@ -3488,7 +3534,7 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     struct Host: View {
         @Namespace var zoom
         let row: Row, size: DynamicTypeSize, library: Library
-        var body: some View { RowView(row: row, hit: nil, showProject: true, showBot: true, showDone: true, zoom: zoom) { _ in }.environment(\.dynamicTypeSize, size).environment(library) }
+        var body: some View { RowView(row: row, hit: nil, showProject: true, showBot: true, showShelf: true, zoom: zoom) { _ in }.environment(\.dynamicTypeSize, size).environment(library) }
     }
     let library = Library(api: API(base: URL(string: "https://a.example")!))
     let full = Row(id: "a", title: "週次レポート", tags: ["a", "b", "c"], project: "ArtiTail", bot: true, entry: "w.ink", version: 12, updated: .now.addingTimeInterval(-3000), openComments: 12, done: true)

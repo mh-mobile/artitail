@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The artifacts, newest first, by day, 50 at a time (the next as the end comes in sight): narrowed by the server to
-/// the done ones or the rest, a project, the device that first published them, tags (tokens in the search field: type
+/// one of the three places (the inbox, the kept, the done), a project, the device that first published them, tags (tokens in the search field: type
 /// "#"), and the search text (their fields, and their files' text).
 struct ListView: View {
     @Environment(Library.self) private var library
@@ -11,7 +11,7 @@ struct ListView: View {
     // Remembered on this phone, as the page remembers them
     @AppStorage("filter.project") private var project = ""
     @AppStorage("filter.device") private var device = ""
-    @State private var done = false
+    @State private var shelf = Shelf.inbox
     @State private var tags: [TagToken] = []
     @State private var query = ""
     @State private var error: String?
@@ -23,7 +23,7 @@ struct ListView: View {
     @Environment(\.displayScale) private var displayScale
 
     private static let partly: LocalizedStringKey = "ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、もっと探せることがあります。"
-    private var filter: Filter { Filter(done: done, project: project, device: device, tags: tags.map(\.id), query: query) }
+    private var filter: Filter { Filter(shelf: shelf, project: project, device: device, tags: tags.map(\.id), query: query) }
 
     var body: some View {
         let f = filter
@@ -35,7 +35,7 @@ struct ListView: View {
                 if let rs = days[day] {
                     Section(day.label) {
                         ForEach(rs) { row in
-                            RowView(row: row, hit: library.hits[row.id], showProject: project.isEmpty, showBot: device.isEmpty, showDone: library.shown?.done == false, zoom: zoom) { pick($0) }
+                            RowView(row: row, hit: library.hits[row.id], showProject: project.isEmpty, showBot: device.isEmpty, showShelf: library.shown?.shelf == .inbox, zoom: zoom) { pick($0) }
                                 .tag(row.id)
                                 .swipeActions(edge: .leading) {
                                     if library.isOwner {
@@ -48,19 +48,13 @@ struct ListView: View {
                                 }
                                 .swipeActions(edge: .trailing) {
                                     if library.isOwner {
-                                        let on = row.done == true
-                                        Button { mark(row, done: !on) } label: {
-                                            Label(on ? "戻す" : "完了", systemImage: on ? "arrow.uturn.backward" : "checkmark")
-                                        }
-                                        .tint(on ? .filled : .filledGreen)
+                                        moves(row, swiped: true)
                                     }
                                 }
                                 // Held: the card it'd be among the unread, and what the swipes do
                                 .contextMenu {
                                     if library.isOwner {
-                                        Button { mark(row, done: row.done != true) } label: {
-                                            Label(row.done == true ? "戻す" : "完了", systemImage: row.done == true ? "arrow.uturn.backward" : "checkmark")
-                                        }
+                                        moves(row, swiped: false)
                                         Button { read(row, row.unread == true) } label: {
                                             Label(row.unread == true ? "既読にする" : "未読に戻す", systemImage: row.unread == true ? "envelope.open" : "envelope.badge")
                                         }
@@ -145,32 +139,64 @@ struct ListView: View {
         }
     }
 
-    /// Done (off the list), or back
-    private func mark(_ row: Row, done: Bool) {
+    /// Where a row can go from where it is, the first by a full swipe: from the inbox done, from the others back
+    @ViewBuilder
+    private func moves(_ row: Row, swiped: Bool) -> some View {
+        let at = row.shelf
+        if at != .inbox {
+            Button { move(row, to: .inbox) } label: { Label("戻す", systemImage: "arrow.uturn.backward") }.tint(swiped ? .filled : nil)
+        }
+        if at != .done {
+            Button { move(row, to: .done) } label: { Label("完了", systemImage: "checkmark") }.tint(swiped ? .filledGreen : nil)
+        }
+        if at != .kept, library.keeps {
+            Button { move(row, to: .kept) } label: { Label("ストック", systemImage: "bookmark") }.tint(swiped ? .indigo : nil)
+        }
+    }
+
+    private func move(_ row: Row, to shelf: Shelf) {
         Task {
             do {
-                try await library.markDone(row.id, latest: .row(row), done: done)
-                feel = Feel(done ? .success : .impact(weight: .light))
+                switch shelf {
+                case .done: try await library.markDone(row.id, latest: .row(row), done: true)
+                case .kept: try await library.keep(row.id, true)
+                case .inbox where row.shelf == .kept: try await library.keep(row.id, false)
+                case .inbox: try await library.markDone(row.id, latest: .row(row), done: false)
+                }
+                feel = Feel(shelf == .inbox ? .impact(weight: .light) : .success)
             } catch { self.error = Library.say(error) }
         }
     }
 
     /// The filters as T3 Code's: a menu button each under the title, filled when it narrows the list, and ⓧ to let
-    /// them go; before them the done ones' switch. A project or device picked stays picked with none of the status shown.
+    /// them go; over them the three places, once anything is out of the inbox. A project or device picked stays picked
+    /// with none of the place shown.
     @ViewBuilder
     private var filters: some View {
         let facets = library.facets
+        VStack(spacing: 4) {
+            if facets.done > 0 || facets.count(.kept) > 0 || shelf != .inbox {
+                Picker("置き場所", selection: Binding(get: { shelf }, set: { s in still { shelf = s } })) {
+                    ForEach(Shelf.allCases.filter { $0 != .kept || library.keeps }, id: \.self) { s in
+                        let new = s == .kept ? facets.keptUnread ?? 0 : 0
+                        Text(verbatim: "\(s.label) \(facets.count(s))" + (new > 0 ? " ●" : ""))
+                            .accessibilityLabel(new > 0 ? Text("\(s.label) \(facets.count(s))、未読 \(new)") : Text(verbatim: "\(s.label) \(facets.count(s))"))
+                            .tag(s)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+            }
+            narrowing(facets)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func narrowing(_ facets: Facets) -> some View {
         let devices = facets.devices
+        return
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                // First: in the narrow side column the last one is cut off
-                if facets.done > 0 || done {
-                    let b = Button { still { done.toggle() } } label: {
-                        Label("完了（\(facets.done)）", systemImage: "checkmark.circle").font(.subheadline.weight(done ? .semibold : .regular))
-                    }
-                    .accessibilityHint(Text("完了にした成果物を表示"))
-                    if done { b.buttonStyle(.glassProminent).tint(.filled) } else { b.buttonStyle(.glass) }
-                }
                 pill(on: !project.isEmpty,
                      project.isEmpty ? String(localized: "プロジェクト") : project == Filter.noProject ? String(localized: "プロジェクトなし") : facets.spelled(project),
                      badge: project.isEmpty || project == Filter.noProject ? nil : facets.spelled(project)) {
@@ -205,7 +231,6 @@ struct ListView: View {
             }
         }
         .contentMargins(.horizontal, 16, for: .scrollContent)
-        .padding(.vertical, 4)
     }
 
     /// The system's glass button: the menu grows out of it and shrinks back into it (a button drawn here came back
@@ -300,10 +325,12 @@ struct ListView: View {
                     } actions: {
                         Button("絞り込みを解除") { project = ""; device = ""; tags = [] }
                     }
-                } else if done {
+                } else if shelf == .done {
                     ContentUnavailableView("完了にした成果物はありません", systemImage: "checkmark.circle")
-                } else if library.facets.done > 0 {
-                    ContentUnavailableView("ほかはすべて完了です", systemImage: "checkmark.circle", description: Text("完了にしたものは「完了」で表示します。"))
+                } else if shelf == .kept {
+                    ContentUnavailableView("ストックした成果物はありません", systemImage: "bookmark")
+                } else if library.facets.done + library.facets.count(.kept) > 0 {
+                    ContentUnavailableView("一覧に成果物はありません", systemImage: "checkmark.circle", description: Text("ほかはストックか完了にあります。"))
                 } else {
                     ContentUnavailableView("まだありません", systemImage: "tray", description: Text("エージェントに publish_artifact を頼むと、ここに並びます。"))
                 }
@@ -321,8 +348,18 @@ struct ListView: View {
         if !device.isEmpty, a.versions.first?.createdBy != device { device = "" }
         if !project.isEmpty, a.project?.lowercased() != project.lowercased(), !(project == Filter.noProject && a.project == nil) { project = "" }
         if !tags.allSatisfy({ (a.tags ?? []).contains($0.id) }) { tags = [] }
-        if (a.done ?? false) != done { done = a.done ?? false } // a new version is never done
+        shelf = a.shelf
         query = ""
+    }
+}
+
+extension Shelf {
+    var label: String {
+        switch self {
+        case .inbox: String(localized: "一覧")
+        case .kept: String(localized: "ストック")
+        case .done: String(localized: "完了")
+        }
     }
 }
 
@@ -337,9 +374,9 @@ struct RowView: View {
     let hit: Hit?
     let showProject: Bool
     let showBot: Bool
-    /// The 完了 mark on a done one (a search finds them among the rest): not in the done ones' list, nor in its rows
-    /// still shown while the rest's first page comes
-    let showDone: Bool
+    /// The mark of its place on one out of the inbox (a search there finds them): not in that place's own list, nor in
+    /// its rows still shown while the inbox's first page comes
+    let showShelf: Bool
     let zoom: Namespace.ID
     let onTag: (String) -> Void
 
@@ -386,8 +423,8 @@ struct RowView: View {
                 Image(systemName: "gearshape.2").accessibilityLabel(Text("ボット"))
             }
             Text(Kind(of: row.entry).label + (row.version > 1 ? " · v\(row.version)" : "")).lineLimit(1).layoutPriority(2)
-            if showDone, row.done == true {
-                Text("完了").foregroundStyle(.tint).lineLimit(1).fixedSize()
+            if showShelf, row.shelf != .inbox {
+                Text(row.shelf.label).foregroundStyle(.tint).lineLimit(1).fixedSize()
                     .padding(.horizontal, 6).padding(.vertical, 1).background(.tint.opacity(0.12), in: Capsule())
             }
             // As many whole tags as fit (two at most), the rest as "+N": a tag cut to "r…" says nothing

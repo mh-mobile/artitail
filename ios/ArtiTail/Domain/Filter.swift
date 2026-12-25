@@ -1,11 +1,17 @@
 import Foundation
 
-/// What the list is narrowed to, as the page's (ui/js/02-list.js): done or not, a project, the device that first
+/// Where the owner has an artifact: it is in one of the three
+enum Shelf: String, CaseIterable, Sendable {
+    /// What came, to look at; kept to come back to (a new version stays there, unread); finished with (a new version is back in the inbox)
+    case inbox, kept, done
+}
+
+/// What the list is narrowed to, as the page's (ui/js/02-list.js): one of the three places, a project, the device that first
 /// published it, tags a row has all of, and the search text ("#foo" looks at tags only, "@foo" at the device). The
 /// server narrows it (GET /api/artifacts?limit=…): the app holds a page at a time, not every artifact.
 struct Filter: Equatable, Sendable {
-    /// The done ones (else the rest; a search finds both)
-    var done = false
+    /// A search in the inbox finds all three
+    var shelf = Shelf.inbox
     /// "" all, Filter.noProject the rows without one, else a project (any case)
     var project = ""
     /// "" all, else the device
@@ -25,8 +31,7 @@ struct Filter: Equatable, Sendable {
 
     /// The list's query for a page of these: limit rows after the cursor (nil: from the start)
     func items(after: String? = nil, limit: Int) -> [URLQueryItem] {
-        var q = [URLQueryItem(name: "limit", value: String(limit))]
-        if done { q.append(URLQueryItem(name: "status", value: "done")) }
+        var q = [URLQueryItem(name: "limit", value: String(limit)), URLQueryItem(name: "status", value: shelf.rawValue)]
         if !project.isEmpty { q.append(URLQueryItem(name: "project", value: project)) }
         if !device.isEmpty { q.append(URLQueryItem(name: "device", value: device)) }
         q += tags.map { URLQueryItem(name: "tag", value: $0) }
@@ -43,8 +48,8 @@ struct Count: Hashable, Sendable, Decodable {
     let n: Int
 }
 
-/// What the pickers offer, counted by the server over the artifacts of the status shown (the other filters left
-/// out); open and done count both
+/// What the pickers offer, counted by the server over the artifacts of the place shown (the other filters left
+/// out); open (all but the done), kept and done count them all
 struct Facets: Equatable, Sendable, Decodable {
     var all = 0
     /// By name, spelled as a person spelled it
@@ -55,6 +60,18 @@ struct Facets: Equatable, Sendable, Decodable {
     var tags: [Count] = []
     var open = 0
     var done = 0
+    /// nil: a server from before 0.108, which has no such place
+    var kept: Int?
+    /// Of the kept, those with a version the owner hasn't seen (nil: none, or not the owner)
+    var keptUnread: Int?
+
+    func count(_ s: Shelf) -> Int {
+        switch s {
+        case .inbox: open - (kept ?? 0)
+        case .kept: kept ?? 0
+        case .done: done
+        }
+    }
 
     /// A project as the server spells it (any case is the project)
     func spelled(_ p: String) -> String { projects.first { $0.name.lowercased() == p.lowercased() }?.name ?? p }

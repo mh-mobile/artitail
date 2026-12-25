@@ -208,6 +208,12 @@ struct API: Sendable {
         return try await write("PATCH", "api/artifacts/\(id)/done", In(done: done, latest: latest))
     }
 
+    /// The artifact kept to come back to (a new version stays there), or back in the inbox
+    func keep(_ id: String, _ kept: Bool) async throws -> Artifact {
+        struct In: Encodable { let kept: Bool }
+        return try await write("PATCH", "api/artifacts/\(id)/kept", In(kept: kept))
+    }
+
     /// The open comments to the owner's agent waiting for them (wait_for_comments), or the next one to wait;
     /// whether one is waiting
     func sendToAgent(_ id: String) async throws -> Bool {

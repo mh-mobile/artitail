@@ -19,6 +19,8 @@ struct Row: Identifiable, Hashable, Sendable, Codable {
     var related: [String]?
     /// The owner has finished with it: off the list until a new version (the done filter and a search show it)
     var done: Bool?
+    /// The owner keeps it to come back to: a new version stays there
+    var kept: Bool?
     /// The owner hasn't seen the latest version (the server tells the owner only)
     var unread: Bool?
 }
@@ -38,7 +40,13 @@ struct Place: Hashable, Sendable {
     }
 }
 
+extension Shelf {
+    init(done: Bool?, kept: Bool?) { self = done == true ? .done : kept == true ? .kept : .inbox }
+}
+
 extension Row {
+    var shelf: Shelf { Shelf(done: done, kept: kept) }
+
     /// An artifact id as the server makes them (12 hex digits). One from outside (a link, a notification) is checked
     /// before it goes into a request's path: "../export" would ask for another route.
     static func isID(_ s: String) -> Bool { s.wholeMatch(of: /[0-9a-fA-F]{12}/) != nil }
@@ -125,7 +133,9 @@ struct Artifact: Identifiable, Hashable, Sendable, Codable {
     var comments: [Comment]?
     var related: [String]?
     var done: Bool?
+    var kept: Bool?
 
+    var shelf: Shelf { Shelf(done: done, kept: kept) }
     func at(_ v: Int?) -> VersionInfo? { versions.first { $0.version == (v ?? version) } }
     /// The version a file a board's draft shows is brought back from: the one it was restored from (r), or the newest with it
     func version(with f: String, restored r: Int) -> Int? {

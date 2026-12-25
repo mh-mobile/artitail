@@ -1580,16 +1580,6 @@
         }
       }
     },
-    "未読はありません": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nothing unread"
-          }
-        }
-      }
-    },
     "未読 %lld": {
       "localizations": {
         "en": {
@@ -1795,17 +1785,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not done"
-          }
-        }
-      }
-    },
-    "完了（%lld）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Done (%lld)"
+            "value": "Back to inbox"
           }
         }
       }
@@ -1836,36 +1816,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No artifacts marked done"
-          }
-        }
-      }
-    },
-    "ほかはすべて完了です": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Everything else is done"
-          }
-        }
-      }
-    },
-    "完了にしたものは「完了」で表示します。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“Done” shows the ones marked done."
-          }
-        }
-      }
-    },
-    "完了にした成果物を表示": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shows the artifacts marked done"
           }
         }
       }
@@ -3823,6 +3773,116 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copied"
+          }
+        }
+      }
+    },
+    "一覧": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inbox"
+          }
+        }
+      }
+    },
+    "ストック": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept"
+          }
+        }
+      }
+    },
+    "置き場所": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Places"
+          }
+        }
+      }
+    },
+    "ストックする": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep"
+          }
+        }
+      }
+    },
+    "ストックを外す": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don't keep"
+          }
+        }
+      }
+    },
+    "ストックした成果物はありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No artifacts kept"
+          }
+        }
+      }
+    },
+    "一覧に成果物はありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing in the inbox"
+          }
+        }
+      }
+    },
+    "ほかはストックか完了にあります。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The rest is in Kept or Done."
+          }
+        }
+      }
+    },
+    "一覧に未読はありません": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing unread in the inbox"
+          }
+        }
+      }
+    },
+    "%@ %lld、未読 %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$lld, %3$lld unread"
+          }
+        }
+      }
+    },
+    "完了 %lld・ストック %lld・あとで %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done %1$lld · Kept %2$lld · Later %3$lld"
           }
         }
       }
