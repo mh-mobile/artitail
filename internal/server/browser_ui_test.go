@@ -510,6 +510,9 @@ func TestPageInBrowser(t *testing.T) {
 			if got := p.eval(`show(), new Set([...document.querySelectorAll("#vh .acts > *")].filter(e => e.getClientRects().length && !e.matches("[popover]")).map(e => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); })).size`); got != 1.0 {
 				t.Errorf("%d px: %v rows of buttons", w, got)
 			}
+			if got := p.eval(`$("#places").hidden = false, ["#q", "#places"].map(q => $("#list").getBoundingClientRect().right - $(q).getBoundingClientRect().right).join()`); got != "12,12" {
+				t.Errorf("%d px: the search and the places end %v px from the list's edge", w, got)
+			}
 		}
 	})
 

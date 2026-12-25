@@ -35,6 +35,7 @@ button { font:inherit; color:inherit; background:none; border:0; cursor:pointer;
 /* hidden once it has slid shut: Tab no longer goes into it */
 body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; box-shadow:none; pointer-events:none; visibility:hidden; }
 #list > * { min-width:270px; } /* content keeps its width while the card slides shut */
+#list > :is(.search, #places, #proj, #dev) { min-width:246px; } /* and 12px at each side */
 #viewer { flex:1; contain:inline-size; /* its width never comes from its content: on the iPhone it pushed the buttons off the edge */ background:var(--card); isolation:isolate; /* WebKit: keep iframe/video clipped to the rounded corners */ }
 
 /* List header + search */
