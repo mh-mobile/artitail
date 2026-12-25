@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -159,6 +160,7 @@ func TestListPageForBot(t *testing.T) {
 // off with a new version, and is in the list (old and paged), the artifact, and MCP's list.
 func TestDone(t *testing.T) {
 	a, app := botApp(t)
+	a.Owner = func(r *http.Request) (bool, error) { return r.Header.Get("X-Bot")+r.Header.Get("X-Member") == "", nil }
 	body, ct := multipartBody(t, nil, map[string]string{"a.html": "x"})
 	var out struct{ Artifact *store.Meta }
 	if rec := post(app, body, ct, bot1...); json.Unmarshal(rec.Body.Bytes(), &out) != nil || out.Artifact == nil {
@@ -172,6 +174,7 @@ func TestDone(t *testing.T) {
 		code int
 	}{
 		"a bot, even its own": {`{"done":true,"latest":1}`, append(slices.Clone(bot1), page...), 403},
+		"another member":      {`{"done":true,"latest":1}`, append([]string{"X-Member", "1"}, page...), 403},
 		"not the page":        {`{"done":true,"latest":1}`, nil, 403},
 		"no done":             {`{"latest":1}`, page, 400},
 		"an older version":    {`{"done":true,"latest":0}`, page, 409},
@@ -212,6 +215,7 @@ func TestDone(t *testing.T) {
 // Kept is the owner's, as done. A new version stays there, unread, and only the owner is told how many are.
 func TestKept(t *testing.T) {
 	a, app := botApp(t)
+	a.Owner = func(r *http.Request) (bool, error) { return r.Header.Get("X-Bot")+r.Header.Get("X-Member") == "", nil }
 	body, ct := multipartBody(t, nil, map[string]string{"a.html": "x"})
 	var out struct{ Artifact *store.Meta }
 	if rec := post(app, body, ct, bot1...); json.Unmarshal(rec.Body.Bytes(), &out) != nil || out.Artifact == nil {
@@ -225,6 +229,7 @@ func TestKept(t *testing.T) {
 		code int
 	}{
 		"a bot, even its own": {`{"kept":true}`, append(slices.Clone(bot1), page...), 403},
+		"another member":      {`{"kept":true}`, append([]string{"X-Member", "1"}, page...), 403},
 		"not the page":        {`{"kept":true}`, nil, 403},
 		"no kept":             {`{}`, page, 400},
 	} {

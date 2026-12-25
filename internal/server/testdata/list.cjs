@@ -179,6 +179,11 @@ const flat = e => [e.textContent || '', ...(e.kids || []).flatMap(flat)].join(' 
   // A page's thumbnail that didn't come (no answer, or none): the icon, and asked for again after the next list, twice at most
   const page1 = { ...row('h1'), entry: 'index.html' }; run('failedLeads.clear()');
   for (const again of [true, true, false]) { run('leads.delete("h1/1")'); let img; ctx.el = (tag, props, ...kids) => { const e = node(props, kids); if (tag === 'img') img = e; return e; }; run('lead')(page1); img.onerror(); assert.equal(run('failedLeads.delete("h1/1")'), again); }
+  // Moved, a row is off the place shown at once, before the list is read again; a search keeps it
+  for (const [where, was, now, q, left] of [['inbox', {}, { kept: true }, '', 0], ['kept', { kept: true }, { done: true }, '', 0], ['kept', { kept: true }, {}, '', 0], ['done', { done: true }, { kept: true }, '', 0], ['inbox', {}, { kept: true }, 'm', 1]]) {
+    $('#q').value = q; ctx.moved = { ...row('m'), versions: [{}], files: [], ...now }; run(`where = "${where}"; all = [${JSON.stringify({ ...row('m'), ...was })}]; put(moved)`);
+    assert.equal(run('all.length'), left, `${where} ${JSON.stringify(now)} ${q}`);
+  }
   process.exitCode = 0;
   console.log('List: reads stopped and asked again, pages after a failure or a read anew, search once converted, the stream on opening, a device\'s empty list and the thumbnails kept passed.');
 })().catch(e => { console.error(e); process.exit(1); });
