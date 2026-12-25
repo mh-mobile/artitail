@@ -454,16 +454,63 @@ func TestPageInBrowser(t *testing.T) {
 		p.waitFor(at("1,0<,1") + ` && $("#vkept").getAttribute("aria-pressed") === "false" && $("#items .empty")`)
 		p.eval(`$("#p-inbox").click()`)
 		rows("news")
+
+		// Read, then moved, on another device: the open one read again says so to the places
+		post := func(what, body string) {
+			t.Helper()
+			p.eval(`fetch("/api/artifacts/` + m.ID + `/` + what + `, headers: { "Content-Type": "application/json" }, body: ` + jsString(body) + ` }).then(r => { if (!r.ok) throw new Error(r.status) })`)
+		}
+		post(`kept", { method: "PATCH"`, `{"kept":true}`)
+		publish(t, s.curl, m.ID, map[string]string{"index.html": "<p>three</p>"})
+		p.eval(`location.hash = ""; $("#p-kept").click()`)
+		p.waitFor(at("1,1*<,0"))
+		post(`seen", { method: "POST"`, `{"version":3}`)
+		p.eval(`location.hash = "` + m.ID + `"`)
+		p.waitFor(at("1,1<,0") + ` && !document.querySelector("#items .unread")`)
+		post(`kept", { method: "PATCH"`, `{"kept":false}`)
+		p.eval(`fetchOne(cur.id)`)
+		p.waitFor(at("2,0<,0") + ` && $("#items .empty")`)
+		post(`done", { method: "PATCH"`, `{"done":true,"latest":3}`)
+		p.eval(`Object.assign($("#items").style, { flex: "none", height: "20px" }); $("#p-inbox").click()`)
+		rows("news")
+		p.waitFor(at("1<,0,1"))
+		if got := p.eval(`$("#items").scrollTop = 9; const was = $("#items").scrollTop; $("#p-done").click(); was + " " + $("#items").scrollTop`); got != "9 0" {
+			t.Errorf("another place, from its newest: scrolled %v", got)
+		}
+		rows("weather")
+		p.eval(`$("#items").style = ""; $("#p-inbox").click()`)
+		rows("news")
+
 		p.eval(`$("#q").value = "weather"; $("#q").dispatchEvent(new Event("input"))`)
 		rows("weather")
 		p.waitFor(`$("#items .donem").textContent === t("完了")`)
 		p.eval(`$("#vkept").click()`) // from 完了
 		p.waitFor(`$("#items .donem").textContent === t("ストック")`)
+		if p.eval(`follow(cur); where + $("#q").value`) != "inboxweather" { // edited, say: the search in the inbox finds it still
+			t.Error("a kept one a search in the inbox found: the search is left")
+		}
 		p.eval(`$("#q").value = ""; $("#q").dispatchEvent(new Event("input"))`)
 		rows("news")
 		p.eval(`$("#vkept").click()`)
 		rows("weather,news") // back, where its version puts it
 		p.waitFor(`$("#places").hidden`)
+	})
+
+	// Everything in the row of a viewer beside the list: under the title in one row, ⋯ not alone in another
+	t.Run("ButtonsInTwoRows", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "週次レポート 2026年12月の天気と予定", "project": "artitail"}, map[string]string{"index.html": "<p>one</p>"})
+		publish(t, s.curl, m.ID, map[string]string{"index.html": "<p>two</p>"})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(`cur && aiSt?.owner`)
+		p.eval(`aiSt = { ...aiSt, on: true, available: true }; show()`)
+		for _, w := range []int{744, 820, 834, 910, 1024} {
+			p.do("Emulation.setDeviceMetricsOverride", map[string]any{"width": w, "height": 900, "deviceScaleFactor": 1, "mobile": false})
+			p.waitFor(`innerWidth === ` + fmt.Sprint(w))
+			if got := p.eval(`show(), new Set([...document.querySelectorAll("#vh .acts > *")].filter(e => e.getClientRects().length && !e.matches("[popover]")).map(e => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); })).size`); got != 1.0 {
+				t.Errorf("%d px: %v rows of buttons", w, got)
+			}
+		}
 	})
 
 	// An answer is added to as it comes: set again whole each time, a screen reader reads it from the start each time

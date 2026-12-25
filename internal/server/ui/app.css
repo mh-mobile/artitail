@@ -1,5 +1,5 @@
 :root {
-  --bg:#e9e8ee; --side:#f4f3f7; --card:#fff; --stage:#f1f1f4;
+  --bg:#e9e8ee; --side:#f4f3f7; --card:#fff; --raised:#fff; --stage:#f1f1f4;
   --pl:38%; --fg:#1d1d1f; --muted:#626267; --line:rgba(0,0,0,.08); --fill:rgba(0,0,0,.05); --hover:rgba(0,0,0,.035);
   --sel:#fff; --sel-shadow:0 1px 2px rgba(0,0,0,.06), 0 6px 16px rgba(30,20,60,.08);
   --card-shadow:0 1px 2px rgba(0,0,0,.05), 0 12px 32px rgba(40,30,80,.08);
@@ -11,7 +11,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg:#0b0b0d; --side:#151517; --card:#1b1b1e; --stage:#111113;
+    --bg:#0b0b0d; --side:#151517; --card:#1b1b1e; --raised:#3a3a3f; --stage:#111113;
     --pl:72%; --fg:#ececee; --muted:#98989d; --line:rgba(255,255,255,.07); --fill:rgba(255,255,255,.07); --hover:rgba(255,255,255,.04);
     --sel:#2a2a2e; --sel-shadow:inset 0 0 0 1px rgba(255,255,255,.06), 0 6px 18px rgba(0,0,0,.35);
     --card-shadow:inset 0 0 0 1px rgba(255,255,255,.05), 0 12px 40px rgba(0,0,0,.5);
@@ -66,7 +66,7 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 #morem a, #morem button { display:flex; align-items:center; gap:10px; width:100%; min-height:40px; padding:6px 10px; border-radius:8px; font-size:14px; text-align:left; color:inherit; text-decoration:none; cursor:pointer; }
 #morem a:hover, #morem button:hover { background:var(--fill); }
 #morem #srcm { display:none; } /* where the row has no room for ソース */
-#morem #srcm[aria-pressed="true"] { color:var(--accent-fg); }
+#morem #srcm[aria-pressed="true"] { color:var(--accent-fg); font-weight:600; }
 #morem .ic { display:grid; color:var(--muted); }
 #morem .ic svg { width:18px; height:18px; }
 #morem .danger, #morem .danger .ic { color:var(--danger); }
@@ -77,9 +77,9 @@ body.collapsed #list { width:0; margin-right:calc(-1 * var(--gap)); opacity:0; b
 /* The three places (一覧, ストック, 完了), the one shown raised; ストック with a dot while it holds an unread one */
 #places { display:flex; margin:0 12px 8px; padding:2px; border-radius:10px; background:var(--fill); flex-shrink:0; }
 #places[hidden] { display:none; }
-#places button { flex:1 1 auto; min-width:0; height:30px; padding:0 6px; border-radius:8px; color:var(--muted); font-size:12.5px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:5px; white-space:nowrap; }
-#places button[aria-pressed="true"] { background:var(--card); color:var(--fg); font-weight:600; box-shadow:0 1px 3px rgb(0 0 0 / .15); }
-#places .n { font-size:11.5px; font-weight:400; color:var(--muted); }
+#places button { flex:1 1 auto; min-width:0; min-height:30px; padding:0 6px; border-radius:8px; color:var(--muted); font-size:12.5px; cursor:pointer; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:0 5px; white-space:nowrap; }
+#places button[aria-pressed="true"] { background:var(--raised); color:var(--fg); font-weight:600; box-shadow:0 1px 3px rgb(0 0 0 / .15); }
+#places .n { font-size:11.5px; font-weight:400; }
 #places .unread { flex:none; width:8px; height:8px; border-radius:50%; background:var(--accent-fg); }
 #vdone[aria-pressed="true"], #vkept[aria-pressed="true"] { color:#fff; background:var(--go); } /* done: the words say how to undo it */
 .pill.donem { color:var(--accent-fg); }
@@ -196,14 +196,17 @@ li.row .t { white-space:normal; text-overflow:clip; overflow-wrap:anywhere; disp
   #vdone .long, #vkept .long { display:none; }
   #vdone .short, #vkept .short { display:inline; }
 }
+/* Where ⋯ would go to a third row alone (a tablet, beside the list): ソース in it, for ストック's room */
+@container vh (max-width:579px) {
+  #src { display:none; }
+  #morem #srcm:not([hidden]) { display:flex; }
+}
 /* A narrow viewer (a phone, or beside the list): the row tighter, ストック and 完了 in one word, then their icons alone */
 @container vh (max-width:479px) {
   #vh .acts { gap:0; }
   #vh .iconbtn { width:36px; }
-  #src, #vdone, #vkept { padding:0 9px; margin:0 2px; }
+  #vdone, #vkept { padding:0 9px; margin:0 2px; }
   #vdone .ic, #vkept .ic { display:none; } /* the words alone: filled when on */
-  #src { display:none; } /* in ⋯ (#srcm): the room is ストック's */
-  #morem #srcm:not([hidden]) { display:flex; }
 }
 @container vh (max-width:379px) { #vdone .short, #vkept .short { display:none; } #vdone .ic, #vkept .ic { display:grid; } #vdone, #vkept { padding:0 7px; } }
 #vh .acts #ver { flex:none; } /* whole: "v2（最…" said nothing (the rarer buttons are in ⋯ to make room) */

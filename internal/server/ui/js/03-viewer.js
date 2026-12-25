@@ -125,10 +125,12 @@ function show() {
   // In words, as ソース: an icon among the others wasn't found (on a phone "完了": filled when done)
   $("#vdone").replaceChildren(icon("check"), el("span", { className: "long", textContent: t(a.done ? "完了を外す" : "完了にする") }),
     el("span", { className: "short", textContent: t("完了") }));
+  $("#vdone").ariaLabel = t("完了"); // pressed or not says the rest
   $("#vdone").title = t(a.done ? "完了を外す（一覧に戻す）" : "完了にする（一覧から外す）") + " (E, ⌥E)";
   $("#vkept").setAttribute("aria-pressed", String(!!a.kept));
   $("#vkept").replaceChildren(icon("keep"), el("span", { className: "long", textContent: t(a.kept ? "ストックを外す" : "ストックする") }),
     el("span", { className: "short", textContent: t("ストック") }));
+  $("#vkept").ariaLabel = t("ストック");
   $("#vkept").title = t(a.kept ? "ストックを外す（一覧に戻す）" : "ストックする（あとでまた見るもの。新しい版が出てもストックに残ります）");
   const pics = ver.files.filter(f => kind(f) === "画像").length;
   $("#vsub").replaceChildren(...(a.project ? [projBadge(a.project)] : []), [kind(ver.entry) === "画像" && pics > 1 ? t("画像 {0} 枚", pics) : t(kind(ver.entry)), `v${ver.version}`, ago(ver.created), ver.created_by && (ver.bot ? t("{0}（{1}）", ver.created_by, t("ボット")) : ver.created_by), a.project, ...(a.tags || [])].filter(Boolean).join(" · "));

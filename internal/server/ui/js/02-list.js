@@ -15,7 +15,7 @@ try { proj = localStorage.getItem("artitail.project") || ""; dev = localStorage.
 function setProj(p) { proj = p; try { localStorage.setItem("artitail.project", p); } catch {} load(true); }
 function setDev(d) { dev = d; try { localStorage.setItem("artitail.device", d); } catch {} load(true); }
 const placeOf = a => a.done ? "done" : a.kept ? "kept" : "inbox";
-for (const w of ["inbox", "kept", "done"]) $("#p-" + w).addEventListener("click", () => { where = w; load(true); });
+for (const w of ["inbox", "kept", "done"]) $("#p-" + w).addEventListener("click", () => { where = w; $("#items").scrollTop = 0; load(true); });
 // "tailscale_archifact" → TA, "sharp-vision" → SV, "artitail" → AR, "図解" → 図
 function projBadge(p) {
   const w = p.split(/[-_.\s]+/).filter(Boolean);
@@ -43,7 +43,7 @@ const follow = a => {
   if (q && !fields.some(f => folded(f || "").includes(q))) $("#q").value = "";
   if (!inDev(r)) { dev = r.device || ""; try { localStorage.setItem("artitail.device", dev); } catch {} }
   if (!inProj(r)) { proj = r.project || NONE; try { localStorage.setItem("artitail.project", proj); } catch {} }
-  where = placeOf(r);
+  if (where !== "inbox" || !$("#q").value.trim()) where = placeOf(r); // a search in the inbox finds all three
   load(true);
 };
 // A menu opens under its button (fixed: the popover is in the top layer, outside the list's layout)

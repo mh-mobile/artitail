@@ -112,10 +112,12 @@ async function fetchOne(id) {
   offline("one");
   if (gone === id) gone = ""; // back (a backup read in): refreshed again
   if (seen !== puts && cur?.id === id) return; // a write's answer came meanwhile: newer than this
-  if (unread.list) load(); // back after a failed read: the list says whether all is well again (and hides it)
   m.unread = !!readHere({ id, version: m.version, unread: j.unread }).unread; // the owner's alone: the server says it to them only
+  const i = all.findIndex(x => x.id === id), row = brief(m), was = all[i] ?? (cur?.id === id ? cur : null);
   cur = m; rel = { id, rows: j.related || [] };
-  const i = all.findIndex(x => x.id === id), row = brief(m);
   if (i >= 0 && JSON.stringify(all[i]) !== JSON.stringify(row)) { all[i] = row; apply(); } // its row too (a new version)
   else show();
+  // Back after a failed read: the list says whether all is well again (and hides it). Read or moved on another device:
+  // the places' counts and dot are the list's
+  if (unread.list || was && (!!was.unread !== m.unread || placeOf(was) !== placeOf(m))) load();
 }
