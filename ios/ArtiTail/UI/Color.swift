@@ -8,7 +8,7 @@ extension Color {
     }
 
     /// Under white words, in the light and the dark look (the accent is too bright for them in the dark one)
-    static let filled = Color(hex: "#ad3607"), filledGreen = Color(hex: "#1e7b34")
+    static let filled = Color(hex: "#ad3607"), filledGreen = Color(hex: "#1e7b34"), filledBlue = Color(hex: "#0a5fc4"), filledIndigo = Color(hex: "#4f46c6")
     /// Green words
     static let saved = Color(uiColor: UIColor { UIColor($0.userInterfaceStyle == .dark ? .green : .filledGreen) })
 }

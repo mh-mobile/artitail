@@ -563,6 +563,129 @@ private let placedWebP = Data(base64Encoded: "UklGRuwAAABXRUJQVlA4WAoAAAAIAAAAAA
     }
 }
 
+/// A server with the three places, as internal/server/list.go: what each has, the unread kept, moves and reads
+private final class Places: Transport, @unchecked Sendable {
+    struct Item { var id: String, shelf = Shelf.inbox, unread = false }
+    var items: [Item], cut = false // cut: nothing answered after a move
+    private var moved = false
+    init(_ items: [Item]) { self.items = items }
+    func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        if cut, moved { throw URLError(.notConnectedToInternet) }
+        let c = URLComponents(url: r.url!, resolvingAgainstBaseURL: false)!, parts = c.path.split(separator: "/").map(String.init)
+        func q(_ n: String) -> String { c.queryItems?.first { $0.name == n }?.value ?? "" }
+        func fields(_ a: Item) -> String { #""id":"\#(a.id)","title":"\#(a.id)","entry":"i.html","version":2,"updated":"2026-12-07T00:00:00Z""# + (a.shelf == .inbox ? "" : #","\#(a.shelf.rawValue)":true"#) }
+        func json(_ s: String) -> (Data, HTTPURLResponse) { (Data(s.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!) }
+        if c.path == "/api/ask" { return json(#"{"on":false,"available":false,"owner":true}"#) }
+        guard parts.count > 2 else {
+            let rows = items.filter { $0.shelf.rawValue == q("status") || q("status") == "inbox" && !q("q").isEmpty }
+            let kept = items.filter { $0.shelf == .kept }
+            return json(#"{"files_url":"https://f.example","artifacts":[\#(rows.map { "{" + fields($0) + ($0.unread ? #","unread":true}"# : "}") }.joined(separator: ","))],"facets":{"all":\#(rows.count),"projects":[],"no_project":0,"devices":[],"tags":[],"open":\#(items.count { $0.shelf != .done }),"done":\#(items.count { $0.shelf == .done }),"kept":\#(kept.count),"kept_unread":\#(kept.count(where: \.unread))}}"#)
+        }
+        let i = items.firstIndex { $0.id == parts[2] }!
+        let body = r.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
+        if parts.count > 3 {
+            if parts[3] == "seen" { items[i].unread = body["unread"] as? Bool ?? false } else {
+                let to = Shelf(rawValue: parts[3])!
+                if body[parts[3]] as? Bool == true { items[i].shelf = to } else if items[i].shelf == to { items[i].shelf = .inbox }
+                moved = true
+            }
+        }
+        return json(#"{"artifact":{\#(fields(items[i])),"versions":[{"version":2,"entry":"i.html","files":["i.html"],"created":"2026-12-07T00:00:00Z"}]},"unread":\#(items[i].unread)}"#)
+    }
+    @MainActor func library(_ f: Filter = Filter()) async -> Library {
+        let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: self))
+        lib.takeOff = { _ in }
+        lib.delivered = { [] }
+        await lib.load(f)
+        await lib.refresh()
+        return lib
+    }
+}
+
+/// Waits for what, 10 s at most
+@MainActor private func until(_ what: () -> Bool, _ at: SourceLocation = #_sourceLocation) async throws {
+    for _ in 0..<200 { if what() { return }; try await Task.sleep(for: .milliseconds(50)) }
+    Issue.record("never came", sourceLocation: at)
+}
+
+/// From each place to each other, the places counted again after it; asked not to (the cards), they aren't
+@MainActor @Test func movesBetweenPlaces() async throws {
+    for from in Shelf.allCases { for to in Shelf.allCases where to != from { for again in [true, false] {
+        let server = Places([.init(id: "a", shelf: from)]), lib = await server.library(Filter(shelf: from))
+        #expect(lib.rows.map(\.id) == ["a"] && lib.facets.count(from) == 1)
+        try await lib.move("a", from: from, to: to, latest: .row(lib.rows[0]), refresh: again)
+        #expect(server.items[0].shelf == to && lib.rows.isEmpty && lib.facets.count(to) == (again ? 1 : 0), "\(from) \(to) \(again)")
+    } } }
+    // Found by a search in a place, and moved out of it: off it too, though the list isn't read again
+    for (at, stays) in [(Shelf.inbox, true), (.kept, false)] {
+        let server = Places([.init(id: "a", shelf: at)])
+        server.cut = true
+        let lib = await server.library(Filter(shelf: at, query: "a"))
+        try await lib.move("a", from: at, to: .done, latest: .row(lib.rows[0]))
+        #expect(lib.rows.map(\.shelf) == (stays ? [.done] : []))
+    }
+}
+
+/// Reading a kept one, on its page or from the list, counts the unread among them again; moved on another device, the
+/// one open says so
+@MainActor @Test func keptReadAndMovedElsewhere() async throws {
+    let server = Places([.init(id: "a", shelf: .kept, unread: true)]), lib = await server.library(Filter(shelf: .kept))
+    #expect(lib.facets.keptUnread == 1)
+    await lib.open("a")
+    #expect(await lib.seen("a", version: 2))
+    try await until { lib.facets.keptUnread == 0 }
+    try await lib.setRead(lib.rows[0], read: false)
+    #expect(lib.facets.keptUnread == 1)
+    try await lib.setRead(lib.rows[0], read: true)
+    #expect(lib.facets.keptUnread == 0)
+    await lib.load(Filter(query: "a"))
+    server.items[0].shelf = .done
+    await lib.refresh()
+    #expect(lib.details["a"]?.shelf == .done)
+}
+
+/// The notification of one read on another device goes as the list is read, of one the list hasn't too (kept, say);
+/// of one still unread, or not told of, nothing is asked
+@MainActor @Test func notificationsOfTheKept() async {
+    let a = "aaaaaaaaaaaa", b = "bbbbbbbbbbbb", c = "cccccccccccc"
+    let server = Places([.init(id: a), .init(id: b, shelf: .kept), .init(id: c, shelf: .kept, unread: true)]), lib = await server.library()
+    var off: [[String: Int]] = []
+    lib.takeOff = { off.append($0) }
+    lib.delivered = { [a, b, c, "../export"] }
+    await lib.refresh()
+    #expect(off == [[a: 2, b: 2]])
+}
+
+/// VoiceOver says each place, how many are in it and how many of the kept are unread, before the filters under them
+@MainActor @Test func placesSpoken() async throws {
+    struct Host: View {
+        @State var selected: Row.ID?
+        @State var digesting = false
+        @Namespace var zoom
+        let library: Library
+        var body: some View { NavigationStack { ListView(selected: $selected, digesting: $digesting, zoom: zoom) }.environment(library) }
+    }
+    func spoken(_ o: NSObject) -> [(String, Bool)] {
+        if o.isAccessibilityElement { return [(o.accessibilityLabel ?? "", o.accessibilityTraits.contains(.selected))] }
+        var inside = o.accessibilityElements as? [NSObject] ?? []
+        if inside.isEmpty, case let n = o.accessibilityElementCount(), n != NSNotFound { inside = (0..<n).compactMap { o.accessibilityElement(at: $0) as? NSObject } }
+        if inside.isEmpty { inside = (o as? UIView)?.subviews ?? [] }
+        return inside.flatMap(spoken)
+    }
+    let library = await Places([.init(id: "a"), .init(id: "b", shelf: .kept, unread: true), .init(id: "c", shelf: .kept)]).library()
+    let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+    window.frame = CGRect(x: 0, y: 0, width: 393, height: 700)
+    window.rootViewController = UIHostingController(rootView: Host(library: library))
+    window.isHidden = false
+    defer { window.isHidden = true }
+    let kept = String(localized: "\(Shelf.kept.label) \(2)、未読 \(1)"), project = String(localized: "プロジェクト")
+    try await until { spoken(window).contains { $0.0 == kept } }
+    let said = spoken(window)
+    let at = [Shelf.inbox.label + " 1", kept, Shelf.done.label + " 0", project].map { w in said.firstIndex { $0.0 == w } ?? -1 }
+    #expect(at == at.sorted() && !at.contains(-1), "\(said)")
+    #expect(said.filter(\.1).map(\.0) == [Shelf.inbox.label + " 1"])
+}
+
 /// How many are in each place, as the server counts them; one from before 0.108 has no place for the kept, and what
 /// it calls open is the inbox
 @Test func placesCounted() throws {
@@ -1293,19 +1416,19 @@ private final class LateAnswer: Transport, @unchecked Sendable {
     #expect(d.top?.id == "a" && d.upcoming.map(\.id) == ["a", "b", "c"] && d.left == 3)
     #expect(Deck(rows + [Row(id: "d", title: "d", entry: "index.html", version: 1, updated: .now)]).upcoming.map(\.id) == ["a", "b", "c"]) // three shown at most
     d.pass(.kept)
-    d.pass(.later)
+    d.pass(.inbox)
     #expect(d.top?.id == "c" && d.upcoming.map(\.id) == ["c"] && d.left == 1)
     let b = d.back()
-    #expect(b?.row.id == "b" && b?.way == .later && d.top?.id == "b")
+    #expect(b?.row.id == "b" && b?.to == .inbox && d.top?.id == "b")
     let a = d.back()
-    #expect(a?.row.id == "a" && a?.way == .kept && d.top?.id == "a")
+    #expect(a?.row.id == "a" && a?.to == .kept && d.top?.id == "a")
     #expect(d.back() == nil)
     for _ in 0..<5 { d.pass(.done) }
     #expect(d.top == nil && d.left == 0 && d.past.count == 3)
 
     // One deleted on top: the next on top, and taking back skips it
     var e = Deck(rows)
-    e.pass(.later)
+    e.pass(.inbox)
     e.drop()
     #expect(e.top?.id == "c" && e.left == 1 && e.past.count == 1)
     #expect(e.back()?.row.id == "a" && e.top?.id == "a")

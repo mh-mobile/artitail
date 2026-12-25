@@ -21,6 +21,7 @@ struct ListView: View {
     @State private var feel: Feel?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private static let partly: LocalizedStringKey = "ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、もっと探せることがあります。"
     private var filter: Filter { Filter(shelf: shelf, project: project, device: device, tags: tags.map(\.id), query: query) }
@@ -43,7 +44,7 @@ struct ListView: View {
                                         Button { read(row, on) } label: { // unread: read; read: unread again
                                             Label(on ? "既読にする" : "未読に戻す", systemImage: on ? "envelope.open" : "envelope.badge")
                                         }
-                                        .tint(.blue)
+                                        .tint(.filledBlue)
                                     }
                                 }
                                 .swipeActions(edge: .trailing) {
@@ -150,19 +151,14 @@ struct ListView: View {
             Button { move(row, to: .done) } label: { Label("完了", systemImage: "checkmark") }.tint(swiped ? .filledGreen : nil)
         }
         if at != .kept, library.keeps {
-            Button { move(row, to: .kept) } label: { Label("ストック", systemImage: "bookmark") }.tint(swiped ? .indigo : nil)
+            Button { move(row, to: .kept) } label: { Label("ストック", systemImage: "bookmark") }.tint(swiped ? .filledIndigo : nil)
         }
     }
 
     private func move(_ row: Row, to shelf: Shelf) {
         Task {
             do {
-                switch shelf {
-                case .done: try await library.markDone(row.id, latest: .row(row), done: true)
-                case .kept: try await library.keep(row.id, true)
-                case .inbox where row.shelf == .kept: try await library.keep(row.id, false)
-                case .inbox: try await library.markDone(row.id, latest: .row(row), done: false)
-                }
+                try await library.move(row.id, from: row.shelf, to: shelf, latest: .row(row))
                 feel = Feel(shelf == .inbox ? .impact(weight: .light) : .success)
             } catch { self.error = Library.say(error) }
         }
@@ -176,26 +172,43 @@ struct ListView: View {
         let facets = library.facets
         VStack(spacing: 8) {
             if facets.done > 0 || facets.count(.kept) > 0 || shelf != .inbox {
-                Picker("置き場所", selection: Binding(get: { shelf }, set: { s in still { shelf = s } })) {
-                    ForEach(Shelf.allCases.filter { $0 != .kept || library.keeps }, id: \.self) { s in
-                        let new = s == .kept ? facets.keptUnread ?? 0 : 0
-                        Text(verbatim: "\(s.label) \(facets.count(s))" + (new > 0 ? " •" : ""))
-                            .accessibilityLabel(new > 0 ? Text("\(s.label) \(facets.count(s))、未読 \(new)") : Text(verbatim: "\(s.label) \(facets.count(s))"))
-                            .tag(s)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
+                places(facets).padding(.horizontal, 16)
             }
             narrowing(facets)
         }
         .padding(.vertical, 4)
     }
 
+    @ViewBuilder
+    private func places(_ facets: Facets) -> some View {
+        let all = Shelf.allCases.filter { $0 != .kept || library.keeps }
+        let picker = Picker("置き場所", selection: Binding(get: { shelf }, set: { s in still { shelf = s } })) {
+            ForEach(all, id: \.self) { s in
+                Text(verbatim: "\(s.label) \(facets.count(s))" + (s == .kept && facets.keptUnread ?? 0 > 0 ? " •" : "")).tag(s)
+            }
+        }
+        if textSize.isAccessibilitySize { // the segments' letters stay small
+            picker.pickerStyle(.menu).buttonStyle(.glass)
+        } else {
+            // The segments say their letters alone: spoken, how many are unread in place of the dot
+            picker.pickerStyle(.segmented).accessibilityRepresentation {
+                HStack {
+                    ForEach(all, id: \.self) { s in
+                        let new = s == .kept ? facets.keptUnread ?? 0 : 0
+                        Button { still { shelf = s } } label: {
+                            new > 0 ? Text("\(s.label) \(facets.count(s))、未読 \(new)") : Text(verbatim: "\(s.label) \(facets.count(s))")
+                        }
+                        .accessibilityAddTraits(s == shelf ? .isSelected : [])
+                    }
+                }
+            }
+            .accessibilitySortPriority(1) // before what is under it
+        }
+    }
+
     private func narrowing(_ facets: Facets) -> some View {
         let devices = facets.devices
-        return
-        ScrollView(.horizontal, showsIndicators: false) {
+        return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 pill(on: !project.isEmpty,
                      project.isEmpty ? String(localized: "プロジェクト") : project == Filter.noProject ? String(localized: "プロジェクトなし") : facets.spelled(project),

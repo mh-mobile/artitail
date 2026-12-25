@@ -208,14 +208,29 @@ import UserNotifications
     func refresh() async {
         await read()
         for (id, a) in details {
-            if let r = rows.first(where: { $0.id == id }), r.version != a.version || (r.openComments ?? 0) != a.openComments {
+            if let r = rows.first(where: { $0.id == id }), r.version != a.version || (r.openComments ?? 0) != a.openComments || r.shelf != a.shelf {
                 await open(id)
             }
         }
         refreshes += 1
         if pushOn == nil, let t = pushToken { await registerPush(t) } // not reached the last time
         if let a = try? await api.askStatus() { ask = a }
-        await unnotify(Dictionary(rows.filter { $0.unread != true }.map { ($0.id, $0.version) }) { max($0, $1) }) // read elsewhere too: the owner known
+        await tidy()
+    }
+
+    /// The notifications of what was read elsewhere, too (the owner known). One the list hasn't (kept, done, further
+    /// down) is asked for by itself: a small request for each there still is
+    private func tidy() async {
+        guard isOwner else { return }
+        var seen = Dictionary(rows.filter { $0.unread != true }.map { ($0.id, $0.version) }) { max($0, $1) }
+        for id in await delivered().subtracting(rows.map(\.id)) where Row.isID(id) {
+            if let r = try? await api.artifact(id), r.unread != true { seen[id] = r.artifact.version }
+        }
+        await unnotify(seen)
+    }
+    /// The artifacts the notifications there are tell of (a test's: what it is given)
+    @ObservationIgnored var delivered: @MainActor () async -> Set<String> = {
+        Set(await UNUserNotificationCenter.current().deliveredNotifications().compactMap { $0.request.content.userInfo["id"] as? String })
     }
 
     private func read() async {
@@ -308,6 +323,7 @@ import UserNotifications
         unread.remove(id)
         if let i = rows.firstIndex(where: { $0.id == id }) { rows[i] = readHere(rows[i]) }
         await unnotify([id: version])
+        if details[id]?.kept == true { Task { await read() } } // how many of them are unread (apart: the view cancels this one's task)
         return true
     }
 
@@ -323,6 +339,7 @@ import UserNotifications
         if read { seenHere[row.id] = row.version; unread.remove(row.id) } else { seenHere[row.id] = nil }
         if let i = rows.firstIndex(where: { $0.id == row.id }) { rows[i].unread = read ? nil : true }
         if read { await unnotify([row.id: row.version]) }
+        if row.kept == true { await self.read() } // how many of them are unread
     }
 
     /// The notifications of what is read, done or deleted now (by artifact, the version up to which), off the
@@ -374,6 +391,15 @@ import UserNotifications
     func keep(_ id: String, _ kept: Bool, refresh: Bool = true) async throws {
         try await change(id) { try await api.keep(id, kept) }
         if refresh { await self.refresh() }
+    }
+
+    /// From one of the three places to another. latest: what 完了 is up to
+    func move(_ id: String, from: Shelf, to: Shelf, latest: Seen, refresh: Bool = true) async throws {
+        if to == .kept || to == .inbox && from == .kept {
+            try await keep(id, to == .kept, refresh: refresh)
+        } else {
+            try await markDone(id, latest: latest, done: to == .done, refresh: refresh)
+        }
     }
 
     /// The open comments to the agent waiting for them; whether one is
@@ -869,7 +895,8 @@ import UserNotifications
         rows[i].openComments = a.openComments
         rows[i].done = a.done
         rows[i].kept = a.kept
-        if a.shelf != filter.shelf, filter.query.trimmingCharacters(in: .whitespaces).isEmpty { rows.remove(at: i) }
+        // A search in the inbox finds all three
+        if a.shelf != filter.shelf, filter.shelf != .inbox || filter.query.trimmingCharacters(in: .whitespaces).isEmpty { rows.remove(at: i) }
     }
 
     /// What to tell the person: the server's words, or that the tailnet isn't reached
