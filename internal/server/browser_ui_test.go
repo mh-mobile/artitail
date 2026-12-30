@@ -2391,7 +2391,10 @@ func TestPageInBrowser(t *testing.T) {
 		pic := func(n int) string {
 			return `await new Promise(ok => { const c = document.createElement("canvas"); c.width = c.height = 8; const x = c.getContext("2d"); x.fillStyle = "rgb(` + fmt.Sprint(n*60) + `,0,0)"; x.fillRect(0, 0, 8, 8); c.toBlob(b => ok(new File([b], "p.png", { type: "image/png" }))); })`
 		}
-		add := func(p *tab, n int) { p.t.Helper(); p.eval(`(async () => { await cmPicAdd([` + pic(n) + `]); await cmPicsWork; })()`) }
+		add := func(p *tab, n int) {
+			p.t.Helper()
+			p.eval(`(async () => { await cmPicAdd([` + pic(n) + `]); await cmPicsWork; })()`)
+		}
 		stored := `picDB("readonly", s => s.get("` + m.ID + `")).then(l => (l || []).length)`
 		open := func() *tab {
 			p := b.open(t, s.url+"/#"+m.ID)
