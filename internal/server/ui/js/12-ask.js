@@ -64,6 +64,14 @@ function drafted(id, q) {
 // Emptied while a question waits for its first word: that one is kept still, not nothing
 let aiWaits = null; // {id, q}
 for (const q of ["#ai-q", "#cm-q"]) $(q).addEventListener("input", () => { draft(idOf(aiFor), q, $(q).value || (q === "#ai-q" && aiWaits?.id === idOf(aiFor) ? aiWaits.q : "")); if (q === "#cm-q") cmAbout(); aiLong(); });
+// Changed in another tab: here too, while the field is as that one found it (written on here meanwhile: let be). Only
+// shown: what the comment is about (#cm-on) is that tab's to write
+addEventListener("storage", e => {
+  const q = ["#ai-q", "#cm-q", "#cm-on"].find(q => aiFor && e.key === "artitail.text." + idOf(aiFor) + q);
+  if (!q) return;
+  if (q !== "#cm-on" && $(q).value === (e.oldValue || "")) $(q).value = e.newValue || "";
+  aiLong(); cmOnShow();
+});
 // More written than the server takes: said, and not sent (true). Not cut as it is pasted (maxlength does, without a word).
 // Said too: what is written isn't kept by this browser
 function aiLong() {

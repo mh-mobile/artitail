@@ -107,9 +107,16 @@ const ICONS = {
 };
 // Esc in dialog d asks f instead of closing it. At the key: Chrome closes a dialog at an Esc pressed again after one
 // refused, with no cancel event to refuse. The event too, for what closes one without a key (Android's back).
+// Heard on the window: the button pressed, turned off while it is sent, leaves the focus to the page, outside the dialog.
 // Closed, it isn't the dialog's: its field keeps focus till Chrome's next frame, and an Esc then is for 全画面 or the board
+const escs = new WeakMap(); // dialog → f
+addEventListener("keydown", e => {
+  if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+  const f = escs.get(e.target.closest?.("dialog[open]") || $("dialog[open]:modal")); // one modal at a time here
+  if (f) { e.preventDefault(); f(); }
+}, true);
 function onEsc(d, f) {
-  d.addEventListener("keydown", e => { if (e.key === "Escape" && d.open && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); f(); } });
+  escs.set(d, f);
   d.addEventListener("cancel", e => { if (e.target === d) { e.preventDefault(); f(); } }); // not a file input's in it
 }
 // e's children made anew only when what they say (k) changed: show() runs at every refresh, and a button made again loses

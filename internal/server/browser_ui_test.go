@@ -2317,4 +2317,157 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`draft(cur.id, "#cm-q", "words")`) // of no board: nothing for the other tab (it threw)
 		q.waitFor(`drafted(cur.id, "#cm-q") === "words"`)
 	})
+
+	// What was pressed is turned off while it is sent, and the focus is the page's: Esc asks still, each time (Chrome
+	// closes a dialog at the second one it hears itself, whatever was answered)
+	t.Run("EscAgainAfterSending", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "page"}, map[string]string{"index.html": "<p>hi</p>"})
+		p := b.open(t, s.url+"/#"+m.ID)
+		p.waitFor(`cur && aiSt`)
+		p.eval(`window.noes = 0; window.confirm = () => { noes++; return false; }; 0`)
+		stays := func(what, dialog string, asks bool) {
+			p.t.Helper()
+			p.waitFor(`document.activeElement === document.body`)
+			p.eval(`noes = 0`)
+			for i := 1; i <= 3; i++ {
+				p.key("Escape", 27)
+				p.eval(`new Promise(done => setTimeout(done))`)
+				if !p.is(`document.querySelector("` + dialog + `")?.open`) {
+					p.t.Fatalf("%s: closed at Esc %d, answered no", what, i)
+				}
+				if n := p.eval(`noes`); asks && n != float64(i) {
+					p.t.Fatalf("%s: asked %v times at Esc %d", what, n, i)
+				}
+			}
+		}
+		p.eval(`window.realFetch = fetch; window.fetch = (u, o) => o?.method === "PATCH" ? new Promise((_, no) => { window.fail = () => no(new Error()); }) : realFetch(u, o); 0`)
+		p.eval(`$("#edit").click(); $("#ed-desc").focus()`)
+		p.typeText("written")
+		p.eval(`$("#ed-go").focus(); $("#ed-go").click()`)
+		stays("an edit being saved", "#ed", true)
+		p.eval(`fail()`)
+		p.waitFor(`$("#ed-err").textContent && !$("#ed-go").disabled`)
+		stays("an edit not saved", "#ed", true)
+		if got := p.eval(`$("#ed-desc").value + drafted(cur.id, "#ed")`); got != `written{"description":["","written"]}` {
+			t.Errorf("of the edit: %q", got)
+		}
+		p.eval(`window.fetch = realFetch; window.confirm = () => { noes++; return true; }; 0`)
+		p.key("Escape", 27) // yes: closed
+		p.waitFor(`!$("#ed").open && !drafted(cur.id, "#ed")`)
+		p.eval(`window.confirm = () => { noes++; return false; }; 0`)
+
+		p.eval(`window.XHR = XMLHttpRequest; window.stopped = 0; window.XMLHttpRequest = class { upload = {}; open() {} setRequestHeader() {} send() { window.sent = this; } abort() { stopped++; } }; 0`)
+		p.eval(`ask([{ file: new File(["x"], "a.md"), name: "a.md" }], "one"); $("#up-title").focus()`)
+		p.typeText("two")
+		p.eval(`$("#up-go").focus(); $("#up-go").click()`)
+		stays("an upload under way", "#up", true)
+		p.eval(`sent.onerror()`)
+		p.waitFor(`$("#up-err").textContent && !$("#up-go").disabled`)
+		stays("an upload that failed", "#up", true)
+		if got := p.eval(`$("#up-title").value + upFiles.length + stopped`); got != "onetwo10" {
+			t.Errorf("of the upload: %q", got)
+		}
+		p.eval(`window.XMLHttpRequest = XHR; $("#up").close()`)
+
+		p.eval(`localStorage.setItem("artitail.hand.esc", JSON.stringify({ text: '{"ink":1,"strokes":[{"id":"a","tool":"pen","color":"ink","width":4,"points":[0,0,9,9]}]}' }))`)
+		p.eval(`window.d = inkEdit([], { title: "x", draft: "esc", done: () => new Promise(ok => { window.fail = () => ok(false); }) }); window.go = d.querySelector(".go"); go.focus(); go.click()`)
+		stays("handwriting being saved", ".inked", false)
+		p.eval(`fail()`)
+		p.waitFor(`!go.disabled`)
+		stays("handwriting not saved", ".inked", true)
+		if !p.is(`inkKept("artitail.hand.esc")`) {
+			t.Error("the handwriting's draft is gone")
+		}
+	})
+
+	// A comment written in two tabs is one: its words and pictures go over from each to the other, and neither writes
+	// its own over the other's
+	t.Run("TwoTabsOneComment", func(t *testing.T) {
+		s := newSite(t)
+		m := pub(t, s.curl, map[string]string{"title": "page"}, map[string]string{"index.html": "<p>hi</p>"})
+		n := pub(t, s.curl, map[string]string{"title": "other"}, map[string]string{"index.html": "<p>ho</p>"})
+		// Of its own color, n: told apart
+		pic := func(n int) string {
+			return `await new Promise(ok => { const c = document.createElement("canvas"); c.width = c.height = 8; const x = c.getContext("2d"); x.fillStyle = "rgb(` + fmt.Sprint(n*60) + `,0,0)"; x.fillRect(0, 0, 8, 8); c.toBlob(b => ok(new File([b], "p.png", { type: "image/png" }))); })`
+		}
+		add := func(p *tab, n int) { p.t.Helper(); p.eval(`(async () => { await cmPicAdd([` + pic(n) + `]); })()`) }
+		stored := `picDB("readonly", s => s.get("` + m.ID + `")).then(l => (l || []).length)`
+		open := func() *tab {
+			p := b.open(t, s.url+"/#"+m.ID)
+			p.waitFor(`cur && aiSt && !$("#cmt").hidden`)
+			p.eval(`$("#cmt").click()`)
+			p.waitFor(`$("#ai").open && $("#ai").dataset.mode === "cm" && cmPics.has(cur.id)`)
+			return p
+		}
+		p, q := open(), open()
+		p.eval(`$("#cm-q").focus()`)
+		p.typeText("words of A")
+		add(p, 1)
+		add(p, 2)
+		q.waitFor(`$("#cm-q").value === "words of A" && $("#cm-pics").children.length === 2`)
+		if got, want := q.eval(`drafted(cur.id, "#cm-on")`), p.eval(`drafted(cur.id, "#cm-on")`); got != want {
+			t.Errorf("what it is about: %q, not %q", got, want)
+		}
+		add(q, 3)
+		q.eval(`$("#cm-q").focus(); $("#cm-q").setSelectionRange(99, 99)`)
+		q.typeText("x")
+		p.waitFor(`$("#cm-q").value === "words of Ax" && $("#cm-pics").children.length === 3`)
+		p.eval(`$("#cm-pics button").click()`)
+		q.waitFor(`$("#cm-pics").children.length === 2`)
+
+		// Both add one at the same time, neither having heard of the other's: none is lost
+		p.eval(`cmTabs.onmessage = null`)
+		q.eval(`cmTabs.onmessage = null`)
+		add(p, 4)
+		add(q, 1)
+		if got := q.eval(stored); got != 4.0 {
+			t.Errorf("%v pictures kept, not 4", got)
+		}
+		q.waitFor(`$("#cm-pics").children.length === 4`)
+		add(p, 0) // a fifth, for all this tab knew: told
+		if said := p.said(); len(said) == 0 || !strings.Contains(said[len(said)-1], "4") {
+			t.Errorf("a fifth picture: said %q", said)
+		}
+		p.waitFor(`$("#cm-pics").children.length === 4`)
+
+		// The browser keeps none for a while: here still, and kept with the next
+		p.eval(`window.realPut = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function () { this.transaction.abort(); }; $("#cm-pics button").click()`)
+		p.waitFor(`cmUnkept.has(cur.id) && !$("#ai-long").hidden`)
+		p.eval(`IDBObjectStore.prototype.put = realPut; $("#cm-pics button").click()`)
+		p.waitFor(`!cmUnkept.has(cur.id) && $("#ai-long").hidden && $("#cm-pics").children.length === 2`)
+
+		// One that has another artifact open by now
+		q = open()
+		q.waitFor(`$("#cm-q").value === "words of Ax" && $("#cm-pics").children.length === 2`)
+		q.eval(`location.hash = "` + n.ID + `"`)
+		q.waitFor(`cur?.id === "` + n.ID + `" && idOf(aiFor) === cur.id && !$("#cm-q").value && !$("#cm-pics").children.length`)
+		add(p, 4)
+		q.eval(`location.hash = "` + m.ID + `"`)
+		q.waitFor(`idOf(aiFor) === "` + m.ID + `" && $("#cm-pics").children.length === 3`)
+
+		// Sent in one: gone from both, and made once
+		p.eval(`cmTabs.onmessage = e => { if (cmPics.has(e.data)) cmPicsLoad(e.data); }; $("#cm-go").click()`)
+		for _, x := range []*tab{p, q} {
+			x.waitFor(`!$("#cm-q").value && !$("#cm-pics").children.length && !drafted(cur.id, "#cm-on")`)
+		}
+		if got, _ := s.Store.Get(m.ID); len(got.Comments) != 1 || got.Comments[0].Images != 3 || got.Comments[0].Text != "words of Ax" {
+			t.Errorf("comments: %+v", got.Comments)
+		}
+		if got := q.eval(stored); got != 0.0 {
+			t.Errorf("%v pictures kept once sent", got)
+		}
+
+		// A question too; and what is written here isn't changed by what the other tab wrote on something else
+		p.eval(`$("#ask").click(); $("#ai-q").focus()`)
+		p.typeText("why")
+		q.waitFor(`$("#ai-q").value === "why"`)
+		q.eval(`$("#ai-q").value = "mine"`)
+		p.typeText("?")
+		p.eval(`0`)
+		q.waitFor(`drafted(cur.id, "#ai-q") === "why?"`)
+		if got := q.eval(`$("#ai-q").value`); got != "mine" {
+			t.Errorf("written over: %q", got)
+		}
+	})
 }

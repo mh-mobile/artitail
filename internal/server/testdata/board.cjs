@@ -36,7 +36,7 @@ const ctx = vm.createContext({console, clearTimeout, structuredClone, atob, btoa
   localStorage: {getItem: k => saved.get(k), setItem: (k,v) => { if (failSet) throw Error('quota'); saved.set(k,v); }, removeItem: k => { if (failRemove) throw Error('storage disabled'); saved.delete(k); }}, kind: () => '', fileURL: () => '', cmOnShow: () => {}, cur: {id: 'test'}});
 const shared=fs.readFileSync('ui/js/01-shared.js','utf8');
 vm.runInContext(shared.match(/^const KINDS = .*$/m)[0]+';'+shared.match(/^const kind = .*$/m)[0].replace('const kind','var realKind')+';globalThis.KINDS=KINDS;', ctx);
-vm.runInContext(shared.match(/^function onEsc[^]*?^}$/m)[0], ctx);
+vm.runInContext(shared.match(/^const escs[^]*?^function onEsc[^]*?^}$/m)[0], ctx);
 vm.runInContext(shared.match(/^const errWords[^]*?^const reach.*$/m)[0], ctx);
 vm.runInContext(fs.readFileSync('ui/js/14-board.js','utf8'), ctx);
 vm.runInContext(fs.readFileSync('ui/js/14-board-conflict.js','utf8'), ctx);

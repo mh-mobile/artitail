@@ -187,7 +187,7 @@ function cmThumbs(id, c) {
 }
 // Pictures for the comment being written, till it is sent: by artifact, as its text is (drafts), and kept in this
 // browser as it is. In IndexedDB: four are past what localStorage holds
-const cmPics = new Map(), cmPicsMax = 4, cmUnkept = new Set(); // cmUnkept: the artifacts whose pictures the browser didn't keep (aiLong says so)
+const cmPics = new Map(), cmPicsMax = 4, cmUnkept = new Map(); // cmUnkept: what was changed and the browser didn't keep, by artifact (aiLong says so)
 const picDB = (mode, f) => new Promise(done => { // f(store)'s answer; none when the browser won't
   try {
     const o = indexedDB.open("artitail", 1);
@@ -200,39 +200,61 @@ const picDB = (mode, f) => new Promise(done => { // f(store)'s answer; none when
     };
   } catch { done(); }
 });
-function cmPicsSet(id, list) {
-  cmPics.set(id, list);
-  picDB("readwrite", s => list.length ? s.put(list.map(p => p.url), id) : s.delete(id)).then(kept => {
-    if (cmPics.get(id) !== list) return; // changed since
-    if (list.length && kept === undefined) cmUnkept.add(id); else cmUnkept.delete(id);
-    aiLong();
+// The list (their data: URLs) is changed as the browser has it, in one step, not written over by this tab's: another
+// tab may have added one. One at a time, and what is kept is what is shown once none is left to do
+// (cmPicsDue: whose, once for each)
+let cmPicsWork = Promise.resolve();
+const cmPicsDue = [];
+const cmTabs = new BroadcastChannel("artitail.pics"); // their artifact's id: IndexedDB tells no other tab
+cmTabs.onmessage = e => { if (cmPics.has(e.data)) cmPicsLoad(e.data); };
+const cmLess = (list, gone) => { gone = [...gone]; return list.filter(u => { const i = gone.indexOf(u); return i < 0 || !gone.splice(i, 1); }); }; // one for one: a picture may be there twice
+function cmPicsEdit(id, change) {
+  cmPics.set(id, change(cmPics.get(id) || []));
+  cmPicsDue.push(id);
+  return cmPicsWork = cmPicsWork.then(async () => {
+    const todo = [...cmUnkept.get(id) || [], change], kept = await picDB("readwrite", s => {
+      const out = {}, r = s.get(id);
+      r.onsuccess = () => {
+        const list = out.result = todo.reduce((l, f) => f(l), r.result || []);
+        if (list.length) s.put(list, id); else s.delete(id);
+      };
+      return out;
+    });
+    cmPicsDue.splice(cmPicsDue.indexOf(id), 1);
+    if (kept) { cmUnkept.delete(id); cmTabs.postMessage(id); if (!cmPicsDue.includes(id)) cmPics.set(id, kept); }
+    else if (cmPics.get(id).length) cmUnkept.set(id, todo); else cmUnkept.delete(id);
+    if (idOf(aiFor) === id) { cmPicsShow(); aiLong(); }
+    return kept;
   });
 }
-async function cmPicsLoad(id) {
-  cmPics.set(id, []); // read once
-  const urls = await picDB("readonly", s => s.get(id));
-  if (!urls?.length) return;
-  const now = cmPics.get(id), list = [...urls.map(url => ({ url })), ...now].slice(0, cmPicsMax);
-  if (now.length) cmPicsSet(id, list); else cmPics.set(id, list); // one added while they were read
-  if (idOf(aiFor) === id) cmPicsShow();
+function cmPicsLoad(id) {
+  if (!cmPics.has(id)) cmPics.set(id, []); // read once, and when another tab says so
+  cmPicsWork = cmPicsWork.then(async () => {
+    const kept = await picDB("readonly", s => { const out = {}, r = s.get(id); r.onsuccess = () => { out.result = r.result || []; }; return out; });
+    if (!kept || cmPicsDue.includes(id) || cmUnkept.has(id)) return; // one added or taken off meanwhile reads them itself
+    cmPics.set(id, kept);
+    if (idOf(aiFor) === id) { cmPicsShow(); cmOnShow(); }
+  });
 }
 function cmPicsShow() {
   const id = idOf(aiFor), list = cmPics.get(id) || [];
   if (id && !cmPics.has(id)) cmPicsLoad(id);
-  $("#cm-pics").replaceChildren(...list.map((p, i) => el("span", {}, el("img", { src: p.url, alt: t("画像 {0}", i + 1) }),
-    el("button", { type: "button", textContent: "✕", ariaLabel: t("画像 {0} を外す", i + 1), onclick: () => { cmPicsSet(id, (cmPics.get(id) || []).filter(x => x !== p)); cmPicsShow(); cmAbout(); } }))));
+  $("#cm-pics").replaceChildren(...list.map((p, i) => el("span", {}, el("img", { src: p, alt: t("画像 {0}", i + 1) }),
+    el("button", { type: "button", textContent: "✕", ariaLabel: t("画像 {0} を外す", i + 1), onclick: () => { cmPicsEdit(id, l => cmLess(l, [p])); cmPicsShow(); cmAbout(); } }))));
 }
 // JPEG, which every agent's model reads, and a new picture: nothing of where a photo was taken goes with it.
 // A server's limit is 1.5 MB: 1.3M characters of base64 are under 1
 async function cmPicAdd(files) {
   const id = idOf(aiFor);
+  const full = () => alert(t("1 つのコメントに付けられる画像は {0} 枚までです", cmPicsMax));
   for (const f of files) {
     const { url } = (cmPics.get(id) || []).length < cmPicsMax ? await shrunkPic(f, [[1600, 0.85], [1100, 0.75], [1100, 0.5]], 1.3e6, false) : {};
-    const list = cmPics.get(id) || [];
-    if (list.length >= cmPicsMax) { alert(t("1 つのコメントに付けられる画像は {0} 枚までです", cmPicsMax)); break; }
+    if ((cmPics.get(id) || []).length >= cmPicsMax) { full(); break; }
     if (!url) { alert(t("この画像は付けられません")); continue; }
-    cmPicsSet(id, [...list, { url }]);
+    const done = cmPicsEdit(id, l => l.length < cmPicsMax ? [...l, url] : l);
     if (idOf(aiFor) === id) { cmPicsShow(); cmAbout(); }
+    const kept = await done;
+    if (kept && !kept.includes(url)) { full(); break; } // another tab's came first
   }
 }
 $("#cm-pick").addEventListener("change", () => { const i = $("#cm-pick"), files = [...i.files]; i.value = ""; cmPicAdd(files); }); // the same one can be picked again
@@ -261,7 +283,7 @@ async function cmAdd() {
     draft(id, "#cm-on", JSON.stringify({ v, at: at ?? null, on }));
     const send = cid => {
       draft(id, "#cm-id", cid);
-      return cmSend("POST", "", { id: cid, version: v, text, ...(at == null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.url.slice(p.url.indexOf(",") + 1)) } : {}) }, id);
+      return cmSend("POST", "", { id: cid, version: v, text, ...(at == null ? {} : { at }), ...on, ...(pics.length ? { images: pics.map(p => p.slice(p.indexOf(",") + 1)) } : {}) }, id);
     };
     let there = false;
     if (!drafted(id, "#cm-id") && drafted(id, "#cm-tried")) { // ponytail: v0.106's, sent with no id and not heard. Delete it, cmThereAlready and #cm-tried in cmAbout in the next release
@@ -273,7 +295,7 @@ async function cmAdd() {
     if (sent !== null && !(sent >= 500) && sent !== 408) draft(id, "#cm-id", ""); // made, or refused: nothing to send again (408: its body cut short, not refused)
     if (sent === true) {
       if (there && cur?.id === id) $("#ai-st").textContent = "";
-      if (pics.length) cmPicsSet(id, (cmPics.get(id) || []).filter(p => !pics.includes(p))); // one added meanwhile stays; none sent: another tab's are let be
+      if (pics.length) cmPicsEdit(id, l => cmLess(l, pics)); // one added meanwhile stays; none sent: another tab's are let be
       cmPicsShow();
       if (idOf(aiFor) === id && $("#cm-q").value.trim() === text) $("#cm-q").value = "";
       if (drafted(id, "#cm-q").trim() === text) for (const q of ["#cm-q", "#cm-on"]) draft(id, q, ""); // sent: not kept; written on meanwhile: kept
