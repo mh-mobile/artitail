@@ -2350,6 +2350,17 @@ func TestPageInBrowser(t *testing.T) {
 		if got := p.eval(`cur.tags.join()`); got != "ZReport,shelf" {
 			t.Errorf("edited to %q", got)
 		}
+		p.eval(`$("#edit").click(); $("#ed-tags").focus()`)
+		p.typeText("solo")
+		p.eval(`$("#ed-go").click()`)
+		p.waitFor(`!$("#ed").open && facets.all_tags.some(x => x.name === "solo")`)
+		p.eval(`$("#edit").click(); [...document.querySelectorAll("#ed .tagbox button")].find(b => b.textContent.includes("#solo")).click(); $("#ed-tags").focus()`)
+		p.typeText("Solo") // its own, in another case
+		p.eval(`$("#ed-go").click()`)
+		p.waitFor(`!$("#ed").open`)
+		if got, _ := s.Store.Get(p.eval(`cur.id`).(string)); strings.Join(got.Tags, ",") != "ZReport,shelf,Solo" {
+			t.Errorf("its case changed: %q", got.Tags)
+		}
 	})
 
 	// What was pressed is turned off while it is sent, and the focus is the page's: Esc asks still, each time (Chrome

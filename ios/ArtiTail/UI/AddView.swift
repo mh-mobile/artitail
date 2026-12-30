@@ -481,7 +481,7 @@ private struct UploadSheet: View {
     private func send() {
         let target: UploadTarget = asVersion && versionOf != nil
             ? .version(of: versionOf!.id, base: base)
-            : .new(title: title.trimmingCharacters(in: .whitespaces), tags: EditSheet.tags(tags, was: nil, known: library.tags) ?? [],
+            : .new(title: title.trimmingCharacters(in: .whitespaces), tags: EditSheet.tags(tags, was: nil, known: library.tags()) ?? [],
                    project: project.trimmingCharacters(in: .whitespaces))
         error = nil
         progress = 0
@@ -653,7 +653,7 @@ struct EditSheet: View {
     private func save() {
         let a = artifact
         let t = title.trimmingCharacters(in: .whitespaces), p = project.trimmingCharacters(in: .whitespaces)
-        let tg = Self.tags(tags, was: a.tags, known: library.tags), d = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tg = Self.tags(tags, was: a.tags, known: library.tags(own: a.tags ?? [])), d = description.trimmingCharacters(in: .whitespacesAndNewlines)
         let sent = draft
         saving = true
         error = nil

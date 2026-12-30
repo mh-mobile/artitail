@@ -36,7 +36,8 @@ type facet struct {
 }
 
 // listFacets: what the pickers offer, counted over the artifacts of the status asked for (the project, device,
-// tag and search filters left out, so a picker shows what picking another would give). The last four count every status.
+// tag and search filters left out, so a picker shows what picking another would give). Open, done, the
+// kept and all_… count every status.
 type listFacets struct {
 	All       int     `json:"all"`
 	Projects  []facet `json:"projects"`   // by name; spelled as a person spelled it
@@ -48,7 +49,7 @@ type listFacets struct {
 	Kept      int     `json:"kept"`
 	// Of the kept, those with a version the owner hasn't seen; to the owner only, as a row's unread
 	KeptUnread int `json:"kept_unread,omitempty"`
-	// Every place's, whatever the status: what a dialog offers, and what a tag typed in another case is taken as
+	// Every place's: what a dialog offers, and what a tag typed in another case is taken as
 	AllProjects []facet `json:"all_projects"`
 	AllTags     []facet `json:"all_tags"`
 }

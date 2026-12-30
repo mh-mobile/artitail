@@ -19,7 +19,7 @@ for (const ev of ["input", "click", "keydown", "compositionend"]) $("#ed").addEv
 // agent changed it wouldn't be sent
 function edAgain() {
   const kept = JSON.parse(drafted(edId, "#ed") || "{}"), ks = edChanged(Object.fromEntries(Object.entries(kept).map(([k, [, now]]) => [k, now])));
-  const set = { title: v => $("#ed-title").value = v, description: v => $("#ed-desc").value = v, tags: v => edTags.set(v), project: edProj };
+  const set = { title: v => $("#ed-title").value = v, description: v => $("#ed-desc").value = v, tags: v => edTags.set(v, cur.tags || []), project: edProj };
   const newer = ks.some(k => JSON.stringify(kept[k][0]) !== JSON.stringify(edWas[k]));
   for (const k of ks) set[k](kept[k][1]);
   if (ks.includes("tags")) edWas.tags = kept.tags[0];

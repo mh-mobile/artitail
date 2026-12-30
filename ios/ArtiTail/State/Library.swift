@@ -152,9 +152,10 @@ import UserNotifications
         return pasteAgain && !pasted.isEmpty
     }
 
-    /// What the add and edit sheets offer, of every place: each project once, whatever its case; the tags, most used first
+    /// What the add and edit sheets offer, of every place: each project once, whatever its case; the tags, most used
+    /// first, less an artifact's own that no other has (its case can be changed)
     var projects: [String] { (facets.allProjects ?? facets.projects).map(\.name) }
-    var tags: [String] { (facets.allTags ?? facets.tags).map(\.name) }
+    func tags(own: [String] = []) -> [String] { (facets.allTags ?? facets.tags).filter { $0.n != 1 || !own.contains($0.name) }.map(\.name) }
 
     func color(_ kind: Kind) -> String { colors[kind.rawValue] ?? kind.defaultColor }
 

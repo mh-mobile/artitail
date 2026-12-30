@@ -181,3 +181,13 @@ assert.deepEqual([typedTags([], 'ai'), typedTags(['AI'], 'Ai'), typedTags(['ai']
 // Of every place, when the server says; in a third case: the one most used
 ctx.facets = { tags: [], all_tags: [{ name: 'web' }, { name: 'ai' }, { name: 'AI' }] };
 assert.deepEqual([typedTags([], 'Ai'), typedTags([], 'AI')], ['ai', 'AI']);
+// An artifact's own, which no other has: spelt anew; one others have too stays theirs
+ctx.facets = { tags: [], all_tags: [{ name: 'web', n: 2 }, { name: 'solo', n: 1 }] };
+const anew = (its, words) => { ctx.box.set([], its); tagIn.value = words; return [...ctx.box.get()].join(); };
+assert.deepEqual([anew(['solo'], 'Solo'), anew([], 'Solo'), anew(['web'], 'Web')], ['Solo', 'solo', 'web']);
+// Offered: the place shown's first, then the others'; a server that sends no others': its own
+ctx.names = k => vm.runInContext(`hereFirst("${k}", everyName("${k}")).join()`, ctx);
+ctx.facets = { tags: [{ name: 'now', n: 1 }], all_tags: [{ name: 'a', n: 5 }, { name: 'now', n: 1 }], projects: [{ name: 'work', n: 1 }], all_projects: [{ name: 'Old', n: 3 }, { name: 'Work', n: 2 }] };
+assert.deepEqual([ctx.names('tags'), ctx.names('projects')], ['now,a', 'Work,Old']);
+delete ctx.facets.all_tags; delete ctx.facets.all_projects;
+assert.deepEqual([ctx.names('tags'), ctx.names('projects')], ['now', 'work']);

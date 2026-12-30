@@ -9,13 +9,21 @@ let upBack = null; // where closing the dialog without adding goes back to: the 
 const enter = e => e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
 // Tags as chips: Enter (or typing , 、) adds what was typed, × or Backspace in the empty field takes one off.
 // Known tags are offered as buttons under the field (iOS Safari shows no datalist), narrowed by what is typed.
+// Names of every place (a server not run again yet: of the place shown). An artifact's own that no other has isn't one to
+// be taken as: its case can be changed
+const everyName = (k, own = []) => (facets?.["all_" + k] || facets?.[k] || []).filter(x => x.n !== 1 || !own.includes(x.name)).map(x => x.name);
+const hereFirst = (k, names) => { // the place shown's before the others': only a few are offered
+  const here = new Set((facets?.[k] || []).map(x => x.name.toLowerCase())), at = x => here.has(x.toLowerCase());
+  return names.sort((a, b) => at(b) - at(a));
+};
 function tagBox(input) {
-  let tags = [], known = [];
+  let tags = [], own = [];
+  const known = () => everyName("tags", own); // most used first; as they are now, not as the dialog opened (the list may not have been read)
   const sug = el("div", { className: "tagsug" });
   input.parentElement.after(sug);
   const hint = () => {
     const q = input.value.trim().toLowerCase();
-    sug.replaceChildren(...[...known].sort().filter(t => !tags.includes(t) && t.toLowerCase().includes(q)).slice(0, 12).map(t =>
+    sug.replaceChildren(...hereFirst("tags", known().sort()).filter(t => !tags.includes(t) && t.toLowerCase().includes(q)).slice(0, 12).map(t =>
       el("button", { type: "button", textContent: "+ #" + t, onclick: () => { input.value = ""; tags.push(t); draw(); input.focus(); } })));
   };
   const draw = () => {
@@ -30,7 +38,7 @@ function tagBox(input) {
   const withTyped = () => {
     const out = [...tags];
     for (const s of input.value.split(/[,、]/).map(s => s.trim()).filter(Boolean)) {
-      const is = x => x.toLowerCase() === s.toLowerCase(), tag = known.includes(s) ? s : known.find(is) ?? s; // one there already in another case: that one
+      const is = x => x.toLowerCase() === s.toLowerCase(), names = known(), tag = names.includes(s) ? s : names.find(is) ?? s; // one there already in another case: that one
       if (!out.some(is)) out.push(tag);
     }
     return out;
@@ -48,7 +56,7 @@ function tagBox(input) {
   for (const k of ["input", "compositionend"]) input.addEventListener(k, typed);
   input.parentElement.addEventListener("click", e => { if (e.target === input.parentElement) input.focus(); });
   return {
-    set(list) { tags = [...list]; input.value = ""; known = (facets?.all_tags || facets?.tags || []).map(x => x.name); draw(); }, // known: those of every place, most used first (a server not run again yet: of the place shown)
+    set(list, its = list) { tags = [...list]; own = [...its]; input.value = ""; draw(); }, // its: those the artifact has
     get() { commit(); return tags; }, // what is still typed counts too
     peek: withTyped, // the same, the field let be (a word still being written)
   };
@@ -60,7 +68,7 @@ function projBox(input) {
   input.parentElement.after(sug);
   const hint = () => {
     const q = input.value.trim().toLowerCase();
-    const names = (facets?.all_projects || facets?.projects || []).map(x => x.name);
+    const names = hereFirst("projects", everyName("projects"));
     // Narrowed while typing; a name already chosen offers the others
     const exact = names.some(p => p.toLowerCase() === q);
     sug.replaceChildren(...names.filter(p => p.toLowerCase() !== q && (exact || p.toLowerCase().includes(q))).slice(0, 12)

@@ -781,9 +781,12 @@ private final class Places: Transport, @unchecked Sendable {
     let every = sent ? #","all_projects":[{"name":"Kept","n":1}],"all_tags":[{"name":"ZReport","n":2},{"name":"a","n":1}]"# : ""
     let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: One(every: every)))
     await lib.load(Filter())
-    #expect(lib.projects == (sent ? ["Kept"] : ["Here"]) && lib.tags == (sent ? ["ZReport", "a"] : ["a"]))
+    #expect(lib.projects == (sent ? ["Kept"] : ["Here"]) && lib.tags() == (sent ? ["ZReport", "a"] : ["a"]))
     #expect(lib.facets.projects.map(\.name) == ["Here"])
-    #expect(EditSheet.tags("zreport", was: nil, known: lib.tags) == [sent ? "ZReport" : "zreport"])
+    #expect(EditSheet.tags("zreport", was: nil, known: lib.tags()) == [sent ? "ZReport" : "zreport"])
+    // Its own, which no other has, spelled anew; one others have too stays theirs
+    #expect(EditSheet.tags("A", was: ["a"], known: lib.tags(own: ["a"])) == ["A"])
+    #expect(EditSheet.tags("zreport", was: ["ZReport"], known: lib.tags(own: ["ZReport"])) == (sent ? nil : ["zreport"]))
 }
 
 /// The version a page shows and why, as links, the menu, new versions and players come and go; what is read, and what
