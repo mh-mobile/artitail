@@ -152,8 +152,9 @@ import UserNotifications
         return pasteAgain && !pasted.isEmpty
     }
 
-    /// Each project once, whatever its case (of the status shown)
-    var projects: [String] { facets.projects.map(\.name) }
+    /// What the add and edit sheets offer, of every place: each project once, whatever its case; the tags, most used first
+    var projects: [String] { (facets.allProjects ?? facets.projects).map(\.name) }
+    var tags: [String] { (facets.allTags ?? facets.tags).map(\.name) }
 
     func color(_ kind: Kind) -> String { colors[kind.rawValue] ?? kind.defaultColor }
 

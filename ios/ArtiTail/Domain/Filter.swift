@@ -64,6 +64,9 @@ struct Facets: Equatable, Sendable, Decodable {
     var kept: Int?
     /// Of the kept, those with a version the owner hasn't seen (nil: none, or not the owner)
     var keptUnread: Int?
+    /// Every place's, for the add and edit sheets (nil: a server from before 0.108.5, which counts the place shown's only)
+    var allProjects: [Count]?
+    var allTags: [Count]?
 
     func count(_ s: Shelf) -> Int {
         switch s {

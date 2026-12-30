@@ -48,6 +48,9 @@ type listFacets struct {
 	Kept      int     `json:"kept"`
 	// Of the kept, those with a version the owner hasn't seen; to the owner only, as a row's unread
 	KeptUnread int `json:"kept_unread,omitempty"`
+	// Every place's, whatever the status: what a dialog offers, and what a tag typed in another case is taken as
+	AllProjects []facet `json:"all_projects"`
+	AllTags     []facet `json:"all_tags"`
 }
 
 type listPage struct {
@@ -161,11 +164,10 @@ func (q listQuery) narrows(m *store.Meta) bool {
 	return !slices.ContainsFunc(q.Tags, func(tag string) bool { return !slices.Contains(m.Tags, tag) })
 }
 
-// facetsOf counts list (one person's or bot's view, newest first) for the pickers
+// facetsOf counts list (one person's or bot's view, newest first) for the pickers, and for the names offered
 func facetsOf(list []*store.Meta, q listQuery) listFacets {
 	var f listFacets
-	spelling := map[string]*store.Meta{}
-	projects, devices, tags := map[string]int{}, map[string]int{}, map[string]int{}
+	var in []*store.Meta
 	for _, m := range list {
 		if m.Done {
 			f.Done++
@@ -178,31 +180,44 @@ func facetsOf(list []*store.Meta, q listQuery) listFacets {
 				f.KeptUnread++
 			}
 		}
-		if !q.has(m) {
-			continue
+		if q.has(m) {
+			in = append(in, m)
+			if m.Project == "" {
+				f.NoProject++
+			}
 		}
-		f.All++
-		if m.Project == "" {
-			f.NoProject++
-		} else {
+	}
+	f.All = len(in)
+	f.Projects, f.Devices, f.Tags = namesIn(in)
+	f.AllProjects, _, f.AllTags = namesIn(list)
+	return f
+}
+
+// namesIn: the names used in list, and how many of it have each: projects by name, devices and tags most used first
+func namesIn(list []*store.Meta) (projects, devices, tags []facet) {
+	spelling := map[string]*store.Meta{}
+	ps, ds, ts := map[string]int{}, map[string]int{}, map[string]int{}
+	for _, m := range list {
+		if m.Project != "" {
 			k := strings.ToLower(m.Project)
-			projects[k]++
+			ps[k]++
 			// A person's spelling, if one spelled it: a bot's never takes it over (store's projectSpelling)
 			if s := spelling[k]; s == nil || s.Versions[0].Bot && !m.Versions[0].Bot {
 				spelling[k] = m
 			}
 		}
 		if d := m.Versions[0].CreatedBy; d != "" {
-			devices[d]++
+			ds[d]++
 		}
 		for _, tag := range m.Tags {
-			tags[tag]++
+			ts[tag]++
 		}
 	}
-	for k, n := range projects {
-		f.Projects = append(f.Projects, facet{spelling[k].Project, n})
+	projects = []facet{}
+	for k, n := range ps {
+		projects = append(projects, facet{spelling[k].Project, n})
 	}
-	slices.SortFunc(f.Projects, func(a, b facet) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	slices.SortFunc(projects, func(a, b facet) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	byUse := func(m map[string]int) []facet {
 		out := []facet{}
 		for k, n := range m {
@@ -216,11 +231,7 @@ func facetsOf(list []*store.Meta, q listQuery) listFacets {
 		})
 		return out
 	}
-	f.Devices, f.Tags = byUse(devices), byUse(tags)
-	if f.Projects == nil {
-		f.Projects = []facet{}
-	}
-	return f
+	return projects, byUse(ds), byUse(ts)
 }
 
 // pageOf picks q's page of list (newest first), the rows the files' text found (hits) kept too.

@@ -2318,6 +2318,40 @@ func TestPageInBrowser(t *testing.T) {
 		q.waitFor(`drafted(cur.id, "#cm-q") === "words"`)
 	})
 
+	// The add and edit dialogs know the names of every place: with the list empty too
+	t.Run("NamesOfEveryPlace", func(t *testing.T) {
+		s := newSite(t)
+		done := pub(t, s.curl, map[string]string{"title": "done", "tags": "ZReport", "project": "Finished"}, map[string]string{"index.html": "<p>1</p>"})
+		kept := pub(t, s.curl, map[string]string{"title": "kept", "tags": "shelf", "project": "Kept"}, map[string]string{"index.html": "<p>2</p>"})
+		if _, err := s.Store.SetDone(done.ID, 1, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Store.SetKept(kept.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		p := b.open(t, s.url)
+		p.waitFor(`loaded && aiSt && facets && !facets.all`)
+		p.eval(`ask([{ file: new File(["x"], "a.md"), name: "a.md" }], "new")`)
+		offered := `[...document.querySelectorAll("#up .tagsug button")].map(b => b.textContent).join()`
+		if got := p.eval(offered); got != "+ #ZReport,+ #shelf,Finished,Kept" {
+			t.Errorf("offered %q", got)
+		}
+		p.eval(`$("#up-tags").focus()`)
+		p.typeText("zreport")
+		p.eval(`$("#up-go").click()`)
+		p.waitFor(`!$("#up").open && cur?.title === "new"`)
+		if got := p.eval(`cur.tags.join()`); got != "ZReport" {
+			t.Errorf("added with %q", got)
+		}
+		p.eval(`$("#edit").click(); $("#ed-tags").focus()`)
+		p.typeText("SHELF")
+		p.eval(`$("#ed-go").click()`)
+		p.waitFor(`!$("#ed").open && cur.tags.length === 2`)
+		if got := p.eval(`cur.tags.join()`); got != "ZReport,shelf" {
+			t.Errorf("edited to %q", got)
+		}
+	})
+
 	// What was pressed is turned off while it is sent, and the focus is the page's: Esc asks still, each time (Chrome
 	// closes a dialog at the second one it hears itself, whatever was answered)
 	t.Run("EscAgainAfterSending", func(t *testing.T) {

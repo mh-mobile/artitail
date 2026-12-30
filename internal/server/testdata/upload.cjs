@@ -178,3 +178,6 @@ assert.equal([...ctx.box.get()].join(), '設計,b');
 ctx.facets = { tags: [{ name: 'AI' }, { name: 'web' }, { name: 'Web' }] };
 const typedTags = (was, words) => { ctx.box.set(was); tagIn.value = words; return [...ctx.box.get()].join(); };
 assert.deepEqual([typedTags([], 'ai'), typedTags(['AI'], 'Ai'), typedTags(['ai'], 'new, AI'), typedTags([], 'web'), typedTags([], 'ぶ')], ['AI', 'AI', 'ai,new', 'web', 'ぶ']);
+// Of every place, when the server says; in a third case: the one most used
+ctx.facets = { tags: [], all_tags: [{ name: 'web' }, { name: 'ai' }, { name: 'AI' }] };
+assert.deepEqual([typedTags([], 'Ai'), typedTags([], 'AI')], ['ai', 'AI']);

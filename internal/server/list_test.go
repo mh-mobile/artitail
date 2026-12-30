@@ -106,7 +106,8 @@ func TestListFilters(t *testing.T) {
 	}
 }
 
-// What the pickers offer: of the status asked, whatever the other filters; a person's spelling of a project
+// What the pickers offer: of the status asked, whatever the other filters; a person's spelling of a project. The
+// names a dialog offers: of every place
 func TestListFacets(t *testing.T) {
 	t0 := time.Now()
 	list := []*store.Meta{
@@ -121,7 +122,9 @@ func TestListFacets(t *testing.T) {
 	f := facetsOf(list, listQuery{Status: "inbox", Project: "demo", Tags: []string{"x"}})
 	b, _ := json.Marshal(f)
 	want := `{"all":3,"projects":[{"name":"ArtiTail","n":2}],"no_project":1,"devices":[{"name":"mac","n":2},{"name":"grokbot","n":1}],` +
-		`"tags":[{"name":"memo","n":2},{"name":"ios","n":1}],"open":5,"done":1,"kept":2,"kept_unread":1}`
+		`"tags":[{"name":"memo","n":2},{"name":"ios","n":1}],"open":5,"done":1,"kept":2,"kept_unread":1,` +
+		`"all_projects":[{"name":"ArtiTail","n":2},{"name":"demo","n":1},{"name":"shelf","n":2}],` +
+		`"all_tags":[{"name":"kept","n":2},{"name":"memo","n":2},{"name":"done","n":1},{"name":"ios","n":1}]}`
 	if string(b) != want {
 		t.Errorf("facets\n%s\nwant\n%s", b, want)
 	}

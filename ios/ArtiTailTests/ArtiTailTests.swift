@@ -768,6 +768,24 @@ private final class Places: Transport, @unchecked Sendable {
     #expect(Shelf.allCases.map(before.count) == [5, 0, 7] && before.kept == nil && before.keptUnread == nil)
 }
 
+/// The add and edit sheets offer the names of every place, and take a tag typed in another case as one there; the
+/// pickers count the place shown's. A server that doesn't send them: those it has
+@MainActor @Test(arguments: [true, false]) func namesOfEveryPlace(sent: Bool) async throws {
+    struct One: Transport {
+        let every: String
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let body = #"{"files_url":"https://f.example","artifacts":[],"total":0,"facets":{"all":0,"projects":[{"name":"Here","n":1}],"no_project":0,"devices":[],"tags":[{"name":"a","n":1}],"open":0,"done":2\#(every)}}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    let every = sent ? #","all_projects":[{"name":"Kept","n":1}],"all_tags":[{"name":"ZReport","n":2},{"name":"a","n":1}]"# : ""
+    let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: One(every: every)))
+    await lib.load(Filter())
+    #expect(lib.projects == (sent ? ["Kept"] : ["Here"]) && lib.tags == (sent ? ["ZReport", "a"] : ["a"]))
+    #expect(lib.facets.projects.map(\.name) == ["Here"])
+    #expect(EditSheet.tags("zreport", was: nil, known: lib.tags) == [sent ? "ZReport" : "zreport"])
+}
+
 /// The version a page shows and why, as links, the menu, new versions and players come and go; what is read, and what
 /// 完了 and deleting all of it are up to (the server refuses a newer one than that)
 @Test func viewStates() {
