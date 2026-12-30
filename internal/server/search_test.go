@@ -178,19 +178,26 @@ func TestSearchLongFilesLeaveRoom(t *testing.T) {
 func TestSearchSlowPage(t *testing.T) {
 	a, app, _ := newTestApp(t)
 	defer func(d time.Duration) { searchPageTime = d }(searchPageTime)
-	searchPageTime = 100 * time.Millisecond
 	old := publish(t, app, "", map[string]string{"a.md": "medlar"}).ID
 	var b strings.Builder
 	b.WriteString("<p")
 	for i := range 300_000 {
 		fmt.Fprintf(&b, " a%d", i)
 	}
-	b.WriteString(">" + strings.Repeat("<b a>", 1000<<10))
+	b.WriteString(">" + strings.Repeat("<b a>", 500<<10))
 	publish(t, app, "", map[string]string{"index.html": b.String()})
-	start := time.Now()
-	hits, partial, err := a.textHits(t.Context(), mustList(t, a), "medlar")
-	if d := time.Since(start); hits[old].File == "" || !partial || err != nil || d > 2500*time.Millisecond {
-		t.Errorf("%+v partial %v %v in %v", hits, partial, err, d)
+	read := func(most time.Duration) (map[string]textHit, bool, time.Duration) {
+		searchPageTime = most
+		start := time.Now()
+		hits, partial, err := a.textHits(t.Context(), mustList(t, a), "medlar")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hits, partial, time.Since(start)
+	}
+	_, _, whole := read(time.Minute) // on this machine, as busy as it is
+	if hits, partial, d := read(100 * time.Millisecond); hits[old].File == "" || !partial || d > whole/2 {
+		t.Errorf("%+v partial %v in %v, read whole in %v", hits, partial, d, whole)
 	}
 }
 
