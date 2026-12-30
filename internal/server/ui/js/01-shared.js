@@ -112,7 +112,7 @@ const ICONS = {
 const escs = new WeakMap(); // dialog → f
 addEventListener("keydown", e => {
   if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
-  const f = escs.get(e.target.closest?.("dialog[open]") || $("dialog[open]:modal")); // one modal at a time here
+  const f = escs.get(e.target.closest?.("dialog[open]") || [...document.querySelectorAll("dialog[open]:modal")].at(-1)); // a second one is put in after the first
   if (f) { e.preventDefault(); f(); }
 }, true);
 function onEsc(d, f) {

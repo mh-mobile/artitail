@@ -91,7 +91,7 @@ const evalJS=s=>vm.runInContext(s,ctx), flush=()=>new Promise(r=>setImmediate(r)
  assert.equal(thumbs.map(b=>b.children[0].src).join(),'/api/artifacts/a/comments/c7/images/1,/api/artifacts/a/comments/c7/images/2');
  thumbs[1].onclick();assert.equal(seen.join(),'1,2');assert.equal($('#cm-log').children[0].children.some(c=>c.className==='cm-t'),false,'no empty line for no text');
  // Kept by the browser till sent: a page opened again has the words and the pictures, and none of what was sent
- const type=(q,s)=>{$(q).value=s;$(q).listeners.input()}, again=()=>evalJS('drafts.clear();cmPics.clear()'), settle=async()=>{for(let i=0;i<6;i++)await flush()};
+ const type=(q,s)=>{$(q).value=s;$(q).listeners.input()}, again=()=>evalJS('drafts.clear();cmPics.clear()'), settle=async()=>{for(let i=0;i<6;i++)await flush();await evalJS('cmPicsWork')};
  ctx.aiFor='k/2';ctx.cur={...base,id:'k'};type('#cm-q','大きく ');type('#ai-q','なぜ？');
  ctx.files=[file('q1'),file('q2')];await evalJS('cmPicAdd(files)');await settle();again();
  assert.equal(evalJS('drafted("k","#cm-q")'),'大きく ');assert.equal(evalJS('drafted("k","#ai-q")'),'なぜ？');assert.equal(evalJS('drafted("a","#cm-q")'),'','another artifact: none');

@@ -7,7 +7,7 @@ const cls = new Set(), ai = { on: [], addEventListener: (k, f) => ai.on.push(f),
 const els = { '#q': { value: '' }, '#ai': ai, '#unfull': {} };
 const ctx = vm.createContext({ addEventListener: win, picked: new Set(['a']), bd: null, clearTags: () => { cleared++; },
   $: s => s.startsWith('dialog') ? s.includes(top || 'none') ? {} : null : els[s],
-  document: { activeElement: null, body: { classList: { contains: c => cls.has(c), toggle: (c, v) => v ? cls.add(c) : cls.delete(c) } } } });
+  document: { querySelectorAll: () => [], activeElement: null, body: { classList: { contains: c => cls.has(c), toggle: (c, v) => v ? cls.add(c) : cls.delete(c) } } } });
 vm.runInContext([line('03-viewer.js', /^const full = .*$/m), line('03-viewer.js', /^addEventListener\("keydown", e => \{ if \(e.key === "Escape".*$/m),
   line('05-keys.js', /^addEventListener\("keydown", e => \{ if \(e.key === "Escape".*$/m), line('12-ask.js', /^\$\("#ai"\)\.addEventListener\("keydown".*$/m)].join('\n'), ctx);
 // How many times the tags were cleared by one Esc, pressed in `at` (then the window)

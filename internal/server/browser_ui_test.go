@@ -2391,7 +2391,7 @@ func TestPageInBrowser(t *testing.T) {
 		pic := func(n int) string {
 			return `await new Promise(ok => { const c = document.createElement("canvas"); c.width = c.height = 8; const x = c.getContext("2d"); x.fillStyle = "rgb(` + fmt.Sprint(n*60) + `,0,0)"; x.fillRect(0, 0, 8, 8); c.toBlob(b => ok(new File([b], "p.png", { type: "image/png" }))); })`
 		}
-		add := func(p *tab, n int) { p.t.Helper(); p.eval(`(async () => { await cmPicAdd([` + pic(n) + `]); })()`) }
+		add := func(p *tab, n int) { p.t.Helper(); p.eval(`(async () => { await cmPicAdd([` + pic(n) + `]); await cmPicsWork; })()`) }
 		stored := `picDB("readonly", s => s.get("` + m.ID + `")).then(l => (l || []).length)`
 		open := func() *tab {
 			p := b.open(t, s.url+"/#"+m.ID)
@@ -2437,6 +2437,14 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`IDBObjectStore.prototype.put = realPut; $("#cm-pics button").click()`)
 		p.waitFor(`!cmUnkept.has(cur.id) && $("#ai-long").hidden && $("#cm-pics").children.length === 2`)
 
+		// One taken off, the last, and the browser didn't: it doesn't come back with the next
+		p.eval(`window.realDelete = IDBObjectStore.prototype.delete; IDBObjectStore.prototype.delete = function () { this.transaction.abort(); }; picDB("readwrite", s => s.put(["data:,only"], "gone")).then(() => cmPicsLoad("gone"))`)
+		p.waitFor(`cmPics.get("gone")?.length === 1`)
+		p.eval(`(async () => { await cmPicsEdit("gone", () => []); IDBObjectStore.prototype.delete = realDelete; await cmPicsEdit("gone", l => [...l, "data:,next"]); })()`)
+		if got := p.eval(`cmPics.get("gone").join()`); got != "data:,next" {
+			t.Errorf("after one taken off: %q", got)
+		}
+
 		// One that has another artifact open by now
 		q = open()
 		q.waitFor(`$("#cm-q").value === "words of Ax" && $("#cm-pics").children.length === 2`)
@@ -2459,15 +2467,36 @@ func TestPageInBrowser(t *testing.T) {
 		}
 
 		// A question too; and what is written here isn't changed by what the other tab wrote on something else
-		p.eval(`$("#ask").click(); $("#ai-q").focus()`)
+		for _, x := range []*tab{p, q} { // asking on, as the server would say
+			x.eval(`window.real = window.fetch; window.fetch = async (u, o) => u !== "/api/ask" ? real(u, o) : new Response(JSON.stringify({ ...await (await real(u, o)).json(), on: true, available: true })); aiStatus()`)
+			x.waitFor(`!$("#ask").hidden`)
+			x.eval(`openPanel("ask")`)
+		}
+		p.eval(`$("#ai-q").focus()`)
 		p.typeText("why")
 		q.waitFor(`$("#ai-q").value === "why"`)
 		q.eval(`$("#ai-q").value = "mine"`)
 		p.typeText("?")
 		p.eval(`0`)
 		q.waitFor(`drafted(cur.id, "#ai-q") === "why?"`)
+		q.eval(`new Promise(done => setTimeout(done, 50))`) // told by now
 		if got := q.eval(`$("#ai-q").value`); got != "mine" {
 			t.Errorf("written over: %q", got)
+		}
+
+		// One waiting for its answer here, its field empty: what the other tab writes on it is here too
+		p.eval(`window.realFetch = fetch; window.fetch = (u, o) => /\/ask$/.test(u) && o?.method === "POST" ? new Promise((_, no) => { window.fail = () => no(new Error()); }) : realFetch(u, o); $("#ai-go").click()`)
+		p.waitFor(`!$("#ai-q").value && aiWaits`)
+		q.eval(`$("#ai-q").value = "why?"; $("#ai-q").focus(); $("#ai-q").setSelectionRange(9, 9)`)
+		q.typeText(" and how")
+		p.waitFor(`$("#ai-q").value === "why? and how"`)
+		p.eval(`$("#ai-q").focus(); $("#ai-q").setSelectionRange(99, 99)`)
+		p.typeText("!")
+		q.waitFor(`$("#ai-q").value === "why? and how!"`)
+		p.eval(`fail()`)
+		p.waitFor(`!aiCtl`)
+		if got := p.eval(`$("#ai-q").value + drafted(cur.id, "#ai-q")`); got != "why? and how!why? and how!" {
+			t.Errorf("after no answer: %q", got)
 		}
 	})
 }

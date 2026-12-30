@@ -194,9 +194,11 @@ const picDB = (mode, f) => new Promise(done => { // f(store)'s answer; none when
     o.onupgradeneeded = () => o.result.createObjectStore("pics");
     o.onerror = () => done();
     o.onsuccess = () => {
-      const db = o.result, tx = db.transaction("pics", mode), r = f(tx.objectStore("pics"));
-      tx.oncomplete = () => { db.close(); done(r.result); };
-      tx.onabort = () => { db.close(); done(); };
+      try {
+        const db = o.result, tx = db.transaction("pics", mode), r = f(tx.objectStore("pics"));
+        tx.oncomplete = () => { db.close(); done(r.result); };
+        tx.onabort = () => { db.close(); done(); };
+      } catch { done(); }
     };
   } catch { done(); }
 });
@@ -204,35 +206,45 @@ const picDB = (mode, f) => new Promise(done => { // f(store)'s answer; none when
 // tab may have added one. One at a time, and what is kept is what is shown once none is left to do
 // (cmPicsDue: whose, once for each)
 let cmPicsWork = Promise.resolve();
-const cmPicsDue = [];
+const cmPicsDue = [], cmPicsFull = () => alert(t("1 つのコメントに付けられる画像は {0} 枚までです", cmPicsMax));
 const cmTabs = new BroadcastChannel("artitail.pics"); // their artifact's id: IndexedDB tells no other tab
 cmTabs.onmessage = e => { if (cmPics.has(e.data)) cmPicsLoad(e.data); };
 const cmLess = (list, gone) => { gone = [...gone]; return list.filter(u => { const i = gone.indexOf(u); return i < 0 || !gone.splice(i, 1); }); }; // one for one: a picture may be there twice
+const cmPicsDo = f => cmPicsWork = cmPicsWork.then(f, f);
+const cmPicsNow = (todo, was) => todo.reduce((l, f) => f(l), was);
+function cmPicsGot(id, list, todo) {
+  if (todo.some(f => f.url && cmPics.get(id).includes(f.url) && !list.includes(f.url))) cmPicsFull(); // another tab's came first
+  cmPics.set(id, list);
+}
 function cmPicsEdit(id, change) {
   cmPics.set(id, change(cmPics.get(id) || []));
   cmPicsDue.push(id);
-  return cmPicsWork = cmPicsWork.then(async () => {
-    const todo = [...cmUnkept.get(id) || [], change], kept = await picDB("readwrite", s => {
+  return cmPicsDo(async () => {
+    const todo = [...cmUnkept.get(id) || [], change]; // what wasn't kept, again
+    const kept = await picDB("readwrite", s => {
       const out = {}, r = s.get(id);
       r.onsuccess = () => {
-        const list = out.result = todo.reduce((l, f) => f(l), r.result || []);
+        const list = out.result = cmPicsNow(todo, r.result || []);
         if (list.length) s.put(list, id); else s.delete(id);
       };
       return out;
     });
     cmPicsDue.splice(cmPicsDue.indexOf(id), 1);
-    if (kept) { cmUnkept.delete(id); cmTabs.postMessage(id); if (!cmPicsDue.includes(id)) cmPics.set(id, kept); }
-    else if (cmPics.get(id).length) cmUnkept.set(id, todo); else cmUnkept.delete(id);
+    if (kept) {
+      cmUnkept.delete(id);
+      cmTabs.postMessage(id);
+      if (!cmPicsDue.includes(id)) cmPicsGot(id, kept, todo);
+    } else cmUnkept.set(id, todo);
     if (idOf(aiFor) === id) { cmPicsShow(); aiLong(); }
-    return kept;
   });
 }
 function cmPicsLoad(id) {
   if (!cmPics.has(id)) cmPics.set(id, []); // read once, and when another tab says so
-  cmPicsWork = cmPicsWork.then(async () => {
+  cmPicsDo(async () => {
     const kept = await picDB("readonly", s => { const out = {}, r = s.get(id); r.onsuccess = () => { out.result = r.result || []; }; return out; });
-    if (!kept || cmPicsDue.includes(id) || cmUnkept.has(id)) return; // one added or taken off meanwhile reads them itself
-    cmPics.set(id, kept);
+    if (!kept || cmPicsDue.includes(id)) return; // one added or taken off meanwhile reads them itself
+    const todo = cmUnkept.get(id) || [];
+    cmPicsGot(id, cmPicsNow(todo, kept), todo);
     if (idOf(aiFor) === id) { cmPicsShow(); cmOnShow(); }
   });
 }
@@ -246,15 +258,12 @@ function cmPicsShow() {
 // A server's limit is 1.5 MB: 1.3M characters of base64 are under 1
 async function cmPicAdd(files) {
   const id = idOf(aiFor);
-  const full = () => alert(t("1 つのコメントに付けられる画像は {0} 枚までです", cmPicsMax));
   for (const f of files) {
     const { url } = (cmPics.get(id) || []).length < cmPicsMax ? await shrunkPic(f, [[1600, 0.85], [1100, 0.75], [1100, 0.5]], 1.3e6, false) : {};
-    if ((cmPics.get(id) || []).length >= cmPicsMax) { full(); break; }
+    if ((cmPics.get(id) || []).length >= cmPicsMax) { cmPicsFull(); break; }
     if (!url) { alert(t("この画像は付けられません")); continue; }
-    const done = cmPicsEdit(id, l => l.length < cmPicsMax ? [...l, url] : l);
+    cmPicsEdit(id, Object.assign(l => l.length < cmPicsMax ? [...l, url] : l, { url }));
     if (idOf(aiFor) === id) { cmPicsShow(); cmAbout(); }
-    const kept = await done;
-    if (kept && !kept.includes(url)) { full(); break; } // another tab's came first
   }
 }
 $("#cm-pick").addEventListener("change", () => { const i = $("#cm-pick"), files = [...i.files]; i.value = ""; cmPicAdd(files); }); // the same one can be picked again
