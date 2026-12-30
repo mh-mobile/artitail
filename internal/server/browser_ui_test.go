@@ -2355,6 +2355,9 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`$("#ed-go").click()`)
 		p.waitFor(`!$("#ed").open && facets.all_tags.some(x => x.name === "solo")`)
 		p.eval(`$("#edit").click(); [...document.querySelectorAll("#ed .tagbox button")].find(b => b.textContent.includes("#solo")).click(); $("#ed-tags").focus()`)
+		if !p.is(`[...document.querySelectorAll("#ed .tagsug button")].some(b => b.textContent === "+ #solo")`) {
+			t.Error("taken off, and not offered back")
+		}
 		p.typeText("Solo") // its own, in another case
 		p.eval(`$("#ed-go").click()`)
 		p.waitFor(`!$("#ed").open`)

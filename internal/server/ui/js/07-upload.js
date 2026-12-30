@@ -11,19 +11,21 @@ const enter = e => e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
 // Known tags are offered as buttons under the field (iOS Safari shows no datalist), narrowed by what is typed.
 // Names of every place (a server not run again yet: of the place shown). An artifact's own that no other has isn't one to
 // be taken as: its case can be changed
-const everyName = (k, own = []) => (facets?.["all_" + k] || facets?.[k] || []).filter(x => x.n !== 1 || !own.includes(x.name)).map(x => x.name);
+const everyName = (k, own = []) => {
+  const every = facets?.["all_" + k];
+  return (every || facets?.[k] || []).filter(x => !every || x.n !== 1 || !own.includes(x.name)).map(x => x.name);
+};
 const hereFirst = (k, names) => { // the place shown's before the others': only a few are offered
   const here = new Set((facets?.[k] || []).map(x => x.name.toLowerCase())), at = x => here.has(x.toLowerCase());
   return names.sort((a, b) => at(b) - at(a));
 };
 function tagBox(input) {
   let tags = [], own = [];
-  const known = () => everyName("tags", own); // most used first; as they are now, not as the dialog opened (the list may not have been read)
   const sug = el("div", { className: "tagsug" });
   input.parentElement.after(sug);
   const hint = () => {
     const q = input.value.trim().toLowerCase();
-    sug.replaceChildren(...hereFirst("tags", known().sort()).filter(t => !tags.includes(t) && t.toLowerCase().includes(q)).slice(0, 12).map(t =>
+    sug.replaceChildren(...hereFirst("tags", everyName("tags").sort()).filter(t => !tags.includes(t) && t.toLowerCase().includes(q)).slice(0, 12).map(t =>
       el("button", { type: "button", textContent: "+ #" + t, onclick: () => { input.value = ""; tags.push(t); draw(); input.focus(); } })));
   };
   const draw = () => {
@@ -38,7 +40,7 @@ function tagBox(input) {
   const withTyped = () => {
     const out = [...tags];
     for (const s of input.value.split(/[,、]/).map(s => s.trim()).filter(Boolean)) {
-      const is = x => x.toLowerCase() === s.toLowerCase(), names = known(), tag = names.includes(s) ? s : names.find(is) ?? s; // one there already in another case: that one
+      const is = x => x.toLowerCase() === s.toLowerCase(), names = everyName("tags", own), tag = names.includes(s) ? s : names.find(is) ?? s; // one there already in another case: that one
       if (!out.some(is)) out.push(tag);
     }
     return out;

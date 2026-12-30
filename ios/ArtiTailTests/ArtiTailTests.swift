@@ -784,8 +784,8 @@ private final class Places: Transport, @unchecked Sendable {
     #expect(lib.projects == (sent ? ["Kept"] : ["Here"]) && lib.tags() == (sent ? ["ZReport", "a"] : ["a"]))
     #expect(lib.facets.projects.map(\.name) == ["Here"])
     #expect(EditSheet.tags("zreport", was: nil, known: lib.tags()) == [sent ? "ZReport" : "zreport"])
-    // Its own, which no other has, spelled anew; one others have too stays theirs
-    #expect(EditSheet.tags("A", was: ["a"], known: lib.tags(own: ["a"])) == ["A"])
+    // Its own, which no other has (known when every place is counted), spelled anew; one others have too stays theirs
+    #expect(EditSheet.tags("A", was: ["a"], known: lib.tags(own: ["a"])) == (sent ? ["A"] : nil))
     #expect(EditSheet.tags("zreport", was: ["ZReport"], known: lib.tags(own: ["ZReport"])) == (sent ? nil : ["zreport"]))
 }
 
