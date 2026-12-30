@@ -1304,10 +1304,11 @@ private struct NodeFace: View {
     }
 }
 
-/// A note's Markdown as a note shows it: inline marks, a heading's line bold, a list's lines with bullets
+/// A note as the page shows it (14-board.js, bdText): a heading's line bold, a list's lines with bullets, the rest as written
 func boardText(_ s: String) -> AttributedString {
     var out = AttributedString()
-    for (i, line) in s.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+    // "\r\n" is one letter to Swift, no line's end
+    for (i, line) in s.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
         if i > 0 { out += AttributedString("\n") }
         var l = String(line), heading = false
         if let r = l.range(of: #"^#{1,6}\s+"#, options: .regularExpression) {
@@ -1316,8 +1317,7 @@ func boardText(_ s: String) -> AttributedString {
         } else if let r = l.range(of: #"^\s*[-*+]\s+"#, options: .regularExpression) {
             l.replaceSubrange(r, with: "• ")
         }
-        var a = (try? AttributedString(markdown: l, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(l)
-        a.link = nil // a board is anyone's on the tailnet: its links (tel:, shortcuts:, this app's) aren't taps here
+        var a = AttributedString(l)
         if heading { a.inlinePresentationIntent = .stronglyEmphasized }
         out += a
     }

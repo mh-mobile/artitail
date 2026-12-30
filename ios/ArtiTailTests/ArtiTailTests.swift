@@ -603,6 +603,7 @@ private final class Places: Transport, @unchecked Sendable {
         lib.delivered = { [] }
         await lib.load(f)
         await lib.refresh()
+        await lib.tidying?.value
         return lib
     }
 }
@@ -659,13 +660,30 @@ private final class Places: Transport, @unchecked Sendable {
     lib.takeOff = { off.append($0) }
     lib.delivered = { [a, b, c, gone, "../export"] }
     await lib.refresh()
+    await lib.tidying?.value
     #expect(off == [[a: 2, b: 2, gone: .max]] && !server.asked.contains("export"))
 
     // No answer to one: the others aren't waited for in turn
     server.silent = true
     lib.delivered = { ["eeeeeeeeeeee", "ffffffffffff", gone] }
     await lib.refresh()
+    await lib.tidying?.value
     #expect(server.unanswered == 1)
+}
+
+/// 完了 is over once the server has answered: the notifications are put right after it, however many there are to ask about
+@MainActor @Test func aWriteDoesNotWaitForTheNotifications() async throws {
+    let server = Places([.init(id: "a")]), lib = await server.library()
+    var asked: CheckedContinuation<Void, Never>?, off = 0
+    lib.takeOff = { _ in off += 1 }
+    lib.delivered = { await withCheckedContinuation { asked = $0 }; return ["bbbbbbbbbbbb"] } // no word till the write is over
+    let row = lib.rows[0]
+    var over = false
+    Task { try await lib.move("a", from: .inbox, to: .done, latest: .row(row)); over = true }
+    try await until { over && asked != nil }
+    #expect(lib.rows.isEmpty && off == 1) // its own, at once
+    asked?.resume()
+    try await until { off == 2 }
 }
 
 /// What VoiceOver goes through in a view
@@ -709,6 +727,36 @@ private final class Places: Transport, @unchecked Sendable {
     #expect(said.filter(\.1).map(\.0) == [Shelf.inbox.label + " 1"])
     guard !at.contains(-1) else { return }
     for i in at.prefix(3) { #expect((30...50).contains(said[i].2.height) && said[i].2.width > 60 && !said[i].2.insetBy(dx: 1, dy: 1).intersects(said[at[3]].2), "a touch finds each where it is: \(said[i])") }
+}
+
+/// Another place's list is shown from its first row, however far down the one before was; read again, it stays where it is
+@MainActor @Test func anotherListFromItsTop() async throws {
+    struct Host: View {
+        @State var selected: Row.ID?
+        @State var digesting = false
+        @Namespace var zoom
+        let library: Library
+        var body: some View { NavigationStack { ListView(selected: $selected, digesting: $digesting, zoom: zoom) }.environment(library) }
+    }
+    func list(_ v: UIView) -> UICollectionView? { v as? UICollectionView ?? v.subviews.lazy.compactMap(list).first }
+    try speak()
+    let library = await Places((0..<80).map { .init(id: "r\($0)", shelf: $0 < 40 ? .inbox : .done) }).library()
+    let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+    window.frame = CGRect(x: 0, y: 0, width: 393, height: 700)
+    window.rootViewController = UIHostingController(rootView: Host(library: library))
+    window.isHidden = false
+    defer { window.isHidden = true }
+    func down() -> CGFloat { list(window).map { $0.contentOffset.y + $0.adjustedContentInset.top } ?? -1 }
+    try await until { (list(window)?.contentSize.height ?? 0) > 2000 }
+    list(window)?.setContentOffset(CGPoint(x: 0, y: 1200), animated: false)
+    await library.refresh()
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(down() > 1000, "read again: where it was")
+    func done() -> NSObject? { heard(window).first { $0.accessibilityLabel == Shelf.done.label + " 40" } }
+    try await until { done() != nil }
+    _ = done()?.accessibilityActivate()
+    try await until { library.shown?.shelf == .done }
+    try await until { down() < 1 && (list(window)?.contentSize.height ?? 0) > 2000 }
 }
 
 /// How many are in each place, as the server counts them; one from before 0.108 has no place for the kept, and what
@@ -1040,6 +1088,7 @@ private final class LateAnswer: Transport, @unchecked Sendable {
     lib.delivered = { [] }
     lib.takeOff = { off.append($0) }
     await lib.refresh() // the app opened
+    await lib.tidying?.value
     #expect(off == [["a": 2]], "read elsewhere; b not")
     off = []
     await lib.open("b")
@@ -3928,4 +3977,14 @@ private final class SlowHost: @unchecked Sendable {
     #expect(sound.trying)
     sound.again()
     #expect(!sound.trying)
+}
+
+/// A note as the page shows it (14-board.js, bdText): a heading bold, a list with bullets, the rest as written
+@Test func notesAsWritten() {
+    let s = "# 見出し *a*\n- 一つ\n  * 二つ\n2*3*4 = 24 __init__.py `x` [y](https://z.example) **b**"
+    let a = boardText(s)
+    #expect(String(a.characters) == "見出し *a*\n• 一つ\n• 二つ\n2*3*4 = 24 __init__.py `x` [y](https://z.example) **b**")
+    #expect(a.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }.map { String(a[$0.range].characters) } == ["見出し *a*"])
+    #expect(a.runs.allSatisfy { $0.link == nil })
+    #expect(String(boardText("# h\r\n- a").characters) == "h\n• a")
 }

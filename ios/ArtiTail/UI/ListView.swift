@@ -24,7 +24,7 @@ struct ListView: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     private static let partly: LocalizedStringKey = "ファイルの中身は一部だけを探しました。プロジェクトやタグで絞ると、もっと探せることがあります。"
-    private var filter: Filter { Filter(shelf: shelf, project: project, device: device, tags: tags.map(\.id), query: query) }
+    private var filter: Filter { Filter(shelf: shelf, project: project, device: device, tags: tags.map(\.id), query: query.trimmingCharacters(in: .whitespaces)) }
 
     var body: some View {
         let f = filter
@@ -74,6 +74,7 @@ struct ListView: View {
                 Text(Self.partly).font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
             }
         }
+        .id(library.shown) // another place or filter: from its top, not from as far down as the one before was
         .listStyle(.plain)
         .safeAreaBar(edge: .top) { filters } // under the title, still as the list scrolls (always there: a bar emptied and filled again drew nothing)
         .overlay { empty(rows.isEmpty) }

@@ -478,6 +478,23 @@ func TestPageInBrowser(t *testing.T) {
 			t.Errorf("another place, from its newest: scrolled %v", got)
 		}
 		rows("weather")
+		// As with a place: a project, a device, a tag picked or let go, the search (read by the page's own refresh first, too),
+		// and what follow switches to, on a phone too, where the artifact open hides the list; read again, it stays
+		for _, c := range []struct{ do, want string }{
+			{`setProj("nope")`, "0"}, {`setProj("")`, "0"}, {`setDev("nope")`, "0"}, {`setDev("")`, "0"}, {`pickTag("nope")`, "0"},
+			{`$("#tags button").click()`, "0"}, {`pickTag("nope")`, "0"}, {`clearTags()`, "0"},
+			{`$("#q").value = "weath"; typed()`, "0"}, {`$("#q").value = "weath "; typed()`, "9"}, {`$("#q").value = ""; load()`, "0"}, {`load()`, "9"},
+			{`follow({ ...cur, kept: false, done: true })`, "9"}, {`follow({ ...cur, kept: true, done: false })`, "0"},
+			{`document.body.classList.add("full"); follow({ ...cur, kept: false, done: true })`, "0"},
+		} {
+			p.waitFor(`listed === loadSeq`)
+			p.eval(`$("#items").scrollTop = 9; seqWas = loadSeq; ` + c.do)
+			p.waitFor(`loadSeq > seqWas && listed === loadSeq`)
+			if got := p.eval(`document.body.classList.remove("full"); "" + $("#items").scrollTop`); got != c.want {
+				t.Errorf("%s: scrolled %v, want %s", c.do, got, c.want)
+			}
+		}
+		p.waitFor(`listed === loadSeq`)
 		p.eval(`$("#items").style = ""; $("#p-inbox").click()`)
 		rows("news")
 

@@ -215,8 +215,10 @@ import UserNotifications
         refreshes += 1
         if pushOn == nil, let t = pushToken { await registerPush(t) } // not reached the last time
         if let a = try? await api.askStatus() { ask = a }
-        await tidy()
+        tidying?.cancel()
+        tidying = Task { await tidy() } // not waited for: a request for each notification, and a write waits for this
     }
+    @ObservationIgnored private(set) var tidying: Task<Void, Never>?
 
     /// The notifications of what was read elsewhere, too (the owner known). One the list hasn't (kept, done, further
     /// down) is asked for by itself: a small request for each there still is

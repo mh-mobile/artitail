@@ -3,6 +3,7 @@
 // newest first, more read as the list's end comes in sight (next: where the next page starts). facets: what the
 // pickers offer, counted over every artifact of the status shown.
 const PAGE = 50;
+let listShown = ""; // the list whose rows are shown: its filters, as asked (any case: apply spells the project as the server does)
 let loadSeq = 0, all = [], sugs = [], next = "", total = 0, facets = null;
 let listCtl = new AbortController(); // the reads of the list (load) and its pages (more) under way: a newer read stops them
 const picked = new Set();
@@ -141,6 +142,7 @@ async function load(fresh) {
   const seq = ++loadSeq, q = $("#q").value.trim();
   listCtl.abort();
   const { signal } = listCtl = new AbortController();
+  const list = listURL("", PAGE).toLowerCase();
   let why = "";
   try {
     const r = await fetch(listURL("", fresh === true ? PAGE : Math.min(200, Math.max(PAGE, all.length))), { signal });
@@ -166,6 +168,11 @@ async function load(fresh) {
     return;
   }
   apply();
+  // Another list (a place, a filter, a search): from its newest, not from as far down as the one before was. On a phone
+  // the list is hidden under the artifact open, and what is hidden doesn't scroll: shown for that, before anything is drawn
+  if (list === listShown) return;
+  listShown = list;
+  $("#list").style.display = "flex"; $("#items").scrollTop = 0; $("#list").style.display = "";
 }
 // The next page, once the list's end comes in sight (listed: the read whose rows are shown. One under way: its rows
 // first, then their next page)

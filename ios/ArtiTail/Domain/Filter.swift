@@ -9,7 +9,7 @@ enum Shelf: String, CaseIterable, Sendable {
 /// What the list is narrowed to, as the page's (ui/js/02-list.js): one of the three places, a project, the device that first
 /// published it, tags a row has all of, and the search text ("#foo" looks at tags only, "@foo" at the device). The
 /// server narrows it (GET /api/artifacts?limit=…): the app holds a page at a time, not every artifact.
-struct Filter: Equatable, Sendable {
+struct Filter: Hashable, Sendable {
     /// A search in the inbox finds all three
     var shelf = Shelf.inbox
     /// "" all, Filter.noProject the rows without one, else a project (any case)
