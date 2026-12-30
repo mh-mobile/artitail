@@ -1840,6 +1840,16 @@
         }
       }
     },
+    "まだ届いていません。Tailscale がオンか確かめてください。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It hasn't come yet. Check that Tailscale is on."
+          }
+        }
+      }
+    },
     "読み込んでいます…": {
       "localizations": {
         "en": {

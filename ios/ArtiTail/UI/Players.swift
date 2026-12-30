@@ -372,6 +372,7 @@ struct SoundView: View {
     @State private var following = true // it is kept in view, till the reader scrolls
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var dragged: Double? // where the slider is held
+    @State private var waiting: Date? // since when the sound hasn't come
 
     var body: some View {
         VStack(spacing: 0) {
@@ -463,11 +464,13 @@ struct SoundView: View {
 
     private var controls: some View {
         // The player says where it is when asked: asked four times a second, nothing to observe
-        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+        TimelineView(.periodic(from: .now, by: 0.25)) { now in
             let item = sound?.player.currentItem
             let length = item.map { $0.duration.seconds }.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
             let at = min(dragged ?? sound?.player.currentTime().seconds ?? 0, length ?? 0)
             let playing = sound.map { $0.player.timeControlStatus != .paused } ?? false
+            let waits = item?.status != .readyToPlay || sound?.player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+            let waited = waiting.map { now.date.timeIntervalSince($0) } ?? 0
             VStack(spacing: lines.isEmpty ? 28 : 8) {
                 if lines.isEmpty { // else the room is the script's
                     Image(systemName: Kind.audio.symbol)
@@ -475,8 +478,12 @@ struct SoundView: View {
                         .accessibilityHidden(true)
                 }
                 if item?.status == .failed || sound?.trying == true && item?.status != .readyToPlay {
-                    Text("再生できませんでした").foregroundStyle(.secondary)
-                    if sound?.trying == true || offline(item?.error) { Button("もう一度") { sound?.again() } }
+                    let lost = item?.status == .failed ? offline(item?.error) : true // else asked for again
+                    Group {
+                        if lost { Text("つながりません。Tailscale がオンか確かめてください。") } else { Text("再生できませんでした") }
+                    }
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    if lost { Button("もう一度") { sound?.again() } }
                     ShareLink(item: url) { Text("開く・共有") }
                 } else {
                     VStack(spacing: 4) {
@@ -491,13 +498,26 @@ struct SoundView: View {
                             Text(length.map(mmss) ?? "–:––")
                         }
                         .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        Group {
+                            if waits, waited > 0.5 { // not at each start and tap
+                                HStack {
+                                    ProgressView().controlSize(.small)
+                                    Group {
+                                        if waited > 15 { Text("まだ届いていません。Tailscale がオンか確かめてください。") } else { Text("読み込んでいます…") }
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
+                                }
+                            } else { Text(verbatim: " ") } // its room is kept, or the buttons would move
+                        }
+                        .font(.caption).foregroundStyle(.secondary).frame(minHeight: 20)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1) // larger, on the folded Duo it ran over the times and buttons
                     }
                     HStack(spacing: 32) {
-                        Button("15 秒戻る", systemImage: "gobackward.15") { sound?.skip(-Sound.step) }.font(.title)
+                        Button("15 秒戻る", systemImage: "gobackward.15") { sound?.skip(-Sound.step) }.font(.title).disabled(length == nil)
                         Button(playing ? "一時停止" : "再生", systemImage: playing ? "pause.circle.fill" : "play.circle.fill") { sound?.toggle() }.font(.system(size: lines.isEmpty ? 72 : 52))
-                        Button("15 秒進む", systemImage: "goforward.15") { sound?.skip(Sound.step) }.font(.title)
+                        Button("15 秒進む", systemImage: "goforward.15") { sound?.skip(Sound.step) }.font(.title).disabled(length == nil)
                     }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).disabled(length == nil)
+                    .labelStyle(.iconOnly).buttonStyle(.plain) // 再生 before it has come: it begins as it comes
                     Menu {
                         Picker("再生速度", selection: Binding(get: { sound?.player.defaultRate ?? 1 }, set: { sound?.rate($0) })) {
                             ForEach([0.75, 1, 1.25, 1.5, 2] as [Float], id: \.self) { Text(verbatim: "\($0.formatted())×").tag($0) }
@@ -508,6 +528,7 @@ struct SoundView: View {
             }
             .frame(maxWidth: 480).padding(.horizontal, 32).padding(.vertical, 8)
             .frame(maxWidth: .infinity, maxHeight: lines.isEmpty ? .infinity : nil)
+            .onChange(of: waits, initial: true) { waiting = waits ? .now : nil }
             .onChange(of: times.lastIndex { $0.map { $0 <= at + 0.05 } ?? false }, initial: true) { _, i in current = i }
         }
     }
@@ -517,7 +538,7 @@ struct SoundView: View {
 @MainActor final class Sound {
     static let step = 15.0
     let player: AVPlayer
-    private(set) var trying = false // not read yet, and asked for again
+    private(set) var trying = false // just asked for again: what is said of it stays till the next look
     private let session: MPNowPlayingSession
     private let item: () -> AVPlayerItem
     private var lost = Lost()
@@ -555,7 +576,7 @@ struct SoundView: View {
         }
     }
 
-    func again() { if player.retry(&lost, item) { trying = true } else if player.currentItem?.status == .readyToPlay { trying = false } }
+    func again() { trying = player.retry(&lost, item) }
 
     func toggle() { player.timeControlStatus == .paused ? play() : player.pause() }
 

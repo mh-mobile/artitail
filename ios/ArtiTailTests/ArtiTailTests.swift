@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import ImageIO
+import Network
 import SwiftUI
 import Testing
 import UniformTypeIdentifiers
@@ -667,6 +668,22 @@ private final class Places: Transport, @unchecked Sendable {
     #expect(server.unanswered == 1)
 }
 
+/// What VoiceOver goes through in a view
+@MainActor private func heard(_ o: NSObject) -> [NSObject] {
+    if o.isAccessibilityElement { return [o] }
+    var inside = o.accessibilityElements as? [NSObject] ?? []
+    if inside.isEmpty, case let n = o.accessibilityElementCount(), n != NSNotFound { inside = (0..<n).compactMap { o.accessibilityElement(at: $0) as? NSObject } }
+    if inside.isEmpty { inside = (o as? UIView)?.subviews ?? [] }
+    return inside.flatMap(heard)
+}
+
+/// SwiftUI says nothing to anyone till an assistive technology is on: on a new simulator (CI's) none has been
+@MainActor private func speak() throws {
+    let lib = "/usr/lib/libAccessibility.dylib", root = ProcessInfo.processInfo.environment["IPHONE_SIMULATOR_ROOT"] ?? ""
+    let on = try #require(dlsym(try #require(dlopen(lib, RTLD_NOW) ?? dlopen(root + lib, RTLD_NOW)), "_AXSSetAutomationEnabled"))
+    unsafeBitCast(on, to: (@convention(c) (Int32) -> Void).self)(1)
+}
+
 /// VoiceOver says each place, how many are in it and how many of the kept are unread, before the filters under them
 @MainActor @Test func placesSpoken() async throws {
     struct Host: View {
@@ -676,17 +693,8 @@ private final class Places: Transport, @unchecked Sendable {
         let library: Library
         var body: some View { NavigationStack { ListView(selected: $selected, digesting: $digesting, zoom: zoom) }.environment(library) }
     }
-    func spoken(_ o: NSObject) -> [(String, Bool, CGRect)] {
-        if o.isAccessibilityElement { return [(o.accessibilityLabel ?? "", o.accessibilityTraits.contains(.selected), o.accessibilityFrame)] }
-        var inside = o.accessibilityElements as? [NSObject] ?? []
-        if inside.isEmpty, case let n = o.accessibilityElementCount(), n != NSNotFound { inside = (0..<n).compactMap { o.accessibilityElement(at: $0) as? NSObject } }
-        if inside.isEmpty { inside = (o as? UIView)?.subviews ?? [] }
-        return inside.flatMap(spoken)
-    }
-    // SwiftUI says nothing to anyone till an assistive technology is on: on a new simulator (CI's) none has been
-    let lib = "/usr/lib/libAccessibility.dylib", root = ProcessInfo.processInfo.environment["IPHONE_SIMULATOR_ROOT"] ?? ""
-    let on = try #require(dlsym(try #require(dlopen(lib, RTLD_NOW) ?? dlopen(root + lib, RTLD_NOW)), "_AXSSetAutomationEnabled"))
-    unsafeBitCast(on, to: (@convention(c) (Int32) -> Void).self)(1)
+    func spoken(_ o: NSObject) -> [(String, Bool, CGRect)] { heard(o).map { ($0.accessibilityLabel ?? "", $0.accessibilityTraits.contains(.selected), $0.accessibilityFrame) } }
+    try speak()
     let library = await Places([.init(id: "a"), .init(id: "b", shelf: .kept, unread: true), .init(id: "c", shelf: .kept)]).library()
     let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
     window.frame = CGRect(x: 0, y: 0, width: 393, height: 700)
@@ -3841,4 +3849,83 @@ private let inkOK = ##"{"ink":1,"strokes":[{"id":"a1","tool":"pen","color":"ink"
     broken.play()
     for _ in 0..<100 where broken.currentItem?.status != .failed { try await Task.sleep(for: .milliseconds(50)) }
     #expect(!head.holding, "can't be played")
+}
+
+/// A server on this machine whose answers wait till it is let go
+private final class SlowHost: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "held"), listener: NWListener, body: Data
+    private var asked: [(NWConnection, String)] = [], free = false // on the queue
+
+    init(_ body: Data) throws {
+        self.body = body
+        listener = try NWListener(using: .tcp)
+        listener.newConnectionHandler = { [self] c in c.start(queue: queue); read(c) }
+    }
+
+    func start() async throws -> URL {
+        listener.start(queue: queue)
+        for _ in 0..<100 where listener.port == nil || listener.port == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        return URL(string: "http://localhost:\(try #require(listener.port).rawValue)/a.wav")!
+    }
+
+    func letGo() { queue.async { self.free = true; self.asked.forEach(self.answer); self.asked = [] } }
+    func stop() { listener.cancel() }
+
+    private func read(_ c: NWConnection) {
+        c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [self] d, _, _, _ in
+            guard let d, !d.isEmpty else { return c.cancel() }
+            let ask = (c, String(decoding: d, as: UTF8.self))
+            if free { answer(ask) } else { asked.append(ask) }
+            read(c)
+        }
+    }
+
+    private func answer(_ ask: (NWConnection, String)) {
+        let r = ask.1.firstMatch(of: /(?i)range: bytes=(\d+)-(\d*)/), from = r.flatMap { Int($0.1) } ?? 0, to = min(r.flatMap { Int($0.2) } ?? .max, body.count - 1)
+        let head = "HTTP/1.1 \(r == nil ? "200 OK" : "206 Partial Content")\r\nContent-Type: audio/wav\r\nAccept-Ranges: bytes\r\nContent-Length: \(to - from + 1)\r\n"
+            + (r == nil ? "" : "Content-Range: bytes \(from)-\(to)/\(body.count)\r\n") + "\r\n"
+        ask.0.send(content: Data(head.utf8) + body[from...to], completion: .idempotent)
+    }
+}
+
+/// A sound still on its way says so, and 再生 pressed meanwhile plays it as it comes: both were a gray button and no word
+@MainActor @Test func aSoundOnItsWay() async throws {
+    let u = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).wav")
+    defer { try? FileManager.default.removeItem(at: u) }
+    let f = AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1)!, b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: 480_000)!
+    b.frameLength = 480_000
+    do { try AVAudioFile(forWriting: u, settings: f.settings).write(from: b) }
+    let server = try SlowHost(Data(contentsOf: u)), url = try await server.start()
+    defer { server.stop() }
+    try speak()
+    let head = Playhead(), window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+    window.frame = CGRect(x: 0, y: 0, width: 393, height: 700)
+    window.rootViewController = UIHostingController(rootView: SoundView(url: url, title: "a", playhead: head))
+    window.isHidden = false
+    defer { window.isHidden = true }
+    func said(_ w: String) -> NSObject? { heard(window).first { $0.accessibilityLabel == w } }
+    let loading = String(localized: "読み込んでいます…"), play = String(localized: "再生"), length = "1:00"
+    try await until { said(loading) != nil }
+    #expect(said(length) == nil)
+    let button = try #require(said(play))
+    #expect(!button.accessibilityTraits.contains(.notEnabled))
+    #expect(said(String(localized: "15 秒進む"))?.accessibilityTraits.contains(.notEnabled) == true, "nowhere to go yet")
+    _ = button.accessibilityActivate()
+    try await until { said(String(localized: "一時停止")) != nil }
+    #expect(said(loading) != nil)
+    server.letGo()
+    try await until { said(length) != nil }
+    #expect(head.player?.rate == 1, "played by itself")
+    head.player?.pause()
+    try await until { said(loading) == nil }
+}
+
+/// A sound that couldn't be reached is asked for again; on its way since, it isn't said to be out of reach any more
+@MainActor @Test func aSoundAskedForAgain() async throws {
+    let sound = Sound(try #require(URL(string: "http://localhost:1/a.wav")), title: "a")
+    try await until { sound.player.currentItem?.status == .failed }
+    sound.again()
+    #expect(sound.trying)
+    sound.again()
+    #expect(!sound.trying)
 }
