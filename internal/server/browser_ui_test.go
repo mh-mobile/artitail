@@ -2445,6 +2445,17 @@ func TestPageInBrowser(t *testing.T) {
 			t.Errorf("after one taken off: %q", got)
 		}
 
+		// One not kept, and four of the other tab's by the time it is tried again: refused, and said, once
+		p.eval(`IDBObjectStore.prototype.put = function () { this.transaction.abort(); }; cmPicsEdit("four", Object.assign(l => l.length < 4 ? [...l, "data:,mine"] : l, { url: "data:,mine" }))`)
+		if !p.is(`cmUnkept.has("four") && cmPics.get("four").join() === "data:,mine"`) {
+			t.Error("not kept, and not here either")
+		}
+		n4 := len(p.said())
+		p.eval(`IDBObjectStore.prototype.put = realPut; picDB("readwrite", s => s.put(["data:,1", "data:,2", "data:,3", "data:,4"], "four")).then(() => cmPicsLoad("four"))`)
+		if p.eval(`cmPicsLoad("four"); cmPicsWork.then(() => cmPics.get("four").length + " " + cmUnkept.has("four"))`) != "4 false" || len(p.said()) != n4+1 {
+			t.Errorf("tried again with no room: %v, said %q", p.eval(`cmPics.get("four").join()`), p.said()[n4:])
+		}
+
 		// One that has another artifact open by now
 		q = open()
 		q.waitFor(`$("#cm-q").value === "words of Ax" && $("#cm-pics").children.length === 2`)
@@ -2488,6 +2499,10 @@ func TestPageInBrowser(t *testing.T) {
 		p.eval(`window.realFetch = fetch; window.fetch = (u, o) => /\/ask$/.test(u) && o?.method === "POST" ? new Promise((_, no) => { window.fail = () => no(new Error()); }) : realFetch(u, o); $("#ai-go").click()`)
 		p.waitFor(`!$("#ai-q").value && aiWaits`)
 		q.eval(`$("#ai-q").value = "why?"; $("#ai-q").focus(); $("#ai-q").setSelectionRange(9, 9)`)
+		q.typeText("x")
+		p.waitFor(`$("#ai-q").value === "why?x"`)
+		q.key("Backspace", 8) // the one that waits again, and on from there
+		p.waitFor(`$("#ai-q").value === "why?"`)
 		q.typeText(" and how")
 		p.waitFor(`$("#ai-q").value === "why? and how"`)
 		p.eval(`$("#ai-q").focus(); $("#ai-q").setSelectionRange(99, 99)`)

@@ -211,20 +211,16 @@ const cmTabs = new BroadcastChannel("artitail.pics"); // their artifact's id: In
 cmTabs.onmessage = e => { if (cmPics.has(e.data)) cmPicsLoad(e.data); };
 const cmLess = (list, gone) => { gone = [...gone]; return list.filter(u => { const i = gone.indexOf(u); return i < 0 || !gone.splice(i, 1); }); }; // one for one: a picture may be there twice
 const cmPicsDo = f => cmPicsWork = cmPicsWork.then(f, f);
-const cmPicsNow = (todo, was) => todo.reduce((l, f) => f(l), was);
-function cmPicsGot(id, list, todo) {
-  if (todo.some(f => f.url && cmPics.get(id).includes(f.url) && !list.includes(f.url))) cmPicsFull(); // another tab's came first
-  cmPics.set(id, list);
-}
 function cmPicsEdit(id, change) {
   cmPics.set(id, change(cmPics.get(id) || []));
   cmPicsDue.push(id);
   return cmPicsDo(async () => {
     const todo = [...cmUnkept.get(id) || [], change]; // what wasn't kept, again
+    let refused = false; // one added, and another tab's came first
     const kept = await picDB("readwrite", s => {
       const out = {}, r = s.get(id);
       r.onsuccess = () => {
-        const list = out.result = cmPicsNow(todo, r.result || []);
+        const list = out.result = todo.reduce((l, f) => { l = f(l); refused ||= !!f.url && !l.includes(f.url); return l; }, r.result || []);
         if (list.length) s.put(list, id); else s.delete(id);
       };
       return out;
@@ -233,18 +229,19 @@ function cmPicsEdit(id, change) {
     if (kept) {
       cmUnkept.delete(id);
       cmTabs.postMessage(id);
-      if (!cmPicsDue.includes(id)) cmPicsGot(id, kept, todo);
+      if (!cmPicsDue.includes(id)) cmPics.set(id, kept);
     } else cmUnkept.set(id, todo);
     if (idOf(aiFor) === id) { cmPicsShow(); aiLong(); }
+    if (kept && refused) cmPicsFull();
   });
 }
-function cmPicsLoad(id) {
-  if (!cmPics.has(id)) cmPics.set(id, []); // read once, and when another tab says so
+function cmPicsLoad(id) { // once, and when another tab says so: what wasn't kept here is tried again then
+  if (cmUnkept.has(id)) return cmPicsEdit(id, l => l);
+  if (!cmPics.has(id)) cmPics.set(id, []);
   cmPicsDo(async () => {
     const kept = await picDB("readonly", s => { const out = {}, r = s.get(id); r.onsuccess = () => { out.result = r.result || []; }; return out; });
-    if (!kept || cmPicsDue.includes(id)) return; // one added or taken off meanwhile reads them itself
-    const todo = cmUnkept.get(id) || [];
-    cmPicsGot(id, cmPicsNow(todo, kept), todo);
+    if (!kept || cmPicsDue.includes(id) || cmUnkept.has(id)) return; // one added or taken off meanwhile reads them itself
+    cmPics.set(id, kept);
     if (idOf(aiFor) === id) { cmPicsShow(); cmOnShow(); }
   });
 }
