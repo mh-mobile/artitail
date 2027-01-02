@@ -569,6 +569,7 @@ private final class Places: Transport, @unchecked Sendable {
     struct Item { var id: String, shelf = Shelf.inbox, unread = false }
     var items: [Item], cut = false // cut: nothing answered after a move
     var silent = false, unanswered = 0 // silent: an artifact asked for by itself isn't
+    var asks = false, latest = 2 // asks: Ask AI is on; latest: the newest version, of as many as from 2
     private(set) var asked = ""
     private var moved = false
     init(_ items: [Item]) { self.items = items }
@@ -577,9 +578,9 @@ private final class Places: Transport, @unchecked Sendable {
         if cut, moved { throw URLError(.notConnectedToInternet) }
         let c = URLComponents(url: r.url!, resolvingAgainstBaseURL: false)!, parts = c.path.split(separator: "/").map(String.init)
         func q(_ n: String) -> String { c.queryItems?.first { $0.name == n }?.value ?? "" }
-        func fields(_ a: Item) -> String { #""id":"\#(a.id)","title":"\#(a.id)","entry":"i.html","version":2,"updated":"2026-12-07T00:00:00Z""# + (a.shelf == .inbox ? "" : #","\#(a.shelf.rawValue)":true"#) }
+        func fields(_ a: Item) -> String { #""id":"\#(a.id)","title":"\#(a.id)","entry":"i.html","version":\#(latest),"updated":"2026-12-07T00:00:00Z""# + (a.shelf == .inbox ? "" : #","\#(a.shelf.rawValue)":true"#) }
         func json(_ s: String) -> (Data, HTTPURLResponse) { (Data(s.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!) }
-        if c.path == "/api/ask" { return json(#"{"on":false,"available":false,"owner":true}"#) }
+        if c.path == "/api/ask" { return json(#"{"on":\#(asks),"available":\#(asks),"owner":true}"#) }
         guard parts.count > 2 else {
             let rows = items.filter { $0.shelf.rawValue == q("status") || q("status") == "inbox" && !q("q").isEmpty }
             let kept = items.filter { $0.shelf == .kept }
@@ -595,7 +596,7 @@ private final class Places: Transport, @unchecked Sendable {
                 moved = true
             }
         }
-        return json(#"{"artifact":{\#(fields(items[i])),"versions":[{"version":2,"entry":"i.html","files":["i.html"],"created":"2026-12-07T00:00:00Z"}]},"unread":\#(items[i].unread)}"#)
+        return json(#"{"artifact":{\#(fields(items[i])),"versions":[\#((2...latest).map { #"{"version":\#($0),"entry":"i.html","files":["i.html"],"created":"2026-12-07T00:00:00Z"}"# }.joined(separator: ","))]},"unread":\#(items[i].unread)}"#)
     }
     @MainActor func library(_ f: Filter = Filter()) async -> Library {
         let lib = Library(api: API(base: URL(string: "https://a.example")!, transport: self))
@@ -727,6 +728,38 @@ private final class Places: Transport, @unchecked Sendable {
     #expect(said.filter(\.1).map(\.0) == [Shelf.inbox.label + " 1"])
     guard !at.contains(-1) else { return }
     for i in at.prefix(3) { #expect((30...50).contains(said[i].2.height) && said[i].2.width > 60 && !said[i].2.insetBy(dx: 1, dy: 1).intersects(said[at[3]].2), "a touch finds each where it is: \(said[i])") }
+}
+
+/// 完了 is one tap away on an iPhone with every button the artifact can have: none of them in the menu the system makes
+/// of those that don't fit. Under the digest's card, whose own is in the bar below, it isn't there
+@MainActor @Test(arguments: [false, true]) func doneAtOnce(carded: Bool) async throws {
+    struct Host: View {
+        @State var place: Place?
+        let library: Library, carded: Bool
+        var body: some View {
+            NavigationStack(path: .constant(["a"])) {
+                Text(verbatim: "").navigationTitle(Text(verbatim: "ArtiTail"))
+                    .navigationDestination(for: String.self) { ArtifactView(id: $0, place: $place, select: { _ in }, carded: carded) }
+            }
+            .environment(library).environment(Server(defaults: UserDefaults(suiteName: "done")!, share: { _ in }))
+        }
+    }
+    try speak()
+    let server = Places([.init(id: "a")])
+    (server.asks, server.latest) = (true, 11)
+    let library = await server.library()
+    let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+    window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+    window.rootViewController = UIHostingController(rootView: Host(library: library, carded: carded))
+    window.isHidden = false
+    defer { window.isHidden = true }
+    func button(_ name: String) -> NSObject? { heard(window).first { $0.accessibilityLabel == name } }
+    let more = String(localized: "その他"), done = String(localized: "完了にする")
+    try await until { button(more) != nil && (carded || button(done) != nil) }
+    #expect((button(done) == nil) == carded, "\(heard(window).map { $0.accessibilityLabel ?? "" })")
+    guard !carded else { return }
+    try #require(button(done) as? UIControl).sendActions(for: .primaryActionTriggered) // the bar's own button: accessibilityActivate does nothing on it
+    try await until { server.items[0].shelf == .done && button(String(localized: "完了を外す")) != nil }
 }
 
 /// Another place's list is shown from its first row, however far down the one before was; read again, it stays where it is

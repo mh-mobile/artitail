@@ -10,6 +10,7 @@ struct ArtifactView: View {
     var covered = false // the digest's cards over it (the list's, beside it unfolded): not looked at
     let select: (String?) -> Void // another artifact (a related one), or none (this one deleted)
     var upTo: (Seen) -> Void = { _ in } // what 完了 here is up to, as it changes (the digest's card, under its page)
+    var carded = false // the digest's card on top: its own 完了, which passes the card, is in the bar below
     @State private var view = ViewState() // the version shown, and why
     @State private var showComments = false
     @State private var deleting: Deleting? // what the dialog asks about, as it was when it opened
@@ -218,19 +219,22 @@ struct ArtifactView: View {
                 .badge(a.openComments)
             }
         }
-        if let files = library.filesURL {
+        if library.isOwner, !carded { // off the inbox, or back in it: a new version takes a done one back by itself
+            let on = a.done == true
             ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: fileURL(files, a.id, ver.version, ver.entry)) { Label("共有", systemImage: "square.and.arrow.up") }
+                Button { run { try await library.markDone(a.id, latest: view.upTo(s, latest: a.version), done: !on) } } label: {
+                    Label(on ? "完了を外す" : "完了にする", systemImage: on ? "checkmark.circle.fill" : "checkmark.circle")
+                }
             }
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu { AddItems(source: $add) } label: { Label("新しい版を追加", systemImage: "plus.square.on.square") }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button { editing = true } label: { Label("編集", systemImage: "pencil") }
-        }
+        // No more than these five: what doesn't fit on an iPhone the system puts in a menu of its own, and this one in it
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                if let files = library.filesURL {
+                    ShareLink(item: fileURL(files, a.id, ver.version, ver.entry)) { Label("共有", systemImage: "square.and.arrow.up") }
+                }
+                Button { editing = true } label: { Label("編集", systemImage: "pencil") }
+                Menu { AddItems(source: $add) } label: { Label("新しい版を追加", systemImage: "plus.square.on.square") }
                 if let u = server.url {
                     Button { openOnTheWeb(URL(string: "#\(a.id)" + (ver.version == a.version ? "" : "/v\(ver.version)"), relativeTo: u) ?? u) } label: {
                         Label("Web で開く", systemImage: "safari")
@@ -251,16 +255,10 @@ struct ArtifactView: View {
                 if ![.video, .audio, .file].contains(Kind(of: ver.entry)) { // a video has the player's own
                     Button { withAnimation { full = true } } label: { Label("全画面", systemImage: "arrow.up.left.and.arrow.down.right") }
                 }
-                if library.isOwner { // to another place, or back in the inbox: a new version takes a done one back by itself
-                    if library.keeps {
-                        let kept = a.kept == true
-                        Button { run { try await library.keep(a.id, !kept) } } label: {
-                            Label(kept ? "ストックを外す" : "ストックする", systemImage: kept ? "bookmark.slash" : "bookmark")
-                        }
-                    }
-                    let on = a.done == true
-                    Button { run { try await library.markDone(a.id, latest: view.upTo(s, latest: a.version), done: !on) } } label: {
-                        Label(on ? "完了を外す" : "完了にする", systemImage: on ? "arrow.uturn.backward.circle" : "checkmark.circle")
+                if library.isOwner, library.keeps {
+                    let kept = a.kept == true
+                    Button { run { try await library.keep(a.id, !kept) } } label: {
+                        Label(kept ? "ストックを外す" : "ストックする", systemImage: kept ? "bookmark.slash" : "bookmark")
                     }
                 }
                 Button(role: .destructive) { deleting = Deleting(id: a.id, title: a.title, version: ver.version, versions: a.versions.count, latest: view.upTo(s, latest: a.version)) } label: { Label("削除", systemImage: "trash") }

@@ -65,7 +65,7 @@ struct DigestView: View {
                     } else {
                         reading = nil
                     }
-                }, upTo: { pages[id] = $0 })
+                }, upTo: { pages[id] = $0 }, carded: id == deck?.top?.id)
                 .id(id)
                 .onAppear { opened.insert(id) }
                 .navigationTransition(.zoom(sourceID: id, in: zoom))
