@@ -755,10 +755,11 @@ private final class Places: Transport, @unchecked Sendable {
     defer { window.isHidden = true }
     func button(_ name: String) -> NSObject? { heard(window).first { $0.accessibilityLabel == name } }
     let done = String(localized: "完了にする"), undo = String(localized: "完了を外す")
-    let all = [String(localized: "版 v\(11)"), String(localized: "AI に聞く"), String(localized: "コメント"), done, String(localized: "その他")].filter { !carded || $0 != done }
-    func bar() -> [String] { heard(window).compactMap(\.accessibilityLabel).drop { $0 != all[0] }.map { $0 } } // from the version's on
-    try await until { bar() == all }
-    #expect(bar() == all)
+    let others = [String(localized: "版 v\(11)"), String(localized: "AI に聞く"), String(localized: "コメント"), String(localized: "その他")]
+    func bar() -> [Int] { (others + [done]).map { n in heard(window).count { $0.accessibilityLabel == n } } } // in any order: on the Duo they are at the side
+    let once = [1, 1, 1, 1, carded ? 0 : 1]
+    try await until { bar() == once }
+    #expect(bar() == once, "\(heard(window).map { $0.accessibilityLabel ?? "" })")
     guard !carded else { return }
     let b = try #require(button(done) as? UIControl)
     #expect(!b.accessibilityTraits.contains(.selected)) // as a check mark's image can be: it isn't done
