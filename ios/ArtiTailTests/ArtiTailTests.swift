@@ -754,12 +754,16 @@ private final class Places: Transport, @unchecked Sendable {
     window.isHidden = false
     defer { window.isHidden = true }
     func button(_ name: String) -> NSObject? { heard(window).first { $0.accessibilityLabel == name } }
-    let more = String(localized: "その他"), done = String(localized: "完了にする")
-    try await until { button(more) != nil && (carded || button(done) != nil) }
-    #expect((button(done) == nil) == carded, "\(heard(window).map { $0.accessibilityLabel ?? "" })")
+    let done = String(localized: "完了にする"), undo = String(localized: "完了を外す")
+    let all = [String(localized: "版 v\(11)"), String(localized: "AI に聞く"), String(localized: "コメント"), done, String(localized: "その他")].filter { !carded || $0 != done }
+    func bar() -> [String] { heard(window).compactMap(\.accessibilityLabel).drop { $0 != all[0] }.map { $0 } } // from the version's on
+    try await until { bar() == all }
+    #expect(bar() == all)
     guard !carded else { return }
-    try #require(button(done) as? UIControl).sendActions(for: .primaryActionTriggered) // the bar's own button: accessibilityActivate does nothing on it
-    try await until { server.items[0].shelf == .done && button(String(localized: "完了を外す")) != nil }
+    let b = try #require(button(done) as? UIControl)
+    #expect(!b.accessibilityTraits.contains(.selected)) // as a check mark's image can be: it isn't done
+    b.sendActions(for: .primaryActionTriggered) // accessibilityActivate does nothing on a bar's own button
+    try await until { library.details["a"]?.done == true && button(undo) != nil }
 }
 
 /// Another place's list is shown from its first row, however far down the one before was; read again, it stays where it is
